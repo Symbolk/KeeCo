@@ -2,25 +2,45 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectGitWorkspace } from './ProjectGitWorkspace';
 import {
+  getProjectGitOperation,
   getProjectWorkspace,
   getProjectWorkspaceDiff,
   getProjectWorkspaceLog,
   getProjectGitIndex,
-  updateProjectGitIndex
+  updateProjectGitIndex,
+  getProjectGitConflict
 } from '../session/projectApi';
 vi.mock('../session/projectApi', () => ({
+  getProjectGitOperation: vi.fn(),
+  actProjectGitOperation: vi.fn(),
   getProjectWorkspace: vi.fn(),
   getProjectWorkspaceDiff: vi.fn(),
   getProjectWorkspaceLog: vi.fn(),
   getProjectGitIndex: vi.fn(),
   updateProjectGitIndex: vi.fn(),
+  getProjectGitConflict: vi.fn(),
+  resolveProjectGitConflict: vi.fn(),
   getProjectCommitPreview: vi.fn(),
   commitProjectStaged: vi.fn()
+}));
+vi.mock('@keeco/components/advanced/CodeEditor', () => ({
+  default: ({ value }: { value: string }) => <pre>{value}</pre>
 }));
 vi.mock('./ProjectDiffRuntime', () => ({
   default: ({ patch }: { patch: string }) => <pre>{patch}</pre>
 }));
 beforeEach(() => {
+  vi.mocked(getProjectGitOperation).mockResolvedValue({
+    revision: 'a'.repeat(64),
+    kind: null,
+    branch: 'main',
+    conflicts: [],
+    changedPaths: [],
+    affectedPaths: [],
+    stagedPaths: [],
+    message: '',
+    author: { name: '', email: '' }
+  });
   vi.mocked(getProjectGitIndex).mockResolvedValue({
     revision: 'a'.repeat(64),
     stagePaths: ['a.ts', 'src/a.ts'],
@@ -183,4 +203,67 @@ it('stages the selected file against the displayed revision and keeps failed ope
   fireEvent.click(retry);
   await screen.findByText('已暂存 1 个文件');
   expect(screen.queryByText('文件已变化，请刷新后重试。')).toBeNull();
+});
+
+it('groups conflicts once, opens resolution rather than combined diff, and offers no ordinary stage action', async () => {
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 1,
+      entries: ['UU a.ts'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  });
+  vi.mocked(getProjectGitConflict).mockResolvedValue({
+    path: 'a.ts',
+    revision: 'a'.repeat(64),
+    base: { state: 'absent' },
+    current: { state: 'absent' },
+    incoming: { state: 'absent' },
+    working: { state: 'absent' },
+    canResolve: true,
+    hasMarkers: false
+  });
+  render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
+  await screen.findByRole('region', { name: '处理文件冲突' });
+  await screen.findByRole('treeitem', { name: '待解决: a.ts' });
+  expect(screen.queryByRole('treeitem', { name: '未暂存: a.ts' })).toBeNull();
+  expect(screen.queryByRole('treeitem', { name: '已暂存: a.ts' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '暂存文件：a.ts' })).toBeNull();
+  expect(getProjectWorkspaceDiff).not.toHaveBeenCalled();
+});
+
+it('clears a failed ordinary diff when switching back to a conflict', async () => {
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 2,
+      entries: ['UU a.ts', ' M b.ts'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  });
+  vi.mocked(getProjectGitConflict).mockResolvedValue({
+    path: 'a.ts',
+    revision: 'a'.repeat(64),
+    base: { state: 'absent' },
+    current: { state: 'absent' },
+    incoming: { state: 'absent' },
+    working: { state: 'absent' },
+    canResolve: true,
+    hasMarkers: false
+  });
+  vi.mocked(getProjectWorkspaceDiff).mockRejectedValue(new Error('diff unavailable'));
+  render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
+  await screen.findByRole('region', { name: '处理文件冲突' });
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '未暂存: b.ts' })).getByText('b.ts')
+  );
+  await screen.findByText('diff unavailable');
+  fireEvent.click(within(screen.getByRole('treeitem', { name: '待解决: a.ts' })).getByText('a.ts'));
+  await screen.findByRole('region', { name: '处理文件冲突' });
+  expect(screen.queryByText('diff unavailable')).toBeNull();
 });

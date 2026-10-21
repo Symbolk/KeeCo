@@ -19,7 +19,9 @@ export function createLocalSessionAutoCompaction(options: {
     options.db.coordinate(
       `session-auto-compaction:${input.principal.tenantId}:${input.sessionId}`,
       async () => {
+        input.signal?.throwIfAborted();
         await input.validate();
+        input.signal?.throwIfAborted();
         const catalog = options.catalog();
         if (!catalog) return null;
         const policy = new TenantScopeModelAccessPolicy(catalog, async (principal) => [principal]);

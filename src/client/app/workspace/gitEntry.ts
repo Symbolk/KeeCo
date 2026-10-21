@@ -57,6 +57,7 @@ export function parseGitEntry(entry: string) {
   return {
     status,
     path,
+    conflicted: ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'].includes(status),
     untracked: status === '??',
     staged: ![' ', '?'].includes(status[0] ?? ' '),
     unstaged: ![' ', '?'].includes(status[1] ?? ' ')

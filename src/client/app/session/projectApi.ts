@@ -1,4 +1,7 @@
 import type {
+  ProjectGitOperationAction,
+  ProjectGitOperationReview,
+  ProjectGitOperationResult,
   ProjectGitCommit,
   ProjectGitCommitReview,
   ProjectGitCommitResult
@@ -15,6 +18,8 @@ import type {
 } from '@keeco/contracts';
 import type {
   ProjectGitChange,
+  ProjectGitConflictReview,
+  ProjectGitConflictResolve,
   ProjectGitIndexReview,
   ProjectGitIndexUpdate
 } from '@keeco/contracts';
@@ -109,7 +114,9 @@ export const listProjectFiles = (id: string, prefix?: string) =>
     { query: { prefix: prefix || undefined } }
   );
 export const listProjectFilePaths = (id: string, signal: AbortSignal) =>
-  apiGet<ProjectFilePathIndex>(`/api/v1/projects/${encodeURIComponent(id)}/files/paths`, { signal });
+  apiGet<ProjectFilePathIndex>(`/api/v1/projects/${encodeURIComponent(id)}/files/paths`, {
+    signal
+  });
 export const readProjectFile = (id: string, path: string, offset = 0, expectedVersion?: number) =>
   apiGet<ProjectFileRead>('/api/v1/projects/' + encodeURIComponent(id) + '/files/entry', {
     query: { path, offset, expectedVersion: expectedVersion }
@@ -143,6 +150,16 @@ export type ProjectWorkspaceStatus = {
 export const getProjectWorkspace = (id: string) =>
   apiGet<{ state: ProjectWorkspaceStateView | null; status: ProjectWorkspaceStatus }>(
     '/api/v1/projects/' + encodeURIComponent(id) + '/workspace'
+  );
+export const getProjectGitConflict = (id: string, path: string) =>
+  apiGet<ProjectGitConflictReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/conflict`,
+    { query: { path } }
+  );
+export const resolveProjectGitConflict = (id: string, input: ProjectGitConflictResolve) =>
+  apiCommand<{ path: string; deleted: boolean }>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/conflict`,
+    input
   );
 export const getProjectGitIndex = (id: string) =>
   apiGet<ProjectGitIndexReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/index`);
@@ -243,5 +260,16 @@ export const changeProjectBranch = (
 /** A change hint only; consumers still read versioned, authorized file/Git APIs. */
 export const observeProjectFiles = (id: string, signal: AbortSignal) =>
   apiGet<{ state: 'starting' | 'watching' | 'unavailable' | 'periodic'; revision: string | null }>(
-    `/api/v1/projects/${encodeURIComponent(id)}/files/changes`, { signal }
+    `/api/v1/projects/${encodeURIComponent(id)}/files/changes`,
+    { signal }
+  );
+
+export const getProjectGitOperation = (id: string) =>
+  apiGet<ProjectGitOperationReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/operation`
+  );
+export const actProjectGitOperation = (id: string, input: ProjectGitOperationAction) =>
+  apiCommand<ProjectGitOperationResult>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/operation`,
+    input
   );

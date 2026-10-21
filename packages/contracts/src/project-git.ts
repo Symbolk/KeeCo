@@ -161,6 +161,30 @@ export const projectGitIndexUpdateSchema = z.strictObject({
 });
 export type ProjectGitIndexUpdate = z.infer<typeof projectGitIndexUpdateSchema>;
 
+export interface ProjectGitConflictVersion {
+  state: 'text' | 'absent' | 'unavailable';
+  text?: string;
+  reason?: string;
+  oid?: string;
+  mode?: string;
+}
+export interface ProjectGitConflictReview {
+  path: string;
+  revision: string;
+  base: ProjectGitConflictVersion;
+  current: ProjectGitConflictVersion;
+  incoming: ProjectGitConflictVersion;
+  working: ProjectGitConflictVersion;
+  canResolve: boolean;
+  hasMarkers: boolean;
+}
+export const projectGitConflictResolveSchema = z.strictObject({
+  path: projectFilePathSchema,
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  acknowledgeMarkers: z.boolean().default(false)
+});
+export type ProjectGitConflictResolve = z.infer<typeof projectGitConflictResolveSchema>;
+
 export interface ProjectGitCommitReview {
   revision: string;
   branch: string | null;
@@ -217,6 +241,49 @@ export interface ProjectGitBranchResult {
   branch: string;
   head: string | null;
   sync?: {
+    conflicts: { path: string; reason: string }[];
+    rejected: { path: string; reason: string }[];
+    skippedOversized: string[];
+    skippedInvalid: string[];
+    scanTruncated: boolean;
+  };
+}
+
+export type ProjectGitOperationKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'sequencer';
+export interface ProjectGitOperationReview {
+  revision: string;
+  kind: ProjectGitOperationKind | null;
+  branch: string | null;
+  conflicts: string[];
+  changedPaths: string[];
+  affectedPaths: string[];
+  stagedPaths: string[];
+  message: string;
+  author: { name: string; email: string };
+  step?: number;
+  total?: number;
+  continueUnavailable?: string;
+  abortUnavailable?: string;
+}
+export const projectGitOperationActionSchema = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('continue'),
+    expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+    author: projectGitCommitSchema.shape.author
+  }),
+  z.strictObject({
+    action: z.literal('abort'),
+    expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+    confirmDiscard: z.literal(true)
+  })
+]);
+export type ProjectGitOperationAction = z.infer<typeof projectGitOperationActionSchema>;
+export interface ProjectGitOperationResult {
+  state: 'complete' | 'paused' | 'unknown';
+  notice: string;
+  review?: ProjectGitOperationReview;
+  sync?: {
+    changed: string[];
     conflicts: { path: string; reason: string }[];
     rejected: { path: string; reason: string }[];
     skippedOversized: string[];

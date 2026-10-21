@@ -394,3 +394,5 @@ Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/accep
 ### 共享输入区目标启动
 
 `node scripts/acceptance/session-goal-launch.mjs` 验证首页与会话内 Goal 配置、刷新恢复、非执行 context 后的预算续行、时间线状态和窄屏弹窗，并覆盖模型授权撤销后的暂停／明确重试、实际工具回执驱动的目标完成及完成依据展示。新目标遇到前一轮尚未汇总的结果时，允许正常的 30 秒忙碌重试，不缩短产品调度间隔来通过测试。使用独立 personal-local SQLite、附件目录、cookie 及本地确定性 HTTP 模型协议服务；不消耗真实模型、不写日常库。先构建 API，保持当前工作区 Vite 5173 运行。报告及截图输出 `.local/session-goal-launch-acceptance/`，结束关闭宿主和浏览器并删除临时数据。该检查不替代真实模型长程任务质量验收。
+
+Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 `node scripts/acceptance/git-conflicts.mjs`。使用独立 SQLite、附件目录、cookie 和真实临时 Git 合并冲突，覆盖冲突专属目录组、来源版本切换／对照、共享文件标签编辑保存、剩余标记保护、明确暂存、继续合并、受影响路径确认后取消合并与窄屏导航。报告及截图位于 `.local/git-conflict-acceptance/`，退出时关闭隔离宿主／浏览器并清理临时目录。该入口使用原生 Git 验收合并的继续／取消；多步变基、单次拣选／还原和异常边界由真实临时仓库服务测试覆盖。签名、钩子、自动保存工作进度、复杂交互式变基、Windows 和远端推送未由该入口验收。

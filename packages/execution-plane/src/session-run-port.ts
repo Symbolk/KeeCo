@@ -901,7 +901,7 @@ export function createAgentRunSessionExecutionPort(options: {
           position.historyFromInputSeq <= 1
         ) {
           const sourceDigest = built.digest;
-          const validate = async () => {
+          const validateControl = async () => {
             const fresh = await options.session!.store.getSession(scope, session.id);
             const members = await options.session!.store.listMemberships(scope, session.id);
             const current =
@@ -925,6 +925,10 @@ export function createAgentRunSessionExecutionPort(options: {
               ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(freshInput.status)
             )
               throw new Error('session_auto_compaction_input_unavailable');
+            return current;
+          };
+          const validate = async () => {
+            const current = await validateControl();
             const freshSnapshot = await context.buildSnapshot(scope, session.id, {
               position: { ...current, audience: 'members' },
               beforeInputSeq: accepted!.inputSeq,
@@ -941,6 +945,7 @@ export function createAgentRunSessionExecutionPort(options: {
               model: saved.model,
               prompt: input.prompt,
               sessionId: session.id,
+              validateControl,
               validate,
               persist: async (result) => {
                 await context.compactAutomatically(scope, session.id, {
@@ -956,9 +961,12 @@ export function createAgentRunSessionExecutionPort(options: {
           } catch (error) {
             if (
               error instanceof Error &&
-              error.message === 'session_auto_compaction_source_changed'
+              [
+                'session_auto_compaction_source_changed',
+                'session_auto_compaction_control_unavailable'
+              ].includes(error.message)
             )
-              return { outcome: 'deferred', reason: 'session_auto_compaction_source_changed' };
+              return { outcome: 'deferred', reason: error.message };
             // Concurrent state changes are about THIS input/session, not about
             // compaction — keep them terminal (with the real cause: the bare
             // generic sentence made every refusal look identical and hid the

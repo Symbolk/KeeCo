@@ -1,9 +1,12 @@
-import { constants } from 'node:fs';
+import { readGitBytes as bytes } from './project-git-files.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstat, open, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   parseProjectGitStatus,
+  type ProjectGitConflictReview,
+  type ProjectGitConflictVersion,
+  type ProjectGitConflictResolve,
   type ProjectGitIndexReview,
   type ProjectGitCommit,
   type ProjectGitCommitReview,
@@ -31,7 +34,7 @@ export interface ProjectGitIndexPort {
   run(
     args: string[],
     indexFile?: string,
-    author?: { name: string; email: string }
+    author?: { name: string; email: string; preserveAuthor?: boolean }
   ): Promise<ProjectGitCommandResult>;
 }
 const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
@@ -41,41 +44,6 @@ const changed = () =>
 const unavailable = () => new ProjectError('project_unavailable', 'Git 索引不可用或超出读取限制。');
 const MAX_INDEX = 16 * 1024 * 1024;
 const MAX_FILE = 1024 * 1024;
-
-/** Bounded no-follow read; callers validate ancestors and the repository authority. */
-async function bytes(path: string, limit: number): Promise<Buffer | null> {
-  let file;
-  try {
-    const before = await lstat(path);
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > limit)
-      throw unavailable();
-    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    const opened = await file.stat();
-    if (opened.dev !== before.dev || opened.ino !== before.ino) throw changed();
-    const buffer = Buffer.alloc(limit + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const result = await file.read(buffer, length, buffer.length - length, length);
-      if (!result.bytesRead) break;
-      length += result.bytesRead;
-    }
-    const after = await lstat(path);
-    if (length > limit) throw unavailable();
-    if (
-      after.dev !== opened.dev ||
-      after.ino !== opened.ino ||
-      after.size !== length ||
-      after.mtimeMs !== opened.mtimeMs
-    )
-      throw changed();
-    return Buffer.from(buffer.subarray(0, length));
-  } catch (error) {
-    if (missing(error)) return null;
-    throw error;
-  } finally {
-    await file?.close();
-  }
-}
 
 async function releaseLock(file: FileHandle, path: string) {
   const owned = await file.stat();
@@ -95,7 +63,7 @@ export class ProjectGitIndex {
   private async command(
     args: string[],
     indexFile?: string,
-    author?: { name: string; email: string }
+    author?: { name: string; email: string; preserveAuthor?: boolean }
   ) {
     await this.port.validate();
     const result = await this.port.run(args, indexFile, author);
@@ -235,7 +203,13 @@ export class ProjectGitIndex {
         .map((entry) => entry.path),
       blockedPaths: parsed.changes.filter((entry) => !eligible(entry)).map((entry) => entry.path)
     };
-    return { review, parsed, index, head: head.exitCode === 0 ? head.text.trim() : null };
+    return {
+      review,
+      parsed,
+      index,
+      sources: safe,
+      head: head.exitCode === 0 ? head.text.trim() : null
+    };
   }
 
   /** Repository/index authority for checkout; working edits remain Git's responsibility. */
@@ -248,8 +222,129 @@ export class ProjectGitIndex {
     };
   }
 
+  async operationState() {
+    const state = await this.snapshot();
+    return {
+      revision: state.review.revision,
+      head: state.head,
+      changes: state.parsed.changes,
+      unsafePaths: [...state.sources].filter(([, source]) => source === null).map(([path]) => path)
+    };
+  }
+
   async review() {
     return (await this.snapshot()).review;
+  }
+
+  private textVersion(text: string): ProjectGitConflictVersion {
+    // The command port transports UTF-8 text. Never present replacement-decoded bytes as source.
+    if (/[\0\uFFFD]/.test(text))
+      return { state: 'unavailable', reason: '二进制或非 UTF-8 内容，无法显示文本预览。' };
+    return { state: 'text', text };
+  }
+
+  async conflict(path: string): Promise<ProjectGitConflictReview> {
+    if (!allowedCodePath(path))
+      throw new ProjectError('project_file_invalid_path', '此文件不在可读取的项目路径内。');
+    const initial = await this.snapshot();
+    if (!initial.parsed.changes.some((entry) => entry.path === path && entry.conflicted))
+      throw changed();
+    const listing = await this.command(['ls-files', '--unmerged', '-z', '--', path]);
+    const stages = new Map<number, ProjectGitConflictVersion>();
+    if (!listing.endsWith('\0')) throw changed();
+    for (const record of listing.slice(0, -1).split('\0')) {
+      const match = /^(\d{6}) ([a-f0-9]{40}|[a-f0-9]{64}) ([123])\t([\s\S]+)$/.exec(record);
+      if (!match || match[4] !== path || stages.has(Number(match[3]))) throw changed();
+      const [, mode, oid, stage] = match;
+      let version: ProjectGitConflictVersion;
+      if (!['100644', '100755'].includes(mode!)) {
+        version = { state: 'unavailable', reason: '此版本是符号链接或子模块，无法显示文本预览。' };
+      } else {
+        const size = Number((await this.command(['cat-file', '-s', oid!])).trim());
+        if (!Number.isSafeInteger(size) || size < 0) throw unavailable();
+        version =
+          size > MAX_FILE
+            ? { state: 'unavailable', reason: '此版本超过 1 MiB，无法显示完整文本预览。' }
+            : this.textVersion(await this.command(['cat-file', 'blob', oid!]));
+        if (version.state === 'text' && Buffer.byteLength(version.text!, 'utf8') !== size)
+          throw unavailable();
+      }
+      stages.set(Number(stage), { ...version, oid: oid!, mode: mode! });
+    }
+    const source = initial.sources.get(path);
+    let working: ProjectGitConflictVersion;
+    if (source === 'absent') working = { state: 'absent' };
+    else if (!source)
+      working = { state: 'unavailable', reason: '文件超出读取限制或不是可访问的普通文件。' };
+    else {
+      const content = await bytes(join(this.port.root, path), MAX_FILE);
+      if (!content || !source.endsWith(':' + hash(content))) throw changed();
+      working = this.textVersion(content.toString('utf8'));
+    }
+    let hasMarkers = false;
+    if (working.state === 'text') {
+      const attribute = (
+        await this.command(['check-attr', '-z', 'conflict-marker-size', '--', path])
+      ).split('\0');
+      if (
+        attribute.length !== 4 ||
+        attribute[0] !== path ||
+        attribute[1] !== 'conflict-marker-size' ||
+        attribute[3] !== ''
+      )
+        throw unavailable();
+      const configured = Number(attribute[2]);
+      const markerSize =
+        Number.isInteger(configured) && configured > 0 && configured <= 2_147_483_647
+          ? configured
+          : 7;
+      if (markerSize <= MAX_FILE) {
+        const marker = new RegExp(
+          `^(?:<{${markerSize},}|={${markerSize},}|>{${markerSize},}|\\|{${markerSize},})(?: |\\r?$)`,
+          'm'
+        );
+        hasMarkers = marker.test(working.text ?? '');
+      }
+    }
+    if ((await this.snapshot()).review.revision !== initial.review.revision) throw changed();
+    const absent: ProjectGitConflictVersion = { state: 'absent' };
+    return {
+      path,
+      revision: initial.review.revision,
+      base: stages.get(1) ?? absent,
+      current: stages.get(2) ?? absent,
+      incoming: stages.get(3) ?? absent,
+      working,
+      canResolve: Boolean(source),
+      hasMarkers
+    };
+  }
+
+  async resolveConflict(input: ProjectGitConflictResolve) {
+    const review = await this.conflict(input.path);
+    if (review.revision !== input.expectedRevision) throw changed();
+    if (!review.canResolve)
+      throw new ProjectError(
+        'project_unavailable',
+        '当前文件不能安全暂存，请检查文件类型、权限和大小。'
+      );
+    if (review.hasMarkers && !input.acknowledgeMarkers)
+      throw new ProjectError(
+        'project_conflict',
+        '文件仍含冲突标记，请先编辑保存，或明确确认保留这些标记。'
+      );
+    const initial = await this.snapshot();
+    if (initial.review.revision !== input.expectedRevision) throw changed();
+    await this.publishUpdate(
+      initial,
+      {
+        action: 'stage',
+        paths: [input.path],
+        expectedRevision: input.expectedRevision
+      },
+      [input.path]
+    );
+    return { path: input.path, deleted: review.working.state === 'absent' };
   }
 
   private async commitReviewFor(
@@ -439,6 +534,14 @@ export class ProjectGitIndex {
         })
       )
     ];
+    return this.publishUpdate(initial, input, paths);
+  }
+
+  private async publishUpdate(
+    initial: Awaited<ReturnType<ProjectGitIndex['snapshot']>>,
+    input: ProjectGitIndexUpdate,
+    paths: string[]
+  ) {
     // This is an internal temporary filename, never a data entity identifier.
     const temporary = join(this.port.gitDir, `keeco-index-${randomBytes(16).toString('hex')}`);
     const lockPath = join(this.port.gitDir, 'index.lock');

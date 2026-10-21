@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Button, CopyButton, IconButton, PrimaryActionButton, SaveButton } from './Controls';
 import { copyTextToClipboard } from './copyText';
 
 vi.mock('./copyText', () => ({ copyTextToClipboard: vi.fn() }));
+afterEach(() => vi.resetAllMocks());
 it('keeps ordinary and theme-colored actions borderless with no filled background', () => {
   render(
     <>
@@ -58,6 +59,11 @@ it('reports copy success only after the clipboard succeeds', async () => {
   fireEvent.click(screen.getByRole('button', { name: '复制' }));
   await waitFor(() => expect(onCopyError).toHaveBeenCalledOnce());
   expect(onCopied).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '复制' }).classList.contains('ant-btn-loading')).toBe(
+      false
+    )
+  );
   fireEvent.click(screen.getByRole('button', { name: '复制' }));
   await screen.findByRole('button', { name: '已复制' });
   expect(onCopied).toHaveBeenCalledOnce();
@@ -105,4 +111,21 @@ it('keeps explicit primary actions submit-capable and suppresses pending or disa
   );
   fireEvent.click(screen.getByRole('button', { name: /继续/ }));
   expect(click).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the action name stable while loading and after the indicator leaves', () => {
+  const view = render(<Button loading>创建并使用</Button>);
+  expect(screen.getByRole('button', { name: '创建并使用' }).getAttribute('aria-busy')).toBe('true');
+  expect(screen.queryByRole('img', { name: 'loading' })).toBeNull();
+  view.rerender(<Button loading={false}>创建并使用</Button>);
+  expect(screen.getByRole('button', { name: '创建并使用' }).getAttribute('aria-busy')).toBe(
+    'false'
+  );
+  view.rerender(
+    <Button loading={{ delay: 0, icon: <span role="img" aria-label="spinner" /> }}>
+      创建并使用
+    </Button>
+  );
+  expect(screen.getByRole('button', { name: '创建并使用' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'spinner' })).toBeNull();
 });

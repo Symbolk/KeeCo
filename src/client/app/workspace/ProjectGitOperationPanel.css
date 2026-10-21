@@ -1,0 +1,34 @@
+.project-git-operation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--app-surface-soft, #f5f7fb);
+  border-radius: 8px;
+}
+.project-git-operation-summary {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.project-git-operation-summary span {
+  font-size: 12px;
+  color: var(--app-text-secondary, #64748b);
+}
+.project-git-operation-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  .project-git-operation {
+    flex-wrap: wrap;
+  }
+  .project-git-operation-summary {
+    flex-basis: calc(100% - 32px);
+  }
+}

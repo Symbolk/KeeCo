@@ -208,3 +208,139 @@ describe('session automatic compaction', () => {
     }
   });
 });
+
+it('interrupts an in-flight summary on a persisted stop and never writes a late response', async () => {
+  vi.useFakeTimers();
+  try {
+    let revoked = false;
+    let finish!: (value: { content: string; modelFingerprint: string }) => void;
+    let dispatchedSignal: AbortSignal | undefined;
+    const call = vi.fn(async (args) => {
+      dispatchedSignal = args.generate.signal;
+      return new Promise<{ content: string; modelFingerprint: string }>((resolve) => {
+        finish = resolve;
+      });
+    });
+    const request = input(history());
+    const original = structuredClone(request.snapshot);
+    request.validateControl = vi.fn(async () => {
+      if (revoked) throw new Error('session_auto_compaction_unauthorized');
+    });
+    const result = createSessionAutoCompaction(call, capacity)(request);
+    const rejected = expect(result).rejects.toThrow('session_auto_compaction_unauthorized');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call).toHaveBeenCalledOnce();
+    revoked = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    await rejected;
+    expect(dispatchedSignal?.aborted).toBe(true);
+    finish({ content: '过期摘要不得保存', modelFingerprint: 'sealed' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(call).toHaveBeenCalledOnce();
+    expect(request.persist).not.toHaveBeenCalled();
+    expect(request.snapshot).toEqual(original);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('bounds a stalled capacity lookup and propagates caller cancellation without inference', async () => {
+  vi.useFakeTimers();
+  try {
+    for (const cancel of [true, false]) {
+      const controller = new AbortController();
+      const request = { ...input(history()), signal: controller.signal };
+      const call = vi.fn();
+      const slowCapacity = vi.fn(async () => new Promise<never>(() => {}));
+      const running = createSessionAutoCompaction(call, slowCapacity)(request);
+      const rejected = expect(running).rejects.toThrow(
+        cancel ? 'caller stopped' : 'session_auto_compaction_timeout'
+      );
+      if (cancel) controller.abort(new Error('caller stopped'));
+      else await vi.advanceTimersByTimeAsync(600_000);
+      await rejected;
+      expect(call).not.toHaveBeenCalled();
+      expect(request.persist).not.toHaveBeenCalled();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('serializes control checks and cleans the watcher after successful persistence', async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (value: { content: string; modelFingerprint: string }) => void;
+    let completeCheck!: () => void;
+    let checks = 0;
+    const request = input([section(1, 'input', 'x'.repeat(20_000)), section(2, 'input', 'keep')]);
+    request.validateControl = vi.fn(async () => {
+      if (++checks === 2)
+        await new Promise<void>((resolve) => {
+          completeCheck = resolve;
+        });
+    });
+    const call = vi.fn(
+      async () =>
+        new Promise<{ content: string; modelFingerprint: string }>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const result = createSessionAutoCompaction(call, capacity)(request);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(checks).toBe(2);
+    completeCheck();
+    // A compactable input small enough for one provider fragment.
+    call.mockImplementation(async () => ({
+      content: '保留目标和失败事实',
+      modelFingerprint: 'sealed'
+    }));
+    finish({ content: '保留目标和失败事实', modelFingerprint: 'sealed' });
+    await result;
+    const observed = checks;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(checks).toBe(observed);
+    expect(request.persist).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('releases a connection that arrives after a canceled pool wait without taking a lock', async () => {
+  const controller = new AbortController();
+  let connect!: (client: never) => void;
+  const release = vi.fn();
+  const query = vi.fn();
+  const pool = {
+    connect: vi.fn(
+      () =>
+        new Promise((resolve) => {
+          connect = resolve;
+        })
+    )
+  } as never;
+  const request = { ...input(history()), signal: controller.signal };
+  const call = vi.fn();
+  const running = createSessionAutoCompaction(call, capacity, pool)(request);
+  const rejected = expect(running).rejects.toThrow('stop while connecting');
+  await vi.waitFor(() => expect(connect).toBeTypeOf('function'));
+  controller.abort(new Error('stop while connecting'));
+  await rejected;
+  connect({ release, query } as never);
+  await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+  expect(query).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+});
+it('distinguishes control-read failure from an optional summarizer failure', async () => {
+  const request = input(history());
+  request.validateControl = async () => {
+    throw new Error('database unavailable');
+  };
+  const call = vi.fn();
+  await expect(createSessionAutoCompaction(call, capacity)(request)).rejects.toThrow(
+    'session_auto_compaction_control_unavailable'
+  );
+  expect(call).not.toHaveBeenCalled();
+  expect(request.persist).not.toHaveBeenCalled();
+});

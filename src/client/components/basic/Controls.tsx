@@ -1,3 +1,4 @@
+import { LoadingOutlined } from '@ant-design/icons';
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save } from 'lucide-react';
 import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -8,11 +9,28 @@ import './TabControls.css';
 
 /** Emphasis colors text and icons; filled surfaces require an explicit variant. */
 export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
-  function Button({ type, color, variant, className, autoInsertSpace = false, ...props }, ref) {
+  function Button(
+    { type, color, variant, className, loading, autoInsertSpace = false, ...props },
+    ref
+  ) {
+    const loadingIcon = (
+      <span aria-hidden="true">
+        {(typeof loading === 'object' && loading.icon) || <LoadingOutlined />}
+      </span>
+    );
+    // A leaving library spinner can retain its accessible text after loading stops.
+    // Text actions keep their own stable name; busy state is announced separately.
     return (
       <AntButton
         {...props}
         ref={ref}
+        aria-label={
+          props['aria-label'] ?? (typeof props.children === 'string' ? props.children : undefined)
+        }
+        aria-busy={props['aria-busy'] ?? Boolean(loading)}
+        loading={
+          loading ? { ...(typeof loading === 'object' ? loading : {}), icon: loadingIcon } : false
+        }
         className={['keeco-button', className].filter(Boolean).join(' ')}
         autoInsertSpace={autoInsertSpace}
         type={type === 'link' ? 'link' : 'text'}

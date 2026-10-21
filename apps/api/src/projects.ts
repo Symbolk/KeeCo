@@ -1,4 +1,6 @@
 import {
+  projectGitConflictResolveSchema,
+  projectGitOperationActionSchema,
   projectGitBranchChangeSchema,
   projectGitCommitSchema,
   projectGitIndexUpdateSchema
@@ -362,7 +364,9 @@ export function registerProjectRoutes(
     '/api/v1/projects/:projectId/files/paths',
     use(async (actor, request, reply) => {
       const controller = new AbortController();
-      const closed = () => { if (!reply.raw.writableEnded) controller.abort(); };
+      const closed = () => {
+        if (!reply.raw.writableEnded) controller.abort();
+      };
       reply.raw.once('close', closed);
       try {
         return await listProjectFilePaths(requireFiles(), actor, idOf(request), controller.signal);
@@ -474,6 +478,55 @@ export function registerProjectRoutes(
           .filter((line) => line.trim().length > 0)
           .slice(0, query.limit ?? 20)
       };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/operation',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.operationReview(actor, id)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitOperationReview(actor, id) : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/operation',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitOperationActionSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.operate(actor, id, input)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitOperate(actor, id, input) : workspaceUnavailable(reply);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/conflict',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      const { path } = z.object({ path: projectFilePathSchema }).parse(request.query);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.conflict(actor, id, path)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitConflict(actor, id, path) : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/conflict',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitConflictResolveSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.resolveConflict(actor, id, input)
+          : workspaceUnavailable(reply);
+      return workspace
+        ? workspace.gitResolveConflict(actor, id, input)
+        : workspaceUnavailable(reply);
     })
   );
   app.get(

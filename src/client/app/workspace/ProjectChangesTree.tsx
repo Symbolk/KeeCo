@@ -9,7 +9,7 @@ import {
 } from '@keeco/components/advanced/fileExplorer/FileNavigator';
 import { useProjectOpen } from './FileOpenContext';
 
-type Group = 'unstaged' | 'staged' | 'untracked';
+type Group = 'conflicted' | 'unstaged' | 'staged' | 'untracked';
 export interface ChangedFile {
   path: string;
   status: string;
@@ -24,6 +24,7 @@ interface ChangeEntry extends ExplorerEntry {
   deleted?: boolean;
 }
 const groups: ChangeEntry[] = [
+  { key: 'conflicted:', name: '待解决', folder: true, group: 'conflicted', path: '' },
   { key: 'unstaged:', name: '未暂存', folder: true, group: 'unstaged', path: '' },
   { key: 'staged:', name: '已暂存', folder: true, group: 'staged', path: '' },
   { key: 'untracked:', name: '未跟踪', folder: true, group: 'untracked', path: '' }
@@ -59,7 +60,10 @@ export function ProjectChangesTree({
     const root: ChangeEntry[] = [];
     for (const group of groups) {
       const files = changes.filter(
-        (file) => file[group.group] && projectFilePathSchema.safeParse(file.path).success
+        (file) =>
+          file[group.group] &&
+          (group.group === 'conflicted' || !file.conflicted) &&
+          projectFilePathSchema.safeParse(file.path).success
       );
       if (!files.length) continue;
       root.push({ ...group, badge: String(files.length), badgeLabel: `${files.length} 个文件` });
@@ -112,11 +116,13 @@ export function ProjectChangesTree({
     }),
     []
   );
-  const group: Group = selection.staged
-    ? 'staged'
-    : changes.some((file) => file.path === selection.path && file.untracked)
-      ? 'untracked'
-      : 'unstaged';
+  const group: Group = changes.some((file) => file.path === selection.path && file.conflicted)
+    ? 'conflicted'
+    : selection.staged
+      ? 'staged'
+      : changes.some((file) => file.path === selection.path && file.untracked)
+        ? 'untracked'
+        : 'unstaged';
   const selectedKey = `${group}:${selection.path ?? ''}`;
   const reveal = useMemo(() => {
     if (!selection.path) return [];
@@ -137,6 +143,7 @@ export function ProjectChangesTree({
     const paths = changes
       .filter(
         (file) =>
+          !file.conflicted &&
           file[entry.group] &&
           (entry.folder
             ? !entry.path || file.path.startsWith(entry.path + '/')
@@ -171,6 +178,7 @@ export function ProjectChangesTree({
       rowActions={
         onIndexChange
           ? (entry) => {
+              if (entry.group === 'conflicted') return null;
               const action = indexAction(entry);
               return (
                 <IconButton
@@ -184,7 +192,7 @@ export function ProjectChangesTree({
           : undefined
       }
       onFolder={(entry) => {
-        if (!entry.path && entry.group !== 'untracked')
+        if (!entry.path && entry.group !== 'untracked' && entry.group !== 'conflicted')
           onSelect({ staged: entry.group === 'staged' });
       }}
       onOpen={(entry) => onSelect({ path: entry.path, staged: entry.group === 'staged' })}
@@ -193,7 +201,7 @@ export function ProjectChangesTree({
           ? [
               {
                 key: 'diff',
-                label: '查看差异',
+                label: entry.group === 'conflicted' ? '处理冲突' : '查看差异',
                 onClick: () => onSelect({ path: entry.path, staged: entry.group === 'staged' })
               },
               {
@@ -202,9 +210,9 @@ export function ProjectChangesTree({
                 disabled: entry.deleted || !open,
                 onClick: () => open?.openProjectFile(projectId, entry.path, { preview: false })
               },
-              ...(onIndexChange ? [indexAction(entry)] : [])
+              ...(onIndexChange && entry.group !== 'conflicted' ? [indexAction(entry)] : [])
             ]
-          : entry && onIndexChange
+          : entry && onIndexChange && entry.group !== 'conflicted'
             ? [indexAction(entry)]
             : []
       }

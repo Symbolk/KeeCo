@@ -432,3 +432,204 @@ it('rechecks a newly installed commit hook before publishing a prepared commit o
   expect((await f.git(['rev-parse', '--verify', 'HEAD'])).exitCode).not.toBe(0);
   expect((await f.git(['show', ':a.ts'])).text).toBe('first');
 });
+
+async function conflictFixture(
+  path = '冲突 文件.ts',
+  removeIncoming = false,
+  versions = { base: 'base\n', current: 'current\n', incoming: 'incoming\n' }
+) {
+  const f = await fixture();
+  await f.git(['config', 'user.name', 'Isolated']);
+  await f.git(['config', 'user.email', 'test@example.invalid']);
+  await f.write(path, versions.base);
+  await f.git(['add', '--', path]);
+  await f.commit();
+  await f.git(['checkout', '-b', 'incoming']);
+  if (removeIncoming) await f.git(['rm', '--', path]);
+  else {
+    await f.write(path, versions.incoming);
+    await f.git(['add', '--', path]);
+  }
+  await f.commit();
+  await f.git(['checkout', 'main']);
+  await f.write(path, versions.current);
+  await f.git(['add', '--', path]);
+  await f.commit();
+  expect((await f.git(['merge', 'incoming'])).exitCode).toBe(1);
+  return { ...f, path };
+}
+
+it('reads actual conflict stages, requires marker acknowledgement, and stages only the reviewed saved result', async () => {
+  const f = await conflictFixture();
+  const initial = await f.index.conflict(f.path);
+  expect(initial.base.text).toBe('base\n');
+  expect(initial.current.text).toBe('current\n');
+  expect(initial.incoming.text).toBe('incoming\n');
+  expect(initial.working.text).toContain('<<<<<<<');
+  expect(initial.hasMarkers).toBe(true);
+  await expect(
+    f.index.resolveConflict({
+      path: f.path,
+      expectedRevision: initial.revision,
+      acknowledgeMarkers: false
+    })
+  ).rejects.toThrow('冲突标记');
+  await expect(f.update('stage', [f.path])).rejects.toThrow('不能执行');
+  await f.write(f.path, 'resolved\n');
+  await expect(
+    f.index.resolveConflict({
+      path: f.path,
+      expectedRevision: initial.revision,
+      acknowledgeMarkers: false
+    })
+  ).rejects.toThrow('已变化');
+  await f.write('unrelated.ts', 'other staged\n');
+  await f.git(['add', '--', 'unrelated.ts']);
+  await f.write('unrelated.ts', 'other unstaged\n');
+  const review = await f.index.conflict(f.path);
+  await f.index.resolveConflict({
+    path: f.path,
+    expectedRevision: review.revision,
+    acknowledgeMarkers: false
+  });
+  expect((await f.git(['ls-files', '--unmerged'])).text).toBe('');
+  expect((await f.git(['show', ':' + f.path])).text).toBe('resolved\n');
+  expect((await f.git(['show', ':unrelated.ts'])).text).toBe('other staged\n');
+  expect(await readFile(join(f.root, 'unrelated.ts'), 'utf8')).toBe('other unstaged\n');
+  expect((await f.index.commitReview()).unavailableReason).toBeTruthy();
+  await expect(f.index.conflict(f.path)).rejects.toThrow('已变化');
+});
+
+it('represents missing conflict sides and explicitly resolves a saved deletion', async () => {
+  const f = await conflictFixture('delete.ts', true);
+  expect((await f.index.conflict(f.path)).incoming.state).toBe('absent');
+  await rm(join(f.root, f.path));
+  const review = await f.index.conflict(f.path);
+  expect(review.working.state).toBe('absent');
+  expect(review.canResolve).toBe(true);
+  expect(
+    await f.index.resolveConflict({
+      path: f.path,
+      expectedRevision: review.revision,
+      acknowledgeMarkers: false
+    })
+  ).toEqual({ path: f.path, deleted: true });
+  expect((await f.git(['ls-files', '--', f.path])).text).toBe('');
+});
+
+it('rejects concurrent source edits after preparing a conflict resolution without changing the real index', async () => {
+  const f = await conflictFixture();
+  await f.write(f.path, 'resolved\n');
+  const review = await f.index.conflict(f.path);
+  const before = await readFile(join(f.root, '.git/index'));
+  const index = new ProjectGitIndex({
+    ...f.port,
+    run: async (args, indexFile, author) => {
+      const result = await f.git(args, indexFile, author);
+      if (args[0] === 'add' && indexFile) await f.write(f.path, 'concurrent\n');
+      return result;
+    }
+  });
+  await expect(
+    index.resolveConflict({
+      path: f.path,
+      expectedRevision: review.revision,
+      acknowledgeMarkers: false
+    })
+  ).rejects.toThrow('已变化');
+  expect(await readFile(join(f.root, '.git/index'))).toEqual(before);
+  expect(
+    (await readdir(join(f.root, '.git'))).filter(
+      (name) => name.startsWith('keeco-index-') || name === 'index.lock'
+    )
+  ).toEqual([]);
+});
+
+it('never follows an unsafe working file and labels binary or oversized versions honestly', async () => {
+  const f = await conflictFixture();
+  await rm(join(f.root, f.path));
+  await symlink(join(f.root, '.git/config'), join(f.root, f.path));
+  let review = await f.index.conflict(f.path);
+  expect(review.working.state).toBe('unavailable');
+  expect(review.canResolve).toBe(false);
+  await expect(
+    f.index.resolveConflict({
+      path: f.path,
+      expectedRevision: review.revision,
+      acknowledgeMarkers: false
+    })
+  ).rejects.toThrow('不能安全暂存');
+  await rm(join(f.root, f.path));
+  await f.write(f.path, '\0binary');
+  review = await f.index.conflict(f.path);
+  expect(review.working.state).toBe('unavailable');
+  expect(review.canResolve).toBe(true);
+  await f.write(f.path, 'x'.repeat(1024 * 1024 + 1));
+  expect((await f.index.conflict(f.path)).canResolve).toBe(false);
+  await expect(f.index.conflict('../outside')).rejects.toThrow('项目路径');
+});
+
+it('keeps binary and oversized index versions distinct from absent versions', async () => {
+  const binary = await conflictFixture('binary.dat', false, {
+    base: '\0base',
+    current: '\0current',
+    incoming: '\0incoming'
+  });
+  const binaryReview = await binary.index.conflict(binary.path);
+  expect(binaryReview.base.state).toBe('unavailable');
+  expect(binaryReview.current.state).toBe('unavailable');
+  expect(binaryReview.incoming.reason).toContain('二进制');
+  const large = await conflictFixture('large.ts', false, {
+    base: 'base\n',
+    current: 'current\n',
+    incoming: 'x'.repeat(1024 * 1024 + 1)
+  });
+  const largeReview = await large.index.conflict(large.path);
+  expect(largeReview.incoming.reason).toContain('1 MiB');
+  expect(largeReview.canResolve).toBe(false);
+});
+
+it('rejects incomplete text transport and changes during conflict review', async () => {
+  const f = await conflictFixture();
+  const incomplete = new ProjectGitIndex({
+    ...f.port,
+    run: async (args, indexFile, author) => {
+      const result = await f.git(args, indexFile, author);
+      return args[0] === 'cat-file' && args[1] === 'blob' ? { ...result, text: '' } : result;
+    }
+  });
+  await expect(incomplete.conflict(f.path)).rejects.toThrow('不可用');
+  const changed = new ProjectGitIndex({
+    ...f.port,
+    run: async (args, indexFile, author) => {
+      const result = await f.git(args, indexFile, author);
+      if (args[0] === 'cat-file' && args[1] === 'blob')
+        await f.write(f.path, 'changed during read');
+      return result;
+    }
+  });
+  await expect(changed.conflict(f.path)).rejects.toThrow('已变化');
+});
+
+it('honors repository conflict marker size and requires explicit retention acknowledgement', async () => {
+  const f = await conflictFixture('custom.ts');
+  await f.write('.gitattributes', 'custom.ts conflict-marker-size=3\n');
+  expect((await f.git(['checkout', '--conflict=merge', '--', f.path])).exitCode).toBe(0);
+  const review = await f.index.conflict(f.path);
+  expect(review.working.text).toContain('<<< ours');
+  expect(review.hasMarkers).toBe(true);
+  await expect(
+    f.index.resolveConflict({
+      path: f.path,
+      expectedRevision: review.revision,
+      acknowledgeMarkers: false
+    })
+  ).rejects.toThrow('冲突标记');
+  await f.index.resolveConflict({
+    path: f.path,
+    expectedRevision: review.revision,
+    acknowledgeMarkers: true
+  });
+  expect((await f.git(['show', ':' + f.path])).text).toBe(review.working.text);
+  expect((await f.git(['ls-files', '--unmerged'])).text).toBe('');
+});

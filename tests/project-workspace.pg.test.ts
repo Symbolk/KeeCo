@@ -471,6 +471,112 @@ describePg('project workspace: materialization, process sync-back, git and facts
           headers: owner.headers
         });
         expect(restoredFile.json().text).toBe('export const value = 2;\n');
+        // Conflict reads and explicit resolution use the same database-owned workspace.
+        const currentSource = 'export const value = 4;\n' + '// context\n'.repeat(7_000);
+        const largeWrite = await access.run({
+          ...call,
+          command: [
+            'node',
+            '-e',
+            "require('fs').writeFileSync('src/app.ts','export const value = 4;\\n' + '// context\\n'.repeat(7000))"
+          ]
+        });
+        expect(largeWrite.exitCode).toBe(0);
+        expect(
+          (await access.gitCommit({ ...call, message: 'divergent value', paths: ['src/app.ts'] }))
+            .committed
+        ).toBe(true);
+        const merging = await access.run({
+          ...call,
+          command: [
+            'git',
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.invalid',
+            'merge',
+            'feature/isolated'
+          ]
+        });
+        expect(merging.exitCode).toBe(1);
+        const conflictUrl = indexUrl.replace('/index', '/conflict');
+        const conflict = await app.inject({
+          url: conflictUrl + '?path=src/app.ts',
+          headers: owner.headers
+        });
+        expect(conflict.statusCode, conflict.body).toBe(200);
+        expect(conflict.json().base.text).toBe('export const value = 2;\n');
+        expect(conflict.json().current.text).toBe(currentSource);
+        expect(conflict.json().incoming.text).toBe('export const value = 3;\n');
+        expect(
+          (await app.inject({ url: conflictUrl + '?path=src/app.ts', headers: other.headers }))
+            .statusCode
+        ).toBe(403);
+        const conflictedFile = await app.inject({
+          url: files + '/entry?path=src/app.ts',
+          headers: owner.headers
+        });
+        await writeFile(
+          'src/app.ts',
+          'export const value = 5;\n',
+          conflictedFile.json().file.version
+        );
+        const resolvePayload = { path: 'src/app.ts', expectedRevision: conflict.json().revision };
+        expect(
+          (
+            await app.inject({
+              method: 'POST',
+              url: conflictUrl,
+              headers: owner.headers,
+              payload: resolvePayload
+            })
+          ).statusCode
+        ).toBe(409);
+        const freshConflict = await app.inject({
+          url: conflictUrl + '?path=src/app.ts',
+          headers: owner.headers
+        });
+        const resolved = await app.inject({
+          method: 'POST',
+          url: conflictUrl,
+          headers: owner.headers,
+          payload: { ...resolvePayload, expectedRevision: freshConflict.json().revision }
+        });
+        expect(resolved.statusCode, resolved.body).toBe(200);
+        expect(resolved.json().sync.conflicts).toEqual([]);
+        const remaining = await access.run({ ...call, command: ['git', 'ls-files', '--unmerged'] });
+        expect(remaining.stdout.text).toBe('');
+        expect(String((await access.gitDiff({ ...call, staged: true })).patch)).toContain(
+          'value = 5'
+        );
+        const operationUrl = indexUrl.replace('/index', '/operation');
+        expect((await app.inject({ url: operationUrl, headers: other.headers })).statusCode).toBe(
+          403
+        );
+        const operation = await app.inject({ url: operationUrl, headers: owner.headers });
+        expect(operation.statusCode, operation.body).toBe(200);
+        expect(operation.json()).toMatchObject({ kind: 'merge', conflicts: [] });
+        const continued = await app.inject({
+          method: 'POST',
+          url: operationUrl,
+          headers: owner.headers,
+          payload: {
+            action: 'continue',
+            expectedRevision: operation.json().revision,
+            author: { name: 'Reviewer', email: 'reviewer@example.invalid' }
+          }
+        });
+        expect(continued.statusCode, continued.body).toBe(200);
+        expect(continued.json()).toMatchObject({
+          state: 'complete',
+          review: { kind: null },
+          sync: { conflicts: [] }
+        });
+        expect(
+          (
+            await access.run({ ...call, command: ['git', 'log', '-1', '--format=%cn <%ce>'] })
+          ).stdout.text.trim()
+        ).toBe('Reviewer <reviewer@example.invalid>');
       }
 
       // Sessions without a project link, or another account's session, get nothing.

@@ -112,3 +112,4 @@ export * from './project-materials-sqlite.js';
 export * from './project-code-path.js';
 export * from './project-git-index.js';
 export * from './project-git-branches.js';
+export * from './project-git-operation.js';

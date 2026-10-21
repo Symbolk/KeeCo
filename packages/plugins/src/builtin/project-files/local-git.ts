@@ -1,4 +1,6 @@
 import type {
+  ProjectGitConflictResolve,
+  ProjectGitOperationAction,
   ProjectGitBranchChange,
   ProjectGitIndexUpdate,
   ProjectGitCommit
@@ -7,6 +9,7 @@ import {
   ProjectError,
   ProjectGitIndex,
   ProjectGitBranches,
+  ProjectGitOperation,
   type ProjectActor
 } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
@@ -29,6 +32,24 @@ export class LocalProjectGit {
     private readonly folders: LocalProjectFolders,
     private readonly files: LocalCodeFiles
   ) {}
+
+  async operationReview(actor: ProjectActor, id: string, signal?: AbortSignal) {
+    signal = this.operationSignal(signal);
+    return this.files.db.coordinate(`local-code:${id}`, () =>
+      this.folders.withGit(actor, id, (port) => new ProjectGitOperation(port).review(), signal)
+    );
+  }
+  async operate(
+    actor: ProjectActor,
+    id: string,
+    input: ProjectGitOperationAction,
+    signal?: AbortSignal
+  ) {
+    signal = this.operationSignal(signal);
+    return this.files.db.coordinate(`local-code:${id}`, () =>
+      this.folders.withGit(actor, id, (port) => new ProjectGitOperation(port).act(input), signal)
+    );
+  }
 
   async branches(actor: ProjectActor, id: string, signal?: AbortSignal) {
     signal = this.operationSignal(signal);
@@ -58,6 +79,28 @@ export class LocalProjectGit {
     signal = this.operationSignal(signal);
     return this.files.db.coordinate(`local-code:${id}`, () =>
       this.folders.withGit(actor, id, (port) => new ProjectGitIndex(port).commit(input), signal)
+    );
+  }
+  async conflict(actor: ProjectActor, id: string, path: string, signal?: AbortSignal) {
+    signal = this.operationSignal(signal);
+    return this.files.db.coordinate(`local-code:${id}`, () =>
+      this.folders.withGit(actor, id, (port) => new ProjectGitIndex(port).conflict(path), signal)
+    );
+  }
+  async resolveConflict(
+    actor: ProjectActor,
+    id: string,
+    input: ProjectGitConflictResolve,
+    signal?: AbortSignal
+  ) {
+    signal = this.operationSignal(signal);
+    return this.files.db.coordinate(`local-code:${id}`, () =>
+      this.folders.withGit(
+        actor,
+        id,
+        (port) => new ProjectGitIndex(port).resolveConflict(input),
+        signal
+      )
     );
   }
   async indexReview(actor: ProjectActor, id: string, signal?: AbortSignal) {

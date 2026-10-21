@@ -1,14 +1,16 @@
 import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
+import { ProjectGitOperationPanel } from './ProjectGitOperationPanel';
 import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
 import { ProjectGitCommitDialog } from './ProjectGitCommitDialog';
 import type { ProjectGitIndexReview } from '@keeco/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import {
   FileDiff,
   GitBranch,
   GitCommitHorizontal,
-  History, Cloud,
+  History,
+  Cloud,
   RefreshCw,
   Terminal
 } from 'lucide-react';
@@ -27,6 +29,10 @@ import { parseGitEntry } from './gitEntry';
 import { ProjectDiffViewer } from './ProjectDiffViewer';
 import { ProjectChangesTree } from './ProjectChangesTree';
 import './WorkspaceFiles.css';
+
+const ProjectGitConflictView = lazy(() =>
+  import('./ProjectGitConflictView').then((module) => ({ default: module.ProjectGitConflictView }))
+);
 
 export function ProjectGitWorkspace(props: {
   projectId: string;
@@ -85,6 +91,9 @@ function ProjectGitView({
             result.status.changes ??
             result.status.entries.map(parseGitEntry).filter((entry) => entry !== null);
           setSelection((current) => {
+            if (!current.path && entries.some((entry) => entry.conflicted)) {
+              return { path: entries.find((entry) => entry.conflicted)!.path, staged: false };
+            }
             if (
               entries.some(
                 (entry) =>
@@ -96,12 +105,13 @@ function ProjectGitView({
             )
               return current;
             const first =
+              entries.find((entry) => entry.conflicted) ??
               entries.find((entry) => entry.unstaged) ??
               entries.find((entry) => entry.untracked) ??
               entries[0];
             return {
               staged: Boolean(first?.staged && !first.unstaged),
-              ...(first?.untracked ? { path: first.path } : {})
+              ...(first?.untracked || first?.conflicted ? { path: first.path } : {})
             };
           });
         }
@@ -125,12 +135,18 @@ function ProjectGitView({
       active = false;
     };
   }, [projectId, reload]);
+  const entries =
+    status?.changes ?? (status?.entries ?? []).map(parseGitEntry).filter((entry) => entry !== null);
+  const selectedConflict = entries.find(
+    (entry) => entry.path === selection.path && entry.conflicted
+  )?.path;
   useEffect(() => {
     if (loadingStatus || !status || status.exitCode !== 0 || executions) return;
     let active = true;
     setPatch(undefined);
     setLog(undefined);
     setError('');
+    if (!history && selectedConflict) return;
     void (
       history
         ? getProjectWorkspaceLog(projectId).then((result) => {
@@ -152,7 +168,7 @@ function ProjectGitView({
     return () => {
       active = false;
     };
-  }, [projectId, status, selection, history, executions, loadingStatus]);
+  }, [projectId, status, selection, history, executions, loadingStatus, selectedConflict]);
   useEffect(() => {
     if (loadingStatus || !status) return;
     let active = true;
@@ -195,8 +211,6 @@ function ProjectGitView({
       setIndexBusy(false);
     }
   };
-  const entries =
-    status?.changes ?? (status?.entries ?? []).map(parseGitEntry).filter((entry) => entry !== null);
   return (
     <div
       className="workspace-git"
@@ -244,7 +258,14 @@ function ProjectGitView({
                 {history ? <FileDiff size={16} /> : <History size={16} />}
               </Button>
             )}
-            <Button htmlType="button" aria-label="在线代码仓库" title="在线代码仓库" onClick={() => setRepositoriesOpen(true)}><Cloud size={16} /></Button>
+            <Button
+              htmlType="button"
+              aria-label="在线代码仓库"
+              title="在线代码仓库"
+              onClick={() => setRepositoriesOpen(true)}
+            >
+              <Cloud size={16} />
+            </Button>
             {status?.localFolder && (
               <Button
                 htmlType="button"
@@ -259,7 +280,10 @@ function ProjectGitView({
               htmlType="button"
               aria-label="刷新 Git"
               title="刷新 Git"
-              onClick={() => setReload((value) => value + 1)}
+              onClick={() => {
+                setIndexNotice('');
+                setReload((value) => value + 1);
+              }}
             >
               <RefreshCw size={16} />
             </Button>
@@ -322,9 +346,23 @@ function ProjectGitView({
         </nav>
       )}
       <div className="workspace-git-content">
-        {!!indexReview?.blockedPaths.length && (
+        {status && (
+          <ProjectGitOperationPanel
+            projectId={projectId}
+            revision={revision}
+            disabled={indexBusy || loadingStatus}
+            onChanged={() =>
+              window.dispatchEvent(
+                new CustomEvent('keeco-project-files-changed', { detail: projectId })
+              )
+            }
+          />
+        )}
+        {!!indexReview?.blockedPaths.some(
+          (path) => !entries.some((entry) => entry.path === path && entry.conflicted)
+        ) && (
           <p className="workspace-file-notice">
-            部分文件无法在此暂存，请检查冲突、文件访问权限或文件大小。
+            部分文件无法在此暂存，请检查文件访问权限或文件大小。
           </p>
         )}
         {(indexError || indexUnavailable) && (
@@ -355,6 +393,20 @@ function ProjectGitView({
           ) : (
             <p role="status">读取历史…</p>
           )
+        ) : selectedConflict && !loadingStatus ? (
+          <Suspense fallback={<p role="status">加载冲突视图…</p>}>
+            <ProjectGitConflictView
+              key={`${projectId}:${selectedConflict}:${revision}`}
+              projectId={projectId}
+              path={selectedConflict}
+              onResolved={() => {
+                setIndexNotice('此文件已标记解决并暂存；请继续检查其他冲突和仓库操作状态。');
+                window.dispatchEvent(
+                  new CustomEvent('keeco-project-files-changed', { detail: projectId })
+                );
+              }}
+            />
+          </Suspense>
         ) : patch === undefined ? (
           <p role="status">读取差异…</p>
         ) : patch ? (

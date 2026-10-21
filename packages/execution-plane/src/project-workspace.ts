@@ -17,6 +17,7 @@ import {
   PgProjectFiles,
   ProjectGitIndex,
   ProjectGitBranches,
+  ProjectGitOperation,
   type ProjectGitIndexPort,
   ProjectError,
   ownedSessionProjectFile,
@@ -27,6 +28,8 @@ import {
 import {
   parseProjectGitStatus,
   projectFilePathSchema,
+  type ProjectGitConflictResolve,
+  type ProjectGitOperationAction,
   type ProjectGitIndexUpdate,
   type ProjectGitBranchChange,
   type ProjectGitCommit,
@@ -443,7 +446,7 @@ export class ProjectWorkspaceManager {
     const run = async (
       args: string[],
       indexFile?: string,
-      author?: { name: string; email: string }
+      author?: { name: string; email: string; preserveAuthor?: boolean }
     ) => {
       await validate();
       const result = await session.runCommand(
@@ -456,6 +459,12 @@ export class ProjectWorkspaceManager {
           '-c',
           'core.fsmonitor=false',
           '-c',
+          'submodule.recurse=false',
+          '-c',
+          'gc.auto=0',
+          '-c',
+          'maintenance.auto=false',
+          '-c',
           'core.untrackedCache=false',
           '-c',
           'core.splitIndex=false',
@@ -466,15 +475,25 @@ export class ProjectWorkspaceManager {
           ...args
         ],
         {
-          timeoutMs: args[0] === 'switch' ? 60_000 : 30_000,
-          record: !['status', 'rev-parse', 'ls-files', 'config'].includes(args[0]!),
+          timeoutMs: ['switch', 'merge', 'rebase', 'cherry-pick', 'revert'].includes(args[0]!)
+            ? 60_000
+            : 30_000,
+          record: !['status', 'rev-parse', 'ls-files', 'config', 'cat-file', 'check-attr'].includes(
+            args[0]!
+          ),
+          ...(args[0] === 'cat-file' ? { outputBytes: 1024 * 1024 + 1 } : {}),
           env: {
             GIT_CONFIG_NOSYSTEM: '1',
+            GIT_EDITOR: 'true',
+            GIT_SEQUENCE_EDITOR: 'true',
+            GIT_MERGE_AUTOEDIT: 'no',
+            GIT_NO_LAZY_FETCH: '1',
             GIT_CONFIG_GLOBAL: '/dev/null',
             ...(author
               ? {
-                  GIT_AUTHOR_NAME: author.name,
-                  GIT_AUTHOR_EMAIL: author.email,
+                  ...(author.preserveAuthor
+                    ? {}
+                    : { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email }),
                   GIT_COMMITTER_NAME: author.name,
                   GIT_COMMITTER_EMAIL: author.email
                 }
@@ -559,6 +578,31 @@ export class ProjectWorkspaceManager {
       publishIndex
     };
   }
+  async gitOperationReview(actor: ProjectActor, projectId: string, signal?: AbortSignal) {
+    return (
+      await this.withWorkspace(
+        actor,
+        projectId,
+        async (session) => new ProjectGitOperation(await this.gitPort(session)).review(),
+        signal
+      )
+    ).value;
+  }
+  async gitOperate(
+    actor: ProjectActor,
+    projectId: string,
+    input: ProjectGitOperationAction,
+    signal?: AbortSignal
+  ) {
+    const result = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => new ProjectGitOperation(await this.gitPort(session)).act(input),
+      signal
+    );
+    return { ...result.value, sync: result.sync };
+  }
+
   async gitBranches(actor: ProjectActor, projectId: string, signal?: AbortSignal) {
     return (
       await this.withWorkspace(
@@ -608,6 +652,30 @@ export class ProjectWorkspaceManager {
         signal
       )
     ).value;
+  }
+  async gitConflict(actor: ProjectActor, projectId: string, path: string, signal?: AbortSignal) {
+    return (
+      await this.withWorkspace(
+        actor,
+        projectId,
+        async (session) => new ProjectGitIndex(await this.gitPort(session)).conflict(path),
+        signal
+      )
+    ).value;
+  }
+  async gitResolveConflict(
+    actor: ProjectActor,
+    projectId: string,
+    input: ProjectGitConflictResolve,
+    signal?: AbortSignal
+  ) {
+    const result = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => new ProjectGitIndex(await this.gitPort(session)).resolveConflict(input),
+      signal
+    );
+    return { ...result.value, sync: result.sync };
   }
   async gitIndexReview(actor: ProjectActor, projectId: string, signal?: AbortSignal) {
     const result = await this.withWorkspace(

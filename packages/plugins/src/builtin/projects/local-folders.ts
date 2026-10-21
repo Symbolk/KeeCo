@@ -249,6 +249,12 @@ export class LocalProjectFolders {
       '-c',
       'core.fsmonitor=false',
       '-c',
+      'submodule.recurse=false',
+      '-c',
+      'gc.auto=0',
+      '-c',
+      'maintenance.auto=false',
+      '-c',
       'core.untrackedCache=false',
       '-c',
       'core.pager=cat',
@@ -262,7 +268,7 @@ export class LocalProjectFolders {
     const run = async (
       args: string[],
       indexFile?: string,
-      author?: { name: string; email: string }
+      author?: { name: string; email: string; preserveAuthor?: boolean }
     ) => {
       await validate();
       let text: string;
@@ -271,7 +277,9 @@ export class LocalProjectFolders {
       try {
         const result = await execute('git', [...fixed, ...args], {
           cwd: access.path,
-          timeout: args[0] === 'switch' ? 60_000 : 10_000,
+          timeout: ['switch', 'merge', 'rebase', 'cherry-pick', 'revert'].includes(args[0]!)
+            ? 60_000
+            : 10_000,
           maxBuffer: 2 * 1024 * 1024,
           encoding: 'utf8',
           windowsHide: true,
@@ -283,13 +291,18 @@ export class LocalProjectFolders {
             GIT_CONFIG_NOSYSTEM: '1',
             GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
             GIT_TERMINAL_PROMPT: '0',
+            GIT_EDITOR: 'true',
+            GIT_SEQUENCE_EDITOR: 'true',
+            GIT_MERGE_AUTOEDIT: 'no',
+            GIT_NO_LAZY_FETCH: '1',
             GIT_PAGER: 'cat',
             LC_ALL: 'C',
             ...(indexFile ? { GIT_INDEX_FILE: indexFile } : {}),
             ...(author
               ? {
-                  GIT_AUTHOR_NAME: author.name,
-                  GIT_AUTHOR_EMAIL: author.email,
+                  ...(author.preserveAuthor
+                    ? {}
+                    : { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email }),
                   GIT_COMMITTER_NAME: author.name,
                   GIT_COMMITTER_EMAIL: author.email
                 }

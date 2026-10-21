@@ -11,6 +11,7 @@ import {
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
+import { reducedContextRecoveryInput } from './context-overflow.js';
 
 /** A read-side proof for restoring consumed inbox entries, not dispatch authority.
  * beginDispatch and enterModelDispatch still enforce the live fence, exact input,
@@ -92,6 +93,16 @@ export function nativeInputRecoveryPlan(
     (fresh.length && !allowNewInputs)
   )
     return none;
+  if (!fresh.length && nativeRecoveryCallsSettled(ownership.runId, calls)) {
+    const reduced = reducedContextRecoveryInput(events, calls, ownership.runId);
+    if (reduced && Array.isArray(reduced.request.messages)) {
+      const messages = new Set(reduced.request.messages.map((message) => sealModelDispatchInput({ message }).requestDigest));
+      if (claimed.every((row) => events.some((event) => event.seq === row.sessionEventSeq &&
+        event.type === 'user/message' && event.data.source.kind === 'user' && event.data.source.inputId === row.inputId &&
+        messages.has(sealModelDispatchInput({ message: event.data }).requestDigest))))
+        return { restored: new Set(claimed.map((row) => row.inputId)) };
+    }
+  }
   // A reference/authorization refusal can happen after inbox consumption but
   // before the first step. No dispatch was prepared for those inputs. Restore
   // only that proven pre-step window; earlier completed calls stay receipts.

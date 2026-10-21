@@ -18,7 +18,10 @@ import {
 import { openLocalAuthoring } from './local-authoring.js';
 import { openLocalStandardPlugins } from './local-standard-plugins.js';
 import { localModelGovernance, localDataGateway } from './local-data-models.js';
-import { createLocalSessionAutoCompaction } from './local-session-compaction.js';
+import {
+  createLocalSessionAutoCompaction,
+  createLocalRunCompaction
+} from './local-session-compaction.js';
 import { AsrError } from '@keeco/asr';
 import { CatalogSpeechModels } from './speech-models.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
@@ -2801,7 +2804,26 @@ export async function startPersonalLocal(
     });
     const router = createPersonalLocalBridgedRunRouter({
       orchestrator,
-      historyContext: nativeSessionHistoryContext(runs.store, runtime.agentContext),
+      historyContext: nativeSessionHistoryContext(
+        runs.store,
+        runtime.agentContext,
+        10_000,
+        undefined,
+        secrets && config.runtime.context.strategy === 'auto'
+          ? createLocalRunCompaction({
+              db: database,
+              runs: runs.store,
+              catalog: () => catalogServices.get()?.catalog,
+              credentials: async () => new ProviderCredentialResolver(await secrets!.box()),
+              goalBudget: createGoalModelBudgetResolver({
+                runs: runs.store,
+                admission: sessions.admission,
+                goals: sessions.store
+              }),
+              ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+            })
+          : undefined
+      ),
       instructions: {
         instructionsFor: async (binding, context) => {
           await runs.agent();

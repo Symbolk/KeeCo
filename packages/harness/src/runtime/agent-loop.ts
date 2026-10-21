@@ -111,6 +111,7 @@ import {
   LlmError,
   LlmDispatchBlockedError,
   LlmInputRefreshRequired,
+  LlmContextRecoveryRequired,
   markAgentLoopRequest
 } from './models.js';
 import type { AssistantStreamRecord, LlmCallConfig, PreparedLlmCall } from './models.js';
@@ -1527,6 +1528,7 @@ export class ReactLoopAgent implements Agent {
     let renderedPrompt = renderPrompt(assembly);
     let inputRefreshContinuation: object | undefined;
     let inputRefreshes = 0;
+    let contextRecoveries = 0;
     let recoveryAttempt = 0;
     let firstAttempt = true;
     while (true) {
@@ -1641,9 +1643,21 @@ export class ReactLoopAgent implements Agent {
           );
           /* eslint-enable preserve-caught-error */
         }
+        let refresh = false;
         if (error instanceof LlmInputRefreshRequired && !signal.aborted && inputRefreshes < 2) {
           inputRefreshes++;
           inputRefreshContinuation = error.continuation;
+          refresh = true;
+        } else if (error instanceof LlmContextRecoveryRequired && !signal.aborted && contextRecoveries < 2) {
+          const before = this.session.surface.replaceGeneration;
+          const reduced = await error.reduce(signal);
+          signal.throwIfAborted();
+          if (reduced && this.session.surface.replaceGeneration > before) {
+            contextRecoveries++;
+            refresh = true;
+          }
+        }
+        if (refresh) {
           try {
             assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal));
             signal.throwIfAborted();

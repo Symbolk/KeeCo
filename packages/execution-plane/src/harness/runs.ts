@@ -23,6 +23,8 @@ import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-resp
 import { snapshotLoadedSkills } from './skill-snapshot.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { nativePlanProgressRefusal } from './plan-progress.js';
+import { contextOverflowRecovery, confirmedContextOverflow, type NativeContextOverflow } from './context-overflow.js';
+import { isProviderHttpError } from '@keeco/agent-runtime';
 import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import { NativeToolVisibility } from './tool-visibility.js';
 import type { RunToolApprovalPolicy } from './approval.js';
@@ -313,6 +315,7 @@ export class MissingSessionPersistenceError extends Error {
 interface LiveHold {
   readonly ownership: SessionOwnershipRecord;
   readonly leaseMs: number;
+  readonly compact?: import('./run-compaction.js').NativeRunCompaction;
   /** Read optimization only; durable proof and CAS remain the authority. */
   recoveringInput?: boolean;
   toolRecovery?: { allowed: ReadonlySet<string>; consumed: Set<string> } | undefined;
@@ -456,6 +459,7 @@ export class AgentRunBridge {
     const hold: LiveHold = {
       ownership,
       leaseMs,
+      ...(input.historyContext?.compact ? { compact: input.historyContext.compact } : {}),
       recoveringInput: false,
       lost: null,
       abort: new AbortController(),
@@ -624,6 +628,17 @@ export class AgentRunBridge {
             )
               result.tools = projectTools(result.tools);
             return result;
+          });
+        }
+        if (input.historyContext?.compact) {
+          agentCtx.on('agent/pre-step', async ({ agent, signal }, next) => {
+            if (String(agent.id) === ownership.runtimeSessionId)
+              await input.historyContext!.compact!({
+                runId: ownership.runId,
+                session: agent.session,
+                signal
+              });
+            return next();
           });
         }
         if (input.sessionContext?.sections.length) {
@@ -1871,6 +1886,17 @@ function attachDurableDispatch(
       const callId = dispatchCallId(options);
       const modelInput =
         ledger.modelInputProtocol === 'native-model-input-v1' ? modelInputOf(options) : undefined;
+      const overflowRecovery = (reason: string) =>
+        modelInput && session && sessions && hold.compact && isAgentLoopRequest(options)
+          ? contextOverflowRecovery({
+              runId: ownership.runId, callId, input: modelInput, reason, session, ledger,
+              compact: hold.compact,
+              held: () => !hold.lost && holds.get(ownership.runtimeSessionId) === hold,
+              flush: async () => {
+                if (!(await sessions.flush(session))) throw new Error('native_context_recovery_persistence_unavailable');
+              }
+            })
+          : null;
       const deferModelEntry = Boolean(
         modelInput?.request.boundary &&
         ledger.modelEntryProtocol === 'native-model-entry-v1' &&
@@ -2062,6 +2088,13 @@ function attachDurableDispatch(
           };
           return;
         }
+        if (receipt.outcome === 'failed' && modelInput) {
+          const saved = (await ledger.loadCorrelations(ownership.runId, [callId])).find((row) => row.callId === callId);
+          if (saved && confirmedContextOverflow(saved, modelInput.requestDigest)) {
+            const recovery = overflowRecovery(receipt.reason ?? '上下文超过模型容量');
+            if (recovery) throw recovery;
+          }
+        }
         if (receipt.outcome === 'failed' || receipt.outcome === 'external-unknown')
           throw new Error(receipt.reason ?? 'replayed dispatch failure');
         yield { type: 'finish', reason: result.finish ?? ({ kind: 'stop' } as FinishReason) };
@@ -2113,6 +2146,7 @@ function attachDurableDispatch(
       const assembler = new StreamAssembler();
       let usage: StreamChunk | undefined;
       let observedChunk = false;
+      let modelOutputObserved = false;
       // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
@@ -2172,6 +2206,7 @@ function attachDurableDispatch(
               throw cause;
           }
           observedChunk = true;
+          if (chunk.type !== 'usage' && chunk.type !== 'finish') modelOutputObserved = true;
           // P06: a lease lost MID-STREAM closes the old dispatch immediately —
           // the holder that would settle this receipt no longer owns the run.
           // The early for-await exit tears the adapter stream down, and the
@@ -2204,17 +2239,29 @@ function attachDurableDispatch(
                 chunk.reason.failure.message !== ''
                   ? chunk.reason.failure.message
                   : `dispatch ${callId} failed (${chunk.reason.kind})`;
+              const cause = adapterFailureCause(chunk);
+              const contextOverflow: NativeContextOverflow | undefined =
+                chunk.reason.kind === 'error' && modelInput && modelEntered && !modelOutputObserved &&
+                !options.signal?.aborted && !hold.lost && isProviderHttpError(cause) &&
+                cause.code === 'provider_context_exceeded' && (cause.status === 400 || cause.status === 403)
+                  ? { version: 'native-context-overflow-v1', requestDigest: modelInput.requestDigest, status: cause.status }
+                  : undefined;
+              const failedResult = { ...assembler.result(), finish: chunk.reason, ...(contextOverflow ? { contextOverflow } : {}) };
               await ledger.recordReceipt(
                 record,
                 receiptOf(
                   chunk.reason.kind === 'aborted' ? 'cancelled' : 'failed',
-                  assembler.result(),
+                  failedResult,
                   reason,
                   usage !== undefined ? usageChunkToUsage(usage) : undefined,
                   assembler.receiptBlocks()
                 )
               );
               receiptRecorded = true;
+              if (contextOverflow) {
+                const recovery = overflowRecovery(reason);
+                if (recovery) throw recovery;
+              }
               throw new Error(reason);
             }
             // R04.4: the receipt commits BEFORE the loop consumes the final

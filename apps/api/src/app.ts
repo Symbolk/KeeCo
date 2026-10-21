@@ -216,6 +216,7 @@ import {
   withCoreMemoryEvidence,
   nativeReferenceRequest,
   nativeSessionHistoryContext,
+  createNativeRunCompaction,
   nativeCurrentRunContext,
   createSessionAutoCompaction,
   createLedgerNativeRunResolver,
@@ -1833,7 +1834,11 @@ async function buildAppCore(
                       runStore,
                       runtime.agentContext,
                       config.runtime.context.contributorTimeoutMs,
-                      assemblyModelCapacity
+                      assemblyModelCapacity,
+                      async (input) =>
+                        config.runtime.context.strategy === 'auto' && sessionModelCall && assemblyModelCapacity
+                          ? createNativeRunCompaction(runStore, sessionModelCall, assemblyModelCapacity)(input)
+                          : false
                     )
                   }
                 : {}),

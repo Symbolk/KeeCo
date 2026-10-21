@@ -530,6 +530,8 @@ export type ContextFormed =
  * single declaration site.
  */
 export interface MessageSourceMap {
+  /** Host-produced historical summary; never a user input or an authorization. */
+  'run-summary': { kind: 'run-summary'; sourceDigest: string; auditRequestIds: string[]; recovery?: RunContextRecovery };
   /** Trusted runtime continuation notice referencing a persisted decision. */
   decision: { kind: 'decision'; decisionId: string };
   /**
@@ -548,6 +550,14 @@ export interface MessageSourceMap {
 
 /** Any known message source; switch on `kind` and fall through unknown kinds (merge-extensible). */
 export type MessageSource = MessageSourceMap[keyof MessageSourceMap];
+
+/** Link a reduction to the settled model rejection that justified it. */
+export interface RunContextRecovery {
+  kind: 'context-overflow';
+  callId: string;
+  requestDigest: string;
+  attempt: number;
+}
 
 /** Bound for a `notice` summary committed to the durable log. */
 export const CONTEXT_SUMMARY_MAX_CHARS = 120;

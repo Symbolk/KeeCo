@@ -268,6 +268,7 @@ import {
 import { PgSessionResourceAuthority } from './session-resource-authority.js';
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
+import { createNativeRunCompaction } from './harness/run-compaction.js';
 import { assembleModelClient } from './model-governance.js';
 
 /**
@@ -2200,6 +2201,13 @@ async function composeExecutionWorkerWithPool(
     contextConfig.contributorTimeoutMs,
     catalogStore && modelPolicy
       ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
+      : undefined,
+    contextConfig.strategy === 'auto' && catalogStore && modelPolicy && sessionModelCall
+      ? createNativeRunCompaction(
+          runStore,
+          sessionModelCall,
+          createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
+        )
       : undefined
   );
   const automation =

@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
 import { SessionGoalContinuation } from '@keeco/session';
 import { configSchema } from '@keeco/config';
+import { SqliteDatabase } from '@keeco/storage';
+import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
 
@@ -28,6 +30,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
   let mode: 'ask' | 'plan' | 'execute' = 'ask';
   let step = 0;
   let compact = false;
+  let semantic = false;
+  let overflow = false;
+  let overflowRejected = false;
+  let summaries = 0;
   let goalBudget = false;
   let goalCompletion = false;
   const completionObjective = '核对 hello.ts 的答案为 42，并报告整个目标完成。';
@@ -50,7 +56,21 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         );
         return;
       }
+      if (JSON.stringify(body.messages).includes('运行记录压缩器')) {
+        summaries++;
+        expect(body.tools ?? []).toHaveLength(0);
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '已读取 large.ts，后续需要回读历史结果；未修改文件。' }, finish_reason: null }] })}\n\n` +
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`);
+        return;
+      }
       seen.push(body);
+      if (compact && overflow && step === 5 && !overflowRejected) {
+        overflowRejected = true;
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 'context_length_exceeded', message: 'fixture context rejected' } }));
+        return;
+      }
       const names = body.tools?.map((tool) => tool.function.name) ?? [];
       const last = body.messages.filter((message) => message.role === 'tool').at(-1);
       let call: { name: string; arguments: string } | undefined;
@@ -92,12 +112,12 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
               (receipt.historicalEvidence as { version?: string } | undefined)?.version ===
               'coding-current-run-v1'
           );
-          expect(
-            Boolean(offloaded),
-            'actual governed model request must contain an offloaded receipt'
-          ).toBe(true);
-          expect(receipts.slice(-2).every((receipt) => receipt.text === largeSource)).toBe(true);
-          const read = (
+          const summary = body.messages.filter((message) => message.role === 'user').map((message) => {
+            try { return JSON.parse(String(message.content)); } catch { return null; }
+          }).find((value) => value?.kind === 'historical-run-summary');
+          expect(semantic ? Boolean(summary) : Boolean(offloaded), 'governed request must contain the adopted history view').toBe(true);
+          if (!overflow) expect(receipts.slice(-2).every((receipt) => receipt.text === largeSource)).toBe(true);
+          const read = semantic ? summary.receipts.find((receipt: { tool: string }) => receipt.tool === 'project.files.read').read : (
             offloaded!.historicalEvidence as { read: { callId: string; expectedDigest: string } }
           ).read;
           call = {
@@ -374,6 +394,11 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         `export const answer = ${mode === 'execute' ? 42 : 41};\n`
       );
     }
+    for (const contextCase of ['output', 'summary', 'overflow']) {
+    semantic = contextCase !== 'output';
+    overflow = contextCase === 'overflow';
+    overflowRejected = false;
+    if (semantic) await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, { contextLength: overflow ? 1_000_000 : 100_000, maxOutputTokens: 4096 });
     compact = true;
     mode = 'ask';
     step = 0;
@@ -402,8 +427,12 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       )
       .toBe('succeeded');
     expect(wireError).toBeUndefined();
-    expect(seen).toHaveLength(7);
+    expect(seen).toHaveLength(overflow ? 8 : 7);
+    if (overflow) expect(overflowRejected).toBe(true);
     expect(await readFile(join(repository, 'large.ts'), 'utf8')).toBe(largeSource);
+    if (semantic) expect(summaries).toBeGreaterThan(0);
+    }
+    overflow = false;
     // A bounded Goal uses the same native harness, real HTTP gateway and
     // durable SQLite reservations as ordinary project work.
     goalBudget = true;
@@ -477,7 +506,31 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       completion: { kind: 'agent_reported', report: { objective: completionObjective }, evidence: [{ tool: 'project.files.read' }] } });
     expect(seen).toHaveLength(4);
 
-
+    // Close the owner before reopening its isolated database. Rebuild the native
+    // surface from persisted events, including the original hidden tool receipts.
+    const databaseFile = host.layout.databaseFile;
+    await host.close();
+    const reopened = await SqliteDatabase.open(databaseFile);
+    try {
+      const rows = (await reopened.query('SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq')).rows;
+      const grouped = new Map<string, SessionEvent[]>();
+      for (const row of rows) {
+        const id = String(row.session_id);
+        const events = grouped.get(id) ?? [];
+        events.push(JSON.parse(String(row.event)) as SessionEvent);
+        grouped.set(id, events);
+      }
+      const summaries = [...grouped.values()].filter((events) => events.some((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'));
+      expect(summaries).toHaveLength(2);
+      expect(summaries.flat().some((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary' && event.data.source.recovery?.attempt === 1)).toBe(true);
+      for (const events of summaries) {
+      expect(events.filter((event) => event.type === 'tool/call' && event.data.name === 'project.files.read')).toHaveLength(4);
+      expect(events.some((event) => event.type === 'tool/result' && JSON.stringify(event.data).includes('source evidence'))).toBe(true);
+      const restored = Session.create(SessionId('persisted-compaction'), events);
+      expect(restored.deriveMessages().some((message) => message.source.kind === 'run-summary')).toBe(true);
+      expect(JSON.stringify(restored.deriveMessages())).toContain('Inspect large.ts repeatedly');
+      }
+    } finally { await reopened.close(); }
   } finally {
     vi.restoreAllMocks();
     await host?.close();

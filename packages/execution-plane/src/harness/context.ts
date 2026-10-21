@@ -130,6 +130,7 @@ export async function nativeReferenceRevisionSource(
 }
 
 export interface NativeSessionHistoryContext {
+  compact?: import('./run-compaction.js').NativeRunCompaction;
   assemble(input: {
     runId: string;
     snapshot: RunSessionContext;
@@ -147,7 +148,8 @@ export function nativeSessionHistoryContext(
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   composer: AgentHistoryComposer,
   timeoutMs = 10_000,
-  capacityOf?: NativeCapacityResolver
+  capacityOf?: NativeCapacityResolver,
+  compact?: import('./run-compaction.js').NativeRunCompaction
 ): NativeSessionHistoryContext {
   async function bounded<T>(
     upstream: AbortSignal | undefined,
@@ -177,6 +179,7 @@ export function nativeSessionHistoryContext(
     }
   }
   return {
+    ...(compact ? { compact } : {}),
     assemble: (input) =>
       bounded(input.signal, async (signal) => {
         const snapshot = structuredClone(input.snapshot);

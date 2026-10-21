@@ -1890,6 +1890,18 @@ export class LlmInputRefreshRequired extends LlmDispatchBlockedError {
   }
 }
 
+/** A settled, output-free failure may be retried only after a host-owned
+ * durable reduction. Provider strings and replayed finish chunks grant nothing. */
+export class LlmContextRecoveryRequired extends Error {
+  constructor(
+    message: string,
+    readonly reduce: (signal: AbortSignal) => Promise<boolean>,
+    options?: ErrorOptions
+  ) {
+    super(message, options);
+  }
+}
+
 /**
  * Typed error for LLM-related failures. Extends {@link HarnessError}, so the
  * `code` string (e.g. `RATE_LIMIT`, `NO_ADAPTER`) is shared taxonomy.

@@ -11,6 +11,7 @@ import {
   getProjectGitConflict
 } from '../session/projectApi';
 vi.mock('../session/projectApi', () => ({
+  getProjectRecovery: async () => ({ available: false, revision: '', entries: [], truncated: false }),
   getProjectGitOperation: vi.fn(),
   actProjectGitOperation: vi.fn(),
   getProjectWorkspace: vi.fn(),

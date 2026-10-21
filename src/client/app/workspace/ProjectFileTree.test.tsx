@@ -15,6 +15,7 @@ import {
 } from '../session/projectApi';
 
 vi.mock('../session/projectApi', () => ({
+  getProjectRecovery: async () => ({ available: false, revision: '', entries: [], truncated: false }),
   getProjectWorkspace: vi.fn(),
   listProjectFiles: vi.fn(),
   readProjectFile: vi.fn(),

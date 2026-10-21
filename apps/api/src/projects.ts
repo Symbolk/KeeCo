@@ -1,4 +1,5 @@
 import {
+  projectRecoveryResolveSchema,
   projectGitConflictResolveSchema,
   projectGitOperationActionSchema,
   projectGitBranchChangeSchema,
@@ -318,7 +319,9 @@ export function registerProjectRoutes(
   );
   app.post(
     '/api/v1/projects/:projectId/files/copy',
-    use(async (actor, request) => requireFiles().copy(actor, idOf(request), projectFileCopySchema.parse(request.body)))
+    use(async (actor, request) =>
+      requireFiles().copy(actor, idOf(request), projectFileCopySchema.parse(request.body))
+    )
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove-node',
@@ -418,6 +421,58 @@ export function registerProjectRoutes(
         message: '未配置项目执行工作区目录（projects.workspacesDirectory），进程与 Git 能力未开启。'
       }
     });
+  app.get(
+    '/api/v1/projects/:projectId/workspace/recovery',
+    use(async (actor, request) => {
+      await projects.get(actor, idOf(request));
+      return workspace
+        ? workspace.recoveryReview(actor, idOf(request))
+        : { available: false, revision: '', entries: [], truncated: false };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/recovery/download',
+    use(async (actor, request, reply) => {
+      await projects.get(actor, idOf(request));
+      const query = z
+        .strictObject({ path: projectFilePathSchema, revision: z.string().regex(/^[a-f0-9]{64}$/) })
+        .parse(request.query);
+      if (!workspace) return workspaceUnavailable(reply);
+      const bytes = await workspace.recoveryDownload(
+        actor,
+        idOf(request),
+        query.path,
+        query.revision
+      );
+      return reply
+        .type('application/octet-stream')
+        .header(
+          'Content-Disposition',
+          `attachment; filename*=UTF-8''${encodeURIComponent(query.path.split('/').at(-1)!)}`
+        )
+        .send(bytes);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/recovery/entry',
+    use(async (actor, request, reply) => {
+      await projects.get(actor, idOf(request));
+      const query = z.strictObject({ path: projectFilePathSchema }).parse(request.query);
+      return workspace
+        ? workspace.recoveryFile(actor, idOf(request), query.path)
+        : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/recovery/resolve',
+    use(async (actor, request, reply) => {
+      await projects.get(actor, idOf(request));
+      const input = projectRecoveryResolveSchema.parse(request.body);
+      return workspace
+        ? workspace.resolveRecovery(actor, idOf(request), input)
+        : workspaceUnavailable(reply);
+    })
+  );
   app.get(
     '/api/v1/projects/:projectId/workspace',
     use(async (actor, request, reply) => {

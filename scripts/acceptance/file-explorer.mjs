@@ -622,6 +622,57 @@ try {
   await page.setViewportSize({ width: 1512, height: 982 });
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());
   report.checks.push('project files reopen from their retained tab; compact file navigation opens inside the workspace flow and desktop project/session navigation returns unchanged');
+  // Recovery rendering uses explicit API fixtures in this isolated browser.
+  // Real authorization/CAS/container recovery is covered by project-workspace.pg.test.ts.
+  let recoveryEntries = [
+    { path: 'results', kind: 'directory', size: 0, reason: '项目目录在执行期间已移动' },
+    { path: 'results/answer.ts', kind: 'file', size: 25, reason: '项目内容在执行期间已变化' }
+  ];
+  const recoveryRequests = [];
+  await page.route(/\/api\/v1\/projects\/[^/]+\/workspace\/recovery(?:[/?].*)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    const body = { available: true, revision: 'a'.repeat(64), entries: recoveryEntries, truncated: false };
+    if (url.pathname.endsWith('/entry')) {
+      const entry = recoveryEntries.find((item) => item.path === url.searchParams.get('path'));
+      return route.fulfill({ json: { revision: body.revision, entry, execution: { text: entry?.kind === 'file' ? 'export const answer = 42;\n' : null, truncated: false }, current: entry?.kind === 'file' ? { text: 'export const answer = 7;\n', version: 3, truncated: false } : null } });
+    }
+    if (url.pathname.endsWith('/resolve')) {
+      const input = route.request().postDataJSON(); recoveryRequests.push(input);
+      recoveryEntries = recoveryEntries.filter((item) => item.path !== input.path);
+      return route.fulfill({ json: { ...body, entries: recoveryEntries } });
+    }
+    return route.fulfill({ json: body });
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await page.locator('.project-recovery-notice:visible').getByRole('button', { name: '同步冲突', exact: true }).click();
+  const recoveryDialog = page.getByRole('dialog', { name: '同步冲突' });
+  await recoveryDialog.getByRole('treeitem', { name: 'results', exact: true }).click();
+  await recoveryDialog.getByText('answer.ts', { exact: true }).click();
+  await recoveryDialog.locator('diffs-container').waitFor();
+  await page.screenshot({ path: join(evidence, 'project-sync-recovery.png'), animations: 'disabled' });
+  await recoveryDialog.locator('.ant-modal-close').click();
+  await recoveryDialog.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.sess-tabs:visible').getByRole('button', { name: '浏览文件', exact: true }).click();
+  await page.locator('.project-recovery-notice:visible').getByRole('button', { name: '同步冲突', exact: true }).click();
+  await recoveryDialog.getByRole('treeitem', { name: 'results', exact: true }).click();
+  await recoveryDialog.getByText('answer.ts', { exact: true }).click();
+  await recoveryDialog.locator('diffs-container').waitFor();
+  await page.screenshot({ path: join(evidence, 'project-sync-recovery-mobile.png'), animations: 'disabled' });
+  assert.ok(await recoveryDialog.evaluate((element) => { const box = element.getBoundingClientRect(); return box.x >= 0 && box.right <= innerWidth + 1; }));
+  await recoveryDialog.locator('.ant-modal-close').click();
+  await recoveryDialog.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.locator('.project-recovery-notice:visible').getByRole('button', { name: '同步冲突', exact: true }).click();
+  await recoveryDialog.getByRole('treeitem', { name: 'results', exact: true }).click();
+  await recoveryDialog.getByText('answer.ts', { exact: true }).click();
+  await recoveryDialog.getByRole('button', { name: '另存副本', exact: true }).click();
+  await recoveryDialog.getByRole('textbox', { name: '副本路径' }).fill('saved/answer.ts');
+  await recoveryDialog.getByRole('button', { name: '确认另存', exact: true }).click();
+  await recoveryDialog.getByText('此项已处理，请继续核对剩余结果。').waitFor();
+  assert.deepEqual(recoveryRequests, [{ path: 'results/answer.ts', revision: 'a'.repeat(64), action: 'save-copy', destination: 'saved/answer.ts' }]);
+  report.checks.push('Explicit recovery API fixtures render the shared tree and highlighted split comparison in the project tab, fit mobile, and require a named copy decision; real server behavior is tested separately in the isolated PostgreSQL/container suite');
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

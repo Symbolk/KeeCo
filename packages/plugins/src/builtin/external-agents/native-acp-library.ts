@@ -118,12 +118,27 @@ export class NativeAcpLibrary {
             typeof row.title === 'string'
               ? [...row.title.slice(0, 300)].map((c) => (c.charCodeAt(0) < 32 ? ' ' : c)).join('')
               : '未命名会话';
-          const date = typeof row.updatedAt === 'string' ? Date.parse(row.updatedAt) : NaN;
+          // Hermes currently serializes its epoch timestamp as a string; ACP's
+          // usual representation is RFC3339. Keep this compatibility explicit.
+          const epoch =
+            this.provider === 'hermes-agent' &&
+            typeof row.updatedAt === 'string' &&
+            /^\d+(?:\.\d+)?$/.test(row.updatedAt)
+              ? Number(row.updatedAt)
+              : NaN;
+          const date = Number.isFinite(epoch)
+            ? epoch * (epoch < 100_000_000_000 ? 1000 : 1)
+            : typeof row.updatedAt === 'string'
+              ? Date.parse(row.updatedAt)
+              : NaN;
           result.sessions.push({
             externalRef: row.sessionId,
-            title,
+            title: title.trim() || '未命名会话',
             projectPath: path,
-            updatedAt: Number.isFinite(date) ? new Date(date).toISOString() : null
+            updatedAt:
+              Number.isFinite(date) && Math.abs(date) <= 8.64e15
+                ? new Date(date).toISOString()
+                : null
           });
         }
         if (page.nextCursor != null && typeof page.nextCursor !== 'string')

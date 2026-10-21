@@ -84,7 +84,9 @@ export class NativeAgentCatalogLinks {
         {
           provider: String(row.provider) as ExternalAgentProvider,
           resumeSupported:
-            ['workbuddy', 'codex', 'deepseek-harness', 'hermes-agent'].includes(String(row.provider)) &&
+            ['workbuddy', 'codex', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(
+              String(row.provider)
+            ) &&
             process.platform === 'darwin' &&
             !!row.project_path,
           projectPath: row.project_path === null ? null : String(row.project_path),

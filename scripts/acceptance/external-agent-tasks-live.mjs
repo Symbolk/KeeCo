@@ -6,7 +6,7 @@ import { readFile, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 const evidence = resolve('.local/external-agent-setup-live');
-const { origin, dataRoot, projectRoot } = JSON.parse(
+const { origin, dataRoot, projectRoot, openclawLaunch } = JSON.parse(
   await readFile(join(evidence, 'host.json'), 'utf8')
 );
 const keecoModel = process.argv.includes('--keeco-model');
@@ -123,6 +123,14 @@ try {
           await import('./codex-native-seed.mjs')
         ).seedCodexConversation(projectRoot, memory);
         prompt += '\n请先回复上一轮约定的验收口令。文件读写请用 keeco_workspace MCP 工具。';
+      }
+      if (['deepseek-harness', 'hermes-agent'].includes(providerId)) {
+        seed = await (await import('./acp-native-seed.mjs')).seedAcpConversation(providerId, projectRoot, memory);
+        prompt += '\n请先回复上一轮约定的验收口令。';
+      }
+      if (providerId === 'openclaw') {
+        seed = await (await import('./openclaw-native-seed.mjs')).seedOpenClawConversation(openclawLaunch, projectRoot, memory);
+        prompt += '\n请先回复上一轮约定的验收口令。';
       }
       const library = await request(`/api/v1/external-agents/${providerId}/library`);
       const source = library.sessions.find((s) =>

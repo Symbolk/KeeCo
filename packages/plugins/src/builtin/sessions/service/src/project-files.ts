@@ -1,3 +1,4 @@
+import type { ProjectTreeDirectory } from './project-file-tree.js';
 import { PgProjectFileTree } from './project-file-tree-pg.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -343,7 +344,12 @@ export class PgProjectFiles {
   async store(
     actor: ProjectActor,
     projectId: string,
-    input: { path: string; content: Buffer; expectedVersion: number }
+    input: {
+      path: string;
+      content: Buffer;
+      expectedVersion: number;
+      workspaceParents?: ProjectTreeDirectory[];
+    }
   ): Promise<ProjectFileView> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
@@ -358,6 +364,8 @@ export class PgProjectFiles {
       const isText = isTextContent(content);
       const locked = await this.lockRow(db, actor.tenantId, projectId, input.path);
       const tree = new PgProjectFileTree(db, actor, projectId);
+      if (input.workspaceParents)
+        await tree.requireWorkspaceParents(input.path, input.workspaceParents);
       await tree.prepareWrite(input.path);
       const version = await tree.nextVersion(input.path, locked?.version);
       await tree.recordVersion(input.path, version);
@@ -508,7 +516,7 @@ export class PgProjectFiles {
   async remove(
     actor: ProjectActor,
     projectId: string,
-    input: { path: string; expectedVersion: number }
+    input: { path: string; expectedVersion: number; workspaceParents?: ProjectTreeDirectory[] }
   ): Promise<ProjectFileView> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
@@ -523,6 +531,8 @@ export class PgProjectFiles {
           `文件已是版本 ${locked.version}，请重新读取后再删除。`
         );
       const tree = new PgProjectFileTree(db, actor, projectId);
+      if (input.workspaceParents)
+        await tree.requireWorkspaceParents(input.path, input.workspaceParents);
       await tree.prepareWrite(input.path);
       const updated = await db.query<FileRow>(
         `UPDATE project_files SET deleted_at=now(),version=version+1,updated_at=now()
@@ -615,22 +625,33 @@ export class PgProjectFiles {
     }
   }
 
-  /** All alive rows with bytes — the execution plane materializes workspaces from this. */
-  async snapshotForWorkspace(
+  /** A coherent tree snapshot under the same project lock used by file mutations. */
+  async snapshotForWorkspace(actor: ProjectActor, projectId: string) {
+    return this.transaction(async (db) => {
+      await this.requireFiles(db);
+      await this.requireWritableProject(db, actor, projectId);
+      const directories = await new PgProjectFileTree(db, actor, projectId).workspaceDirectories();
+      const result = await db.query<{ path: string; version: number; content: Buffer }>(
+        'SELECT path,version,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL ORDER BY path',
+        [actor.tenantId, projectId]
+      );
+      return {
+        directories,
+        files: result.rows.map((row) => ({
+          path: row.path,
+          version: Number(row.version),
+          content: row.content
+        }))
+      };
+    });
+  }
+
+  syncWorkspaceDirectory(
     actor: ProjectActor,
-    projectId: string
-  ): Promise<Array<{ path: string; version: number; content: Buffer }>> {
-    await this.requireFiles(this.pool);
-    await this.requireProject(this.pool, actor, projectId);
-    const result = await this.pool.query<{ path: string; version: number; content: Buffer }>(
-      'SELECT path,version,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL ORDER BY path',
-      [actor.tenantId, projectId]
-    );
-    return result.rows.map((row) => ({
-      path: row.path,
-      version: Number(row.version),
-      content: row.content
-    }));
+    projectId: string,
+    input: Parameters<PgProjectFileTree['syncWorkspaceDirectory']>[0]
+  ) {
+    return this.treeOperation(actor, projectId, true, (tree) => tree.syncWorkspaceDirectory(input));
   }
 
   /** Alive row metadata without bytes (sync-back compares digests, not contents). */

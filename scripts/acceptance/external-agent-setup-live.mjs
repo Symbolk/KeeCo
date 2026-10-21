@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, realpath, rm, writeFile, readFile } from 'node:fs/promi
 import { parse } from 'yaml';
 import { userInfo } from 'node:os';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname, basename } from 'node:path';
 import { createServer } from 'node:net';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
@@ -25,6 +25,7 @@ const openCodeIndex = process.argv.indexOf('--opencode-executable');
 const openCodeExecutable = openCodeIndex >= 0 ? process.argv[openCodeIndex + 1] : undefined;
 const nativeProviders = process.argv.includes('--native-providers');
 const nativeLaunches = {};
+let nativeOverlay;
 if (nativeProviders) {
   // Only trusted launcher paths are reused. KeeCo profile/workspace/database stay disposable.
   const daily = parse(await readFile(join(userInfo().homedir, '.keeco-dev/config.yaml'), 'utf8'));
@@ -32,6 +33,21 @@ if (nativeProviders) {
     const launch = daily.personal?.externalAgents?.[provider];
     if (launch) nativeLaunches[provider] = { ...launch, home: join(root, provider, 'profile'), workspaceRoot: join(root, 'data', 'external-agents', provider, 'workspaces') };
   }
+}
+if (process.argv.includes('--openclaw-resume-fixture')) {
+  const launch = nativeLaunches.openclaw;
+  if (!launch?.nativeAcp) throw new Error('openclaw_native_launcher_required');
+  const nativeRoot = launch.nativeAcp.environment?.OPENCLAW_STATE_DIR ?? join(userInfo().homedir, '.openclaw');
+  const originalConfig = launch.nativeAcp.environment?.OPENCLAW_CONFIG_PATH ?? join(nativeRoot, 'openclaw.json');
+  const configPath = join(dirname(originalConfig), `${basename(root)}-native.json`);
+  nativeOverlay = configPath;
+  await writeFile(configPath, JSON.stringify({
+    $include: originalConfig,
+    session: { store: join(root, 'native-sessions', 'openclaw-agent.sqlite') },
+    agents: { defaults: { workspace: projectRoot }, entries: { main: { workspace: projectRoot } } }
+  }), { mode: 0o600 });
+  await mkdir(join(root, 'native-sessions'));
+  launch.nativeAcp.environment = { ...launch.nativeAcp.environment, OPENCLAW_CONFIG_PATH: configPath };
 }
 if (openCodeIndex >= 0 && !openCodeExecutable?.startsWith('/'))
   throw new Error('absolute_executable_required');
@@ -94,7 +110,8 @@ const request = async (path, body) => {
 const report = { origin, isolated: true, cleaned: false, realTasks: [], checks: [] };
 await writeFile(
   join(evidence, 'host.json'),
-  JSON.stringify({ origin, dataRoot: join(root, 'data'), projectRoot }, null, 2)
+  JSON.stringify({ origin, dataRoot: join(root, 'data'), projectRoot,
+    ...(process.argv.includes('--openclaw-resume-fixture') ? { openclawLaunch: nativeLaunches.openclaw } : {}) }, null, 2)
 );
 console.log(`Isolated KeeCo ready: ${origin}/settings?section=external-agents`);
 console.log('Native login stays owned by the installed runtime; test data is isolated.');
@@ -145,6 +162,7 @@ const stop = async () => {
     process.exit(1);
   }
   await rm(root, { recursive: true, force: true });
+  if (nativeOverlay) await rm(nativeOverlay, { force: true });
   report.cleaned = true;
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
   process.exit(0);

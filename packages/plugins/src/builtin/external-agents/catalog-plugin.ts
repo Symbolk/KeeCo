@@ -4,6 +4,7 @@ import { DesktopExternalAgentLibrary } from './library.js';
 import { CodexNativeLibrary } from './codex-library.js';
 import { ZCodeNativeLibrary } from './zcode-library.js';
 import { NativeAcpLibrary } from './native-acp-library.js';
+import { OpenClawNativeLibrary } from './openclaw-library.js';
 
 export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
@@ -21,7 +22,10 @@ export function createNativeAgentCatalogPlugin(input: {
   projects: ConstructorParameters<typeof NativeAgentCatalogLinks>[1];
   sessions: ConstructorParameters<typeof NativeAgentCatalogLinks>[2];
   workspaceId: string;
-  nativeAcp?: Pick<import('./discovery.js').ExternalAgentConfigurations, 'deepseek-harness' | 'openclaw' | 'hermes-agent'>;
+  nativeAcp?: Pick<
+    import('./discovery.js').ExternalAgentConfigurations,
+    'deepseek-harness' | 'openclaw' | 'hermes-agent'
+  >;
   library?: DesktopExternalAgentLibrary;
   ownedTurns?: ConstructorParameters<typeof NativeAgentCatalogLinks>[5];
 }): Plugin.Object {
@@ -35,9 +39,17 @@ export function createNativeAgentCatalogPlugin(input: {
           undefined,
           {
             codex: new CodexNativeLibrary(),
-            'deepseek-harness': new NativeAcpLibrary('deepseek-harness', undefined, input.nativeAcp?.['deepseek-harness']),
-            openclaw: new NativeAcpLibrary('openclaw', undefined, input.nativeAcp?.openclaw),
-            'hermes-agent': new NativeAcpLibrary('hermes-agent', undefined, input.nativeAcp?.['hermes-agent']),
+            'deepseek-harness': new NativeAcpLibrary(
+              'deepseek-harness',
+              undefined,
+              input.nativeAcp?.['deepseek-harness']
+            ),
+            openclaw: new OpenClawNativeLibrary(input.nativeAcp?.openclaw),
+            'hermes-agent': new NativeAcpLibrary(
+              'hermes-agent',
+              undefined,
+              input.nativeAcp?.['hermes-agent']
+            ),
             zcode: new ZCodeNativeLibrary()
           },
           ['workbuddy', 'claude-code']

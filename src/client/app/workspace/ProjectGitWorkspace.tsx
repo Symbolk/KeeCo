@@ -1,3 +1,4 @@
+import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
 import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
 import { ProjectGitOperationPanel } from './ProjectGitOperationPanel';
 import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
@@ -346,6 +347,7 @@ function ProjectGitView({
         </nav>
       )}
       <div className="workspace-git-content">
+        <ProjectRecoveryPanel projectId={projectId} revision={reload} />
         {status && (
           <ProjectGitOperationPanel
             projectId={projectId}

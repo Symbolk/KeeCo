@@ -12,6 +12,7 @@ import {
   projectTreeNodes,
   requireProjectTreePath,
   requireProjectTreeRevision,
+  type ProjectTreeDirectory,
   type ProjectTreeState
 } from './project-file-tree.js';
 
@@ -59,6 +60,71 @@ export class PgProjectFileTree {
         'INSERT INTO project_directories(id,tenant_id,project_id,path) VALUES($1,$2,$3,$4)',
         [newEntityId(), ...this.scope, path]
       );
+  }
+  /** Workspace guards are captured by the owner, never accepted from model parameters. */
+  async requireWorkspaceParents(path: string, parents: ProjectTreeDirectory[]) {
+    const state = await this.state();
+    for (const parent of projectPathParents(path)) {
+      const expected = parents.find((entry) => entry.path === parent);
+      const current = state.directories.find((entry) => entry.path === parent);
+      if (
+        !expected ||
+        !current ||
+        current.id !== expected.id ||
+        current.revision !== expected.revision
+      )
+        throw new ProjectError(
+          'project_file_version_conflict',
+          '执行期间父文件夹已变化，请核对执行结果。'
+        );
+    }
+  }
+  async workspaceDirectories() {
+    const state = await this.state();
+    await this.directories(
+      state,
+      [...projectTreeNodes(state)].filter(([, kind]) => kind === 'directory').map(([path]) => path)
+    );
+    return (await this.state()).directories;
+  }
+  async syncWorkspaceDirectory(input: {
+    path: string;
+    expected: ProjectTreeDirectory | null;
+    parents: ProjectTreeDirectory[];
+    remove?: boolean;
+  }): Promise<ProjectTreeDirectory | null> {
+    requireProjectTreePath(input.path);
+    await this.requireWorkspaceParents(input.path, input.parents);
+    const state = await this.state();
+    const current = state.directories.find((entry) => entry.path === input.path);
+    if (input.expected) {
+      if (
+        !current ||
+        current.id !== input.expected.id ||
+        current.revision !== input.expected.revision
+      )
+        throw new ProjectError(
+          'project_file_version_conflict',
+          '执行期间文件夹已变化，请核对执行结果。'
+        );
+    } else {
+      if (input.remove || projectTreeNodes(state).has(input.path))
+        throw new ProjectError('project_file_exists', '目标位置已存在文件或文件夹。');
+      await this.directories(state, [input.path]);
+      return (await this.state()).directories.find((entry) => entry.path === input.path)!;
+    }
+    if (!input.remove) return current!;
+    if (
+      [...state.files, ...state.directories].some(
+        (entry) => entry.path !== input.path && projectPathContains(input.path, entry.path)
+      )
+    )
+      throw new ProjectError('project_file_version_conflict', '文件夹仍有内容，未删除。');
+    await this.db.query(
+      'UPDATE project_directories SET deleted_at=now(),revision=revision+1,updated_at=now() WHERE id=$1',
+      [current!.id]
+    );
+    return null;
   }
   async prepareWrite(path: string) {
     requireProjectTreePath(path);

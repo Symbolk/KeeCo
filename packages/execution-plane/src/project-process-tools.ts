@@ -56,8 +56,11 @@ function outcomeJson(outcome: CommandOutcome, sync: WorkspaceSyncReport) {
       changedFiles: sync.changed,
       createdFiles: sync.created,
       removedFiles: sync.removed,
+      createdDirectories: sync.createdDirectories,
+      removedDirectories: sync.removedDirectories,
       conflicts: sync.conflicts,
       skippedOversized: sync.skippedOversized,
+      skippedInvalid: sync.skippedInvalid,
       rejected: sync.rejected,
       ignoredNewEntries: sync.ignoredNew,
       scanTruncated: sync.scanTruncated

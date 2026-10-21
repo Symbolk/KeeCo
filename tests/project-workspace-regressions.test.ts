@@ -1,3 +1,4 @@
+import { ProjectError } from '@keeco/plugins/builtin/sessions';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -32,12 +33,17 @@ type Internals = {
     remove: ReturnType<typeof vi.fn>;
     store: ReturnType<typeof vi.fn>;
     snapshotForWorkspace: ReturnType<typeof vi.fn>;
+    syncWorkspaceDirectory: ReturnType<typeof vi.fn>;
   };
   syncback(
     actor: unknown,
     id: string,
     root: string,
-    manifest: Record<string, { version: number; digest: string }>
+    manifest: Record<
+      string,
+      | { version: number; digest: string }
+      | { kind: 'directory'; path: string; id: string; revision: number }
+    >
   ): Promise<WorkspaceSyncReport>;
   materialize(actor: unknown, id: string, root: string): Promise<unknown>;
   verifyMaterializedFiles(
@@ -56,21 +62,82 @@ function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
     aliveVersions: vi.fn().mockResolvedValue(versions),
     remove: vi.fn(),
     store: vi.fn().mockResolvedValue({ version: 1 }),
-    snapshotForWorkspace: vi.fn().mockResolvedValue([])
+    snapshotForWorkspace: vi.fn().mockResolvedValue({ files: [], directories: [] }),
+    syncWorkspaceDirectory: vi
+      .fn()
+      .mockImplementation(async (actor, project, input) =>
+        input.remove
+          ? null
+          : (input.expected ?? { path: input.path, id: `directory:${input.path}`, revision: 1 })
+      )
   };
   return { manager, internal };
 }
 
 describe('workspace review regressions', () => {
+  it('materializes and removes empty directories without recursively discarding unknown contents', async () => {
+    const { tree } = await temporary();
+    await mkdir(path.join(tree, '.git'));
+    const { internal } = fixture(tree);
+    internal.files.snapshotForWorkspace.mockResolvedValue({
+      files: [],
+      directories: [
+        { path: 'empty', id: 'empty', revision: 1 },
+        { path: 'empty/nested', id: 'nested', revision: 1 }
+      ]
+    });
+    const snapshot = await internal.materialize(actor, 'project', tree);
+    expect(snapshot).toMatchObject({ 'empty/nested': { kind: 'directory', id: 'nested' } });
+    await writeFile(path.join(tree, 'empty/nested/unsynchronized.txt'), 'keep');
+    internal.files.snapshotForWorkspace.mockResolvedValue({ files: [], directories: [] });
+    await expect(internal.materialize(actor, 'project', tree)).rejects.toMatchObject({
+      code: 'project_conflict'
+    });
+    expect(await readFile(path.join(tree, 'empty/nested/unsynchronized.txt'), 'utf8')).toBe('keep');
+    await rm(path.join(tree, 'empty/nested/unsynchronized.txt'));
+    expect(await internal.materialize(actor, 'project', tree)).toEqual({});
+  });
+
+  it('blocks writes beneath a directory changed during execution', async () => {
+    const { tree } = await temporary();
+    await mkdir(path.join(tree, 'old/new'), { recursive: true });
+    await writeFile(path.join(tree, 'old/new/output.txt'), 'process');
+    const { internal } = fixture(tree, new Map());
+    internal.files.syncWorkspaceDirectory.mockRejectedValue(
+      new ProjectError('project_file_version_conflict', 'changed')
+    );
+    const report = await internal.syncback(actor, 'project', tree, {
+      old: { kind: 'directory', path: 'old', id: 'old', revision: 1 }
+    });
+    expect(report.conflicts).toEqual([{ path: 'old', reason: 'database_moved' }]);
+    expect(internal.files.store).not.toHaveBeenCalled();
+    expect(internal.files.syncWorkspaceDirectory).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts empty directories toward the scan limit and never infers deletion when truncated', async () => {
+    const { tree } = await temporary();
+    for (let i = 0; i < 5001; i++) await mkdir(path.join(tree, `d${i}`));
+    const { internal } = fixture(tree);
+    const report = await internal.syncback(actor, 'project', tree, {
+      absent: { kind: 'directory', path: 'absent', id: 'absent', revision: 1 }
+    });
+    expect(report.scanTruncated).toBe(true);
+    expect(internal.files.syncWorkspaceDirectory.mock.calls.some((call) => call[2].remove)).toBe(
+      false
+    );
+    expect(internal.files.remove).not.toHaveBeenCalled();
+  });
+
   it('does not publish the manifest when the sandbox cannot read the saved snapshot', async () => {
     const { tree } = await temporary();
     await mkdir(path.join(tree, '.git'));
     const previous = { 'source.txt': { version: 1, digest: 'previous' } };
     await writeFile(`${tree}.manifest.json`, JSON.stringify(previous));
     const { internal } = fixture(tree);
-    internal.files.snapshotForWorkspace.mockResolvedValue([
-      { path: 'source.txt', content: Buffer.from('saved'), version: 2 }
-    ]);
+    internal.files.snapshotForWorkspace.mockResolvedValue({
+      files: [{ path: 'source.txt', content: Buffer.from('saved'), version: 2 }],
+      directories: []
+    });
     vi.mocked(internal.verifyMaterializedFiles).mockRejectedValueOnce(new Error('mount mismatch'));
     await expect(internal.materialize(actor, 'project', tree)).rejects.toThrow('mount mismatch');
     expect(JSON.parse(await readFile(`${tree}.manifest.json`, 'utf8'))).toEqual(previous);
@@ -131,9 +198,10 @@ describe('workspace review regressions', () => {
     );
     await writeFile(path.join(tree, 'deleted.txt'), 'must not be resurrected');
     const { internal } = fixture(tree);
-    internal.files.snapshotForWorkspace.mockResolvedValue([
-      { path: 'source.txt', content: Buffer.from('database'), version: 2 }
-    ]);
+    internal.files.snapshotForWorkspace.mockResolvedValue({
+      files: [{ path: 'source.txt', content: Buffer.from('database'), version: 2 }],
+      directories: []
+    });
     const migrated = await internal.materialize(actor, 'project', tree);
     expect(migrated).toMatchObject({ 'source.txt': { version: 2 } });
     await expect(readFile(path.join(tree, 'deleted.txt'))).rejects.toMatchObject({
@@ -147,9 +215,10 @@ describe('workspace review regressions', () => {
     await writeFile(path.join(root, 'outside'), 'canary');
     await symlink(path.join(root, 'outside'), path.join(tree, 'source.txt'));
     const { internal } = fixture(tree);
-    internal.files.snapshotForWorkspace.mockResolvedValue([
-      { path: 'source.txt', content: Buffer.from('overwrite'), version: 1 }
-    ]);
+    internal.files.snapshotForWorkspace.mockResolvedValue({
+      files: [{ path: 'source.txt', content: Buffer.from('overwrite'), version: 1 }],
+      directories: []
+    });
     await expect(internal.materialize(actor, 'project', tree)).rejects.toThrow('unsafe_path');
     expect(await readFile(path.join(root, 'outside'), 'utf8')).toBe('canary');
     await internal.syncback(actor, 'project', tree, {

@@ -46,6 +46,17 @@ export async function goalCompletionEvidence(
           (data.result !== undefined && data.status !== 'completed')
         )
           throw new Error('goal_completion_evidence_failed');
+        const workspace = command.workspace;
+        if (workspace && typeof workspace === 'object') {
+          const sync = workspace as Record<string, unknown>;
+          if (
+            sync.scanTruncated === true ||
+            ['conflicts', 'rejected', 'skippedOversized', 'skippedInvalid'].some(
+              (key) => Array.isArray(sync[key]) && sync[key].length > 0
+            )
+          )
+            throw new Error('goal_completion_evidence_failed');
+        }
       }
       if (
         data.ok === false ||

@@ -5,6 +5,8 @@ import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
 import { nativeAgentNames } from './nativeAgentCatalog';
 import type { ExternalProjectGrant } from './ExternalProjectAccess';
+import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
+import './ExternalAgentAccessDialog.css';
 
 interface ExecutionPermission {
   id: string;
@@ -239,7 +241,12 @@ export function ExternalAgentAccessDialog({
   const alreadyAuthorized = !requiresAuthorization && (!project || grant?.state === 'active');
   return (
     <Modal
-      title={`${name} 使用授权`}
+      title={
+        <span className="agent-consent-title">
+          <img src={externalAgentIcons[provider]} alt="" />
+          {name} 使用授权
+        </span>
+      }
       overlaySize="compact"
       centered
       open
@@ -254,22 +261,25 @@ export function ExternalAgentAccessDialog({
           <Button type="text" disabled={checking} onClick={onClose}>
             取消
           </Button>
-          <Button
-            type="text"
-            disabled={checking}
-            onClick={() => {
-              setFailure('');
-              setRevision((value) => value + 1);
-              void onRefresh();
-              if (project && (directoryFailure || grant?.state !== 'active') && project.sessionId)
-                void chooseDirectory();
-            }}
-          >
-            重新检查
-          </Button>
+          {(failure || error || directoryFailure || !ready) && (
+            <Button
+              type="text"
+              disabled={checking}
+              onClick={() => {
+                setFailure('');
+                setRevision((value) => value + 1);
+                void onRefresh();
+                if (project && (directoryFailure || grant?.state !== 'active') && project.sessionId)
+                  void chooseDirectory();
+              }}
+            >
+              重新检查
+            </Button>
+          )}
           {ready && (
             <Button
               type="text"
+              className="agent-consent-confirm"
               loading={busy}
               disabled={
                 checking ||
@@ -290,14 +300,12 @@ export function ExternalAgentAccessDialog({
         </>
       }
     >
-      <section aria-label="智能体授权范围">
+      <section className="agent-consent-section" aria-label="智能体授权范围">
         <h3>
           使用 {name}
           {agent?.available ? ' · 已授权' : ''}
         </h3>
-        <p>允许 KeeCo 将你提交的任务交给 {name} 执行。任务内容会由其模型服务处理，可能产生费用。</p>
-        {permission?.description && <p>{permission.description}</p>}
-        <p>这项授权持续有效，可在“设置 → 能力与授权”中撤销。</p>
+        <p>任务由 {name} 的模型服务处理，可能产生费用。可随时在“能力与授权”中撤销。</p>
         {!ready && (
           <p role="status">
             {loading
@@ -307,16 +315,12 @@ export function ExternalAgentAccessDialog({
         )}
       </section>
       {project && (
-        <section aria-label="本地文件夹授权范围">
+        <section className="agent-consent-section" aria-label="本地文件夹授权范围">
           <h3>访问本地文件夹{grant?.state === 'active' ? ' · 已授权' : ''}</h3>
           {(grant?.path || project.originalPath) && (
-            <p style={{ overflowWrap: 'anywhere' }}>{grant?.path || project.originalPath}</p>
+            <p className="agent-consent-path">{grant?.path || project.originalPath}</p>
           )}
-          {project.sessionId && <p>这是原生会话使用的工作目录，与 KeeCo 中归属的项目分别管理。</p>}
-          <p>
-            允许 {name} 在当前会话中读取此文件夹的文件。文件修改仍按 KeeCo
-            的审批流程处理；此授权不适用于其他会话。
-          </p>
+          <p>仅允许当前会话读取此目录，文件修改仍需在 KeeCo 中审批。</p>
           {directoryLoading && <p role="status">正在检查本地文件夹…</p>}
           {directoryFailure && <p role="alert">{directoryFailure}</p>}
           {grant?.state === 'active' ? (
@@ -335,7 +339,6 @@ export function ExternalAgentAccessDialog({
       )}
       {permissionLoading && <p role="status">正在读取授权范围…</p>}
       {failure && <p role="alert">{failure}</p>}
-      {ready && <p>确认只保存授权，不会自动发送输入框中的内容。</p>}
     </Modal>
   );
 }

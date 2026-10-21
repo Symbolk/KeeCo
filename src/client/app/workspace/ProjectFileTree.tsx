@@ -1,3 +1,4 @@
+import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { Button, Input, Modal } from '@keeco/components/basic';
@@ -434,6 +435,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         }
         notice={
           <>
+            <ProjectRecoveryPanel projectId={projectId} revision={revision} />
             {(transfer || transferLoading) && (
               <div className="file-navigator-transfer" role="status">
                 <span title={transfer?.entry.key}>

@@ -1,0 +1,355 @@
+import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ProjectRecoveryReview,
+  ProjectRecoveryFile,
+  ProjectRecoveryResolve
+} from '@keeco/contracts';
+import { projectFilePathSchema } from '@keeco/contracts';
+import { Input, Modal } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic/Controls';
+import {
+  FileNavigator,
+  type ExplorerEntry
+} from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import { apiResponse, apiErrorFromResponse } from '@keeco/shared/api';
+import {
+  getProjectRecovery,
+  getProjectRecoveryFile,
+  resolveProjectRecovery
+} from '../session/projectApi';
+import { useProjectOpen } from './FileOpenContext';
+import './ProjectRecoveryPanel.css';
+const Diff = lazy(() => import('./ProjectRecoveryDiff'));
+
+export function ProjectRecoveryPanel({
+  projectId,
+  revision
+}: {
+  projectId: string;
+  revision: number;
+}) {
+  const { store } = useEditorDraft();
+  return (
+    <Recovery
+      key={JSON.stringify([store.scope, projectId])}
+      projectId={projectId}
+      revision={revision}
+    />
+  );
+}
+function Recovery({ projectId, revision }: { projectId: string; revision: number }) {
+  const host = useProjectOpen();
+  const [review, setReview] = useState<ProjectRecoveryReview>();
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState('');
+  const [file, setFile] = useState<ProjectRecoveryFile>();
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  const [confirm, setConfirm] = useState<ProjectRecoveryResolve['action']>();
+  const [destination, setDestination] = useState('');
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    void getProjectRecovery(projectId)
+      .then((value) => {
+        if (active) setReview(value);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : '同步状态读取失败');
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, revision, reload]);
+  useEffect(() => {
+    setFile(undefined);
+    setConfirm(undefined);
+    if (!selected) return;
+    let active = true;
+    void getProjectRecoveryFile(projectId, selected)
+      .then((value) => {
+        if (active) setFile(value);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : '执行结果读取失败');
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, selected, reload]);
+  const load = useCallback(
+    async (parent: ExplorerEntry | null) => {
+      const prefix = parent ? `${parent.key}/` : '';
+      const found = new Map<string, ExplorerEntry>();
+      for (const entry of review?.entries ?? []) {
+        if (!entry.path.startsWith(prefix)) continue;
+        const rest = entry.path.slice(prefix.length),
+          name = rest.split('/')[0]!;
+        if (!name) continue;
+        const key = prefix + name;
+        found.set(key, {
+          key,
+          name,
+          folder: rest.includes('/') || entry.kind === 'directory',
+          pathLabel: key
+        });
+      }
+      return { entries: [...found.values()] };
+    },
+    [review]
+  );
+  async function resolve() {
+    if (!file || !confirm || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (confirm === 'use-execution') {
+        if (!host?.beforeFileChange || !(await host.beforeFileChange(projectId, selected))) return;
+      }
+      if (!mounted.current) return;
+      const result = await resolveProjectRecovery(projectId, {
+        path: selected,
+        revision: file.revision,
+        action: confirm,
+        ...(confirm === 'save-copy' ? { destination } : {}),
+        ...(confirm === 'use-execution' ? { expectedVersion: file.current?.version ?? 0 } : {})
+      });
+      if (!mounted.current) return;
+      setReview(result);
+      setSelected('');
+      setFile(undefined);
+      setConfirm(undefined);
+      setNotice(
+        result.entries.length
+          ? '此项已处理，请继续核对剩余结果。'
+          : '同步冲突已处理，可以继续执行。'
+      );
+      window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
+    } catch (cause) {
+      if (mounted.current) {
+        setError(
+          `${cause instanceof Error ? cause.message : '处理失败'} 如已保存副本，请先核对目标文件，再决定如何处理原结果。`
+        );
+        setConfirm(undefined);
+        setReload((value) => value + 1);
+      }
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function download() {
+    if (!file || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiResponse(
+        `/api/v1/projects/${encodeURIComponent(projectId)}/workspace/recovery/download`,
+        { method: 'GET', query: { path: selected, revision: file.revision } }
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = selected.split('/').at(-1)!;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      if (mounted.current) setError(cause instanceof Error ? cause.message : '下载失败');
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  if (!open && !review?.entries.length && !error) return null;
+  return (
+    <>
+      <div className="project-recovery-notice">
+        <span>{error && !open ? error : `${review?.entries.length ?? 0} 项执行结果尚未同步`}</span>
+        <Button
+          onClick={() => {
+            setOpen(true);
+            setReload((value) => value + 1);
+          }}
+        >
+          同步冲突
+        </Button>
+      </div>
+      <Modal
+        title="同步冲突"
+        open={open}
+        overlaySize="wide"
+        footer={null}
+        onCancel={() => {
+          if (!busy) setOpen(false);
+        }}
+      >
+        <p>比较项目当前内容与执行结果，再决定保留哪一份。处理完后可继续运行命令。</p>
+        {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
+        {review?.truncated && (
+          <p role="status">结果较多，当前目录未完整读取。请先逐项处理文件，不能直接放弃整目录。</p>
+        )}
+        <div className="project-recovery-layout">
+          <FileNavigator
+            label="未同步结果"
+            load={load}
+            revision={reload + revision + (review?.entries.length ?? 0)}
+            selectedKey={selected}
+            onOpen={(entry) => {
+              if (busy) return;
+              setSelected(entry.key);
+              setError('');
+            }}
+            onFolder={(entry) => {
+              if (busy) return;
+              if (review?.entries.some((item) => item.path === entry.key)) setSelected(entry.key);
+              setError('');
+            }}
+            onRefresh={() => setReload((value) => value + 1)}
+          />
+          <section className="project-recovery-content" aria-label="执行结果核对">
+            {!selected ? (
+              <p>选择需要核对的文件或文件夹。</p>
+            ) : !file ? (
+              error ? null : (
+                <p role="status">读取执行结果…</p>
+              )
+            ) : (
+              <>
+                <strong>{file.entry.path}</strong>
+                <p>{file.entry.reason}</p>
+                {file.entry.kind === 'directory' ? (
+                  <p>
+                    这是未同步的文件夹。选择子文件可查看内容、保存或另存副本；保留项目版本会放弃此文件夹及其下的执行结果。
+                  </p>
+                ) : file.entry.kind === 'missing' ? (
+                  <p>执行结果中已没有此路径，项目中的内容仍保留。</p>
+                ) : file.entry.kind === 'unsupported' ? (
+                  <p>
+                    此节点无法作为普通文件导入。保留项目版本只会移除执行环境中的节点，不会访问链接目标。
+                  </p>
+                ) : (
+                  <>
+                    {(file.execution.truncated || file.current?.truncated) && (
+                      <p role="status">以下仅显示内容开头，完整执行结果可下载后核对。</p>
+                    )}
+                    {file.execution.text !== null &&
+                    (!file.current || file.current.text !== null) ? (
+                      <Suspense fallback={<p role="status">加载差异…</p>}>
+                        <Diff
+                          path={selected}
+                          current={file.current?.text ?? null}
+                          execution={file.execution.text}
+                        />
+                      </Suspense>
+                    ) : (
+                      <p>此文件无法以文本比较，可先下载执行结果核对。</p>
+                    )}
+                  </>
+                )}
+                <div className="project-recovery-actions">
+                  <Button
+                    disabled={busy || (review?.truncated && file.entry.kind === 'directory')}
+                    onClick={() => setConfirm('keep-project')}
+                  >
+                    保留项目版本
+                  </Button>
+                  {file.entry.kind === 'file' && (
+                    <>
+                      <Button
+                        disabled={busy || !host?.beforeFileChange || file.entry.size > 1_048_576}
+                        onClick={() => setConfirm('use-execution')}
+                      >
+                        使用执行版本
+                      </Button>
+                      <Button
+                        disabled={busy || file.entry.size > 1_048_576}
+                        onClick={() => {
+                          setDestination(selected.replace(/(\.[^/.]+)?$/, ' 副本$1'));
+                          setConfirm('save-copy');
+                        }}
+                      >
+                        另存副本
+                      </Button>
+                      <Button
+                        disabled={busy || file.entry.size > 33_554_432}
+                        onClick={() => void download()}
+                      >
+                        下载执行结果
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {confirm && (
+                  <form
+                    className="project-recovery-confirm"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (
+                        confirm !== 'save-copy' ||
+                        (projectFilePathSchema.safeParse(destination).success &&
+                          destination !== selected)
+                      )
+                        void resolve();
+                    }}
+                  >
+                    <p>
+                      {confirm === 'keep-project'
+                        ? `放弃“${selected}”的未同步执行结果，保留项目当前内容？`
+                        : confirm === 'use-execution'
+                          ? '用此执行结果保存到原路径？如果项目文件再次变化，保存会被拒绝。'
+                          : '填写项目内的副本路径。同名文件不会被覆盖。'}
+                    </p>
+                    {confirm === 'save-copy' && (
+                      <Input
+                        aria-label="副本路径"
+                        value={destination}
+                        onChange={(event) => setDestination(event.target.value)}
+                        disabled={busy}
+                      />
+                    )}
+                    <Button
+                      htmlType="submit"
+                      disabled={
+                        busy ||
+                        (confirm === 'save-copy' &&
+                          (!projectFilePathSchema.safeParse(destination).success ||
+                            destination === selected))
+                      }
+                    >
+                      确认
+                      {confirm === 'save-copy'
+                        ? '另存'
+                        : confirm === 'use-execution'
+                          ? '保存'
+                          : '放弃'}
+                    </Button>
+                    <Button disabled={busy} onClick={() => setConfirm(undefined)}>
+                      取消
+                    </Button>
+                  </form>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      </Modal>
+    </>
+  );
+}

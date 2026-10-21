@@ -14,6 +14,7 @@ import type { DesktopHostInput } from './desktop-host.js';
 import type { DesktopProtocol } from './desktop-protocols.js';
 import { workspaceMcp } from './workspace-mcp.js';
 import { openClawResourcePlugin } from './openclaw-resource-plugin.js';
+import { openClawCatalog } from './openclaw-library.js';
 
 const execute = promisify(execFile);
 export function openClawOutcomeConfirmed(value: unknown, agentId: string, contextId: string) {
@@ -30,8 +31,7 @@ export async function createOpenClawHost(
   input: DesktopHostInput,
   diagnostics?: { output(chunk: Buffer): void }
 ) {
-  if (!input.nativeAcp || !input.fileIO || input.nativeSessionRef)
-    throw new Error('external_agent_openclaw_native_contract');
+  if (!input.nativeAcp || !input.fileIO) throw new Error('external_agent_openclaw_native_contract');
   const version = JSON.parse(
     await readFile(join(input.resourceRoot, 'package.json'), 'utf8')
   ).version;
@@ -46,7 +46,9 @@ export async function createOpenClawHost(
   });
   const agents = JSON.parse(listed.stdout);
   if (!Array.isArray(agents)) throw new Error('external_agent_openclaw_catalog_invalid');
-  const selected = agents.find((item) => item.isDefault === true) ?? agents[0];
+  const selected = input.nativeSessionRef
+    ? agents.find((item) => input.nativeSessionRef!.startsWith(`agent:${item.id}:`))
+    : (agents.find((item) => item.isDefault === true) ?? agents[0]);
   if (
     !selected ||
     !/^[a-zA-Z0-9_-]+$/.test(selected.id) ||
@@ -54,6 +56,38 @@ export async function createOpenClawHost(
     !selected.agentDir.startsWith('/')
   )
     throw new Error('external_agent_openclaw_agent_required');
+  let nativeSessionId: string | undefined;
+  let sessionStore: string | undefined;
+  if (input.nativeSessionRef) {
+    const inventory = JSON.parse(
+      (
+        await execute(
+          input.executable,
+          [input.entrypoint, 'sessions', '--all-agents', '--json', '--limit', '500'],
+          { env, timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }
+        )
+      ).stdout
+    );
+    const source = openClawCatalog(agents, inventory).sessions.find(
+      (row) => row.externalRef === input.nativeSessionRef
+    );
+    const row = inventory.sessions.find(
+      (row: Record<string, unknown>) => row.key === input.nativeSessionRef
+    );
+    const store = inventory.stores?.find(
+      (row: Record<string, unknown>) => row.agentId === selected.id
+    );
+    if (
+      !source ||
+      source.projectPath !== input.cwd ||
+      typeof row?.sessionId !== 'string' ||
+      typeof store?.path !== 'string' ||
+      !store.path.startsWith('/')
+    )
+      throw new Error('native_session_project_changed');
+    nativeSessionId = row.sessionId;
+    sessionStore = store.path;
+  }
   const nativeRoot = env.OPENCLAW_STATE_DIR ?? join(userInfo().homedir, '.openclaw');
   const originalConfig = env.OPENCLAW_CONFIG_PATH ?? join(nativeRoot, 'openclaw.json');
   const overlay = join(dirname(originalConfig), `keeco-run-${input.scope.connectionId}.json`);
@@ -152,6 +186,7 @@ export async function createOpenClawHost(
       overlay,
       JSON.stringify({
         $include: originalConfig,
+        ...(sessionStore ? { session: { store: sessionStore } } : {}),
         ...(input.modelRelay
           ? {
               models: {
@@ -247,7 +282,10 @@ export async function createOpenClawHost(
       executable: input.executable,
       runtimeExecutable: input.executable,
       readRoots: [...input.nativeAcp.readRoots, nativeRoot, dirname(originalConfig)],
-      stateRoots: input.modelRelay ? [] : [selected.agentDir],
+      stateRoots: [
+        ...(input.modelRelay ? [] : [selected.agentDir]),
+        ...(sessionStore ? [dirname(sessionStore)] : [])
+      ],
       socketRoot: input.home,
       allowRuntimeChildren: true,
       ...(input.modelRelay
@@ -350,9 +388,79 @@ export async function createOpenClawHost(
         throw new Error('external_agent_a2a_protocol_failed');
       return record(reply.result);
     };
+    const gatewayCall = async (method: string, params: Record<string, unknown>, final = false) => {
+      const response = await execute(
+        input.executable,
+        [
+          input.entrypoint,
+          'gateway',
+          'call',
+          method,
+          '--json',
+          '--port',
+          String(port),
+          '--expect-url',
+          `ws://127.0.0.1:${port}`,
+          '--timeout',
+          String(input.timeoutMs),
+          '--params',
+          JSON.stringify(params),
+          ...(final ? ['--expect-final'] : [])
+        ],
+        {
+          env: { ...env, OPENCLAW_CONFIG_PATH: overlay, OPENCLAW_STATE_DIR: state },
+          signal,
+          timeout: input.timeoutMs,
+          maxBuffer: 2 * 1024 * 1024
+        }
+      );
+      return record(JSON.parse(response.stdout));
+    };
     const protocol: DesktopProtocol = {
-      prepare: async () => null,
+      prepare: async () => {
+        if (!input.nativeSessionRef) return null;
+        const inventory = await gatewayCall('sessions.list', { limit: 500 });
+        const row = Array.isArray(inventory.sessions)
+          ? inventory.sessions.map(record).find((row) => row.key === input.nativeSessionRef)
+          : undefined;
+        if (!row || row.sessionId !== nativeSessionId)
+          throw new Error('native_session_reference_mismatch');
+        return input.nativeSessionRef;
+      },
       async execute(prompt, messageId, dispatched) {
+        if (input.nativeSessionRef) {
+          // Explicit native Gateway continuation. A2A contexts cannot name arbitrary
+          // pre-existing native sessions; never fall back after a dispatch failure.
+          await dispatched(messageId, input.nativeSessionRef);
+          const reply = await gatewayCall(
+            'agent',
+            {
+              sessionKey: input.nativeSessionRef,
+              sessionId: nativeSessionId,
+              agentId: selected.id,
+              message: prompt,
+              idempotencyKey: messageId,
+              deliver: false
+            },
+            true
+          );
+          const result = record(reply.result);
+          const output = (Array.isArray(result.payloads) ? result.payloads : [])
+            .map(record)
+            .map((row) => (typeof row.text === 'string' ? row.text : ''))
+            .join('\n');
+          const outcome = record(JSON.parse(await readFile(outcomePath, 'utf8')));
+          return {
+            state:
+              reply.status === 'ok' &&
+              outcome.success === true &&
+              outcome.sessionKey === input.nativeSessionRef &&
+              outcome.runId === reply.runId
+                ? 'completed'
+                : 'failed',
+            output
+          };
+        }
         let task = record(
           (
             await request('SendMessage', {

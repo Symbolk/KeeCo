@@ -465,6 +465,27 @@ it.each([
   }
 );
 
+it.each([
+  { conflicts: [{ path: 'src', reason: 'database_moved' }] },
+  { rejected: [{ path: 'src', reason: 'quota' }] },
+  { skippedOversized: ['large.dat'] },
+  { skippedInvalid: ['link'] },
+  { scanTruncated: true }
+])(
+  'rejects a successful command whose workspace did not fully synchronize (%j)',
+  async (workspace) => {
+    const f = await fixture();
+    await expect(
+      goalCompletionEvidence(f.report, async () => ({
+        callId: 'check',
+        tool: 'project.process.run',
+        arguments: null,
+        result: { content: JSON.stringify({ exitCode: 0, workspace }), encoding: 'stored-json' }
+      }))
+    ).rejects.toThrow('goal_completion_evidence_failed');
+  }
+);
+
 it.each(['not a command result', 'null', '{}'])(
   'rejects an unstructured or incomplete command receipt (%s)',
   async (content) => {

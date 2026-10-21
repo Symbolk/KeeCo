@@ -1,4 +1,9 @@
 import type {
+  ProjectRecoveryReview,
+  ProjectRecoveryFile,
+  ProjectRecoveryResolve
+} from '@keeco/contracts';
+import type {
   ProjectGitOperationAction,
   ProjectGitOperationReview,
   ProjectGitOperationResult,
@@ -281,5 +286,18 @@ export const getProjectGitOperation = (id: string) =>
 export const actProjectGitOperation = (id: string, input: ProjectGitOperationAction) =>
   apiCommand<ProjectGitOperationResult>(
     `/api/v1/projects/${encodeURIComponent(id)}/workspace/operation`,
+    input
+  );
+
+export const getProjectRecovery = (id: string) =>
+  apiGet<ProjectRecoveryReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/recovery`);
+export const getProjectRecoveryFile = (id: string, path: string) =>
+  apiGet<ProjectRecoveryFile>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/recovery/entry`,
+    { query: { path } }
+  );
+export const resolveProjectRecovery = (id: string, input: ProjectRecoveryResolve) =>
+  apiCommand<ProjectRecoveryReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/recovery/resolve`,
     input
   );

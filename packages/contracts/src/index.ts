@@ -524,3 +524,5 @@ export * from './enterprise-access.js';
 export * from './meeting.js';
 export * from './external-agents.js';
 export * from './repository-connections.js';
+
+export * from './project-workspace-recovery.js';

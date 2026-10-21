@@ -1,5 +1,9 @@
 # 验收数据隔离
 
+- 执行结果恢复：`tests/project-workspace-recovery.test.ts` 验证待处理清单重建、源修订变化、链接不跟随、文件大小边界及逐项放弃；`tests/project-workspace.pg.test.ts` 在隔离 PostgreSQL 和真实容器中验证接口所有权、执行阻断、下载、另存副本、原路径版本冲突与恢复后继续执行。文件浏览器脚本的同步冲突段使用明确的响应夹具验证共享树、真实差异渲染、窄屏和确认交互，不能替代上述服务器端恢复验收。
+
+- 服务器项目目录执行：构建 API 后执行 `npx vitest run tests/project-workspace.pg.test.ts tests/project-workspace-regressions.test.ts tests/project-files-isolated.pg.test.ts tests/session-goal-completion.test.ts`。使用 `.local/test-database.yaml` 的独立临时 schema、附件与 cookie，真实 Docker 运行目录由 `mkDockerMountableDir` 提供；要求已有 `keeco-project-runtime:local` 镜像。覆盖空目录物化／创建／删除、目录与文件一起回写、父目录移走再移回、执行期间移动目录和新增文件的冲突保护、旧隐含目录补齐、扫描截断与完成依据。结束清理临时库、目录和自有容器；不能据此宣称真实模型长程研发已验收。
+
 - 本地编程执行快照：构建 API 后，普通回归执行 `npx vitest run tests/local-project-folders.test.ts`，使用临时 SQLite、真实文件和明确的沙箱测试端口。真实容器验证执行 `KEECO_TEST_PROJECT_RUNTIME=1 npx vitest run tests/local-project-folders.test.ts`，要求 Docker 与已构建的 `keeco-project-runtime:local` 镜像；快照使用现有 `mkDockerMountableDir` 创建独立目录并清理。验证空目录作为工作目录、目录变化影响源码摘要、生成文件不回写、重复调用不重跑、旧执行记录的覆盖范围保持未知。普通回归不能替代该 Docker 验证。
 
 - DSH／OpenClaw／Hermes 真实本机任务：构建后启动 `node scripts/acceptance/external-agent-setup-live.mjs --native-providers`，再串行运行 `external-agent-tasks-live.mjs --<provider>-only --native --project --file-scenario=<scenario>`。provider 为 `deepseek-harness`、`openclaw`、`hermes-agent`，scenario 为 `approve`、`reject-write`、`cancel-write`、`revoke-write`。使用原生登录／模型，消耗真实服务额度，不能传 `--wire-fixture` 冒充真实验收。检查各结果文件无顶层 `failure`，结束 SIGTERM 清理宿主并核对 `cleaned=true`。协议、版本及边界见[本机运行验收](../../docs/reviews/2026-10-21-native-agent-runtime-validation.md)。

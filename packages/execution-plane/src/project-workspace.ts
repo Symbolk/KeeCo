@@ -1,3 +1,4 @@
+import { ProjectWorkspaceRecovery } from './project-workspace-recovery.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -8,6 +9,7 @@ import {
   readFile,
   realpath,
   rm,
+  rmdir,
   stat,
   writeFile
 } from 'node:fs/promises';
@@ -15,6 +17,7 @@ import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import {
   PgProjectFiles,
+  isTextContent,
   ProjectGitIndex,
   ProjectGitBranches,
   ProjectGitOperation,
@@ -26,6 +29,8 @@ import {
   type ProjectActor
 } from '@keeco/plugins/builtin/sessions';
 import {
+  type ProjectRecoveryFile,
+  type ProjectRecoveryResolve,
   parseProjectGitStatus,
   projectFilePathSchema,
   type ProjectGitConflictResolve,
@@ -77,7 +82,7 @@ export const WORKSPACE_IGNORED_ENTRIES: ReadonlySet<string> = new Set([
 const SIDECAR = '.keeco';
 const manifestPathFor = (directory: string) => `${directory}.manifest.json`;
 /** Walk cap: a workspace larger than this reports scan truncation honestly. */
-const WALK_FILE_CAP = 5_000;
+const WALK_ENTRY_CAP = 5_000;
 /** Kill grace between SIGTERM and SIGKILL for a timed-out/canceled tree. */
 /** Max advisory-lock wait before giving up with a busy error. */
 const LOCK_WAIT_MS = 120_000;
@@ -87,6 +92,8 @@ export interface WorkspaceSyncReport {
   changed: string[];
   created: string[];
   removed: string[];
+  createdDirectories: string[];
+  removedDirectories: string[];
   conflicts: Array<{
     path: string;
     reason: 'database_moved' | 'unknown_base';
@@ -230,7 +237,18 @@ interface ManifestEntry {
   version: number;
   digest: string;
 }
-type Manifest = Record<string, ManifestEntry>;
+type WorkspaceDirectory = Awaited<
+  ReturnType<PgProjectFiles['snapshotForWorkspace']>
+>['directories'][number];
+type DirectoryManifestEntry = WorkspaceDirectory & { kind: 'directory' };
+type Manifest = Record<string, ManifestEntry | DirectoryManifestEntry>;
+const isDirectoryEntry = (entry: Manifest[string] | undefined): entry is DirectoryManifestEntry =>
+  !!entry && 'kind' in entry && entry.kind === 'directory';
+const pathDepth = (value: string) => value.split('/').length;
+const parentsFor = (manifest: Manifest, relative: string): WorkspaceDirectory[] =>
+  Object.entries(manifest).flatMap(([parent, entry]) =>
+    isDirectoryEntry(entry) && relative.startsWith(`${parent}/`) ? [entry] : []
+  );
 
 const digestBytes = (content: Buffer) => createHash('sha256').update(content).digest('hex');
 
@@ -379,6 +397,7 @@ export class ProjectWorkspaceManager {
         await mkdir(directory, { recursive: true });
         await cleanupProjectSandboxes(await realpath(directory));
         signal?.throwIfAborted();
+        await this.recovery(directory).requireResolved();
         const manifest = await this.materialize(actor, projectId, directory);
         const session: WorkspaceSession = {
           directory,
@@ -412,6 +431,124 @@ export class ProjectWorkspaceManager {
     } finally {
       client.release();
     }
+  }
+
+  private recovery(directory: string) {
+    return new ProjectWorkspaceRecovery(directory, (target) => assertSafePath(directory, target));
+  }
+
+  /** Recovery never materializes or runs a command before the owner decides. */
+  private async withRecovery<T>(
+    actor: ProjectActor,
+    projectId: string,
+    writable: boolean,
+    work: (recovery: ProjectWorkspaceRecovery) => Promise<T>
+  ): Promise<T> {
+    const check = async () => {
+      const project = await readOwnedProject(this.pool, actor, projectId);
+      if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+      if (writable && project.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档，恢复后才能处理执行结果。');
+    };
+    await check();
+    const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
+    const client = await this.pool.connect();
+    const lockKey = `keeco-project-workspace:${actor.tenantId}:${projectId}`;
+    try {
+      await this.acquireLock(client, lockKey);
+      try {
+        await check();
+        await assertSafePath(path.resolve(this.options.directory), directory);
+        try {
+          await cleanupProjectSandboxes(await realpath(directory));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        return await work(this.recovery(directory));
+      } finally {
+        await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [lockKey]);
+      }
+    } finally {
+      client.release();
+    }
+  }
+  async recoveryReview(actor: ProjectActor, projectId: string) {
+    const project = await readOwnedProject(this.pool, actor, projectId);
+    if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+    const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
+    await assertSafePath(path.resolve(this.options.directory), directory);
+    // Empty-state polling must not queue connections behind a long command.
+    if (!(await this.recovery(directory).hasPending()))
+      return { available: true, revision: '', entries: [], truncated: false };
+    return this.withRecovery(actor, projectId, false, (recovery) => recovery.review());
+  }
+  recoveryFile(
+    actor: ProjectActor,
+    projectId: string,
+    relative: string
+  ): Promise<ProjectRecoveryFile> {
+    return this.withRecovery(actor, projectId, false, async (recovery) => {
+      const { review, entry } = await recovery.selected(relative);
+      let text: string | null = null;
+      if (entry.kind === 'file' && entry.size <= 1_048_576) {
+        const bytes = await recovery.bytes(relative);
+        if (isTextContent(bytes)) text = bytes.toString('utf8');
+      }
+      let current: ProjectRecoveryFile['current'] = null;
+      try {
+        const value = await this.files.read(actor, projectId, relative);
+        current = {
+          text: value.formatClass === 'text' ? value.text : null,
+          version: value.file.version,
+          truncated: value.formatClass === 'text' && value.nextOffset !== null
+        };
+      } catch (error) {
+        if (!(error instanceof ProjectError && error.code === 'project_file_not_found'))
+          throw error;
+      }
+      return {
+        revision: review.revision,
+        entry,
+        current,
+        execution: {
+          text: text === null ? null : text.slice(0, 20_000),
+          truncated: text !== null && text.length > 20_000
+        }
+      };
+    });
+  }
+  recoveryDownload(actor: ProjectActor, projectId: string, relative: string, revision: string) {
+    return this.withRecovery(actor, projectId, false, async (recovery) => {
+      await recovery.selected(relative, revision);
+      return recovery.bytes(relative, 33_554_432);
+    });
+  }
+  resolveRecovery(actor: ProjectActor, projectId: string, input: ProjectRecoveryResolve) {
+    return this.withRecovery(actor, projectId, true, async (recovery) => {
+      const { entry } = await recovery.selected(input.path, input.revision);
+      if (input.action !== 'keep-project') {
+        if (entry.kind !== 'file')
+          throw new ProjectError('project_file_invalid_path', '请选择需要保存的执行结果文件。');
+        const destination = input.action === 'save-copy' ? input.destination : input.path;
+        if (
+          !destination ||
+          (input.action === 'save-copy' && destination === input.path) ||
+          (input.action === 'use-execution' && input.expectedVersion === undefined)
+        )
+          throw new ProjectError('project_file_invalid_path', '请核对目标路径与当前文件版本。');
+        const bytes = await recovery.bytes(input.path);
+        await recovery.selected(input.path, input.revision);
+        await this.files.store(actor, projectId, {
+          path: destination,
+          content: bytes,
+          expectedVersion: input.action === 'save-copy' ? 0 : input.expectedVersion!
+        });
+      }
+      // File writes use the owner's CAS and never retry. If this cleanup fails,
+      // retain the pending item and let the user inspect the saved destination.
+      await recovery.discard(input.path, input.revision);
+      return recovery.review();
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -976,8 +1113,41 @@ export class ProjectWorkspaceManager {
     }
     const snapshot = await this.files.snapshotForWorkspace(actor, projectId);
     const published: Array<{ path: string; digest: string; size: number }> = [];
-    const alive = new Set(snapshot.map((row) => row.path));
-    for (const row of snapshot) {
+    const alive = new Map<string, 'file' | 'directory'>([
+      ...snapshot.files.map((row) => [row.path, 'file'] as const),
+      ...snapshot.directories.map((row) => [row.path, 'directory'] as const)
+    ]);
+    // Remove only tracked nodes, children first. A nonempty directory cannot be
+    // discarded recursively: it may contain unsynchronized command output.
+    for (const tracked of Object.keys(manifest).sort((a, b) => pathDepth(b) - pathDepth(a))) {
+      const entry = manifest[tracked]!;
+      if (alive.get(tracked) === (isDirectoryEntry(entry) ? 'directory' : 'file')) continue;
+      const resolved = resolveInside(directory, tracked);
+      if (resolved) {
+        await assertSafePath(directory, resolved.absolute);
+        try {
+          if (isDirectoryEntry(entry)) await rmdir(resolved.absolute);
+          else await rm(resolved.absolute, { force: true });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOTEMPTY')
+            throw new ProjectError(
+              'project_conflict',
+              `文件夹 ${tracked} 中仍有未同步内容，请核对后再执行。`
+            );
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+      }
+      delete manifest[tracked];
+    }
+    for (const row of snapshot.directories.sort((a, b) => pathDepth(a.path) - pathDepth(b.path))) {
+      if (ignoredPath(row.path)) continue;
+      const resolved = resolveInside(directory, row.path);
+      if (!resolved) continue;
+      await assertSafePath(directory, resolved.absolute);
+      await mkdir(resolved.absolute, { recursive: true });
+      manifest[row.path] = { ...row, kind: 'directory' };
+    }
+    for (const row of snapshot.files) {
       if (ignoredPath(row.path)) continue;
       const resolved = resolveInside(directory, row.path);
       if (!resolved) continue;
@@ -985,7 +1155,8 @@ export class ProjectWorkspaceManager {
       await assertSafePath(directory, target);
       await mkdir(path.dirname(target), { recursive: true });
       const digest = digestBytes(row.content);
-      const current = manifest[row.path];
+      const entry = manifest[row.path];
+      const current = isDirectoryEntry(entry) ? undefined : entry;
       let matches = false;
       if (current?.version === row.version && current.digest === digest) {
         try {
@@ -999,15 +1170,6 @@ export class ProjectWorkspaceManager {
         published.push({ path: row.path, digest, size: row.content.length });
       }
       manifest[row.path] = { version: row.version, digest };
-    }
-    for (const tracked of Object.keys(manifest)) {
-      if (alive.has(tracked)) continue;
-      const resolved = resolveInside(directory, tracked);
-      if (resolved) {
-        await assertSafePath(directory, resolved.absolute);
-        await rm(resolved.absolute, { force: true });
-      }
-      delete manifest[tracked];
     }
     if (published.length) await this.verifyMaterializedFiles(directory, tmp, published);
     const bootstrap = await this.ensureGitRepository(actor, projectId, directory);
@@ -1153,6 +1315,8 @@ export class ProjectWorkspaceManager {
       changed: [],
       created: [],
       removed: [],
+      createdDirectories: [],
+      removedDirectories: [],
       conflicts: [],
       skippedOversized: [],
       skippedInvalid: [],
@@ -1162,10 +1326,56 @@ export class ProjectWorkspaceManager {
     };
     const root = await realpath(directory);
     const diskFiles: string[] = [];
-    await this.walk(root, '', diskFiles, report);
+    const diskDirectories: string[] = [];
+    await this.walk(root, '', diskFiles, diskDirectories, report);
     const dbVersions = await this.files.aliveVersions(actor, projectId);
     const onDisk = new Set(diskFiles);
+    const blocked = new Set<string>();
+    const isBlocked = (relative: string) =>
+      [...blocked].some((parent) => relative === parent || relative.startsWith(`${parent}/`));
+    const directoryError = (relative: string, error: unknown) => {
+      blocked.add(relative);
+      if (
+        error instanceof ProjectError &&
+        ['project_file_version_conflict', 'project_file_exists'].includes(error.code)
+      )
+        report.conflicts.push({
+          path: relative,
+          reason: error.code === 'project_file_exists' ? 'unknown_base' : 'database_moved'
+        });
+      else
+        report.rejected.push({
+          path: relative,
+          reason: error instanceof Error ? error.message : String(error)
+        });
+    };
+    for (const relative of diskDirectories.sort((a, b) => pathDepth(a) - pathDepth(b))) {
+      if (isBlocked(relative)) continue;
+      const base = manifest[relative];
+      if (base && !isDirectoryEntry(base)) {
+        directoryError(
+          relative,
+          new ProjectError('project_file_exists', '文件已被替换为文件夹，请先核对。')
+        );
+        continue;
+      }
+      try {
+        await assertSafePath(directory, path.join(directory, relative));
+        if (!(await lstat(path.join(directory, relative))).isDirectory())
+          throw new Error('project_workspace_unsafe_path');
+        const current = await this.files.syncWorkspaceDirectory(actor, projectId, {
+          path: relative,
+          expected: base ?? null,
+          parents: parentsFor(manifest, relative)
+        });
+        if (current) manifest[relative] = { ...current, kind: 'directory' };
+        if (!base) report.createdDirectories.push(relative);
+      } catch (error) {
+        directoryError(relative, error);
+      }
+    }
     for (const relative of diskFiles) {
+      if (isBlocked(relative)) continue;
       const resolved = resolveInside(directory, relative);
       if (!resolved) {
         report.skippedInvalid.push(relative);
@@ -1185,6 +1395,13 @@ export class ProjectWorkspaceManager {
       }
       const digest = digestBytes(content);
       const base = manifest[relative];
+      if (isDirectoryEntry(base)) {
+        directoryError(
+          relative,
+          new ProjectError('project_file_exists', '文件夹已被替换为文件，请先核对。')
+        );
+        continue;
+      }
       if (base?.digest === digest) {
         // Unchanged since materialization; adopt any newer database version so
         // the next materialization keeps the database as the authority.
@@ -1205,6 +1422,7 @@ export class ProjectWorkspaceManager {
           const view = await this.files.store(actor, projectId, {
             path: relative,
             content,
+            workspaceParents: parentsFor(manifest, relative),
             expectedVersion: 0
           });
           manifest[relative] = { version: view.version, digest };
@@ -1225,16 +1443,20 @@ export class ProjectWorkspaceManager {
           const view = await this.files.store(actor, projectId, {
             path: relative,
             content,
+            workspaceParents: parentsFor(manifest, relative),
             expectedVersion: dbVersion
           });
           manifest[relative] = { version: view.version, digest };
           report.changed.push(relative);
         }
       } catch (error) {
-        if (error instanceof ProjectError && error.code === 'project_file_exists') {
+        if (
+          error instanceof ProjectError &&
+          ['project_file_exists', 'project_file_version_conflict'].includes(error.code)
+        ) {
           report.conflicts.push({
             path: relative,
-            reason: 'unknown_base',
+            reason: error.code === 'project_file_exists' ? 'unknown_base' : 'database_moved',
             ...(dbVersion !== undefined ? { databaseVersion: dbVersion } : {})
           });
           continue;
@@ -1247,6 +1469,8 @@ export class ProjectWorkspaceManager {
       }
     }
     for (const relative of Object.keys(manifest)) {
+      const base = manifest[relative]!;
+      if (isDirectoryEntry(base) || isBlocked(relative)) continue;
       if (report.scanTruncated || onDisk.has(relative) || ignoredPath(relative)) continue;
       // A skipped link/directory/special entry is not a deletion. Confirm absence.
       try {
@@ -1265,7 +1489,7 @@ export class ProjectWorkspaceManager {
         delete manifest[relative];
         continue;
       }
-      if (manifest[relative]!.version !== dbVersion) {
+      if (base.version !== dbVersion) {
         report.conflicts.push({
           path: relative,
           reason: 'database_moved',
@@ -1276,7 +1500,8 @@ export class ProjectWorkspaceManager {
       try {
         await this.files.remove(actor, projectId, {
           path: relative,
-          expectedVersion: manifest[relative]!.version
+          workspaceParents: parentsFor(manifest, relative),
+          expectedVersion: base.version
         });
         report.removed.push(relative);
         delete manifest[relative];
@@ -1287,6 +1512,53 @@ export class ProjectWorkspaceManager {
         });
       }
     }
+    // Delete only empty directories whose original identity still exists. File
+    // conflicts or concurrent additions keep their parent directories intact.
+    if (!report.scanTruncated) {
+      const directoriesOnDisk = new Set(diskDirectories);
+      for (const relative of Object.keys(manifest).sort((a, b) => pathDepth(b) - pathDepth(a))) {
+        const base = manifest[relative]!;
+        if (
+          !isDirectoryEntry(base) ||
+          directoriesOnDisk.has(relative) ||
+          isBlocked(relative) ||
+          ignoredPath(relative)
+        )
+          continue;
+        try {
+          await assertSafePath(directory, path.join(directory, relative));
+          await lstat(path.join(directory, relative));
+          report.skippedInvalid.push(relative);
+          continue;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            report.skippedInvalid.push(relative);
+            continue;
+          }
+        }
+        try {
+          await this.files.syncWorkspaceDirectory(actor, projectId, {
+            path: relative,
+            expected: base,
+            parents: parentsFor(manifest, relative),
+            remove: true
+          });
+          delete manifest[relative];
+          report.removedDirectories.push(relative);
+        } catch (error) {
+          directoryError(relative, error);
+        }
+      }
+    }
+    await this.recovery(directory).capture([
+      ...report.conflicts.map((entry) => ({
+        path: entry.path,
+        reason: '项目内容在执行期间发生变化'
+      })),
+      ...report.rejected.map((entry) => ({ path: entry.path, reason: entry.reason })),
+      ...report.skippedOversized.map((path) => ({ path, reason: '超过项目单文件上限' })),
+      ...report.skippedInvalid.map((path) => ({ path, reason: '无法作为普通项目文件同步' }))
+    ]);
     await writeFile(manifestPathFor(directory), JSON.stringify(manifest));
     return report;
   }
@@ -1295,15 +1567,16 @@ export class ProjectWorkspaceManager {
     root: string,
     relative: string,
     files: string[],
+    directories: string[],
     report: WorkspaceSyncReport
   ): Promise<void> {
-    if (files.length >= WALK_FILE_CAP) {
+    if (files.length + directories.length >= WALK_ENTRY_CAP) {
       report.scanTruncated = true;
       return;
     }
     const entries = await readdir(path.join(root, relative), { withFileTypes: true });
     for (const entry of entries) {
-      if (files.length >= WALK_FILE_CAP) {
+      if (files.length + directories.length >= WALK_ENTRY_CAP) {
         report.scanTruncated = true;
         return;
       }
@@ -1312,8 +1585,10 @@ export class ProjectWorkspaceManager {
         continue;
       }
       const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) await this.walk(root, childRelative, files, report);
-      else if (entry.isFile()) files.push(childRelative);
+      if (entry.isDirectory()) {
+        directories.push(childRelative);
+        await this.walk(root, childRelative, files, directories, report);
+      } else if (entry.isFile()) files.push(childRelative);
       // Symlinks and other node types are skipped — never followed into.
     }
   }

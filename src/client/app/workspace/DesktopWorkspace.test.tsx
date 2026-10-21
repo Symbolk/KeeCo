@@ -31,6 +31,7 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
 vi.mock('../session/projectApi', () => ({
+  getProjectRecovery: async () => ({ available: false, revision: '', entries: [], truncated: false }),
   listProjects: async () => ({ available: state.emptyHistory, projects: [] })
 }));
 vi.mock('../session/sessionApi', () => ({

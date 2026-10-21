@@ -51,7 +51,11 @@ export function ProjectExecutionReview({
                       ? '已取消'
                       : `退出码 ${record.result?.exitCode ?? '未知'}`}
             {' · '}
-            {record.sourceCurrent ? '对应当前源码' : '源码已变化，需要重新验证'}
+            {record.sourceCurrent === true
+              ? '对应当前源码'
+              : record.sourceCurrent === false
+                ? '源码已变化，需要重新验证'
+                : '旧记录未验证完整目录，需要重新验证'}
           </p>
           {record.error && <p role="status">{record.error}</p>}
           <details>

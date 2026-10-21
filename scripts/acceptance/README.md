@@ -1,5 +1,7 @@
 # 验收数据隔离
 
+- 本地编程执行快照：构建 API 后，普通回归执行 `npx vitest run tests/local-project-folders.test.ts`，使用临时 SQLite、真实文件和明确的沙箱测试端口。真实容器验证执行 `KEECO_TEST_PROJECT_RUNTIME=1 npx vitest run tests/local-project-folders.test.ts`，要求 Docker 与已构建的 `keeco-project-runtime:local` 镜像；快照使用现有 `mkDockerMountableDir` 创建独立目录并清理。验证空目录作为工作目录、目录变化影响源码摘要、生成文件不回写、重复调用不重跑、旧执行记录的覆盖范围保持未知。普通回归不能替代该 Docker 验证。
+
 - DSH／OpenClaw／Hermes 真实本机任务：构建后启动 `node scripts/acceptance/external-agent-setup-live.mjs --native-providers`，再串行运行 `external-agent-tasks-live.mjs --<provider>-only --native --project --file-scenario=<scenario>`。provider 为 `deepseek-harness`、`openclaw`、`hermes-agent`，scenario 为 `approve`、`reject-write`、`cancel-write`、`revoke-write`。使用原生登录／模型，消耗真实服务额度，不能传 `--wire-fixture` 冒充真实验收。检查各结果文件无顶层 `failure`，结束 SIGTERM 清理宿主并核对 `cleaned=true`。协议、版本及边界见[本机运行验收](../../docs/reviews/2026-10-21-native-agent-runtime-validation.md)。
 
 - 本机协议能力：`node scripts/acceptance/native-agent-protocols.mjs` 实测 Codex/ZCode 目录和 WorkBuddy ACP 初始化能力，不发送模型请求；结果 `.local/external-agent-library/protocols.json`，仅关闭自有进程并清理临时目录。
@@ -361,7 +363,7 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 - `node scripts/acceptance/profile-resources.mjs`：Node 24、当前 API 构建与工作区 5173 Vite；独立临时 SQLite、附件、cookie、内存密钥和浏览器上下文。企业及资源目录使用明确的视觉替身，验证企业筛选、资源搜索、对应服务的 Token／费用链接、异常状态、旧地址回退及三种宽度／深色页面。退出清理临时数据，报告 `.local/profile-resources-acceptance/report.json` 须 `passed=true`、`cleaned=true`。不代表真实企业授权、费用结算、安装包或本地模型代理通过。范围见 [实现记录](../../docs/plans/2026-10-20-profile-enterprise-resources.md)。
 
-文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、个人文件复制/粘贴、项目目录剪切/取消/粘贴、拖放、未保存保护和窄屏导航。项目目录移动验证标签与草稿保留、保存到新路径及旧路径消失。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
+文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、个人文件复制/粘贴、项目目录剪切/复制/取消/粘贴、同目录副本命名、拖放、未保存保护和窄屏导航。项目目录移动验证标签与草稿保留、保存到新路径及旧路径消失；复制验证已保存内容、空目录、源文件与未保存草稿保留。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
 
 仓库服务连接：运行 `node scripts/acceptance/repository-connections.mjs`，使用当前 Vite、独立 SQLite／附件／cookie 和宿主注入的提供方协议替身。覆盖 GitHub/Gitee 账号验证、仓库／分支读取、加密存储、同账号令牌更新、跨账号拒绝和撤销；合并请求部分覆盖独立读取授权、工作区目录树与并排差异、刷新后恢复工作区、读取期间提交变化拒绝与重新读取、窄屏导航及缺失文本补丁提示。新账号的模型引导通过正常关闭操作跳过，不创建模型或调用模型。报告在 `.local/repository-connections-acceptance/report.json`。不使用真实 PAT，不代表真实远端网络、克隆、推送或发布审查评论验收。退出时关闭隔离宿主及浏览器并清理数据目录。
 

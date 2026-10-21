@@ -45,6 +45,20 @@ const copy: Record<string, readonly [string, string]> = {
   'project.files.list': ['浏览项目文件', '查看项目中的文件与目录，找到需要处理的资料。'],
   'project.files.read': ['读取项目文件', '读取当前项目内有权访问的文件内容。'],
   'project.files.search': ['搜索项目内容', '按关键词查找项目中的文件和内容。'],
+  'project.files.observe': [
+    '检查项目目录版本',
+    '读取文件或目录的当前版本，用于条件移动、复制和删除。'
+  ],
+  'project.files.mkdir': ['新建项目文件夹', '在当前项目中创建空文件夹，不覆盖已有路径。'],
+  'project.files.move': [
+    '移动项目文件与目录',
+    '移动或重命名当前项目文件和目录，遵守源版本和目标冲突检查。'
+  ],
+  'project.files.copy': ['复制项目文件与目录', '复制已保存内容及空目录，保留原文件，不覆盖目标。'],
+  'project.files.remove_node': [
+    '删除项目文件与目录',
+    '删除指定文件或整个目录及其中内容，遵守源版本与任务确认约束。'
+  ],
   'project.files.remove': [
     '删除项目文件',
     '移除指定项目文件；实际执行仍受文件权限和任务确认约束。'

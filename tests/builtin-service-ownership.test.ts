@@ -138,6 +138,11 @@ describe('builtin business service ownership', () => {
         'project.files.write',
         'project.files.edit',
         'project.files.remove',
+        'project.files.observe',
+        'project.files.mkdir',
+        'project.files.move',
+        'project.files.copy',
+        'project.files.remove_node',
         'project.process.run'
       ]) {
         expect(registered.has(id), id).toBe(true);

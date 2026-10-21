@@ -27,6 +27,7 @@ import {
   observeProjectFileNode,
   createProjectDirectory,
   moveProjectFileNode,
+  copyProjectFileNode,
   removeProjectFileNode
 } from '../session/projectApi';
 import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
@@ -53,26 +54,32 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   const [dialog, setDialog] = useState<
     | { action: 'create'; parent: string }
     | { action: 'folder'; parent: string }
+    | { action: 'copy'; parent: string; path: string; revision: string }
     | { action: 'rename'; parent: string; path: string; revision: string }
     | { action: 'delete'; path: string; version?: number; revision?: string; folder: boolean }
   >();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [cut, setCut] = useState<{ entry: ExplorerEntry; revision: string }>();
-  const [cutLoading, setCutLoading] = useState(false);
-  const cutSequence = useRef(0);
-  const cutRequest = useRef<AbortController | null>(null);
+  const [transfer, setTransfer] = useState<{
+    entry: ExplorerEntry;
+    revision: string;
+    action: 'cut' | 'copy';
+  }>();
+  const [transferLoading, setTransferLoading] = useState<'cut' | 'copy' | false>(false);
+  const transferSequence = useRef(0);
+  const transferRequest = useRef<AbortController | null>(null);
   useEffect(() => {
-    ++cutSequence.current;
-    if (cutRequest.current) {
-      cutRequest.current.abort();
-      cutRequest.current = null;
+    ++transferSequence.current;
+    if (transferRequest.current) {
+      transferRequest.current.abort();
+      transferRequest.current = null;
       working.current = false;
       setBusy(false);
-      setCutLoading(false);
+      setTransferLoading(false);
     }
-    setCut(undefined);
+    setTransfer(undefined);
+    setDialog(undefined);
   }, [store.scope]);
   const working = useRef(false);
   const mounted = useRef(true);
@@ -80,7 +87,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
     mounted.current = true;
     return () => {
       mounted.current = false;
-      cutRequest.current?.abort();
+      transferRequest.current?.abort();
     };
   }, []);
   useEffect(() => {
@@ -218,68 +225,87 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
       if (mounted.current) setBusy(false);
     }
   }
-  function cancelCut() {
-    ++cutSequence.current;
-    if (cutRequest.current) {
-      cutRequest.current.abort();
-      cutRequest.current = null;
+  function cancelTransfer() {
+    ++transferSequence.current;
+    if (transferRequest.current) {
+      transferRequest.current.abort();
+      transferRequest.current = null;
       working.current = false;
       setBusy(false);
-      setCutLoading(false);
+      setTransferLoading(false);
     }
-    setCut(undefined);
+    setTransfer(undefined);
   }
-  async function prepareCut(entry: ExplorerEntry) {
-    if (working.current || !open?.beforeFileChange || !open.fileMoved) return;
-    const sequence = ++cutSequence.current;
+  async function prepareTransfer(entry: ExplorerEntry, action: 'cut' | 'copy' = 'cut') {
+    if (working.current || (action === 'cut' && (!open?.beforeFileChange || !open.fileMoved)))
+      return;
+    const sequence = ++transferSequence.current;
     const controller = new AbortController();
-    cutRequest.current = controller;
-    setCut(undefined);
-    setCutLoading(true);
+    transferRequest.current = controller;
+    setTransfer(undefined);
+    setTransferLoading(action);
     working.current = true;
     setBusy(true);
     setError('');
     try {
       const observed = await observeProjectFileNode(projectId, entry.key, controller.signal);
-      if (mounted.current && sequence === cutSequence.current)
-        setCut({ entry, revision: observed.revision });
+      if (mounted.current && sequence === transferSequence.current)
+        setTransfer({ entry, revision: observed.revision, action });
     } catch (reason) {
-      if (mounted.current && sequence === cutSequence.current)
-        setError(reason instanceof Error ? reason.message : '无法剪切，请刷新文件列表');
+      if (mounted.current && sequence === transferSequence.current)
+        setError(reason instanceof Error ? reason.message : '无法准备文件操作，请刷新文件列表');
     } finally {
-      if (cutRequest.current === controller) {
-        cutRequest.current = null;
+      if (transferRequest.current === controller) {
+        transferRequest.current = null;
         working.current = false;
         if (mounted.current) {
           setBusy(false);
-          setCutLoading(false);
+          setTransferLoading(false);
         }
       }
     }
   }
   const pastePath = (parent: string) =>
-    cut ? (parent ? `${parent}/${cut.entry.name}` : cut.entry.name) : '';
+    transfer ? (parent ? `${parent}/${transfer.entry.name}` : transfer.entry.name) : '';
   const canPaste = (parent: string) =>
     Boolean(
-      cut &&
-      pastePath(parent) !== cut.entry.key &&
-      parent !== cut.entry.key &&
-      !(cut.entry.folder && parent.startsWith(`${cut.entry.key}/`))
+      transfer &&
+      (transfer.action === 'copy' || pastePath(parent) !== transfer.entry.key) &&
+      parent !== transfer.entry.key &&
+      !(transfer.entry.folder && parent.startsWith(`${transfer.entry.key}/`))
     );
   async function paste(parent: string) {
-    if (working.current || !cut || !canPaste(parent)) return;
-    const pending = cut;
+    if (working.current || !transfer || !canPaste(parent)) return;
+    const pending = transfer;
+    if (pending.action === 'copy' && pastePath(parent) === pending.entry.key) {
+      const dot = pending.entry.folder ? -1 : pending.entry.name.lastIndexOf('.');
+      setName(
+        dot > 0
+          ? `${pending.entry.name.slice(0, dot)} 副本${pending.entry.name.slice(dot)}`
+          : `${pending.entry.name} 副本`
+      );
+      setError('');
+      setDialog({ action: 'copy', parent, path: pending.entry.key, revision: pending.revision });
+      return;
+    }
     working.current = true;
     setBusy(true);
     setError('');
     try {
-      if (await move(pending.entry.key, pastePath(parent), pending.revision))
-        setCut((current) => (current === pending ? undefined : current));
+      if (pending.action === 'copy') {
+        await copyProjectFileNode(
+          projectId,
+          pending.entry.key,
+          pastePath(parent),
+          pending.revision
+        );
+      } else if (await move(pending.entry.key, pastePath(parent), pending.revision))
+        setTransfer((current) => (current === pending ? undefined : current));
     } catch (reason) {
       if (mounted.current) {
-        setCut((current) => (current === pending ? undefined : current));
+        setTransfer((current) => (current === pending ? undefined : current));
         setError(
-          `${reason instanceof Error ? reason.message : '移动失败'}；请刷新核对后重新剪切。`
+          `${reason instanceof Error ? reason.message : '文件操作失败'}；请刷新核对后重新${pending.action === 'cut' ? '剪切' : '复制'}。`
         );
       }
     } finally {
@@ -291,6 +317,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   async function submit() {
     if (!dialog || working.current) return;
     if (dialog.action !== 'delete' && !validName) return;
+    if (dialog.action === 'copy' && newPath === dialog.path) return;
     working.current = true;
     setBusy(true);
     setError('');
@@ -301,6 +328,8 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         if (mounted.current) open?.openProjectFile(projectId, path, { preview: false });
       } else if (dialog.action === 'folder') {
         await createProjectDirectory(projectId, newPath);
+      } else if (dialog.action === 'copy') {
+        await copyProjectFileNode(projectId, dialog.path, newPath, dialog.revision);
       } else if (dialog.action === 'rename') {
         if ((await move(dialog.path, newPath, dialog.revision)) === false) return;
       } else {
@@ -318,7 +347,15 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
       if (mounted.current) setDialog(undefined);
     } catch (reason) {
       changed();
-      if (mounted.current) setError(reason instanceof Error ? reason.message : '文件操作失败');
+      if (mounted.current) {
+        if (dialog.action === 'copy') {
+          setTransfer(undefined);
+          setDialog(undefined);
+          setError(
+            `${reason instanceof Error ? reason.message : '复制失败'}；请刷新核对后重新复制。`
+          );
+        } else setError(reason instanceof Error ? reason.message : '文件操作失败');
+      }
     } finally {
       working.current = false;
       if (mounted.current) setBusy(false);
@@ -397,13 +434,24 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         }
         notice={
           <>
-            {(cut || cutLoading) && (
+            {(transfer || transferLoading) && (
               <div className="file-navigator-transfer" role="status">
-                <span title={cut?.entry.key}>
-                  {cut ? `已剪切 ${cut.entry.name}` : '正在准备剪切…'}
+                <span title={transfer?.entry.key}>
+                  {transfer
+                    ? transfer.action === 'cut'
+                      ? `已剪切 ${transfer.entry.name}`
+                      : `已复制 ${transfer.entry.name}（已保存内容）`
+                    : transferLoading === 'cut'
+                      ? '正在准备剪切…'
+                      : '正在准备复制…'}
                 </span>
-                <Button type="text" size="small" disabled={busy && !cutLoading} onClick={cancelCut}>
-                  取消剪切
+                <Button
+                  type="text"
+                  size="small"
+                  disabled={busy && !transferLoading}
+                  onClick={cancelTransfer}
+                >
+                  {(transfer?.action ?? transferLoading) === 'cut' ? '取消剪切' : '取消复制'}
                 </Button>
               </div>
             )}
@@ -435,21 +483,17 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         onMove={open?.fileMoved ? drop : undefined}
         isCut={(entry) =>
           Boolean(
-            cut &&
-            (entry.key === cut.entry.key ||
-              (cut.entry.folder && entry.key.startsWith(`${cut.entry.key}/`)))
+            transfer?.action === 'cut' &&
+            (entry.key === transfer.entry.key ||
+              (transfer.entry.folder && entry.key.startsWith(`${transfer.entry.key}/`)))
           )
         }
-        onCancelClipboard={(cut && !busy) || cutLoading ? cancelCut : undefined}
-        clipboardActions={['cut', 'paste']}
-        onClipboard={
-          open?.fileMoved && open.beforeFileChange
-            ? (action, entry, parent) => {
-                if (action === 'cut' && entry) void prepareCut(entry);
-                if (action === 'paste') void paste(entry?.folder ? entry.key : (parent?.key ?? ''));
-              }
-            : undefined
-        }
+        onCancelClipboard={(transfer && !busy) || transferLoading ? cancelTransfer : undefined}
+        clipboardActions={['copy', 'cut', 'paste']}
+        onClipboard={(action, entry, parent) => {
+          if ((action === 'cut' || action === 'copy') && entry) void prepareTransfer(entry, action);
+          if (action === 'paste') void paste(entry?.folder ? entry.key : (parent?.key ?? ''));
+        }}
         onDelete={
           open?.beforeFileChange
             ? (entry) => {
@@ -504,30 +548,41 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
             disabled: busy,
             onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
           },
-          ...(open?.fileMoved && open.beforeFileChange
+          ...(entry
             ? [
-                ...(entry
-                  ? [
-                      {
-                        key: 'cut',
-                        label: '剪切',
-                        icon: <Scissors size={15} />,
-                        extra: 'Ctrl / ⌘ X',
-                        disabled: busy,
-                        onClick: () => void prepareCut(entry)
-                      }
-                    ]
-                  : []),
                 {
-                  key: 'paste',
-                  label: '粘贴',
-                  icon: <ClipboardPaste size={15} />,
-                  extra: 'Ctrl / ⌘ V',
-                  disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
-                  onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
+                  key: 'copy',
+                  label: '复制',
+                  'aria-label': '复制',
+                  icon: <Copy size={15} />,
+                  extra: 'Ctrl / ⌘ C',
+                  disabled: busy,
+                  onClick: () => void prepareTransfer(entry, 'copy')
                 }
               ]
             : []),
+          ...[
+            ...(entry && open?.fileMoved && open.beforeFileChange
+              ? [
+                  {
+                    key: 'cut',
+                    label: '剪切',
+                    icon: <Scissors size={15} />,
+                    extra: 'Ctrl / ⌘ X',
+                    disabled: busy,
+                    onClick: () => void prepareTransfer(entry)
+                  }
+                ]
+              : []),
+            {
+              key: 'paste',
+              label: '粘贴',
+              icon: <ClipboardPaste size={15} />,
+              extra: 'Ctrl / ⌘ V',
+              disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
+              onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
+            }
+          ],
           ...(entry
             ? [
                 { type: 'divider' as const },
@@ -591,22 +646,39 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
             ? dialog.folder
               ? '删除文件夹'
               : '删除文件'
-            : dialog?.action === 'rename'
-              ? '重命名'
-              : dialog?.action === 'folder'
-                ? '新建文件夹'
-                : '新建文件'
+            : dialog?.action === 'copy'
+              ? '复制副本'
+              : dialog?.action === 'rename'
+                ? '重命名'
+                : dialog?.action === 'folder'
+                  ? '新建文件夹'
+                  : '新建文件'
         }
         okText={
-          dialog?.action === 'delete' ? '删除' : dialog?.action === 'rename' ? '重命名' : '创建'
+          dialog?.action === 'delete'
+            ? '删除'
+            : dialog?.action === 'copy'
+              ? '复制'
+              : dialog?.action === 'rename'
+                ? '重命名'
+                : '创建'
         }
         cancelText="取消"
         confirmLoading={busy}
         okButtonProps={{
           'aria-label':
-            dialog?.action === 'delete' ? '删除' : dialog?.action === 'rename' ? '重命名' : '创建',
+            dialog?.action === 'delete'
+              ? '删除'
+              : dialog?.action === 'copy'
+                ? '复制'
+                : dialog?.action === 'rename'
+                  ? '重命名'
+                  : '创建',
           danger: dialog?.action === 'delete',
-          disabled: busy || (dialog?.action !== 'delete' && !validName)
+          disabled:
+            busy ||
+            (dialog?.action !== 'delete' && !validName) ||
+            (dialog?.action === 'copy' && newPath === dialog.path)
         }}
         onCancel={() => {
           if (!busy) setDialog(undefined);
@@ -621,15 +693,20 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         ) : (
           <>
             <p>保存位置：{dialog?.parent || '项目根目录'}</p>
+            {dialog?.action === 'copy' && (
+              <p>复制已保存的文件内容；原文件的未保存编辑仍留在原标签中。</p>
+            )}
             <Input
               autoFocus
               disabled={busy}
               aria-label={
-                dialog?.action === 'rename'
-                  ? '新名称'
-                  : dialog?.action === 'folder'
-                    ? '文件夹名称'
-                    : '新文件名称'
+                dialog?.action === 'copy'
+                  ? '副本名称'
+                  : dialog?.action === 'rename'
+                    ? '新名称'
+                    : dialog?.action === 'folder'
+                      ? '文件夹名称'
+                      : '新文件名称'
               }
               placeholder="例如 index.ts 或 src/index.ts"
               value={name}

@@ -46,3 +46,27 @@ it('does not hide failures behind an empty history', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('项目授权已失效');
   expect(screen.queryByText(/还没有执行记录/)).toBeNull();
 });
+
+it('keeps unknown source coverage distinct from changed source or current validation', async () => {
+  vi.mocked(getProjectExecutions).mockResolvedValue({
+    sourceDigest: 'current',
+    executionPolicy: '断网执行',
+    executions: [
+      {
+        id: 'legacy',
+        command: ['node', '--test'],
+        cwd: '',
+        sourceDigest: 'legacy-digest',
+        sourceCurrent: null,
+        excluded: [],
+        status: 'completed',
+        startedAt: '2026-10-21T00:00:00Z',
+        completedAt: '2026-10-21T00:00:01Z',
+        result: null
+      }
+    ]
+  });
+  render(<ProjectExecutionReview projectId="project" reload={0} />);
+  await screen.findByText(/旧记录未验证完整目录，需要重新验证/);
+  expect(screen.queryByText(/源码已变化|对应当前源码/)).toBeNull();
+});

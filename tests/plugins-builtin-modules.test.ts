@@ -118,7 +118,7 @@ function permissions(scope: { kind: 'resources'; contextIds: string[] }): Capabi
 }
 
 describe('builtin module catalogue', () => {
-  it('accounts for the full 149-operation baseline without duplicate modules', () => {
+  it('accounts for the full 154-operation baseline without duplicate modules', () => {
     expect(builtinOperationTotal()).toBe(BUILTIN_OPERATION_BASELINE);
     expect(new Set(builtinModules.map((entry) => entry.module)).size).toBe(builtinModules.length);
     expect(new Set(builtinModules.map((entry) => entry.entrypoint)).size).toBe(
@@ -726,7 +726,7 @@ describe('builtin authoring command bindings', () => {
 });
 
 describe('builtin project workspace tools', () => {
-  it('keeps the seven project-workspace operations and their side effects', () => {
+  it('keeps project-workspace operations and declares every mutation side effect', () => {
     const tools = [...projectFileNativeTools(() => null), ...projectProcessNativeTools(() => null)];
     expect(tools.map((entry) => entry.id)).toEqual([
       'project.files.list',
@@ -735,15 +735,25 @@ describe('builtin project workspace tools', () => {
       'project.files.write',
       'project.files.edit',
       'project.files.remove',
+      'project.files.observe',
+      'project.files.mkdir',
+      'project.files.move',
+      'project.files.copy',
+      'project.files.remove_node',
       'project.process.run'
     ]);
     expect(tools.map((entry) => entry.sideEffect)).toEqual([
       undefined,
       undefined,
       undefined,
-      undefined,
-      undefined,
-      undefined,
+      'external-unknown',
+      'external-unknown',
+      'external-unknown',
+      'none',
+      'external-unknown',
+      'external-unknown',
+      'external-unknown',
+      'external-unknown',
       'external-unknown'
     ]);
   });

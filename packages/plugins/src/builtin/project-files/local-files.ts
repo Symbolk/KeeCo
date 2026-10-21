@@ -37,7 +37,9 @@ export { allowedCodePath } from '../sessions/index.js';
 import { allowedCodePath } from '../sessions/index.js';
 type Access = Awaited<ReturnType<LocalProjectFolders['access']>>;
 export type CodeSnapshot = {
+  version: 'code-tree-v2';
   digest: string;
+  directories: string[];
   files: { path: string; digest: string; version: number; mode: number; bytes: Buffer }[];
   excluded: string[];
 };
@@ -320,6 +322,7 @@ export class LocalCodeFiles {
     return this.db.coordinate(`local-code:${id}`, async () => {
       const access = await this.access(actor, id);
       const files: CodeSnapshot['files'] = [],
+        directories: string[] = [],
         excluded: string[] = [];
       let total = 0,
         visited = 0;
@@ -338,8 +341,10 @@ export class LocalCodeFiles {
             if (excluded.length < 100) excluded.push(path);
             continue;
           }
-          if (entry.isDirectory()) await walk(path);
-          else if (entry.isFile()) {
+          if (entry.isDirectory()) {
+            directories.push(path);
+            await walk(path);
+          } else if (entry.isFile()) {
             const found = await this.bytes(access, path);
             if (!found) throw conflict();
             total += found.bytes.length;
@@ -362,10 +367,18 @@ export class LocalCodeFiles {
       await walk('');
       await access.validate();
       return {
+        version: 'code-tree-v2',
         files,
+        directories,
         excluded,
         digest: digest(
-          Buffer.from(JSON.stringify(files.map(({ path, digest, mode }) => [path, digest, mode])))
+          Buffer.from(
+            JSON.stringify([
+              'code-tree-v2',
+              directories,
+              files.map(({ path, digest, mode }) => [path, digest, mode])
+            ])
+          )
         )
       };
     });

@@ -1,5 +1,5 @@
 /**
- * Explicit, lazy inventory of the 149 baseline operations. The owning module
+ * Explicit, lazy inventory of the 154 baseline operations. The owning module
  * contains its handlers, business implementation and any private build units.
  * Package identities used by archived tasks are independent of source paths.
  */
@@ -11,7 +11,7 @@ export interface BuiltinModuleEntry {
   readonly module: string;
   /** Public entrypoint (`@keeco/plugins/builtin/<module>`). */
   readonly entrypoint: string;
-  /** Operations this module contributes to the 149-operation baseline. */
+  /** Operations this module contributes to the 154-operation baseline. */
   readonly operationCount: number;
   readonly status: BuiltinMigrationStatus;
   /** Current owner of the implementation (module path or historical source). */
@@ -170,7 +170,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'project-files',
     entrypoint: '@keeco/plugins/builtin/project-files',
-    operationCount: 7,
+    operationCount: 12,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/project-files',
     capabilities: [
@@ -180,6 +180,11 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.files.write',
       'project.files.edit',
       'project.files.remove',
+      'project.files.observe',
+      'project.files.mkdir',
+      'project.files.move',
+      'project.files.copy',
+      'project.files.remove_node',
       'project.process.run'
     ],
     load: lazy(() => import('./project-files/index.js'))
@@ -335,7 +340,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 149;
+export const BUILTIN_OPERATION_BASELINE = 154;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

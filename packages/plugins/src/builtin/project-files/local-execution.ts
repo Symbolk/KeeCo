@@ -39,13 +39,14 @@ export interface CodeExecutionRecord {
   command: string[];
   cwd: string;
   sourceDigest: string;
+  sourceSnapshotVersion?: 'code-tree-v2';
   excluded: string[];
   status: 'running' | 'completed' | 'failed' | 'interrupted';
   startedAt: string;
   completedAt: string | null;
   result: CodeCommandResult | null;
   error?: string;
-  sourceCurrent?: boolean;
+  sourceCurrent?: boolean | null;
 }
 export class LocalCodeExecution {
   private readonly lifetime = new AbortController();
@@ -143,11 +144,13 @@ export class LocalCodeExecution {
       if (prior) {
         if (prior.digest !== requestDigest) throw new Error('execution_invocation_conflict');
         const receipt = JSON.parse(String(prior.record)) as CodeExecutionRecord;
+        const current = await this.files.snapshot(input.actor, input.projectId);
         return {
           ...receipt,
           sourceCurrent:
-            (await this.files.snapshot(input.actor, input.projectId)).digest ===
-            receipt.sourceDigest
+            receipt.sourceSnapshotVersion === current.version
+              ? current.digest === receipt.sourceDigest
+              : null
         };
       }
       const snapshot = await this.files.snapshot(input.actor, input.projectId);
@@ -158,6 +161,7 @@ export class LocalCodeExecution {
         command: [...input.command],
         cwd: input.cwd ?? '',
         sourceDigest: snapshot.digest,
+        sourceSnapshotVersion: snapshot.version,
         excluded: snapshot.excluded,
         status: 'running',
         startedAt: new Date().toISOString(),
@@ -191,6 +195,10 @@ export class LocalCodeExecution {
       try {
         staging = join(this.directory, `run-${record.id}`);
         await mkdir(staging, { mode: 0o700 });
+        for (const path of snapshot.directories) {
+          effective.throwIfAborted();
+          await mkdir(join(staging, path), { recursive: true });
+        }
         for (const file of snapshot.files) {
           effective.throwIfAborted();
           const target = join(staging, file.path);
@@ -253,7 +261,13 @@ export class LocalCodeExecution {
       sourceDigest: current.digest,
       executions: rows.map((row) => {
         const record = JSON.parse(String(row.record)) as CodeExecutionRecord;
-        return { ...record, sourceCurrent: record.sourceDigest === current.digest };
+        return {
+          ...record,
+          sourceCurrent:
+            record.sourceSnapshotVersion === current.version
+              ? record.sourceDigest === current.digest
+              : null
+        };
       }),
       executionPolicy:
         '隔离源码快照、断网执行；生成文件不回写原目录，退出码只代表该命令的执行结果。'

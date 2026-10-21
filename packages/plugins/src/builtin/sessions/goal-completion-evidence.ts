@@ -42,6 +42,7 @@ export async function goalCompletionEvidence(
           command.canceled === true ||
           command.signal != null ||
           data.sourceCurrent === false ||
+          data.sourceCurrent === null ||
           (data.result !== undefined && data.status !== 'completed')
         )
           throw new Error('goal_completion_evidence_failed');

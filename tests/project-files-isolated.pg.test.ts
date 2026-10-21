@@ -420,6 +420,61 @@ describePg('project file workspace: conditional writes, search and tool access',
 
       // Tools: session-scoped access, honest conflicts, no cross-identity reach.
       const tools = createProjectFileToolsAccess(pool);
+      const toolContext = { actor: owner.actor, sessionId: currentSession };
+      await tools.mkdir({ ...toolContext, path: 'tool-tree/empty' });
+      await tools.write({
+        ...toolContext,
+        path: 'tool-tree/main.ts',
+        content: 'tool bytes',
+        expectedVersion: 0
+      });
+      const toolSource = await tools.observe({ ...toolContext, path: 'tool-tree' });
+      await tools.copy({
+        ...toolContext,
+        path: 'tool-tree',
+        destination: 'tool-copy',
+        expectedRevision: toolSource.revision
+      });
+      expect((await tools.list({ ...toolContext, prefix: 'tool-copy' })).entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'empty', kind: 'directory' }),
+          expect.objectContaining({ name: 'main.ts', kind: 'file' })
+        ])
+      );
+      await expect(
+        tools.copy({
+          ...toolContext,
+          actor: other.actor,
+          path: 'tool-tree',
+          destination: 'denied-copy',
+          expectedRevision: toolSource.revision
+        })
+      ).rejects.toThrow();
+      await tools.mkdir({ ...toolContext, path: 'tool-tree/new' });
+      await expect(
+        tools.remove_node({
+          ...toolContext,
+          path: 'tool-tree',
+          expectedRevision: toolSource.revision
+        })
+      ).rejects.toThrow('project_file_version_conflict');
+      const toolCopy = await tools.observe({ ...toolContext, path: 'tool-copy' });
+      await tools.move({
+        ...toolContext,
+        path: 'tool-copy',
+        destination: 'tool-moved',
+        expectedRevision: toolCopy.revision
+      });
+      expect(
+        await tools.read({ ...toolContext, path: 'tool-moved/main.ts', offset: 0 })
+      ).toMatchObject({ text: 'tool bytes' });
+      for (const path of ['tool-tree', 'tool-moved']) {
+        const current = await tools.observe({ ...toolContext, path });
+        await tools.remove_node({ ...toolContext, path, expectedRevision: current.revision });
+        await expect(tools.observe({ ...toolContext, path })).rejects.toThrow(
+          'project_file_not_found'
+        );
+      }
       const toolList = await tools.list({
         actor: owner.actor,
         sessionId: currentSession,

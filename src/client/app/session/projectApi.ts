@@ -187,7 +187,7 @@ export interface ProjectExecutionReview {
     command: string[];
     cwd: string;
     sourceDigest: string;
-    sourceCurrent: boolean;
+    sourceCurrent: boolean | null;
     excluded: string[];
     status: 'running' | 'completed' | 'failed' | 'interrupted';
     startedAt: string;
@@ -226,6 +226,16 @@ export const moveProjectFileNode = (
 ) =>
   apiCommand<import('@keeco/contracts').ProjectFileMoveResult>(
     `/api/v1/projects/${encodeURIComponent(id)}/files/move`,
+    { path, destination, expectedRevision }
+  );
+export const copyProjectFileNode = (
+  id: string,
+  path: string,
+  destination: string,
+  expectedRevision: string
+) =>
+  apiCommand<import('@keeco/contracts').ProjectFileCopyResult>(
+    `/api/v1/projects/${encodeURIComponent(id)}/files/copy`,
     { path, destination, expectedRevision }
   );
 export const removeProjectFileNode = (id: string, path: string, expectedRevision: string) =>

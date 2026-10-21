@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  projectFilePathSchema,
+  projectFileMoveSchema,
+  projectFileCopySchema,
+  projectDirectoryCreateSchema,
+  projectFileNodeRemoveSchema
+} from '@keeco/contracts';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
@@ -42,6 +49,17 @@ export interface ProjectFileToolsPort {
     }
   ): Promise<unknown>;
   remove(input: ProjectFileCall & { path: string; expectedVersion: number }): Promise<unknown>;
+  observe(input: ProjectFileCall & { path: string }): Promise<unknown>;
+  mkdir(input: ProjectFileCall & { path: string }): Promise<unknown>;
+  move(
+    input: ProjectFileCall & { path: string; destination: string; expectedRevision: string }
+  ): Promise<unknown>;
+  copy(
+    input: ProjectFileCall & { path: string; destination: string; expectedRevision: string }
+  ): Promise<unknown>;
+  remove_node(
+    input: ProjectFileCall & { path: string; expectedRevision: string }
+  ): Promise<unknown>;
 }
 
 export interface ProjectFileToolHost {
@@ -211,6 +229,101 @@ export function projectFileNativeTools(
             sessionId: ctx.sessionId,
             path: input['path'] as string,
             expectedVersion: input['expectedVersion'] as number,
+            ...(signal ? { signal } : {})
+          })) as Record<string, unknown>)
+        };
+      }
+    },
+    {
+      id: 'project.files.observe',
+      sideEffect: 'none',
+      description:
+        'Observe a file or complete directory subtree and return its revision. Use that exact revision for move, copy or remove_node. Paths are relative to the current session project.',
+      schema: z.strictObject({ path: projectFilePathSchema }),
+      async run(input, run, signal, dispatch) {
+        const { ctx, files } = port(run, dispatch);
+        return {
+          ...((await files.observe({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            ...(signal ? { signal } : {})
+          })) as Record<string, unknown>)
+        };
+      }
+    },
+    {
+      id: 'project.files.mkdir',
+      sideEffect: 'external-unknown',
+      description:
+        'Create an empty directory in the current session project. Existing paths are conflicts; missing parent directories are created within the authorized project.',
+      schema: projectDirectoryCreateSchema,
+      async run(input, run, signal, dispatch) {
+        const { ctx, files } = port(run, dispatch);
+        return {
+          ...((await files.mkdir({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            ...(signal ? { signal } : {})
+          })) as Record<string, unknown>)
+        };
+      }
+    },
+    {
+      id: 'project.files.move',
+      sideEffect: 'external-unknown',
+      description:
+        'Move or rename a file or directory within the current session project using the revision from observe. No overwrite; stale source revisions fail. Read affected files and scoped AGENTS.md before mutation. Verify state after an uncertain result; never blindly retry.',
+      schema: projectFileMoveSchema,
+      async run(input, run, signal, dispatch) {
+        const { ctx, files } = port(run, dispatch);
+        return {
+          ...((await files.move({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            destination: input['destination'] as string,
+            expectedRevision: input['expectedRevision'] as string,
+            ...(signal ? { signal } : {})
+          })) as Record<string, unknown>)
+        };
+      }
+    },
+    {
+      id: 'project.files.copy',
+      sideEffect: 'external-unknown',
+      description:
+        'Copy saved file content or a complete directory, including empty directories, within the current session project using the revision from observe. Source files remain unchanged; unsaved editor drafts are not copied. No overwrite. Native copies can retain partial targets on failure; inspect source and destination before any retry.',
+      schema: projectFileCopySchema,
+      async run(input, run, signal, dispatch) {
+        const { ctx, files } = port(run, dispatch);
+        return {
+          ...((await files.copy({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            destination: input['destination'] as string,
+            expectedRevision: input['expectedRevision'] as string,
+            ...(signal ? { signal } : {})
+          })) as Record<string, unknown>)
+        };
+      }
+    },
+    {
+      id: 'project.files.remove_node',
+      sideEffect: 'external-unknown',
+      description:
+        'Delete a file or a complete directory subtree using its exact revision from observe. Deleting a directory includes every descendant. Use only within the user-authorized scope; inspect current state after an uncertain result instead of blindly retrying.',
+      schema: projectFileNodeRemoveSchema,
+      async run(input, run, signal, dispatch) {
+        const { ctx, files } = port(run, dispatch);
+        return {
+          ...((await files.remove_node({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            expectedRevision: input['expectedRevision'] as string,
             ...(signal ? { signal } : {})
           })) as Record<string, unknown>)
         };

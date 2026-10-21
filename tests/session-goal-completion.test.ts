@@ -444,6 +444,7 @@ it.each([
   { status: 'interrupted', result: { exitCode: 0 }, passes: false },
   { status: 'running', result: null, passes: false },
   { status: 'completed', result: { exitCode: 0 }, sourceCurrent: false, passes: false },
+  { status: 'completed', result: { exitCode: 0 }, sourceCurrent: null, passes: false },
   {
     status: 'completed',
     result: { exitCode: 0, signal: null, timedOut: false, canceled: false },

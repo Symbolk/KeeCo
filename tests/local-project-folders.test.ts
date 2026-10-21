@@ -10,7 +10,8 @@ import {
   readFile,
   access,
   symlink,
-  link
+  link,
+  readdir
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,8 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
 import { newEntityId } from '@keeco/ids';
+import { createLocalCodeSandbox } from '@keeco/execution-plane';
+import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const execute = promisify(execFile);
@@ -445,6 +448,118 @@ it('persists command receipts, rejects changed invocations and does not replay i
   expect(calls).toBe(1);
   await restarted.dispose();
 });
+
+const realSnapshotRuntime = process.env.KEECO_TEST_PROJECT_RUNTIME === '1';
+it(`executes in empty directories and retains directory and legacy evidence (${realSnapshotRuntime ? 'Docker' : 'snapshot port'})`, async () => {
+  const me = (await get('/api/v1/me')).json();
+  const actor = { tenantId: me.tenantId, userId: me.id };
+  const files = runtime.runtime.context.localCoding.files;
+  await files.createDirectory(actor, projectId, { path: 'empty-build/cache/nested' });
+  const snapshot = await files.snapshot(actor, projectId);
+  expect(snapshot.directories).toEqual(
+    expect.arrayContaining(['empty-build', 'empty-build/cache', 'empty-build/cache/nested'])
+  );
+  expect(snapshot.directories.some((path) => path === '.git' || path.startsWith('.git/'))).toBe(
+    false
+  );
+  const sandbox: CodeSandboxPort = realSnapshotRuntime
+    ? createLocalCodeSandbox()
+    : {
+        recover: async () => {},
+        run: async (input) => {
+          expect(await readdir(join(input.directory, input.cwd, 'nested'))).toEqual([]);
+          await writeFile(join(input.directory, input.cwd, 'generated.txt'), 'sandbox only');
+          return {
+            exitCode: 0,
+            signal: null,
+            timedOut: false,
+            canceled: false,
+            durationMs: 1,
+            image: 'snapshot-port-fixture',
+            stdout: { text: `/workspace/${input.cwd}`, totalBytes: 28, truncated: false },
+            stderr: { text: '', totalBytes: 0, truncated: false }
+          };
+        }
+      };
+  const stagingRoot = realSnapshotRuntime
+    ? mkDockerMountableDir('empty-snapshot')
+    : join(root, 'empty-snapshots');
+  let calls = 0;
+  let sandboxFailure: unknown;
+  const service = new LocalCodeExecution(files.db, files, stagingRoot, {
+    recover: sandbox.recover,
+    run: async (input) => {
+      calls++;
+      try {
+        return await sandbox.run(input);
+      } catch (error) {
+        sandboxFailure = error;
+        throw error;
+      }
+    }
+  });
+  await service.initialize();
+  const input = {
+    actor,
+    projectId,
+    sessionId: newEntityId(),
+    runId: newEntityId(),
+    callId: 'empty-directory-command',
+    cwd: 'empty-build/cache',
+    command: [
+      'node',
+      '-e',
+      "const fs = require('node:fs'); if(fs.readdirSync('nested').length) process.exit(2); fs.writeFileSync('generated.txt', 'sandbox only'); console.log(process.cwd());"
+    ],
+    validate: async () => {}
+  };
+  try {
+    const record = await service.run(input);
+    expect(sandboxFailure).toBeUndefined();
+    expect(record, JSON.stringify(record)).toMatchObject({
+      status: 'completed',
+      sourceCurrent: true,
+      sourceSnapshotVersion: 'code-tree-v2',
+      result: { exitCode: 0, canceled: false, timedOut: false }
+    });
+    expect(record.result!.stdout.text).toContain('/workspace/empty-build/cache');
+    await expect(access(join(directory, 'empty-build/cache/generated.txt'))).rejects.toThrow();
+    expect((await service.run(input)).id).toBe(record.id);
+    expect(calls).toBe(1);
+    await files.createDirectory(actor, projectId, { path: 'empty-build/another-empty' });
+    expect((await files.snapshot(actor, projectId)).digest).not.toBe(snapshot.digest);
+    expect((await service.run(input)).sourceCurrent).toBe(false);
+    expect(
+      (await service.review(actor, projectId)).executions.find((entry) => entry.id === record.id)
+        ?.sourceCurrent
+    ).toBe(false);
+    const changed = await files.observeNode(actor, projectId, 'empty-build/another-empty');
+    await files.removeNode(actor, projectId, {
+      path: changed.path,
+      expectedRevision: changed.revision
+    });
+    expect((await files.snapshot(actor, projectId)).digest).toBe(snapshot.digest);
+    const { sourceSnapshotVersion: _version, ...legacy } = record;
+    await files.db.query('UPDATE local_code_executions SET record=? WHERE id=?', [
+      JSON.stringify(legacy),
+      record.id
+    ]);
+    const replay = await service.run(input);
+    expect(replay.sourceCurrent).toBeNull();
+    expect(
+      (await service.review(actor, projectId)).executions.find((entry) => entry.id === record.id)
+        ?.sourceCurrent
+    ).toBeNull();
+    expect(calls).toBe(1);
+    expect(
+      (await files.db.query('SELECT record FROM local_code_executions WHERE id=?', [record.id]))
+        .rows[0]?.record
+    ).toBe(JSON.stringify(legacy));
+  } finally {
+    await service.dispose();
+    await rm(stagingRoot, { recursive: true, force: true });
+  }
+}, 60_000);
 
 it('persists bindings after restart and fences replaced directories and disposed plugins', async () => {
   const previous = runtime.runtime.context.localProjectFolders;

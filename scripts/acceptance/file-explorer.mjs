@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile, readFile, realpath, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile, realpath, rename, readdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -222,7 +222,7 @@ try {
   await page.locator('.sess-project-picker:visible').getByRole('button', { name: '新建项目', exact: true }).click();
   await page.getByRole('button', { name: '从本地文件夹创建', exact: true }).click();
   await page.getByText(repository, { exact: true }).waitFor();
-  await page.getByRole('button', { name: '创建并使用', exact: true }).click();
+  await page.getByRole('dialog').locator('button').filter({ hasText: '创建并使用' }).click();
   await page.waitForURL(/project=/);
   await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
   const history = page.getByRole('navigation', { name: '会话历史' });
@@ -276,14 +276,14 @@ try {
   await projectTree.getByText('navigation', { exact: true }).click();
   const holder = projectTree.locator('.ant-tree-list-holder');
   await projectTree.getByText('entry-000.ts', { exact: true }).waitFor();
-  await holder.evaluate((element) => { element.scrollTop = 1000; element.dispatchEvent(new Event('scroll')); });
-  await page.waitForFunction(() => document.querySelector('.sess-tabs .file-navigation-rail .ant-tree-list-holder')?.scrollTop > 900);
+  await holder.evaluate((element) => { element.scrollTop = 1000; element.dispatchEvent(new globalThis.Event('scroll')); });
+  await page.waitForFunction(() => globalThis.document.querySelector('.sess-tabs .file-navigation-rail .ant-tree-list-holder')?.scrollTop > 900);
   const scrollBeforeRefresh = await holder.evaluate((element) => element.scrollTop);
   await Promise.all([
     page.waitForResponse((response) => response.url().includes('/files?prefix=navigation') && response.status() === 200),
     rail.getByRole('button', { name: '刷新项目文件', exact: true }).click()
   ]);
-  await page.waitForFunction(() => document.querySelector('.sess-tabs .file-navigation-rail .file-navigator')?.getAttribute('aria-busy') === 'false');
+  await page.waitForFunction(() => globalThis.document.querySelector('.sess-tabs .file-navigation-rail .file-navigator')?.getAttribute('aria-busy') === 'false');
   assert.equal(await holder.evaluate((element) => element.scrollTop), scrollBeforeRefresh);
   await rail.getByRole('button', { name: '定位当前文件', exact: true }).click();
   await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).waitFor();
@@ -294,7 +294,7 @@ try {
   await projectTree.focus();
   await projectTree.press('Home');
   await projectTree.getByRole('treeitem', { name: 'navigation', exact: true }).waitFor();
-  await page.waitForFunction(() => document.querySelector('[data-file-key="navigation"]')?.getAttribute('aria-expanded') === 'true');
+  await page.waitForFunction(() => globalThis.document.querySelector('[data-file-key="navigation"]')?.getAttribute('aria-expanded') === 'true');
   await rm(join(repository, 'navigation'), { recursive: true });
   await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).waitFor();
   await projectTree.getByText('App.tsx', { exact: true }).click();
@@ -441,6 +441,43 @@ try {
   assert.equal(await readFile(join(repository, 'src/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Clipboard draft</main>;');
   await assert.rejects(readFile(join(repository, 'src/archive/ui/App.tsx'), 'utf8'), { code: 'ENOENT' });
   report.checks.push('directory cut/paste supports keyboard, context menu and Escape; preserves the unsaved tab, clears cut state, and saves only at the moved path');
+  // Copy the saved directory while its original editor has a distinct unsaved draft.
+  await mkdir(join(repository, 'src/ui/empty'));
+  await page.locator('.workspace-file-editor:visible .monaco-editor').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('export const App = () => <main>Original unsaved copy</main>;');
+  await page.locator('[data-tab-key$=":src/ui/App.tsx"][data-dirty="true"]').waitFor();
+  await projectTree.locator('[data-file-key="src/ui"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '复制', exact: true }).click();
+  await page.getByText('已复制 ui（已保存内容）', { exact: true }).waitFor();
+  await projectTree.locator('[data-file-key="src/archive"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /粘贴/ }).click();
+  await projectTree.locator('[data-file-key="src/archive/ui"]').waitFor();
+  assert.equal(await readFile(join(repository, 'src/archive/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Clipboard draft</main>;');
+  assert.equal(await readFile(join(repository, 'src/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Clipboard draft</main>;');
+  assert.deepEqual(await readdir(join(repository, 'src/archive/ui/empty')), []);
+  await page.locator('.workspace-file-editor:visible .monaco-editor').getByText('Original unsaved copy', { exact: false }).waitFor();
+  assert.equal(await page.locator('[data-tab-key$=":src/ui/App.tsx"][data-dirty="true"]').count(), 1);
+  await page.screenshot({ path: join(evidence, 'project-copy-folder.png'), animations: 'disabled' });
+  report.checks.push('project directory copy preserves saved bytes and empty directories while leaving the source editor draft and tab untouched');
+  await projectTree.locator('[data-file-key="src/ui/App.tsx"]').click();
+  await projectTree.press('ControlOrMeta+C');
+  await page.getByText('已复制 App.tsx（已保存内容）', { exact: true }).waitFor();
+  await projectTree.press('ControlOrMeta+V');
+  await page.getByRole('textbox', { name: '副本名称' }).fill('Backup.tsx');
+  await page.getByRole('dialog').getByRole('button', { name: '复制', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await projectTree.locator('[data-file-key="src/ui/Backup.tsx"]').waitFor();
+  assert.equal(await readFile(join(repository, 'src/ui/Backup.tsx'), 'utf8'), 'export const App = () => <main>Clipboard draft</main>;');
+  await projectTree.press('Escape');
+  await page.getByText('已复制 App.tsx（已保存内容）', { exact: true }).waitFor({ state: 'hidden' });
+  await projectTree.locator('[data-file-key="src/ui/Backup.tsx"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '删除文件', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await projectTree.locator('[data-file-key="src/ui/Backup.tsx"]').waitFor({ state: 'hidden' });
+  await rm(join(repository, 'src/ui/empty'), { recursive: true });
+  report.checks.push('same-directory keyboard paste names a separate file and Escape clears copy state; copy never saves or moves the original draft');
   // Return the fixture to its original structure for the separate Git review checks.
   // Tab paths update before asynchronous directory refresh finishes. Target the moved row,
   // not the identically named exiting row at src/archive/ui.
@@ -569,7 +606,7 @@ try {
   assert.equal(await readFile(join(repository, 'hello.txt'), 'utf8'), 'target branch content\n');
   await page.getByRole('tab', { name: /^hello\.txt/ }).click();
   await page.locator('.workspace-file-editor:visible .monaco-editor').getByText('draft survives branch checkout', { exact: false }).waitFor();
-  await page.getByText('文件已有更新，未保存的修改已保留。请对照最新内容后继续。', { exact: true }).waitFor();
+  await page.locator('.workspace-file-editor:visible').getByText('文件已有更新，未保存的修改已保留。请对照最新内容后继续。', { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'project-branch-draft-preserved.png') });
   report.checks.push('Branch creation/switch uses real Git, refuses overwrites, retains open tabs and unsaved drafts, and reports updated file baselines after checkout');
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());

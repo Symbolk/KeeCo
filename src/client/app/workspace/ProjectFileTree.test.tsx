@@ -10,7 +10,8 @@ import {
   removeProjectFile,
   observeProjectFileNode,
   createProjectDirectory,
-  moveProjectFileNode
+  moveProjectFileNode,
+  copyProjectFileNode
 } from '../session/projectApi';
 
 vi.mock('../session/projectApi', () => ({
@@ -22,6 +23,7 @@ vi.mock('../session/projectApi', () => ({
   observeProjectFileNode: vi.fn(),
   createProjectDirectory: vi.fn(),
   moveProjectFileNode: vi.fn(),
+  copyProjectFileNode: vi.fn(),
   removeProjectFileNode: vi.fn()
 }));
 afterEach(() => {
@@ -366,4 +368,93 @@ it('offers cut and paste in the menu and prevents moving a directory into itself
   await waitFor(() =>
     expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'target/src', 'cut-revision')
   );
+});
+
+it('copies saved content without moving or saving source drafts and allows pasting again', async () => {
+  const f = await cutFixture();
+  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  await screen.findByText('已复制 main.ts（已保存内容）');
+  expect(screen.getByRole('treeitem', { name: 'main.ts' }).getAttribute('data-file-cut')).not.toBe(
+    'true'
+  );
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await waitFor(() =>
+    expect(copyProjectFileNode).toHaveBeenCalledWith(
+      'project',
+      'src/main.ts',
+      'target/main.ts',
+      'cut-revision'
+    )
+  );
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  expect(writeProjectFile).not.toHaveBeenCalled();
+  expect(f.beforeFileChange).not.toHaveBeenCalled();
+  expect(f.fileMoved).not.toHaveBeenCalled();
+  expect(screen.getByText('已复制 main.ts（已保存内容）')).toBeTruthy();
+});
+it('names a same-directory copy without permitting an overwrite through Enter', async () => {
+  const f = await cutFixture();
+  fireEvent.keyDown(f.tree, { key: 'c', metaKey: true });
+  await screen.findByText('已复制 main.ts（已保存内容）');
+  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  const input = await screen.findByRole('textbox', { name: '副本名称' });
+  expect((input as HTMLInputElement).value).toBe('main 副本.ts');
+  fireEvent.change(input, { target: { value: 'main.ts' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(copyProjectFileNode).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: 'another.ts' } });
+  fireEvent.click(screen.getByRole('button', { name: '复制' }));
+  await waitFor(() =>
+    expect(copyProjectFileNode).toHaveBeenCalledWith(
+      'project',
+      'src/main.ts',
+      'src/another.ts',
+      'cut-revision'
+    )
+  );
+  expect(f.fileMoved).not.toHaveBeenCalled();
+});
+it('clears failed copy state and does not blindly repeat a possibly partial copy', async () => {
+  const f = await cutFixture();
+  vi.mocked(copyProjectFileNode).mockRejectedValue(new Error('部分文件已保留'));
+  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  await screen.findByText('已复制 main.ts（已保存内容）');
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await screen.findByText(/部分文件已保留；请刷新核对后重新复制/);
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  expect(copyProjectFileNode).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('已复制 main.ts（已保存内容）')).toBeNull();
+});
+it('copies folders from the shared menu and rejects pasting inside the source', async () => {
+  const f = await cutFixture();
+  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '复制' }));
+  await screen.findByText('已复制 src（已保存内容）');
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  expect(copyProjectFileNode).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await waitFor(() =>
+    expect(copyProjectFileNode).toHaveBeenCalledWith('project', 'src', 'target/src', 'cut-revision')
+  );
+});
+it('cancels copy preparation and ignores a late observation', async () => {
+  const f = await cutFixture();
+  let finish!: (value: { path: string; kind: 'file'; revision: string }) => void;
+  vi.mocked(observeProjectFileNode).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  fireEvent.keyDown(f.tree, { key: 'c', ctrlKey: true });
+  const signal = vi.mocked(observeProjectFileNode).mock.calls.at(-1)![2];
+  fireEvent.click(await screen.findByRole('button', { name: '取消复制' }));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => finish({ path: 'src/main.ts', kind: 'file', revision: 'late' }));
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  expect(copyProjectFileNode).not.toHaveBeenCalled();
 });

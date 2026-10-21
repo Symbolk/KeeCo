@@ -25,11 +25,6 @@
 
 ## 来源与边界（2026-09-29 核对）
 
-- **Codex**：本机官方 checkout `codex-rs/app-server/README.md` 的 `turn/steer`、`item/started/completed`、`turn/diff/updated`、`turn/plan/updated` 与命令输出增量。借用稳定身份与明确终态；不声称开放了桌面渲染源码。[官方协议](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
-- **ZCode**：固定提交 `29628c9acdb81b703bbd4080c207a0e7ce5e276e`。动态工作流编译器有类型、依赖和 schema 分析；产物有 chart/table/metrics/board 预设与条目更新语义。借用编译与运行分离、产物有结构的设计，不复制或执行其编译器。[动态工作流](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/apps/zcode-cli/packages/dynamic-workflow/README.md)、[产物模型](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/packages/ui/src/app-shell/workflow-artifacts/presets/spec.ts)
-- **DeepSeek Harness**：工具根调用及 PTC 子调用由稳定身份投影；工作流运行、阶段、成员生命周期可回放；后台工作有独立日志与结束状态，排队输入不混入已接纳历史。采用分层调用与队列语义；不把 DSH 有限的工作流 UI 说成含全部日志或静态拓扑。[工具展示](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-tool/README.md)、[工作流运行](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-workflow-run/README.md)、[工作流工具](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/workflow/tool-workflow/README.md)、[会话输入](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/ui-conversation/README.md)
-- **OpenClaw**：Lobster 支持批准检查点和恢复；当前 widget/A2UI 支持稳定名称更新与动作回传，动作授权与展示分开。采用恢复门控、状态表单与动作闭环；不把 macOS 仅展示面板当成可执行 A2UI 宿主。[Lobster](https://docs.openclaw.ai/tools/lobster)、[widgets](https://docs.openclaw.ai/tools/show-widget)、[A2UI](https://docs.openclaw.ai/web/dashboards)
-
 **KeeCo 的新增设计**：跨产物依赖失效、文本三方合并、交付版本锁定与未知副作用对账。这些是本原型结合 KeeCo 需求设计的策略，不宣称四个项目已经具备同样的业务功能。
 
 ## 实现约束

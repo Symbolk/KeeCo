@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Laptop, ShieldCheck } from 'lucide-react';
 import { Alert, Button } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
+import { ApiError } from '@keeco/shared/api/errors';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { logoMarkUrl } from '@keeco/shared/branding';
 import { DeviceAuthorizationCode } from './DeviceAuthorizationCode';
@@ -30,6 +31,9 @@ export default function DeviceAuthorizationPage() {
       setPreview(result);
       if (approve) setApproved(true);
     } catch (cause) {
+      // An expired challenge or a changed Web account invalidates the inspection.
+      // Keep the entered code, but require a fresh inspection before any approval.
+      if (cause instanceof ApiError && [401, 409].includes(cause.status)) setPreview(null);
       setError(cause instanceof Error ? cause.message : '授权未完成，请重试。');
     } finally {
       setBusy(false);
@@ -72,8 +76,8 @@ export default function DeviceAuthorizationPage() {
               已授权 {preview?.deviceName} · {preview?.displayName}
             </span>
             <p>如果应用尚未连接，请保持应用打开并检查网络。你可以关闭此页面。</p>
-            <Button type="text" href="/enterprise/authorizations">
-              继续按需授权企业模型
+            <Button type="text" href="/profile/connections">
+              查看设备连接
             </Button>
           </div>
         ) : preview ? (
@@ -89,7 +93,7 @@ export default function DeviceAuthorizationPage() {
               </div>
             </div>
             <ul className="device-authorization-scope">
-              <li>建立设备连接；已启用接入策略的企业模型需另行按需授权</li>
+              <li>建立设备连接；企业资源沿用管理员已分配的权限</li>
               <li>按实际使用的资源计算额度与费用</li>
               <li>不授予管理权限，不自动上传本机资料</li>
             </ul>
@@ -101,7 +105,14 @@ export default function DeviceAuthorizationPage() {
               <Button type="primary" loading={busy} onClick={() => void perform(true)}>
                 确认授权此设备
               </Button>
-              <Button type="text" disabled={busy} onClick={() => setPreview(null)}>
+              <Button
+                type="text"
+                disabled={busy}
+                onClick={() => {
+                  setPreview(null);
+                  setError('');
+                }}
+              >
                 返回修改授权码
               </Button>
             </div>
@@ -113,7 +124,14 @@ export default function DeviceAuthorizationPage() {
               void perform(false);
             }}
           >
-            <DeviceAuthorizationCode value={code} disabled={busy} onChange={setCode} />
+            <DeviceAuthorizationCode
+              value={code}
+              disabled={busy}
+              onChange={(value) => {
+                setCode(value);
+                setError('');
+              }}
+            />
             <div className="device-authorization-action">
               <Button
                 type="primary"

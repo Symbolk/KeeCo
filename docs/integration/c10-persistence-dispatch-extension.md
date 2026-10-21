@@ -1,7 +1,7 @@
 # KeeCo 持久派发、Session 与恢复契约
 
 > 2026-09-28 重写。适用于本地运行时，与 DSH 的具体事件/模块 API 无关。
-> 允许吸收成熟实现并保留现有正确调用形状；以 [自有契约](../../runtime/KEECO-CONTRACTS.md) 和 [主规格 C10](../../KEECO-RUNTIME-HANDOFF.md) 为准。
+> 允许吸收成熟实现并保留现有正确调用形状；以 [自有契约](../../runtime/KEECO-CONTRACTS.md) 和 主规格 C10（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`） 为准。
 
 ## 1. 权威边界
 

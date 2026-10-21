@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { hashSessionToken } from '@keeco/identity';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -58,7 +59,7 @@ const web = (path: string, body?: object, session = cookie) =>
   });
 const admin = (path: string, body?: object) =>
   world.app.inject({
-    url: `/api/v1/settings/enterprise-access${path}`,
+    url: path,
     method: body ? 'POST' : 'GET',
     headers: {
       cookie: `${cookie}; ${management}`,
@@ -75,34 +76,33 @@ const localSend = (path: string, body?: object) =>
     headers: { cookie: localCookie, origin: localOrigin, host: new URL(localOrigin).host },
     ...(body ? { payload: body } : {})
   });
-const revision = async () => (await admin('')).json().policy?.revision ?? 0;
-async function enable(ids = modelIds.slice(0, 1)) {
-  for (const [action, body] of [
-    [
-      'save',
-      {
-        modelIds: ids,
-        clients: ['web', 'desktop'],
-        memberIds: [],
-        allMembers: true,
-        lifetimeHours: 24
-      }
-    ],
-    ['verify', {}],
-    ['enable', {}]
-  ] as const) {
-    const response = await admin(`/${action}`, { ...body, revision: await revision() });
-    expect(response.statusCode, response.body).toBe(200);
-  }
+async function grant(
+  scope: 'user' | 'team' | 'tenant' = 'user',
+  subjectId = memberId,
+  modelCatalogId = modelIds[0]!
+) {
+  const response = await admin('/api/v1/model-grants', { modelCatalogId, scope, subjectId });
+  expect(response.statusCode, response.body).toBe(201);
+  return response.json().data.id as string;
 }
-async function consent(device?: string, modelId = modelIds[0]!) {
-  return web('/api/v1/account/enterprise-access/consent', {
-    tenantId,
-    modelIds: [modelId],
-    revision: await revision(),
-    confirmAccountId: accountId,
-    ...(device ? { deviceId: device } : {})
-  });
+async function revoke(id: string) {
+  const response = await admin('/api/v1/model-grants/delete?id=' + id, {});
+  expect(response.statusCode, response.body).toBe(200);
+}
+async function deniedBoth() {
+  const before = calls;
+  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
+  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
+  expect(calls).toBe(before);
+}
+async function allowedBoth() {
+  const before = calls;
+  const webResult = await useWeb();
+  expect(webResult.statusCode, webResult.body).toBe(200);
+  const desktopResult = await useDesktop();
+  expect(desktopResult.statusCode, desktopResult.body).toBe(200);
+  expect(desktopResult.json().text).toBe('isolated enterprise result');
+  expect(calls).toBe(before + 2);
 }
 const useWeb = (session = cookie) =>
   web(
@@ -261,137 +261,127 @@ afterAll(async () => {
   }
 });
 
-it('requires management credentials, versioned config, ready resources and same-origin writes', async () => {
-  expect((await web('/api/v1/settings/enterprise-access')).statusCode).toBe(403);
-  const empty = await admin('/save', {
-    revision: 0,
-    modelIds: [],
-    clients: ['web', 'desktop'],
-    allMembers: false,
-    memberIds: [],
-    lifetimeHours: 24
-  });
-  expect(empty.statusCode, empty.body).toBe(200);
-  expect((await admin('/verify', { revision: await revision() })).statusCode).toBe(409);
-  expect((await admin('/enable', { revision: await revision() })).statusCode).toBe(409);
+it('keeps device connection separate from resource grants and retires client self-consent', async () => {
+  await deniedBoth();
   expect(
     (
-      await admin('/save', {
-        revision: 0,
-        modelIds,
-        clients: ['web'],
-        allMembers: true,
-        memberIds: [],
-        lifetimeHours: 24
+      await web('/api/v1/model-grants', {
+        modelCatalogId: modelIds[0],
+        scope: 'user',
+        subjectId: memberId
       })
     ).statusCode
-  ).toBe(409);
-  await enable();
-  const cross = await world.app.inject({
-    method: 'POST',
-    url: '/api/v1/account/enterprise-access/consent',
-    headers: { cookie, origin: 'https://invalid.example', host: new URL(origin).host },
-    payload: {}
+  ).toBe(403);
+  expect(
+    (
+      await web('/api/v1/account/enterprise-access/consent', {
+        tenantId,
+        modelIds,
+        confirmAccountId: accountId
+      })
+    ).statusCode
+  ).toBe(410);
+  expect((await admin('/api/v1/settings/enterprise-access/save', {})).statusCode).toBe(410);
+  const invalid = await admin('/api/v1/model-grants', {
+    modelCatalogId: modelIds[0],
+    scope: 'user',
+    subjectId: newEntityId()
   });
-  expect(cross.statusCode).toBe(403);
+  expect(invalid.statusCode, invalid.body).toBe(400);
+  await deniedBoth();
 });
-it('connects without granting model use, then scopes consent to this Web session and desktop separately', async () => {
-  const before = calls;
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
-  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
-  expect(calls).toBe(before);
-  const approved = await consent();
-  expect(approved.statusCode, approved.body).toBe(200);
-  const result = await useWeb();
-  expect(result.statusCode, result.body).toBe(200);
-  expect(calls).toBe(before + 1);
-  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
+it('keeps personal models usable and does not treat old client consent as an administrator grant', async () => {
+  const personalProvider = await web('/api/v1/model-providers?scope=own', {
+    providerKey: 'isolated-personal',
+    name: 'Personal',
+    baseUrl: 'https://example.invalid/v1'
+  });
+  expect(personalProvider.statusCode, personalProvider.body).toBe(201);
+  const personal = await web('/api/v1/models?scope=own', {
+    providerId: personalProvider.json().data.id,
+    modelId: 'personal-model',
+    upstreamModelId: 'personal-model',
+    displayName: '个人模型',
+    protocol: 'openai.chat'
+  });
+  expect(personal.statusCode, personal.body).toBe(201);
+  const own = await web('/api/v1/models/available');
+  expect(own.json().data.some((item: { id: string }) => item.id === personal.json().data.id)).toBe(
+    true
+  );
+  // Historical experiment data remains stored, but is no longer an authority.
+  const policyId = newEntityId();
+  await world.pool.query(
+    `INSERT INTO identity_enterprise_access_policies(id,tenant_id,status,model_ids,all_members,lifetime_hours)
+    VALUES($1,$2,'enabled',$3::jsonb,true,24)`,
+    [policyId, tenantId, JSON.stringify(modelIds)]
+  );
+  await world.pool.query(
+    `INSERT INTO identity_enterprise_model_consents(id,policy_id,account_id,client_kind,client_id,model_id,epoch,expires_at)
+    VALUES($1,$2,$3,'desktop',$4,$5,1,now()+interval '1 day')`,
+    [newEntityId(), policyId, accountId, deviceId, modelIds[0]]
+  );
+  await deniedBoth();
+  await world.pool.query(
+    "UPDATE identity_enterprise_access_policies SET status='disabled' WHERE id=$1",
+    [policyId]
+  );
+  const id = await grant();
+  await allowedBoth();
+  await revoke(id);
+  const after = await web('/api/v1/models/available');
+  expect(
+    after.json().data.some((item: { id: string }) => item.id === personal.json().data.id)
+  ).toBe(true);
+});
+it('uses one admin grant in Web and desktop, then denies both after revocation without another consent', async () => {
+  const id = await grant();
+  await allowedBoth();
+  // A new browser session inherits the same admin grant, not a per-session consent.
   const login = await web(
     '/api/v1/auth/login',
     { email: 'enterprise-loop@example.test', password: 'isolated-enterprise-password-123' },
     ''
   );
-  expect((await useWeb(world.cookieOf(login))).statusCode).toBeGreaterThanOrEqual(400);
-  expect((await consent(deviceId)).statusCode).toBe(200);
-  const desktop = await useDesktop();
-  expect(desktop.statusCode, desktop.body).toBe(200);
-  expect(calls).toBe(before + 2);
-  expect(desktop.json().text).toBe('isolated enterprise result');
-});
-it('rejects cross-account/device/resource approval and account changes', async () => {
-  expect((await consent(newEntityId())).statusCode).toBe(403);
-  expect((await consent(undefined, modelIds[1]!)).statusCode).toBe(403);
-  const changed = await web('/api/v1/account/enterprise-access/consent', {
-    tenantId,
-    modelIds: [modelIds[0]],
-    revision: await revision(),
-    confirmAccountId: newEntityId()
+  expect((await useWeb(world.cookieOf(login))).statusCode).toBe(200);
+  const otherModel = await web('/api/self/v1/gateway/chat/completions', {
+    model: modelIds[1],
+    messages: [{ role: 'user', content: 'isolated' }]
   });
-  expect(changed.statusCode).toBe(409);
+  expect(otherModel.statusCode).toBeGreaterThanOrEqual(400);
+  expect((await web('/api/v1/model-grants/delete?id=' + id, {})).statusCode).toBe(403);
+  await revoke(id);
+  await deniedBoth();
+  expect((await useWeb(world.cookieOf(login))).statusCode).toBeGreaterThanOrEqual(400);
+});
+it('checks live membership, enterprise state and cross-account access without changing personal data', async () => {
+  const accounts = (
+    await local!.runtime.context.sqliteDatabase.query('SELECT * FROM identity_accounts ORDER BY id')
+  ).rows;
+  const id = await grant();
   const other = await web(
     '/api/v1/auth/register',
     { email: 'enterprise-other@example.test', password: 'isolated-enterprise-password-123' },
     ''
   );
-  expect(
-    (
-      await web(
-        `/api/v1/account/enterprise-access?deviceId=${deviceId}`,
-        undefined,
-        world.cookieOf(other)
-      )
-    ).statusCode
-  ).toBe(403);
-});
-it('adds a model without expanding existing consent or discarding unchanged grants', async () => {
-  const previous = (await web('/api/v1/account/enterprise-access'))
-    .json()
-    .grants.filter((g: { inactive: boolean }) => !g.inactive);
-  await enable(modelIds);
-  const view = (await web('/api/v1/account/enterprise-access')).json();
-  expect(view.enterprises[0].models).toHaveLength(2);
-  expect(view.grants.filter((g: { inactive: boolean }) => !g.inactive)).toEqual(previous);
-  const used = await useWeb();
-  expect(used.statusCode, used.body).toBe(200);
-  const second = await web('/api/self/v1/gateway/chat/completions', {
-    model: modelIds[1],
-    messages: [{ role: 'user', content: 'isolated' }]
-  });
-  expect(second.statusCode).toBeGreaterThanOrEqual(400);
-  expect((await consent(undefined, modelIds[1]!)).statusCode).toBe(200);
-});
-it('revokes the chosen client only and rejects old consent after disable/re-enable', async () => {
-  const view = (await web(`/api/v1/account/enterprise-access?deviceId=${deviceId}`)).json();
-  const grant = view.grants.find((g: { inactive: boolean }) => !g.inactive);
-  const revoked = await web(`/api/v1/account/enterprise-access/${grant.id}/revoke`, {});
-  expect(revoked.json()).toEqual({ state: 'revoked', serverConfirmed: true });
-  const before = calls;
-  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
-  expect(calls).toBe(before);
-  expect((await useWeb()).statusCode).toBe(200);
-  expect((await admin('/disable', { revision: await revision() })).statusCode).toBe(200);
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
-  await enable(modelIds);
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
-  expect((await consent()).statusCode).toBe(200);
-});
-it('keeps consent revoked after a member leaves and rejoins, without changing their account or local data', async () => {
-  const accounts = (
-    await local!.runtime.context.sqliteDatabase.query('SELECT * FROM identity_accounts ORDER BY id')
-  ).rows;
+  expect((await useWeb(world.cookieOf(other))).statusCode).toBeGreaterThanOrEqual(400);
+  await world.pool.query("UPDATE identity_users SET status='suspended' WHERE id=$1", [memberId]);
+  await deniedBoth();
+  await world.pool.query("UPDATE identity_users SET status='active' WHERE id=$1", [memberId]);
+  await allowedBoth();
+  await world.pool.query("UPDATE identity_tenants SET status='suspended' WHERE id=$1", [tenantId]);
+  await deniedBoth();
+  await world.pool.query("UPDATE identity_tenants SET status='active' WHERE id=$1", [tenantId]);
   await world.pool.query(
     "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE user_id=$1",
     [memberId]
   );
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
+  await deniedBoth();
   await world.pool.query(
-    "UPDATE identity_account_memberships SET status='linked',left_at=NULL,linked_at=now() WHERE user_id=$1",
+    "UPDATE identity_account_memberships SET status='linked',left_at=NULL WHERE user_id=$1",
     [memberId]
   );
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
-  expect((await consent()).statusCode).toBe(200);
-  expect((await useWeb()).statusCode).toBe(200);
-  expect((await web('/api/v1/account/enterprise-access')).json().accountId).toBe(accountId);
+  await revoke(id);
   expect(
     (
       await local!.runtime.context.sqliteDatabase.query(
@@ -400,55 +390,67 @@ it('keeps consent revoked after a member leaves and rejoins, without changing th
     ).rows
   ).toEqual(accounts);
 });
-
-it('does not restore old consent after device or enterprise reactivation, or lifetime expansion', async () => {
-  expect((await consent(deviceId)).statusCode).toBe(200);
-  await world.pool.query('UPDATE identity_login_devices SET blocked_at=now() WHERE id=$1', [
-    deviceId
+it('honors existing team pool inheritance and tenant grants, including overlapping member grants', async () => {
+  const parent = newEntityId(),
+    child = newEntityId();
+  await world.pool.query("INSERT INTO teams(id,tenant_id,name) VALUES($1,$2,'隔离父团队')", [
+    parent,
+    tenantId
   ]);
-  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
-  await world.pool.query('UPDATE identity_login_devices SET blocked_at=NULL WHERE id=$1', [
-    deviceId
-  ]);
-  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
-  await world.pool.query("UPDATE identity_tenants SET status='suspended' WHERE id=$1", [tenantId]);
-  await world.pool.query("UPDATE identity_tenants SET status='active' WHERE id=$1", [tenantId]);
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
-  expect((await consent()).statusCode).toBe(200);
   await world.pool.query(
-    "UPDATE identity_enterprise_model_consents SET created_at=now()-interval '2 hours' WHERE account_id=$1 AND revoked_at IS NULL",
-    [accountId]
+    "INSERT INTO teams(id,tenant_id,name,parent_team_id) VALUES($1,$2,'隔离子团队',$3)",
+    [child, tenantId, parent]
   );
+  await world.pool.query('INSERT INTO team_members(team_id,user_id) VALUES($1,$2)', [
+    child,
+    memberId
+  ]);
+  const tenantGrant = await grant('tenant', tenantId);
+  await allowedBoth();
+  const parentGrant = await grant('team', parent, modelIds[1]!);
+  // Configured team pool replaces the tenant pool.
+  await deniedBoth();
+  const childGrant = await grant('team', child);
+  await allowedBoth();
+  const direct = await grant();
+  await revoke(childGrant);
+  await allowedBoth(); // direct member grant survives team grant removal
+  await revoke(direct);
+  await deniedBoth();
+  await revoke(parentGrant);
+  await allowedBoth(); // no configured team pool: tenant pool applies
+  await revoke(tenantGrant);
+  await deniedBoth();
+  await world.pool.query('DELETE FROM team_members WHERE team_id=$1', [child]);
+});
+it('disconnects only the selected device while preserving the admin grant and Web use', async () => {
+  const id = await grant();
+  await allowedBoth();
+  const disconnected = await localSend(`/api/v1/account/connection/${linkId}/revoke`, {});
+  expect(disconnected.statusCode, disconnected.body).toBe(200);
+  const before = calls;
+  expect((await useDesktop()).statusCode).toBeGreaterThanOrEqual(400);
+  expect(calls).toBe(before);
+  expect((await useWeb()).statusCode).toBe(200);
   expect(
-    (
-      await admin('/save', {
-        revision: await revision(),
-        modelIds,
-        clients: ['web', 'desktop'],
-        allMembers: true,
-        memberIds: [],
-        lifetimeHours: 1
-      })
-    ).statusCode
-  ).toBe(200);
-  await enable(modelIds);
-  expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
+    (await admin('/api/v1/model-grants')).json().data.some((item: { id: string }) => item.id === id)
+  ).toBe(true);
+  await connectDesktop();
+  await allowedBoth();
+  await revoke(id);
 });
 
 it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
-  'verifies administrator, Web consent and desktop handoff pages in a real browser',
+  'accepts real admin assignment/revocation and connected desktop UI in an isolated browser',
   async () => {
-    // A blocked device is also stopped by the local host. Reconnect explicitly;
-    // changing its server row must never silently revive the local connection.
-    await connectDesktop();
     const { chromium } = await import('playwright');
     const browser = await chromium.launch({ headless: true });
     const evidence = resolve('.local/enterprise-access-acceptance');
     await mkdir(evidence, { recursive: true });
-    const pageErrors: string[] = [];
+    const errors: string[] = [];
     try {
       const context = await browser.newContext({
-        viewport: { width: 1440, height: 1080 },
+        viewport: { width: 1440, height: 1000 },
         reducedMotion: 'reduce'
       });
       await context.addCookies(
@@ -461,85 +463,242 @@ it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
         }))
       );
       const page = await context.newPage();
-      page.setDefaultTimeout(15_000);
-      page.on('pageerror', (error) => pageErrors.push(error.message));
+      page.setDefaultTimeout(15000);
+      page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${origin}/tenant/enterprise-integration?tid=${tenantId}`);
-      const settings = page.getByRole('region', { name: '企业应用接入' });
-      await settings.getByRole('heading', { name: '企业应用接入' }).waitFor();
-      await settings.getByRole('button', { name: '更多接入操作' }).click();
-      await page.getByRole('menuitem', { name: '停用接入', exact: true }).click();
-      await page.getByRole('dialog').getByRole('button', { name: '停用并撤销授权' }).click();
-      await settings.getByText('已停用', { exact: true }).waitFor();
-      await settings.getByRole('button', { name: '重新配置' }).click();
+      const settings = page.getByRole('region', { name: '成员与权限' });
+      await settings.waitFor({ timeout: 30000 });
+      await settings.getByRole('button', { name: '分配权限' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('combobox', { name: '授权对象' }).click();
+      await page.getByText('验收成员 · member-loop@example.test', { exact: true }).click();
+      await dialog.getByRole('combobox', { name: '企业模型' }).click();
+      await page.getByText('基础模型', { exact: true }).last().click();
+      await dialog.screenshot({ path: join(evidence, 'admin-assign.png'), animations: 'disabled' });
+      await dialog.getByRole('button', { name: '保存授权' }).click();
+      await settings.getByRole('button', { name: '撤销验收成员的基础模型权限' }).waitFor();
+      await allowedBoth();
+      await dialog.waitFor({ state: 'hidden' });
       await page
-        .getByRole('dialog')
-        .getByRole('spinbutton', { name: '授权期限（小时）' })
-        .fill('12');
-      await page
-        .getByRole('dialog')
-        .screenshot({ path: join(evidence, 'admin-editor.png'), animations: 'disabled' });
-      await page.getByRole('dialog').getByRole('button', { name: '保存并校验' }).click();
-      await settings.getByText('待启用', { exact: true }).waitFor();
-      await settings.getByRole('button', { name: '启用接入', exact: true }).click();
-      await settings.getByText('已启用', { exact: true }).waitFor();
-      await settings.getByRole('heading', { name: '企业应用接入' }).scrollIntoViewIfNeeded();
+        .getByText('权限已分配，Web 和已连接设备按同一权限使用', { exact: true })
+        .waitFor({ state: 'hidden' });
       await page.screenshot({
-        path: join(evidence, 'admin-enabled.png'),
+        path: join(evidence, 'admin-permissions.png'),
         fullPage: true,
         animations: 'disabled'
       });
-      await page.goto(`${origin}/enterprise/authorizations`);
-      const enterprise = page.getByRole('region', { name: '隔离验收企业' });
-      await enterprise.getByRole('button', { name: '授权使用' }).first().click();
-      await page.getByRole('dialog').getByText('当前 Web 会话', { exact: true }).waitFor();
-      await page
-        .getByRole('dialog')
-        .screenshot({ path: join(evidence, 'web-consent.png'), animations: 'disabled' });
-      await page.getByRole('dialog').getByRole('button', { name: '允许本次申请' }).click();
-      await enterprise.getByRole('button', { name: '撤销授权' }).waitFor();
-      expect((await useWeb()).statusCode).toBe(200);
-      await enterprise.getByRole('button', { name: '撤销授权' }).click();
-      await page.getByRole('dialog').getByRole('button', { name: '撤销此授权' }).click();
-      await enterprise.getByRole('button', { name: '授权使用' }).first().waitFor();
-      expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
-      const targetView = await web(`/api/v1/account/enterprise-access?deviceId=${deviceId}`);
-      expect(targetView.statusCode, targetView.body).toBe(200);
-      await page.goto(`${origin}/enterprise/authorizations?deviceId=${deviceId}`);
-      await page.screenshot({
-        path: join(evidence, 'desktop-before-consent.png'),
+      const localContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      const localPage = await localContext.newPage();
+      localPage.on('pageerror', (error) => errors.push(error.message));
+      await localPage.goto(`${localOrigin}/profile/connections`);
+      await localPage.getByRole('button', { name: '查看隔离验收企业授权资源' }).click();
+      await localPage.getByRole('dialog').getByText('基础模型', { exact: true }).waitFor();
+      await localPage.getByRole('button', { name: '刷新资源' }).hover();
+      await localPage.screenshot({
+        path: join(evidence, 'desktop-resources.png'),
         fullPage: true,
         animations: 'disabled'
       });
-      await enterprise.getByRole('button', { name: '授权使用' }).first().click();
-      await page.getByRole('dialog').getByRole('button', { name: '允许本次申请' }).click();
-      await enterprise.getByRole('button', { name: '撤销授权' }).waitFor();
-      const desktopUse = await useDesktop();
-      expect(desktopUse.statusCode, desktopUse.body).toBe(200);
-      await page.setViewportSize({ width: 390, height: 844 });
+      expect(await localPage.getByRole('link', { name: /申请或管理模型授权/ }).count()).toBe(0);
+      await page.bringToFront();
+      await settings.getByRole('button', { name: '撤销验收成员的基础模型权限' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      await allowedBoth();
+      await settings.getByRole('button', { name: '撤销验收成员的基础模型权限' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: '确认撤销' }).hover();
+      // Visibility checks alone accept opacity:0 during rc-motion's start frame.
+      // Wait for the actual painted confirmation before recording visual evidence.
+      await page.waitForFunction(() => {
+        const modal = document.querySelector('.ant-modal.keeco-overlay-modal');
+        return (
+          modal &&
+          getComputedStyle(modal).opacity === '1' &&
+          !modal.className.includes('ant-zoom-enter-start')
+        );
+      });
       await page.screenshot({
-        path: join(evidence, 'desktop-authorization-mobile-layout.png'),
+        path: join(evidence, 'admin-revoke.png'),
         fullPage: true
+      });
+      await page.getByRole('dialog').getByRole('button', { name: '确认撤销' }).click();
+      await settings.getByText('还未分配模型权限').waitFor();
+      await deniedBoth();
+      await localPage.bringToFront();
+      await localPage.getByRole('button', { name: '刷新资源' }).click();
+      await localPage.getByText('暂无获授权的模型').waitFor();
+      await page.bringToFront();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+      await page.getByText('此项授权已撤销', { exact: true }).waitFor({ state: 'hidden' });
+      await page.screenshot({
+        path: join(evidence, 'admin-mobile.png'),
+        fullPage: true,
+        animations: 'disabled'
       });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
       ).toBe(true);
-      const localContext = await browser.newContext({ viewport: { width: 1440, height: 1080 } });
-      const localPage = await localContext.newPage();
-      localPage.on('pageerror', (error) => pageErrors.push(error.message));
-      await localPage.goto(`${localOrigin}/profile/connections`);
-      const target = localPage.getByRole('link', { name: '查看与管理企业授权' });
-      await target.waitFor();
-      expect(await target.getAttribute('href')).toBe(
-        `${origin}/enterprise/authorizations?deviceId=${deviceId}`
-      );
-      await localPage.screenshot({
-        path: join(evidence, 'local-desktop-connections.png'),
-        fullPage: true
-      });
-      expect(pageErrors).toEqual([]);
+      await page.goto(`${origin}/enterprise/authorizations`);
+      await page.waitForURL('**/profile/connections');
+      expect(errors).toEqual([]);
+    } catch (error) {
+      for (const [index, page] of browser
+        .contexts()
+        .flatMap((context) => context.pages())
+        .entries()) {
+        await page.screenshot({ path: join(evidence, `failure-${index}.png`), fullPage: true });
+        console.error('Isolated browser failure:', page.url(), errors);
+      }
+      throw error;
     } finally {
       await browser.close();
     }
   },
-  90_000
+  90000
+);
+
+it.skipIf(process.env.KEECO_ENTERPRISE_BROWSER !== '1')(
+  'recovers network errors, replaces expired codes and re-inspects changed accounts in the real UI',
+  async () => {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ headless: true });
+    const evidence = resolve('.local/enterprise-access-acceptance');
+    await mkdir(evidence, { recursive: true });
+    const errors: string[] = [];
+    try {
+      expect((await localSend(`/api/v1/account/connection/${linkId}/revoke`, {})).statusCode).toBe(
+        200
+      );
+      const desktopContext = await browser.newContext({
+        viewport: { width: 1440, height: 1000 },
+        reducedMotion: 'reduce'
+      });
+      const desktop = await desktopContext.newPage();
+      desktop.setDefaultTimeout(15000);
+      desktop.on('pageerror', (error) => errors.push(error.message));
+      let networkFailure = true;
+      // Explicit transport fault injection; all successful requests hit the isolated host.
+      await desktop.route('**/api/v1/account/connection/authorization/status*', (route) =>
+        networkFailure ? route.abort('internetdisconnected') : route.continue()
+      );
+      await desktop.goto(`${localOrigin}/profile/connections`);
+      await desktop.getByRole('button', { name: '重新连接账号' }).click();
+      const dialog = desktop.getByRole('dialog');
+      await dialog.getByLabel('KeeCo Web 地址').fill(origin);
+      const started = desktop.waitForResponse((response) =>
+        response.url().includes('/authorization/start')
+      );
+      await dialog.getByRole('button', { name: '生成设备授权码' }).click();
+      const first = await (await started).json();
+      await dialog.getByText('暂时无法确认连接状态', { exact: true }).waitFor();
+      await desktop.screenshot({
+        path: join(evidence, 'device-network-retry.png'),
+        fullPage: true
+      });
+      networkFailure = false;
+      await dialog.getByRole('button', { name: '重新核验' }).click();
+      await dialog.getByText('等待你在 Web 确认授权…', { exact: true }).waitFor();
+
+      await world.pool.query(
+        "UPDATE identity_device_authorization_requests SET expires_at=now()-interval '1 second' WHERE user_code_hash=$1",
+        [hashSessionToken(first.userCode.replaceAll('-', ''))]
+      );
+      await dialog.getByText('设备授权码已过期', { exact: true }).waitFor();
+      expect(await dialog.getByLabel('设备授权码', { exact: true }).count()).toBe(0);
+      expect(await dialog.getByRole('link', { name: '打开 KeeCo Web 授权' }).count()).toBe(0);
+      await desktop.screenshot({ path: join(evidence, 'device-expired.png'), fullPage: true });
+      await desktop.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await desktop.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      ).toBe(true);
+      await desktop.screenshot({
+        path: join(evidence, 'device-expired-mobile.png'),
+        fullPage: true
+      });
+      await desktop.setViewportSize({ width: 1440, height: 1000 });
+      const restarted = desktop.waitForResponse((response) =>
+        response.url().includes('/authorization/start')
+      );
+      await dialog.getByRole('button', { name: '重新生成授权码' }).click();
+      const second = await (await restarted).json();
+      expect(second.userCode).not.toBe(first.userCode);
+      expect(
+        (await web('/api/v1/account/device-authorization/inspect', { code: first.userCode }))
+          .statusCode
+      ).toBe(409);
+
+      const context = await browser.newContext({
+        viewport: { width: 1000, height: 900 },
+        reducedMotion: 'reduce'
+      });
+      const setCookie = (value: string) =>
+        context.addCookies([
+          {
+            name: value.slice(0, value.indexOf('=')),
+            value: value.slice(value.indexOf('=') + 1),
+            url: origin,
+            httpOnly: true,
+            sameSite: 'Lax'
+          }
+        ]);
+      await setCookie(cookie);
+      const webPage = await context.newPage();
+      webPage.setDefaultTimeout(15000);
+      webPage.on('pageerror', (error) => errors.push(error.message));
+      await webPage.goto(`${origin}/device/authorize`);
+      await webPage
+        .getByLabel('授权码第 1 位', { exact: true })
+        .fill(second.userCode.replaceAll('-', ''));
+      await webPage.getByRole('button', { name: '核验设备' }).click();
+      await webPage.getByRole('button', { name: '确认授权此设备' }).waitFor();
+      const other = await web(
+        '/api/v1/auth/login',
+        {
+          email: 'enterprise-other@example.test',
+          password: 'isolated-enterprise-password-123'
+        },
+        ''
+      );
+      expect(other.statusCode, other.body).toBe(200);
+      await setCookie(world.cookieOf(other));
+      await webPage.getByRole('button', { name: '确认授权此设备' }).click();
+      await webPage.getByText('登录账号已变化，请重新核验设备。', { exact: true }).waitFor();
+      expect(await webPage.getByRole('button', { name: '确认授权此设备' }).count()).toBe(0);
+      await webPage.screenshot({
+        path: join(evidence, 'device-account-changed.png'),
+        fullPage: true
+      });
+      await webPage.setViewportSize({ width: 390, height: 844 });
+      expect(
+        await webPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      ).toBe(true);
+      await webPage.screenshot({
+        path: join(evidence, 'device-account-changed-mobile.png'),
+        fullPage: true
+      });
+      await setCookie(cookie);
+      await webPage.getByRole('button', { name: '核验设备' }).click();
+      await webPage.getByRole('button', { name: '确认授权此设备' }).click();
+      await webPage.getByRole('heading', { name: '授权已完成' }).waitFor();
+      await desktop.bringToFront();
+      await dialog.waitFor({ state: 'hidden' });
+      await desktop.getByRole('button', { name: '查看隔离验收企业授权资源' }).waitFor();
+      expect((await useWeb()).statusCode).toBeGreaterThanOrEqual(400);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      for (const [index, page] of browser
+        .contexts()
+        .flatMap((context) => context.pages())
+        .entries())
+        await page.screenshot({
+          path: join(evidence, `phase2-failure-${index}.png`),
+          fullPage: true
+        });
+      throw error;
+    } finally {
+      await browser.close();
+    }
+  },
+  90000
 );

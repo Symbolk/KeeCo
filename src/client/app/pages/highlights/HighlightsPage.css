@@ -41,3 +41,28 @@
   font-size: 13px;
   cursor: pointer;
 }
+
+.resource-content:has(> .personal-highlights) {
+  display: flex;
+  flex-direction: column;
+}
+.personal-highlights {
+  flex: 1;
+  min-height: 0;
+}
+.personal-highlights .sess-hl-empty,
+.personal-highlights > [role='alert'] {
+  display: grid;
+  place-content: safe center;
+  flex: 1;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+}
+
+.personal-highlights .highlights-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}

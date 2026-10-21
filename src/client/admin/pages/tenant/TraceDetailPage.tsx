@@ -24,12 +24,17 @@ export default function TraceDetailPage() {
   };
 
   return (
-    <ProPageContainer surface="admin" className="gateway-trace-detail-page">
+    <ProPageContainer
+      workspace={!requestTraceQuery.data?.requestId}
+      surface="admin"
+      className="gateway-trace-detail-page"
+    >
       <Text type="secondary" className="gateway-trace-detail-back">
         <Link to={gatewayRequestTracesPath(tenantId)}>返回链路列表</Link>
       </Text>
 
       <DataProDetail
+        stateLayout="fill"
         isLoading={requestTraceQuery.isLoading}
         error={requestTraceQuery.error}
         data={requestTraceQuery.data}

@@ -125,6 +125,11 @@ it.each([
         tenantId,
         modelId
       ]);
+      // Enterprise membership alone is not a model grant.
+      await world.pool.query(
+        "INSERT INTO model_grants(id,tenant_id,model_catalog_id,scope,subject_id,status,created_at) VALUES($1,$2,$3,'user',$4,'active',now())",
+        [newEntityId(), tenantId, modelId, memberId]
+      );
       const personalTenant = (
         await world.pool.query(
           'SELECT tenant_id FROM identity_account_memberships WHERE account_id=$1 AND tenant_id<>$2 LIMIT 1',

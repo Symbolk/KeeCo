@@ -11,7 +11,7 @@ import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
 import { hasManagementSurface } from '../../shared/auth/productSurface';
 import { defaultApplicationForScope, resolveManagementRoute } from '../../shared/menu/resolve';
 import { menuApplicationById } from '../../shared/menu/registry';
-import { isPageAccessible, visiblePages } from '../../shared/menu/visibility';
+import { isPageAccessible, pagesForHost, visiblePages } from '../../shared/menu/visibility';
 import { pageLocation } from '../../shared/menu/preferences';
 import type {
   ApplicationPage,
@@ -20,9 +20,10 @@ import type {
 } from '../../shared/menu/types';
 import { useAdminRouteQuery } from '../../admin/routing';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { ApplicationGlyph } from './applications';
 import './ManagementAppShell.css';
+import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 
 /**
  * 桌面宿主里的管理端窗口外壳（2026-09-30 设计方案 §5）：应用内左侧小菜单
@@ -45,12 +46,14 @@ export default function ManagementAppShell({
   catalogPreview?: boolean;
 }) {
   const { user } = useAuth();
+  const connection = useAccountConnection({
+    enabled: scope === 'personal' && Boolean(user) && !catalogPreview
+  });
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const windowContext = useDesktopWindow();
-  const { compact, style } = useDesktopStyle();
-  const mobile = compact || style === 'ios' || style === 'android';
+  const mobile = useCompactViewport();
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -70,8 +73,13 @@ export default function ManagementAppShell({
     : menuApplicationById(defaultApplicationForScope(scope));
   const pages: ApplicationPage[] = application
     ? catalogPreview
-      ? application.pages
-      : visiblePages(application, accessContext)
+      ? pagesForHost(application)
+      : visiblePages(application, accessContext).filter(
+          (page) =>
+            scope !== 'personal' ||
+            connection.data?.mode !== 'local' ||
+            !['token', 'billing'].includes(page.id)
+        )
     : [];
   const activePageId =
     resolution && application && resolution.applicationId === application.id
@@ -83,6 +91,7 @@ export default function ManagementAppShell({
     (!application || !activePage || !isPageAccessible(activePage, application, accessContext));
   const content = previewRestricted ? (
     <ContentState
+      layout="fill"
       title={activePage?.label ?? '应用菜单'}
       description="当前账号没有此页面的业务访问权限。"
     />
@@ -110,11 +119,11 @@ export default function ManagementAppShell({
     <ControlButton
       htmlType="button"
       className="management-shell-more"
-      onClick={() => navigate('/applications')}
-      title={applicationCatalog.applications.name}
+      onClick={() => navigate('/')}
+      title="返回首页"
     >
-      <applicationCatalog.applications.icon size={16} aria-hidden="true" />
-      {!collapsed && <span>{applicationCatalog.applications.name}</span>}
+      <applicationCatalog.desktop.icon size={16} aria-hidden="true" />
+      {!collapsed && <span>返回首页</span>}
     </ControlButton>
   );
   const collapseToggle = (
@@ -148,7 +157,7 @@ export default function ManagementAppShell({
 
   if (!application || pages.length === 0) {
     // 没有任何可访问小菜单（例如缺租户上下文）：保留内容区给子路由
-    // 自己的守卫/空态，侧栏只留“更多”窗口入口。
+    // 自己的守卫/空态，侧栏保留返回首页入口。
     return (
       <div className={`management-shell${collapsed ? ' is-collapsed' : ''}`} data-scope={scope}>
         <aside className="management-shell-side">

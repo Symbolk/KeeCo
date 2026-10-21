@@ -1,3 +1,4 @@
+import { trustedServiceComponent } from './trusted-service.js';
 import { contentDigest } from '../formats/util.js';
 import type { StandardPluginPackage } from './types.js';
 
@@ -11,6 +12,7 @@ export function toStandardPackageSupply(pkg: StandardPluginPackage) {
     originalVersion: pkg.originalVersion,
     originalManifest: structuredClone(pkg.originalManifest),
     components: [
+      ...trustedServiceComponent(pkg),
       ...pkg.skills.map((skill) => ({
         id: `skill:${skill.name}`,
         kind: 'agent-skill' as const,

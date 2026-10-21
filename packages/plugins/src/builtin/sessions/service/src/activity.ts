@@ -73,6 +73,7 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
         ? title
         : undefined;
   const description = skill || plugin ? text(receipt.description, 500) : undefined;
+  const snapshot = sessionActivitySchema.shape.skillSnapshot.safeParse(receipt.snapshot);
   const target =
     skill || plugin
       ? undefined
@@ -102,6 +103,7 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     ...(name ? { name } : {}),
     ...(action === 'tool' && display.success && display.data ? { toolDisplay: display.data } : {}),
     ...(description ? { description } : {}),
+    ...(skill && snapshot.success && snapshot.data ? { skillSnapshot: snapshot.data } : {}),
     ...(target ? { target } : {}),
     ...(query ? { query } : {}),
     ...(result ? { result } : {})

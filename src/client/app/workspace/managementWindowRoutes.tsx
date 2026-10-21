@@ -77,6 +77,7 @@ export const managementWindowRoutes: RouteObject[] = [
     element: <ManagementWindowGate scope="personal" />,
     children: [
       { index: true, element: <ProfilePage /> },
+      { path: 'downloads', element: <ProfilePage /> },
       { path: 'token', element: <ProfilePage /> },
       { path: 'billing', element: <ProfilePage /> },
       { path: 'model-access', element: <ProfilePage /> },
@@ -86,8 +87,8 @@ export const managementWindowRoutes: RouteObject[] = [
       { path: 'api-keys', element: <ProfilePage /> },
       { path: 'devices', element: <ProfilePage /> },
       { path: 'connections', element: <ProfilePage /> },
-      { path: 'delegations', element: <ProfilePage /> },
-      { path: 'exit', element: <ProfilePage /> }
+      { path: 'delegations', element: <Navigate to="/profile" replace /> },
+      { path: 'exit', element: <Navigate to="/profile" replace /> }
     ]
   }
 ];

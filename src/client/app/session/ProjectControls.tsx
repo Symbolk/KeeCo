@@ -4,9 +4,30 @@ import type { ProjectCatalogView, ProjectView } from '@keeco/contracts';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, Popover } from '@keeco/components/basic';
-import { Check, ChevronDown, Folder, Plus, Search, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  GitBranch,
+  Monitor,
+  Plus,
+  Search,
+  X
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { announceProjectsChanged, createProject, getProject, listProjects } from './projectApi';
+import {
+  announceProjectsChanged,
+  chooseProjectFolder,
+  createFolderProject,
+  createProject,
+  getProject,
+  getProjectWorkspace,
+  listProjects,
+  type LocalFolderSelection
+} from './projectApi';
+import { useProjectOpen } from '../workspace/FileOpenContext';
+import { useSharedSessionLayout } from './SessionLayout';
 import './projects.css';
 
 export const projectMessage = (error: unknown) =>
@@ -19,6 +40,7 @@ export function useProjectsCatalog() {
     useState<ProjectCatalogView['unavailableReason']>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [localFoldersAvailable, setLocalFoldersAvailable] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const changed = () => setRevision((value) => value + 1);
@@ -34,6 +56,7 @@ export function useProjectsCatalog() {
         if (active) {
           setProjects(result.projects);
           setAvailable(result.available);
+          setLocalFoldersAvailable(result.localFoldersAvailable === true);
           setUnavailableReason(result.unavailableReason);
         }
       })
@@ -50,6 +73,7 @@ export function useProjectsCatalog() {
   return {
     projects,
     available,
+    localFoldersAvailable,
     unavailableReason,
     loading,
     error,
@@ -76,6 +100,8 @@ export function CreateProjectDialog({
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [folder, setFolder] = useState<LocalFolderSelection>();
+  const [foldersAvailable, setFoldersAvailable] = useState(false);
   const commandKey = useRef('');
   const working = useRef(false);
   useEffect(() => {
@@ -83,19 +109,52 @@ export function CreateProjectDialog({
     setName(initialName);
     setDescription('');
     setError('');
+    setFolder(undefined);
+    setFoldersAvailable(false);
+    let active = true;
+    void listProjects()
+      .then((catalog) => {
+        if (active) setFoldersAvailable(catalog.localFoldersAvailable === true);
+      })
+      .catch(() => {});
     commandKey.current = createClientIdempotencyKey('create-project');
+    return () => {
+      active = false;
+    };
   }, [open, initialName]);
+  async function chooseFolder() {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const { selection } = await chooseProjectFolder();
+      if (selection) {
+        setFolder(selection);
+        setName((current) => (current.trim() ? current : selection.name.slice(0, 120)));
+        commandKey.current = createClientIdempotencyKey('create-project');
+      }
+    } catch (cause) {
+      setError(projectMessage(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
   async function save() {
     if (working.current || !name.trim()) return;
     working.current = true;
     setBusy(true);
     setError('');
     try {
-      const { project } = await createProject({
+      const body = {
         name: name.trim(),
         description,
         commandKey: commandKey.current
-      });
+      };
+      const { project } = folder
+        ? await createFolderProject({ ...body, selectionToken: folder.token })
+        : await createProject(body);
       announceProjectsChanged();
       onCreated(project);
     } catch (cause) {
@@ -108,6 +167,7 @@ export function CreateProjectDialog({
   return (
     <Modal
       title="新建项目"
+      overlaySize="compact"
       open={open}
       onCancel={() => {
         if (!busy) onClose();
@@ -119,6 +179,39 @@ export function CreateProjectDialog({
       okButtonProps={{ disabled: !name.trim(), type: 'text', className: 'sess-project-submit' }}
     >
       <div className="sess-project-form">
+        {foldersAvailable ? (
+          <div className="sess-project-folder-selection">
+            <ControlButton
+              htmlType="button"
+              className="sess-text-button"
+              disabled={busy}
+              onClick={() => void chooseFolder()}
+            >
+              <FolderOpen size={16} />
+              {folder ? '更换文件夹' : '从本地文件夹创建'}
+            </ControlButton>
+            {folder ? (
+              <>
+                <p className="sess-project-folder-path" title={folder.path}>
+                  {folder.path}
+                </p>
+                <ControlButton
+                  className="sess-text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setFolder(undefined);
+                    commandKey.current = createClientIdempotencyKey('create-project');
+                  }}
+                >
+                  取消关联文件夹
+                </ControlButton>
+                <p className="sess-muted">
+                  关联原文件夹，可读取、修改代码并查看差异。测试在断网快照中执行，生成文件不会回写原目录。
+                </p>
+              </>
+            ) : null}
+          </div>
+        ) : null}
         <label>
           项目名称
           <TextInput
@@ -192,7 +285,6 @@ export function ProjectPicker({
       project.lifecycle === 'active' &&
       project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );
-  if (!catalog.loading && !catalog.available && !catalog.error && !projectId) return null;
   function choose(project: ProjectView | null) {
     setOpen(false);
     setSearch('');
@@ -252,7 +344,11 @@ export function ProjectPicker({
                   {project.id === projectId ? <Check size={16} /> : null}
                 </ControlButton>
               ))}
-              {!catalog.loading && !catalog.error && !candidates.length ? (
+              {!catalog.loading && !catalog.error && !catalog.available ? (
+                <p role="status" className="sess-muted">
+                  项目暂不可用，请稍后重试。
+                </p>
+              ) : !catalog.loading && !catalog.error && !candidates.length ? (
                 <p className="sess-muted">没有找到项目</p>
               ) : null}
             </div>
@@ -298,6 +394,7 @@ export function ProjectPicker({
           <ChevronDown size={13} />
         </ControlButton>
       </Popover>
+      {selected?.localFolder ? <LocalProjectContext project={selected} /> : null}
       <CreateProjectDialog
         open={creating}
         useImmediately
@@ -309,5 +406,62 @@ export function ProjectPicker({
         }}
       />
     </>
+  );
+}
+
+function LocalProjectContext({ project }: { project: ProjectView }) {
+  const workspace = useProjectOpen();
+  const layout = useSharedSessionLayout();
+  const [summary, setSummary] = useState('正在读取 Git…');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === project.id) setRevision((value) => value + 1);
+    };
+    window.addEventListener('keeco-project-files-changed', changed);
+    return () => window.removeEventListener('keeco-project-files-changed', changed);
+  }, [project.id]);
+  useEffect(() => {
+    let active = true;
+    setSummary('正在读取 Git…');
+    void getProjectWorkspace(project.id)
+      .then(({ status }) => {
+        if (active)
+          setSummary(
+            status.exitCode === 0
+              ? `${status.branch ?? '分支未命名'} · ${status.dirtyFiles} 个变更`
+              : '此文件夹暂无可读取的 Git 仓库'
+          );
+      })
+      .catch((cause) => {
+        if (active) setSummary(projectMessage(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [project.id, project.localFolder?.path, revision]);
+  return (
+    <div className="sess-project-local-context">
+      {layout?.openProjectFiles && <ControlButton
+        className="sess-text-button" aria-label="浏览项目文件" title="浏览项目文件"
+        onClick={() => layout.openProjectFiles?.(project.id, project.name)}>
+        <FolderOpen size={15} />
+      </ControlButton>}
+      <span title={project.localFolder?.path}>
+        <Monitor size={14} />
+        此电脑
+      </span>
+      <ControlButton
+        htmlType="button"
+        className="sess-text-button"
+        aria-label={summary}
+        disabled={!workspace}
+        onClick={() => workspace?.openGit(project.id)}
+        title={`${summary}\n${project.localFolder?.path ?? ''}`}
+      >
+        <GitBranch size={14} />
+        <span className="sess-project-git-summary">{summary}</span>
+      </ControlButton>
+    </div>
   );
 }

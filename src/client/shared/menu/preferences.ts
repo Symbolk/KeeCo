@@ -159,6 +159,21 @@ export function accessibleEntryLocation(
 ): string | null {
   const fallback = firstAccessiblePage(application, context);
   if (!fallback) return null;
+  // Scope selection belongs to the management boundary. A personal owner ID
+  // or a remembered enterprise query must not preselect a different grant.
+  if (application.scope === 'tenant' && context.managementScopes) {
+    const resolution = options.lastLocation && resolveManagementRoute(options.lastLocation);
+    const restored =
+      resolution && resolution.applicationId === application.id
+        ? application.pages.find((page) => page.id === resolution.pageId)
+        : undefined;
+    if (restored && isPageAccessible(restored, application, context)) {
+      const location = new URL(options.lastLocation!, 'http://menu.local');
+      location.searchParams.delete('tid');
+      return location.pathname + location.search + location.hash;
+    }
+    return pageLocation(application, fallback);
+  }
   const { lastLocation } = options;
   if (lastLocation) {
     const resolution = resolveManagementRoute(lastLocation);

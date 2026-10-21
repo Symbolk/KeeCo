@@ -2,7 +2,7 @@ import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '../../shared/agent/OfficePreview';
 import type { FileEntry } from './FileEntries';
-import { fileEntryKey } from './FileOpenContext';
+import { fileEntryKey, projectFileTabKey } from './FileOpenContext';
 import type { EditorScopeContinuation } from '../../shared/agent/editorDraftStorage';
 
 export type SessionTool =
@@ -12,7 +12,8 @@ export interface PersonalFilesView {
   layout: 'grid' | 'list';
 }
 export type SessionTab =
-  | { key: string; kind: SessionTool | 'start'; title: string }
+  | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
+  | { key: string; kind: SessionTool | 'start' | 'meeting'; title: string }
   | {
       key: string;
       kind: 'interaction-resource';
@@ -22,8 +23,8 @@ export type SessionTab =
     }
   | { key: string; kind: 'document'; title: string; file: PreviewFile }
   | { key: string; kind: 'file'; title: string; entry: FileEntry }
-  | { key: string; kind: 'project-file'; title: string; projectId: string; path: string }
-  | { key: string; kind: 'git'; title: string; projectId: string }
+  | { key: string; kind: 'project-file'; title: string; projectId: string; path: string; preview?: boolean }
+  | { key: string; kind: 'git' | 'project-files'; title: string; projectId: string }
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string };
 export const sessionToolNames: Record<SessionTool, string> = {
   changes: '产物与变更',
@@ -125,14 +126,17 @@ export function useWorkspaceTabs(
   );
   const sequence = useRef(0);
   const open = useCallback(
-    (tab: SessionTab, full?: boolean) => {
+    (tab: SessionTab, full?: boolean, replacePreviewKey?: string) => {
       update((previous) => {
         const base = previous;
         const matches = (item: SessionTab) => item.key === tab.key || sameDocumentTab(item, tab);
         const existing = base.tabs.filter(matches);
         const resolved = existing.find((item) => item.kind === 'document' && item.file.documentId);
-        const selected =
+        let selected =
           tab.kind === 'document' && !tab.file.documentId && resolved ? resolved : tab;
+        if (selected.kind === 'project-file' && selected.preview &&
+          existing.some((item) => item.kind === 'project-file' && !item.preview))
+          selected = { ...selected, preview: false };
         // A start page is a temporary chooser, never an extra document tab.
         const startPosition = base.tabs.findIndex(
           (item) =>
@@ -145,8 +149,10 @@ export function useWorkspaceTabs(
           (item, index) =>
             !matches(item) &&
             (tab.kind === 'start' || item.kind !== 'start') &&
-            !(tab.kind === 'interaction-resource' && index === startPosition)
-        );
+            !(tab.kind === 'interaction-resource' && index === startPosition) &&
+            !(item.key === replacePreviewKey && item.kind === 'project-file' && item.preview && !existing.length)
+        ).map((item) => tab.kind === 'project-file' && tab.preview && item.kind === 'project-file' && item.preview
+          ? { ...item, preview: false } : item);
         const position = base.tabs.findIndex(matches);
         const insertAt =
           position >= 0
@@ -168,6 +174,14 @@ export function useWorkspaceTabs(
         };
       });
     },
+    [update]
+  );
+  const pin = useCallback(
+    (key: string) => update((previous) => ({
+      ...previous,
+      tabs: previous.tabs.map((tab) => tab.key === key && tab.kind === 'project-file' && tab.preview
+        ? { ...tab, preview: false } : tab)
+    })),
     [update]
   );
   const openTool = useCallback(
@@ -228,6 +242,28 @@ export function useWorkspaceTabs(
       ),
     [update]
   );
+  const updateFileEntry = useCallback(
+    (entry: FileEntry) => update((previous) => ({
+      ...previous,
+      tabs: previous.tabs.map((tab) => tab.kind === 'file' && tab.key === fileEntryKey(entry)
+        ? { ...tab, title: entry.name, entry } : tab)
+    })),
+    [update]
+  );
+  const moveProjectFiles = useCallback((projectId: string, source: string, destination: string) => update((previous) => {
+    const mapping = new Map<string, string>();
+    const relocate = (tab: SessionTab): SessionTab => {
+      if (tab.kind !== 'project-file' || tab.projectId !== projectId || (tab.path !== source && !tab.path.startsWith(source + '/'))) return tab;
+      const path = destination + tab.path.slice(source.length);
+      const key = projectFileTabKey(projectId, path);
+      mapping.set(tab.key, key);
+      return { ...tab, key, path, title: path.split('/').at(-1) || path };
+    };
+    const tabs = previous.tabs.map(relocate);
+    return { ...previous, tabs, active: previous.active ? mapping.get(previous.active) ?? previous.active : null,
+      lastActive: previous.lastActive ? mapping.get(previous.lastActive) ?? previous.lastActive : undefined,
+      closed: previous.closed.map((entry) => ({ ...entry, tab: relocate(entry.tab) })) };
+  }), [update]);
   const select = useCallback(
     (key: string) =>
       update((previous) =>
@@ -347,12 +383,15 @@ export function useWorkspaceTabs(
     ...current,
     isCurrent,
     open,
+    pin,
     openTool,
     resumeKey: current.active ?? current.lastActive ?? current.tabs.at(-1)?.key,
     newTab,
     hide,
     hideIfActive,
     rename,
+    updateFileEntry,
+    moveProjectFiles,
     select,
     close,
     closeMany,

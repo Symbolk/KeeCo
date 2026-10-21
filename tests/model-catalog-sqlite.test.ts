@@ -97,6 +97,17 @@ afterEach(async () => {
 });
 
 describe('providers', () => {
+  it('reads only the model resource owner content policy and retains it across catalog recreation', async () => {
+    const policy = { dlpEnabled: true, dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'SECRET' }] };
+    await database.query('INSERT INTO gateway_security_policies VALUES(?,?)', [tenant, JSON.stringify(policy)]);
+    expect((await store.getSecurityPolicy(tenant)).dlpEnabled).toBe(true);
+    expect((await store.getSecurityPolicy('other')).dlpEnabled).toBe(false);
+    const reopened = new SqliteModelCatalogStore(database);
+    await reopened.initialize();
+    expect(await reopened.getSecurityPolicy(tenant)).toMatchObject(policy);
+    await database.query('UPDATE gateway_security_policies SET policy=? WHERE tenant_id=?', ['invalid-json', tenant]);
+    await expect(store.getSecurityPolicy(tenant)).rejects.toThrow();
+  });
   it('is partial-unique per (tenant, providerKey, owner) and frees the key on delete', async () => {
     expect((await provider()).outcome).toBe('created');
     expect(await provider({ id: 'p2' })).toEqual({ outcome: 'conflict' });

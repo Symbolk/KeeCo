@@ -6,6 +6,7 @@ import { getSessionDetail } from './sessionApi';
 import { useSessionPins } from './sessionOrganization';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import type { SessionSummary } from './types';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
 export function PinnedSessions({
   activeId,
@@ -93,6 +94,7 @@ export function PinnedSessions({
             >
               <Pin size={14} />
               <span>{session.title || '未命名会话'}</span>
+              <NativeAgentBadge source={session.externalAgent} />
               {session.lifecycle === 'archived' ? <small>归档</small> : null}
             </SidebarLink>
           </SessionProjectMenu>

@@ -94,17 +94,17 @@ export async function admitProject(
     requestedProjectId?: string;
     newSession: boolean;
   }
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; projectId?: string | null }> {
   // Grouping does not grant access to project materials or change an existing
   // session's execution. Context composition is a separate authorization boundary.
-  if (!input.requestedProjectId) return { ok: true };
-  if (!(await projectsReady(db))) return { ok: false };
+  if (!(await projectsReady(db))) return { ok: !input.requestedProjectId, projectId: null };
   const link = await db.query<{ project_id: string }>(
     'SELECT project_id FROM project_sessions WHERE tenant_id=$1 AND session_id=$2',
     [input.tenantId, input.sessionId]
   );
   const priorId = link.rows[0]?.project_id;
-  if (!input.newSession) return { ok: input.requestedProjectId === priorId };
+  if (!input.requestedProjectId) return { ok: true, projectId: priorId ?? null };
+  if (!input.newSession) return { ok: input.requestedProjectId === priorId, projectId: priorId ?? null };
   const projectId = input.requestedProjectId;
   if (!input.userId) return { ok: false };
   const project = await readOwnedProject(
@@ -119,7 +119,7 @@ export async function admitProject(
       'INSERT INTO project_sessions (session_id,tenant_id,project_id,linked_by) VALUES ($1,$2,$3,$4)',
       [input.sessionId, input.tenantId, projectId, input.userId]
     );
-  return { ok: true };
+  return { ok: true, projectId };
 }
 
 export class PgProjects {

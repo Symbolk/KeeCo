@@ -481,3 +481,39 @@
   background: var(--app-surface);
   border-radius: 7px;
 }
+
+.maas-page:has(.content-state--fill) {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.maas-page:has(.content-state--fill)
+  :is(
+    .ant-pro-grid-content,
+    .ant-pro-grid-content-children,
+    .ant-pro-page-container-children-container,
+    .maas-workspace,
+    .maas-catalog-workspace,
+    .maas-catalog-stack,
+    .maas-section,
+    .maas-catalog-results
+  ) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.maas-page:has(.content-state--fill) .maas-section > :first-child {
+  flex-shrink: 0;
+}
+
+.maas-model-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+}
+.maas-model-grid[data-layout='grid'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}

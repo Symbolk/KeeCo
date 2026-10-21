@@ -12,10 +12,10 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 1040px;
+  max-width: var(--sess-column, 960px);
   min-height: 0;
   margin: 0 auto;
-  padding: 0 48px 28px;
+  padding: 0 28px 22px;
 }
 .workspace-home-scroll {
   flex: 1;
@@ -197,105 +197,15 @@
     transform: none;
   }
 }
-.home-continue {
-  margin-top: 28px;
-}
-.home-continue-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.home-continue-heading h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 550;
-}
-.home-continue-heading > span {
-  color: var(--sess-muted);
-  font-size: 12px;
-}
-.home-continue ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.home-continue li {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-  border-bottom: 1px solid var(--sess-border);
-}
-.home-continue li:last-child {
-  border-bottom: 0;
-}
-.home-continue-thread {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 4px;
-  color: var(--sess-text);
-}
-.home-continue-thread > svg {
-  flex-shrink: 0;
-  color: var(--sess-muted);
-}
-.home-continue-thread > span:first-of-type {
-  flex: 1;
-  min-width: 0;
-}
-.home-continue-thread strong,
-.home-continue-thread small {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.8;
-}
-.home-continue-thread strong {
-  font-size: 13px;
-  font-weight: 500;
-}
-.home-continue-thread small {
-  font-size: 12px;
-  color: var(--sess-muted);
-}
-.home-continue-pending {
-  font-size: 12px;
-  color: var(--sess-accent);
-}
-.home-continue-result {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--sess-muted);
-  font-size: 12px;
-  min-height: 36px;
-  flex-shrink: 0;
-}
-.home-continue a:hover {
-  color: var(--sess-accent);
-}
-.home-sync-status,
-.home-context-error {
-  margin: 18px 0 0;
-  color: var(--sess-muted);
-  font-size: 12px;
-  line-height: 1.8;
-}
-.home-context-error {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .workspace-home-composer {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
   padding-top: 12px;
 }
 .workspace-home-composer .os-session-compose {
+  overflow: visible;
+  backdrop-filter: none;
   margin: 0;
   padding: 0;
   width: 100%;
@@ -322,7 +232,7 @@
 }
 @container (max-width: 620px) {
   .workspace-home-content {
-    padding: 0 20px 16px;
+    padding: 0 18px 16px;
   }
   .workspace-home-scroll {
     padding-top: 28px;
@@ -359,15 +269,5 @@
   }
   .home-entry-copy strong {
     font-size: 15px;
-  }
-  .home-continue li {
-    flex-wrap: wrap;
-    gap: 0;
-  }
-  .home-continue-thread {
-    flex-basis: 100%;
-  }
-  .home-continue-result {
-    margin: -6px 0 8px 35px;
   }
 }

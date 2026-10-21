@@ -4014,11 +4014,16 @@ export function useDeleteGrant(
 
 // ---- Self authorized models ----
 
-export function useSelfModels(options?: SelfModelsQueryOpts) {
-  const { scopeKey, ...queryOptions } = options ?? {};
+export function useSelfModels(options?: SelfModelsQueryOpts & { allOperations?: boolean }) {
+  const { scopeKey, allOperations = false, ...queryOptions } = options ?? {};
   return useQuery<AuthorizedModel[], ApiError>({
-    queryKey: scopeKey ? [...queryKeys.selfModels, scopeKey] : queryKeys.selfModels,
-    queryFn: async () => unwrap(await selfModelsApi.list()),
+    queryKey: [
+      ...queryKeys.selfModels,
+      ...(scopeKey ? [scopeKey] : []),
+      ...(allOperations ? ['all-operations'] : [])
+    ],
+    queryFn: async () =>
+      unwrap(await (allOperations ? selfModelsApi.listCatalog() : selfModelsApi.list())),
     ...queryOptions
   });
 }

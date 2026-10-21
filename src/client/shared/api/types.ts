@@ -2254,6 +2254,7 @@ export type ModelProtocol =
   | 'openai.images.variations'
   | 'openai.audio.speech'
   | 'openai.audio.transcriptions'
+  | 'dashscope.asr.realtime'
   | 'openai.audio.translations'
   | 'ark.chat';
 
@@ -4914,6 +4915,11 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  lifecycle?: {
+    packageKey: string;
+    action: 'install' | 'enable' | 'disable';
+    controlVersion: number | null;
+  };
   enterpriseProvided?: boolean;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   cordisDocument?: import('../pluginMarket/display').PluginDisplayDocument;

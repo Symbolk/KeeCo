@@ -1,0 +1,18 @@
+/**
+ * Preserve every existing collaboration deep link and navigation payload.
+ * Bare home routes and the explicit fresh-conversation action use the unified home.
+ */
+export function isDesktopHome(location: {
+  pathname: string;
+  search: string;
+  state?: unknown;
+}): boolean {
+  const freshHome =
+    location.state !== null &&
+    typeof location.state === 'object' &&
+    'newConversation' in location.state &&
+    location.state.newConversation === true &&
+    Object.keys(location.state).length === 1;
+  if (location.search || (location.state && !freshHome)) return false;
+  return location.pathname === '/desktop' || location.pathname === '/';
+}

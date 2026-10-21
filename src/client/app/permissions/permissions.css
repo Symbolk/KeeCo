@@ -67,7 +67,7 @@
   min-width: 0;
   margin-left: auto;
 }
-@media (max-width: 720px) {
+@container capability-page (max-width: 720px) {
   .cap-catalog-toolbar {
     gap: 12px;
   }
@@ -132,7 +132,7 @@
   margin: 4px 0 0;
   color: var(--ant-color-text-secondary);
 }
-@media (max-width: 1000px) {
+@container capability-page (max-width: 1000px) {
   .cap-catalog-toolbar {
     flex-wrap: wrap;
     gap: 12px 20px;

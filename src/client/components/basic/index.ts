@@ -1,3 +1,6 @@
+import './TabControls.css';
+import './optionControls.css';
+
 export * from 'antd';
 export { Card, type CardProps } from './Card';
 export {

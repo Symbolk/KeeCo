@@ -125,20 +125,57 @@ function QueueRow({
 export default function InputQueue({
   queued,
   onWithdraw,
-  onEdit
+  onEdit,
+  paused = false,
+  running = false,
+  onPause,
+  onResume
 }: {
   queued: SessionInputView[];
   onWithdraw: (inputId: string) => Promise<void>;
   onEdit: (inputId: string, text: string) => Promise<void>;
+  paused?: boolean;
+  running?: boolean;
+  onPause?: () => Promise<void>;
+  onResume?: () => Promise<void>;
 }) {
+  const [controlling, setControlling] = useState(false);
+  const [controlError, setControlError] = useState('');
+  const control = paused ? onResume : onPause;
   if (!queued.length) return null;
   return (
     <section className="sess-input-queue" aria-label="消息队列">
       <h3>
         <ListOrdered size={13} aria-hidden />
-        排队中 · {queued.length}
-        <small>当前执行结束后依次发送</small>
+        {paused ? '已暂停' : '排队中'} · {queued.length}
+        <small>
+          {paused ? '继续后依次处理' : running ? '当前执行结束后依次处理' : '等待开始，可继续输入'}
+        </small>
+        {control ? (
+          <ControlButton
+            htmlType="button"
+            disabled={controlling}
+            onClick={async () => {
+              setControlling(true);
+              setControlError('');
+              try {
+                await control();
+              } catch {
+                setControlError('操作未完成，请重试。');
+              } finally {
+                setControlling(false);
+              }
+            }}
+          >
+            {paused ? '继续处理' : '停止并暂停队列'}
+          </ControlButton>
+        ) : null}
       </h3>
+      {controlError ? (
+        <p className="sess-dock-error" role="alert">
+          {controlError}
+        </p>
+      ) : null}
       <ol>
         {queued.map((input, index) => (
           <QueueRow

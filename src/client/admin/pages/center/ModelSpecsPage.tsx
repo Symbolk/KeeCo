@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ModelSource, ModelSpecView, UpsertModelSpecRequest } from '@keeco/shared/api';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -90,6 +91,25 @@ export default function ModelSpecsPage() {
     () => filterModelSpecs(hub.data?.catalog.models ?? [], filters),
     [hub.data, filters]
   );
+  if (!hub.data)
+    return (
+      <ContentState
+        layout="fill"
+        busy={!hub.error}
+        tone={hub.error ? 'error' : 'neutral'}
+        title={hub.error ? '模型目录加载失败' : '正在加载模型目录'}
+        description={
+          hub.error ? '请检查社区连接后重试，已配置模型的调用不受目录查询影响。' : undefined
+        }
+        actions={
+          hub.error ? (
+            <Button type="text" onClick={() => void hub.refetch()}>
+              重试
+            </Button>
+          ) : undefined
+        }
+      />
+    );
   return (
     <ProPageContainer
       surface="admin"

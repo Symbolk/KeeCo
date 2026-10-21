@@ -14,9 +14,12 @@ import { ownedToolMediaBlocks } from './tool-media.js';
 
 import type { Context } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { taskModeAllowsTool } from './task-mode.js';
 import {
   invocationOf,
   describeToolForModel,
+  modelFacingToolSchema,
+  type ModelToolSpec,
   type RunRecord,
   type RunStore,
   type ExecutionTarget
@@ -24,6 +27,7 @@ import {
 import type { Pool } from 'pg';
 import type { ExecutionLease } from '@keeco/harness';
 import type { ContentBlock } from '@keeco/harness/runtime/types';
+import type { SqliteDatabase } from '@keeco/storage';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
@@ -41,7 +45,7 @@ export type NativeToolInvoker = (
   input: Record<string, unknown>,
   run: RunRecord,
   signal?: AbortSignal,
-  dispatch?: { readonly callId: string }
+  dispatch?: { readonly callId: string; readonly toolCatalog?: readonly ModelToolSpec[] }
 ) => Promise<Record<string, unknown>>;
 
 /**
@@ -96,6 +100,21 @@ export function createLedgerNativeRunResolver(
     if (!run?.binding || run.status !== 'running') throw new Error('native_run_context_required');
     if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
       throw new Error('session_authorization_revoked');
+    return run;
+  };
+}
+
+export function createSqliteLedgerNativeRunResolver(
+  database: SqliteDatabase,
+  store: RunStore
+): (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord> {
+  return async (input) => {
+    input.signal.throwIfAborted();
+    if (!input.runtimeSessionId) throw new Error('native_run_context_required');
+    const mapped = (await database.query('SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?', [input.runtimeSessionId])).rows[0];
+    const run = mapped ? await store.getRun(String(mapped.run_id)) : null;
+    if (!run?.binding || run.status !== 'running') throw new Error('native_run_context_required');
+    if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok) throw new Error('session_authorization_revoked');
     return run;
   };
 }
@@ -218,7 +237,29 @@ export function defineNativeToolDefinitions(
           const signal = lease
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
-          const result = await input.invoke(spec.id, record, run, signal, { callId: exec.callId });
+          const toolCatalog = spec.id === 'agent.capabilities'
+            ? exec.agent?.ctx.tools.schemas().flatMap((schema) => {
+                const definition = exec.agent?.ctx.tools.get(schema.name);
+                const pin = definition?.executionPin;
+                const sealed = run.binding?.tools.find((tool) => tool.capability === pin?.capability &&
+                  (pin.operation === undefined || tool.operations.includes(pin.operation)));
+                if (!definition || !pin || !sealed ||
+                  !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
+                    sideEffect: definition.sideEffect ?? 'external-unknown', executionPin: pin
+                  })) return [];
+                return [{
+                  id: schema.name,
+                  capabilityId: pin.capability,
+                  description: schema.description,
+                  inputSchema: pin.operation === undefined
+                    ? modelFacingToolSchema(schema.parameters, sealed) : schema.parameters
+                }];
+              })
+            : undefined;
+          const result = await input.invoke(spec.id, record, run, signal, {
+            callId: exec.callId,
+            ...(toolCatalog ? { toolCatalog } : {})
+          });
           // Only this trusted first-party capability controls the loop. A
           // plugin returning the same JSON fields cannot end a user's turn.
           if (spec.id === 'session.question' && result['awaitingHuman'] === true)

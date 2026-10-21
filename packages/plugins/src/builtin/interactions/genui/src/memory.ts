@@ -1,8 +1,26 @@
 import type { SessionSurface, SurfaceActionResult } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import type { SessionTenantScope } from '@keeco/session';
 import { canonicalActionParams, type GenuiStore, type SurfaceActionClaim } from './surfaces.js';
 
 export class InMemoryGenuiStore implements GenuiStore {
+  private readonly identities = new Map<string, string>();
+  async surfaceIdFor(
+    scope: SessionTenantScope,
+    sessionId: string,
+    sourceCallId: string
+  ): Promise<string> {
+    const key = JSON.stringify([scope.tenantId, sessionId, sourceCallId]);
+    const existing = [...this.surfaces.values()].find(
+      (s) =>
+        s.tenantId === scope.tenantId &&
+        s.sessionId === sessionId &&
+        s.sourceCallId === sourceCallId
+    );
+    const id = existing?.surfaceId ?? this.identities.get(key) ?? newEntityId();
+    this.identities.set(key, id);
+    return id;
+  }
   private readonly surfaces = new Map<string, SessionSurface & { tenantId: string }>();
   private readonly executions = new Map<
     string,

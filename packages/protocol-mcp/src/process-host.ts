@@ -11,6 +11,7 @@
  * orphan is a reported failure, never a silent leak.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { isAbsolute } from 'node:path';
 import { McpBoundaryError, type McpOwnedProcess, type McpProcessHost } from './types.js';
 
 /** One operator-approved executable: id → entry + fixed argv prefix. */
@@ -54,7 +55,7 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
       if (input.connection.transport.kind !== 'stdio')
         throw new McpBoundaryError('transport_not_stdio');
       const executable = options.executables[input.connection.transport.executableId] ?? null;
-      if (!executable) {
+      if (!executable || !isAbsolute(executable.entry)) {
         report(
           'executable_not_approved',
           `stdio executable ${input.connection.transport.executableId} is not in the operator-approved set; refusing to spawn anything`

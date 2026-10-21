@@ -18,6 +18,7 @@ export function applicationMenu(options: {
   navigate: (path: string) => void;
   show: () => void;
   quit: () => void;
+  checkUpdate: () => void;
 }): MenuItemConstructorOptions[] {
   const mac = options.platform === 'darwin';
   const destination = (
@@ -41,6 +42,7 @@ export function applicationMenu(options: {
       label: 'KeeCo',
       submenu: [
         { role: 'about', label: '关于 KeeCo' },
+        { id: 'check-update', label: '检查更新…', click: options.checkUpdate },
         { type: 'separator' },
         destination('设置…', '/settings?section=appearance', 'CmdOrCtrl+,'),
         ...(mac

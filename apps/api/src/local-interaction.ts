@@ -1,5 +1,4 @@
-import { createServer } from 'node:http';
-import websocket from '@fastify/websocket';
+import { registerLocalWebsocket } from './local-websocket.js';
 import type { FastifyInstance } from 'fastify';
 import type { AccountPrincipal } from '@keeco/identity';
 import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/builtin/browser';
@@ -100,20 +99,7 @@ export function mountLocalInteraction(
         }
       })
   });
-  const dispatch = createServer();
-  // Local origin + cookie validation runs in app-core before the WS handler.
-  // A separate dispatcher keeps API upgrades independent of Vite HMR.
-  app.register(websocket, {
-    options: {
-      server: dispatch,
-      handleProtocols: (protocols) =>
-        protocols.has(INTERACTION_VIEW_PROTOCOL) ? INTERACTION_VIEW_PROTOCOL : false
-    },
-    preClose(done) {
-      for (const client of this.websocketServer.clients) client.terminate();
-      this.websocketServer.close(done);
-    }
-  });
+  registerLocalWebsocket(app, INTERACTION_VIEW_PATH, INTERACTION_VIEW_PROTOCOL);
   app.register(async (routes) => {
     registerInteractionViewRoute(routes, {
       gateway,
@@ -146,9 +132,5 @@ export function mountLocalInteraction(
       timer.unref();
       request.raw.socket.once('close', () => clearInterval(timer));
     });
-  });
-  app.server.on('upgrade', (request, socket, head) => {
-    if ((request.url ?? '').split('?')[0] === INTERACTION_VIEW_PATH)
-      dispatch.emit('upgrade', request, socket, head);
   });
 }

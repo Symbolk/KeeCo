@@ -905,9 +905,21 @@ export const tagsApi = {
 
 // ---- Modelhub: grants ----
 
+type GrantResponse = Omit<GrantView, 'status'> & {
+  status: 'active' | 'revoked' | GrantView['status'];
+};
+// The catalog wire uses active/revoked; shared management views use enabled/disabled.
+const grantView = (grant: GrantResponse): GrantView => ({
+  ...grant,
+  status: grant.status === 'active' || grant.status === 'enabled' ? 'enabled' : 'disabled'
+});
 export const grantsApi = {
-  list: () => apiQuery<ListResponse<GrantView>>('/api/v1/model-grants'),
-  create: (body: CreateGrantRequest) => apiCommand<GrantView>('/api/v1/model-grants', body),
+  list: async () => {
+    const response = await apiQuery<ListResponse<GrantResponse>>('/api/v1/model-grants');
+    return { ...response, data: response.data.map(grantView) };
+  },
+  create: async (body: CreateGrantRequest) =>
+    grantView(await apiCommand<GrantResponse>('/api/v1/model-grants', body)),
   delete: (id: string) =>
     apiRemove<{ id: string; status: string }>('/api/v1/model-grants/delete', {
       query: { id: id }
@@ -917,6 +929,8 @@ export const grantsApi = {
 // ---- Modelhub: self authorized models ----
 
 export const selfModelsApi = {
+  listCatalog: () =>
+    apiQuery<ListResponse<AuthorizedModel>>('/api/self/v1/models', { query: { operation: 'all' } }),
   list: () => apiQuery<ListResponse<AuthorizedModel>>('/api/self/v1/models'),
   listExecution: async () => {
     try {
@@ -981,27 +995,39 @@ export const selfModelsApi = {
 };
 
 export const selfMaasProvidersApi = {
-  testConnection: (body: {
+  testConnection: async (body: {
     providerId: string;
     upstreamModelId: string;
     protocol: 'openai.chat' | 'anthropic.messages';
   }) =>
-    apiCommand<ProviderProtocolCheckResult>('/api/self/v1/maas/providers/test-connection', body),
+    (
+      await apiCommand<{ data: ProviderProtocolCheckResult }>(
+        '/api/self/v1/maas/providers/test-connection',
+        body
+      )
+    ).data,
   list: () => apiQuery<ListResponse<SelfMaasProviderView>>('/api/self/v1/maas/providers'),
   discoverModels: (providerId: string) =>
     apiCommand<DiscoverProviderModelsResponse>('/api/self/v1/maas/providers/discover-models', {
       providerId
     }),
-  create: (body: CreateProviderRequest) =>
-    apiCommand<SelfMaasProviderView>('/api/self/v1/maas/providers', body),
-  update: (id: string, body: UpdateProviderRequest) =>
-    apiUpdate<SelfMaasProviderView>('/api/self/v1/maas/providers/update', body, {
-      query: { id: id }
-    }),
-  delete: (id: string) =>
-    apiRemove<{ id: string; status: string }>('/api/self/v1/maas/providers/delete', {
-      query: { id: id }
-    })
+  create: async (body: CreateProviderRequest) =>
+    (await apiCommand<{ data: SelfMaasProviderView }>('/api/self/v1/maas/providers', body)).data,
+  update: async (id: string, body: UpdateProviderRequest) =>
+    (
+      await apiUpdate<{ data: SelfMaasProviderView }>('/api/self/v1/maas/providers/update', body, {
+        query: { id: id }
+      })
+    ).data,
+  delete: async (id: string) =>
+    (
+      await apiRemove<{ data: { id: string; status: string } }>(
+        '/api/self/v1/maas/providers/delete',
+        {
+          query: { id: id }
+        }
+      )
+    ).data
 };
 
 export const selfMaasModelAssetsApi = {
@@ -1011,14 +1037,20 @@ export const selfMaasModelAssetsApi = {
 
 export const selfMaasCatalogApi = {
   list: () => apiQuery<ListResponse<SelfMaasCatalogView>>('/api/self/v1/maas/models'),
-  create: (body: CreateCatalogRequest) =>
-    apiCommand<SelfMaasCatalogView>('/api/self/v1/maas/models', body),
-  update: (id: string, body: UpdateCatalogRequest) =>
-    apiUpdate<SelfMaasCatalogView>('/api/self/v1/maas/models/update', body, { query: { id: id } }),
-  delete: (id: string) =>
-    apiRemove<{ id: string; status: string }>('/api/self/v1/maas/models/delete', {
-      query: { id: id }
-    })
+  create: async (body: CreateCatalogRequest) =>
+    (await apiCommand<{ data: SelfMaasCatalogView }>('/api/self/v1/maas/models', body)).data,
+  update: async (id: string, body: UpdateCatalogRequest) =>
+    (
+      await apiUpdate<{ data: SelfMaasCatalogView }>('/api/self/v1/maas/models/update', body, {
+        query: { id: id }
+      })
+    ).data,
+  delete: async (id: string) =>
+    (
+      await apiRemove<{ data: { id: string; status: string } }>('/api/self/v1/maas/models/delete', {
+        query: { id: id }
+      })
+    ).data
 };
 
 // ---- MaaS gateway API keys ----
@@ -1076,8 +1108,13 @@ export const agentApi = {
 };
 
 export const runtimeModelPreferenceApi = {
-  update: (body: UpdateRuntimeModelPreferenceRequest) =>
-    apiUpdate<RuntimeModelPreferenceView>('/api/self/v1/runtime/model-preference/update', body)
+  update: async (body: UpdateRuntimeModelPreferenceRequest) =>
+    (
+      await apiUpdate<{ data: RuntimeModelPreferenceView }>(
+        '/api/self/v1/runtime/model-preference/update',
+        body
+      )
+    ).data
 };
 
 export const sessionPluginCatalogApi = {
@@ -1149,7 +1186,10 @@ export const billingApi = {
 
 export const catalogDefaultApi = {
   get: () => apiQuery<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default'),
-  set: (modelCatalogId: string) => apiUpdate<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default', { modelCatalogId })
+  set: (modelCatalogId: string) =>
+    apiUpdate<{ modelCatalogId: string | null }>('/api/v1/models/catalog-default', {
+      modelCatalogId
+    })
 };
 
 export const quotaApi = {

@@ -1,6 +1,7 @@
+import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { ConnectionError, type ConnectionsService } from '@keeco/connections';
+import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
 import { DeviceTrustError } from '@keeco/identity';
 
 /**
@@ -95,6 +96,11 @@ export function registerConnectorRoutes(
       sendError(request, reply, STATUS_OF_CODE[error.code] ?? 400, error.code, error.message);
       return;
     }
+    if (error instanceof ConnectorInvokeError && error.code.startsWith('repository_')) {
+      const status = error.code === 'repository_token_invalid' ? 409 : error.code === 'repository_access_denied' ? 403 : error.code === 'repository_not_found' ? 404 : error.code === 'repository_rate_limited' ? 429 : ['repository_invalid_token', 'repository_invalid_input', 'repository_account_mismatch'].includes(error.code) ? 400 : 502;
+      sendError(request, reply, status, error.code, error.message);
+      return;
+    }
     sendError(
       request,
       reply,
@@ -152,6 +158,59 @@ export function registerConnectorRoutes(
     }
   });
 
+  app.post('/api/v1/connections/:connectionId/credential', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const reference = connectionRefSchema.safeParse(request.params);
+    const input = z.strictObject({ accessToken: z.string().min(8).max(4096) }).safeParse(request.body);
+    if (!reference.success || !input.success) {
+      sendError(request, reply, 400, 'invalid_request', '凭据更新请求不合法。');
+      return reply;
+    }
+    try { return { connection: await options.connections.updateCredential(actor.tenantId, actor.userId, reference.data.connectionId, input.data) }; }
+    catch (error) { mapConnectionError(request, reply, error); return reply; }
+  });
+  app.post('/api/v1/connections/:connectionId/operations', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const reference = connectionRefSchema.safeParse(request.params);
+    const input = z.strictObject({ operations: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/)).min(1).max(50) }).safeParse(request.body);
+    if (!reference.success || !input.success) {
+      sendError(request, reply, 400, 'invalid_request', '授权请求不合法。'); return reply;
+    }
+    try { return { connection: await options.connections.grantOperations(actor.tenantId, actor.userId, reference.data.connectionId, input.data.operations) }; }
+    catch (error) { mapConnectionError(request, reply, error); return reply; }
+  });
+
+  for (const [path, operation, schema] of [
+    ['/api/v1/repositories', 'repositories', repositoryPageSchema],
+    ['/api/v1/repositories/entry', 'repository', repositoryRefSchema],
+    ['/api/v1/repositories/branches', 'branches', repositoryBranchesQuerySchema]
+  ] as const) {
+    app.get(path, async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if (!actor) return reply;
+      const query = objectQuery(request.query);
+      const { provider, connectionId, ...input } = query;
+      const selection = repositoryConnectionSchema.safeParse({ provider, connectionId });
+      if ('page' in input) input.page = Number(input.page);
+      if ('perPage' in input) input.perPage = Number(input.perPage);
+      const parsed = schema.safeParse(input);
+      if (!selection.success || !parsed.success) {
+        sendError(request, reply, 400, 'invalid_request', '仓库请求参数不合法。'); return reply;
+      }
+      const controller = new AbortController();
+      const closed = () => { if (!reply.raw.writableEnded) controller.abort(); };
+      reply.raw.once('close', closed);
+      try {
+        return await options.connections.invoke(actor.tenantId, actor.userId, {
+          connectorId: selection.data.provider, connectionId: selection.data.connectionId, operations: [operation]
+        }, operation, parsed.data, { signal: controller.signal });
+      } catch (error) { mapConnectionError(request, reply, error); return reply; }
+      finally { reply.raw.off('close', closed); }
+    });
+  }
+
   /** Revoke (撤销传播): owner-only; every later resolution refuses. */
   app.post('/api/v1/connections/:connectionId/disconnect', async (request, reply) => {
     const actor = requireActor(request, reply);
@@ -195,4 +254,8 @@ export function registerConnectorRoutes(
       return reply;
     }
   });
+}
+
+function objectQuery(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? { ...value as Record<string, unknown> } : {};
 }

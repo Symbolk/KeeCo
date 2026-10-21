@@ -14,6 +14,24 @@ export {
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
+// Trusted desktop launch metadata only. Native runtimes retain credential/model ownership.
+const nativeAcpPath = z.string().min(1).max(4096).refine(isAbsolute, 'absolute runtime path required');
+const nativeAcpConnectionSchema = z.strictObject({
+  provider: z.enum(['deepseek-harness', 'openclaw', 'hermes-agent']),
+  executable: nativeAcpPath, entrypoint: nativeAcpPath, resourceRoot: nativeAcpPath,
+  home: nativeAcpPath, workspaceRoot: nativeAcpPath,
+  nativeConfiguration: z.literal(true),
+  nativeAcp: z.strictObject({
+    args: z.array(z.string().max(4096)).max(16),
+    runtimeExecutable: nativeAcpPath.optional(),
+    execEntrypoints: z.array(nativeAcpPath).max(8).optional(),
+    readRoots: z.array(nativeAcpPath).max(16), stateRoots: z.array(nativeAcpPath).max(8),
+    environment: z.strictObject({ DSH_HOME: nativeAcpPath.optional(), HERMES_HOME: nativeAcpPath.optional(), OPENCLAW_STATE_DIR: nativeAcpPath.optional(), OPENCLAW_CONFIG_PATH: nativeAcpPath.optional() }).optional()
+  }),
+  writable: z.boolean().default(true), timeoutMs: z.number().int().min(1000).max(600_000).default(180_000),
+  egressHosts: z.array(z.string()).max(0).default([])
+});
+
 /** Startup-only overlays for trusted Cordis rows. Code replacement and new
  * rows require a separately verified publication, never a YAML specifier. */
 const compositionPatchSchema = z.strictObject({
@@ -30,7 +48,7 @@ export const agentContextSettingsSchema = z
       .string()
       .regex(/^[a-z0-9][a-z0-9._-]*$/)
       .max(128)
-      .default('full'),
+      .default('auto'),
     maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),
     summaryCharacters: z.number().int().min(64).max(32_768).default(4_096),
     maxInputTokens: z.number().int().min(256).max(2_000_000).optional(),
@@ -625,7 +643,7 @@ export const configSchema = z.strictObject({
         .array(
           z.strictObject({
             id: z.string().trim().min(1).max(200),
-            entry: z.string().min(1).max(1024),
+            entry: z.string().min(1).max(1024).refine(isAbsolute, 'absolute executable required'),
             args: z.array(z.string().min(1).max(1024)).max(64).default([])
           })
         )
@@ -1081,6 +1099,79 @@ export const configSchema = z.strictObject({
        * startPersonalLocal option as their own authority and never read this.
        */
       admissionRuns: z.boolean().optional(),
+      /** Desktop-only official runtime connection. A dedicated profile is
+       * authenticated by the external runtime; KeeCo never copies credentials. */
+      externalAgents: z
+        .strictObject({
+          codex: z
+            .strictObject({
+              executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),
+              home: z.string().min(1).refine(isAbsolute, 'absolute dedicated profile required'),
+              workspaceRoot: z
+                .string()
+                .min(1)
+                .refine(isAbsolute, 'absolute workspace root required'),
+              model: z.string().min(1).max(256).optional(),
+              writable: z.boolean().default(false),
+              timeoutMs: z.number().int().min(1000).max(600_000).default(180_000)
+            })
+            .nullable()
+            .optional(),
+          claudeCode: z
+            .strictObject({
+              executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),
+              home: z.string().min(1).refine(isAbsolute, 'absolute dedicated profile required'),
+              workspaceRoot: z
+                .string()
+                .min(1)
+                .refine(isAbsolute, 'absolute workspace root required'),
+              model: z.string().min(1).max(256).optional(),
+              writable: z.boolean().default(false),
+              timeoutMs: z.number().int().min(1000).max(600_000).default(180_000)
+            })
+            .nullable()
+            .optional(),
+          zcode: z.null().optional(),
+          workbuddy: z.null().optional(),
+          'deepseek-harness': nativeAcpConnectionSchema.refine((c) => c.provider === 'deepseek-harness').nullable().optional(),
+          openclaw: nativeAcpConnectionSchema.refine((c) => c.provider === 'openclaw').nullable().optional(),
+          'hermes-agent': nativeAcpConnectionSchema.refine((c) => c.provider === 'hermes-agent').nullable().optional(),
+          opencode: z
+            .strictObject({
+              executable: z.string().min(1).refine(isAbsolute, 'absolute executable required'),
+              home: z.string().min(1).refine(isAbsolute, 'absolute dedicated profile required'),
+              workspaceRoot: z
+                .string()
+                .min(1)
+                .refine(isAbsolute, 'absolute workspace root required'),
+              model: z.string().min(1).max(256).optional(),
+              writable: z.boolean().default(false),
+              egressHosts: z
+                .array(
+                  z
+                    .string()
+                    .url()
+                    .refine((origin) => {
+                      const url = URL.parse(origin);
+                      return (
+                        !!url &&
+                        ['http:', 'https:'].includes(url.protocol) &&
+                        !url.username &&
+                        !url.password &&
+                        url.pathname === '/' &&
+                        !url.search &&
+                        !url.hash
+                      );
+                    }, 'HTTP(S) origins required')
+                )
+                .max(16)
+                .default([]),
+              timeoutMs: z.number().int().min(1000).max(600_000).default(180_000)
+            })
+            .nullable()
+            .optional()
+        })
+        .optional(),
       /**
        * Outbound delegation cloud origin (A04 request 13 second half,
        * 2026-10-18): the base this host's delegation initiator dials for

@@ -1,0 +1,84 @@
+import type { Plugin } from '@keeco/cordis';
+import { NativeAgentCatalogLinks } from './catalog-links.js';
+import { DesktopExternalAgentLibrary } from './library.js';
+import { CodexNativeLibrary } from './codex-library.js';
+import { ZCodeNativeLibrary } from './zcode-library.js';
+import { NativeAcpLibrary } from './native-acp-library.js';
+
+export interface NativeAgentCatalog {
+  library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
+  links: Pick<NativeAgentCatalogLinks, 'sources' | 'sync' | 'history'>;
+}
+declare module '@keeco/cordis' {
+  interface Context {
+    nativeAgentCatalog: NativeAgentCatalog;
+  }
+}
+
+/** One Cordis lifecycle, using the existing project/session owners. */
+export function createNativeAgentCatalogPlugin(input: {
+  db: ConstructorParameters<typeof NativeAgentCatalogLinks>[0];
+  projects: ConstructorParameters<typeof NativeAgentCatalogLinks>[1];
+  sessions: ConstructorParameters<typeof NativeAgentCatalogLinks>[2];
+  workspaceId: string;
+  nativeAcp?: Pick<import('./discovery.js').ExternalAgentConfigurations, 'deepseek-harness' | 'openclaw' | 'hermes-agent'>;
+  library?: DesktopExternalAgentLibrary;
+  ownedTurns?: ConstructorParameters<typeof NativeAgentCatalogLinks>[5];
+}): Plugin.Object {
+  return {
+    name: 'keeco-native-agent-catalog',
+    provide: ['nativeAgentCatalog'],
+    async apply(ctx) {
+      const library =
+        input.library ??
+        new DesktopExternalAgentLibrary(
+          undefined,
+          {
+            codex: new CodexNativeLibrary(),
+            'deepseek-harness': new NativeAcpLibrary('deepseek-harness', undefined, input.nativeAcp?.['deepseek-harness']),
+            openclaw: new NativeAcpLibrary('openclaw', undefined, input.nativeAcp?.openclaw),
+            'hermes-agent': new NativeAcpLibrary('hermes-agent', undefined, input.nativeAcp?.['hermes-agent']),
+            zcode: new ZCodeNativeLibrary()
+          },
+          ['workbuddy', 'claude-code']
+        ); // Explicit metadata compatibility only.
+      const links = new NativeAgentCatalogLinks(
+        input.db,
+        input.projects,
+        input.sessions,
+        input.workspaceId,
+        library,
+        input.ownedTurns
+      );
+      let closed = false;
+      const pending = new Set<Promise<unknown>>();
+      const own = async <T>(work: () => Promise<T>): Promise<T> => {
+        if (closed) throw new Error('native_catalog_plugin_closed');
+        const result = work();
+        pending.add(result);
+        try {
+          return await result;
+        } finally {
+          pending.delete(result);
+        }
+      };
+      ctx.effect(() => async () => {
+        closed = true;
+        await library.close();
+        await Promise.allSettled(pending);
+      });
+      await links.initialize();
+      ctx.provide('nativeAgentCatalog', {
+        library: {
+          read: (...args) => own(() => library.read(...args)),
+          history: (...args) => own(() => library.history(...args))
+        },
+        links: {
+          sources: (...args) => own(() => links.sources(...args)),
+          sync: (...args) => own(() => links.sync(...args)),
+          history: (...args) => own(() => links.history(...args))
+        }
+      } satisfies NativeAgentCatalog);
+    }
+  };
+}

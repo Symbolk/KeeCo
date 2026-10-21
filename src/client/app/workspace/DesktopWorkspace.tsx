@@ -8,11 +8,11 @@ import {
   type Location,
   type RouteObject
 } from 'react-router-dom';
-import { PageErrorBoundary } from '@keeco/components/basic';
+import { ContentState, PageErrorBoundary } from '@keeco/components/basic';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { useAuth } from '@keeco/shared/auth';
 import { hasManagementSurface } from '../../shared/auth/productSurface';
-import { isDesktopHome } from '../../shared/systemAppearance/preferences';
+import { isDesktopHome } from '../desktop/isDesktopHome';
 import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';
 import { normalizeManagementPathname, resolveManagementRoute } from '../../shared/menu/resolve';
 import DesktopHome from '../desktop/DesktopHome';
@@ -43,7 +43,15 @@ export default function DesktopWorkspace(props: { routes: RouteObject[]; uxRevie
   const managementEnabled = hasManagementSurface(user);
   const normalized = normalizeManagementPathname(location.pathname);
   if (normalized && /^\/(tenant|center)(\/|$)/.test(normalized) && !managementEnabled)
-    return <p role="status">当前入口不可用。</p>;
+    return (
+      <main className="workspace-entry-state">
+        <ContentState
+          layout="fill"
+          title="当前入口不可用。"
+          actions={<Link to="/">返回首页</Link>}
+        />
+      </main>
+    );
   // Clear retained pages when ownership or the available product surface changes.
   return (
     <WorkspaceHost
@@ -146,7 +154,7 @@ function SurfacePanel({
     <section
       className="unified-surface"
       hidden={!active}
-      aria-label={home ? '此刻' : surface.application?.name}
+      aria-label={home ? '会话' : surface.application?.name}
     >
       <Activity mode={active ? 'visible' : 'hidden'}>
         <DesktopWindowProvider
@@ -168,7 +176,6 @@ function SurfacePanel({
             <nav className="unified-resource-nav" aria-label="资料分类">
               {[
                 ['files', '/files', '文件与资料'],
-                ['knowledge', '/knowledge', '知识库'],
                 ['highlights', '/highlights', '收藏夹']
               ].map(([id, href, label]) => (
                 <Link key={id} to={href} aria-current={surface.id === id ? 'page' : undefined}>
@@ -180,7 +187,7 @@ function SurfacePanel({
           {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
           <div className="unified-surface-content">
             <PageErrorBoundary
-              pageLabel={home ? '此刻' : (surface.application?.name ?? '当前页面')}
+              pageLabel={home ? '会话' : (surface.application?.name ?? '当前页面')}
             >
               <Suspense
                 fallback={

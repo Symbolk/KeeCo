@@ -1,4 +1,16 @@
+import { ProjectFileUpdates } from '../workspace/ProjectFileUpdates';
+import { WhiteboardSurface } from '@keeco/plugins/builtin/whiteboard/client';
+import { apiCommand as whiteboardCommand } from '../../shared/api/client';
+import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
+import { useUnifiedMeeting } from './useUnifiedMeeting';
+import {
+  MeetingControls,
+  MeetingTranscript,
+  MeetingRecordPane,
+  MeetingFeedback
+} from './UnifiedMeeting';
 import HumanDecisionPanel from '../genui/HumanDecisionPanel';
+import McpInputRequests from '../genui/McpInputRequests';
 import { sessionLaunchContext } from './sessionLaunchContext';
 import { useOpenSessionArtifact } from './useOpenSessionArtifact';
 import { useGeneratedOfficeNotice } from './useGeneratedOfficeNotice';
@@ -47,6 +59,7 @@ import {
   MoreHorizontal,
   PanelLeft,
   PanelRightOpen,
+  NotebookPen,
   ListFilter,
   Target,
   Users
@@ -54,6 +67,11 @@ import {
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
+import { getProject } from './projectApi';
+import { ProjectFileTree } from '../workspace/ProjectFileTree';
+import { nativeAgentNames } from '../permissions/nativeAgentCatalog';
+import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { readSkillLaunchNavigationState } from '../skillLaunchNavigation';
 import { ApiError } from '@keeco/shared/api';
 import {
@@ -92,9 +110,15 @@ import {
   saveSessionDraftAgent,
   type SessionDraftScope
 } from './sessionDraft';
-import { artifactItems, openQuestions, orderedItems, queuedInputs } from './sessionReducer';
+import {
+  artifactItems,
+  hasPendingSessionInput,
+  openQuestions,
+  orderedItems,
+  queuedInputs
+} from './sessionReducer';
 import type { SessionItemView, SessionTargetAnnotationMark } from './types';
-import type { SessionLayoutContext } from './SessionLayout';
+import { useSharedSessionLayout, type SessionLayoutContext } from './SessionLayout';
 
 type Panel = 'participants' | 'goals' | 'fork';
 
@@ -117,6 +141,7 @@ function SessionPageContent() {
     key: string;
     clearSkillSelections?: boolean;
     skillReference?: { skillId: string; revisionId: string; name: string };
+    files?: File[];
   }>();
   const creatorUseSequence = useRef(0);
   const { requestLogin } = useAuthChallenge();
@@ -124,7 +149,9 @@ function SessionPageContent() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const session = useSessionView(sessionId ?? null);
   const [bottomRequest, setBottomRequest] = useState(0);
-  const layout = useOutletContext<SessionLayoutContext | undefined>();
+  const outletLayout = useOutletContext<SessionLayoutContext | undefined>();
+  const sharedLayout = useSharedSessionLayout();
+  const layout = outletLayout ?? sharedLayout;
   const navigate = useNavigate();
   const location = useLocation();
   const office = useOfficePreview();
@@ -170,10 +197,39 @@ function SessionPageContent() {
     locationKey: string;
     agent: AgentLaunchSummary | undefined;
   }>();
+  const [nativeProject, setNativeProject] = useState<{
+    id: string;
+    accountId: string | undefined;
+    source: import('@keeco/contracts').NativeAgentSource | undefined;
+  }>();
+  useEffect(() => {
+    let current = true;
+    if (projectId)
+      void getProject(projectId)
+        .then(({ project }) => {
+          if (current)
+            setNativeProject({
+              id: projectId,
+              accountId: user?.accountId,
+              source: project.externalAgent
+            });
+        })
+        .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [projectId, user?.accountId]);
+  const nativeSource =
+    session.state.session?.externalAgent ??
+    (nativeProject?.id === projectId && nativeProject?.accountId === user?.accountId
+      ? nativeProject?.source
+      : undefined);
   const selectedAgent =
     agentSelection?.locationKey === location.key
       ? agentSelection.agent
-      : (launchAgent ?? loadSessionDraftAgent(user?.id, draftScope));
+      : nativeSource
+        ? { id: `external:${nativeSource.provider}`, name: nativeAgentNames[nativeSource.provider] }
+        : (launchAgent ?? loadSessionDraftAgent(user?.id, draftScope));
   const workspaceScope = sessionId
     ? `${user?.tenantId}:${user?.id}:session:${sessionId}`
     : documentScope;
@@ -192,6 +248,18 @@ function SessionPageContent() {
     Boolean(user && session.state.connection !== 'revoked'),
     continuation,
     false
+  );
+  const meeting = useUnifiedMeeting(
+    sessionId,
+    user?.accountId,
+    new URLSearchParams(location.search).get('meeting') === '1',
+    {
+      open: tabs.active === 'meeting',
+      setOpen: (open) => {
+        if (open) tabs.open({ key: 'meeting', kind: 'meeting', title: '会议记录' });
+        else tabs.hideIfActive('meeting');
+      }
+    }
   );
   const openInteractionResource = useInteractionTabs({
     sessionId: sessionId ?? undefined,
@@ -243,19 +311,47 @@ function SessionPageContent() {
   const workspaceGuards = useWorkspaceGuards();
   const projectOpen = useMemo(
     () => ({
-      openProjectFile: (id: string, path: string) =>
-        openTab({
-          key: projectFileTabKey(id, path),
-          kind: 'project-file',
-          projectId: id,
-          path,
-          title: path.split('/').at(-1) || path
-        }),
+      openProjectFile: (id: string, path: string, options?: { preview?: boolean }) => {
+        const preview = latestTabs.current.tabs.find(
+          (tab) => tab.kind === 'project-file' && tab.preview
+        );
+        openTab(
+          {
+            key: projectFileTabKey(id, path),
+            kind: 'project-file',
+            projectId: id,
+            path,
+            title: path.split('/').at(-1) || path,
+            ...(options?.preview ? { preview: true } : {})
+          },
+          undefined,
+          options?.preview && preview && workspaceGuards.canReplacePreview(preview.key)
+            ? preview.key
+            : undefined
+        );
+      },
       openGit: (id: string) =>
-        openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' })
+        openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' }),
+      beforeFileChange: async (id: string, path: string) => {
+        for (const tab of latestTabs.current.tabs) if (tab.kind === 'project-file' && tab.projectId === id && (!path || tab.path === path || tab.path.startsWith(path + '/')) && !(await workspaceGuards.canClose(tab.key))) return false;
+        return true;
+      },
+      fileMoved: (id: string, source: string, destination: string) => latestTabs.current.moveProjectFiles(id, source, destination),
+      fileRemoved: (id: string, path: string) => latestTabs.current.closeMany(latestTabs.current.tabs.filter((tab) => tab.kind === 'project-file' && tab.projectId === id && (tab.path === path || tab.path.startsWith(path + '/'))).map((tab) => tab.key))
     }),
-    [openTab]
+    [openTab, closeTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]
   );
+  const setProjectFilesOpener = layout?.setProjectFilesOpener;
+  useEffect(() => {
+    setProjectFilesOpener?.((id, name) => openTab({
+      key: `project-files:${id}`, kind: 'project-files', projectId: id, title: `${name} · 文件`
+    }));
+    return () => setProjectFilesOpener?.(undefined);
+  }, [setProjectFilesOpener, openTab]);
+  const activeWorkspaceTab = tabs.tabs.find((tab) => tab.key === tabs.active);
+  const fileTreeTab = activeWorkspaceTab &&
+    (activeWorkspaceTab.kind === 'project-file' || activeWorkspaceTab.kind === 'project-files')
+    ? activeWorkspaceTab : undefined;
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
     (open: boolean) => {
@@ -747,6 +843,14 @@ function SessionPageContent() {
   };
   const renderTab = (tab: SessionTab, actionsContainer: HTMLElement | null) => {
     if (state.connection === 'revoked') return <p className="sess-muted">会话访问权限已失效</p>;
+    if (tab.kind === 'meeting') return <MeetingRecordPane meeting={meeting} embedded />;
+    if (tab.kind === 'whiteboard') return <WhiteboardSurface
+      boardId={tab.boardId} sessionId={sessionId} tabKey={tab.key} registerGuard={workspaceGuards.register}
+      onOpen={(id, title) => tabs.open({ key: `whiteboard:${id}`, kind: 'whiteboard', boardId: id, title })}
+      onAsk={(text, files) => { if (!sessionId) return; setArtifactPrefill(undefined); setCreatorPrefill({ sessionId, text, ...(files?.length ? { files } : {}), key: `whiteboard-use-${++creatorUseSequence.current}` }); }}
+    />;
+    if (tab.kind === 'project-files')
+      return <div className="sess-project-files-start">选择文件开始查看或编辑</div>;
     if (tab.kind === 'project-file')
       return (
         <ProjectFileEditor
@@ -766,6 +870,12 @@ function SessionPageContent() {
           personalCompanion={state.session?.personalCompanion}
           onOpen={openTool}
           onOpenFile={() => setOpenDocument(true)}
+          onWhiteboard={create => {
+            if (!create) { tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: '白板' }); return; }
+            void whiteboardCommand<{ id: string; title: string }>('/api/v1/whiteboards', { title: '未命名白板' })
+              .then(board => tabs.open({ key: `whiteboard:${board.id}`, kind: 'whiteboard', boardId: board.id, title: board.title }))
+              .catch(() => tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: '白板' }));
+          }}
         />
       );
     if (tab.kind === 'changes')
@@ -921,6 +1031,11 @@ function SessionPageContent() {
         </ControlButton>
       ) : null}
       <div className="sess-header-main">
+        <NativeAgentBadge source={state.session?.externalAgent} />
+        {(location.state as { nativeCatalogTruncated?: boolean } | null)
+          ?.nativeCatalogTruncated && (
+          <small role="status">已加载部分本机会话，数量超过本次读取上限。</small>
+        )}
         {state.session?.projectId ? (
           <SessionProjectBreadcrumb
             key={state.session.projectId}
@@ -955,9 +1070,21 @@ function SessionPageContent() {
             <span className="sess-live-dot" />
             处理中
           </span>
+        ) : hasPendingSessionInput(state) ? (
+          <span className="sess-status">等待执行</span>
         ) : null}
       </div>
       <div className="sess-header-actions">
+        {meeting.record || meeting.open ? (
+          <ControlButton
+            className="sess-meeting-header-action"
+            aria-label="会议记录"
+            onClick={() => meeting.setOpen(!meeting.open)}
+          >
+            <NotebookPen size={18} />
+            会议记录
+          </ControlButton>
+        ) : null}
         {!tabs.active ? (
           <ControlButton
             htmlType="button"
@@ -1000,6 +1127,18 @@ function SessionPageContent() {
             onClick={() => void session.resume()}
           >
             继续
+          </ControlButton>
+        ) : null}
+        {state.session?.lifecycle === 'open' &&
+        !state.session.dispatchPaused &&
+        ['owner', 'editor'].includes(state.role ?? '') &&
+        (state.liveRun || hasPendingSessionInput(state)) ? (
+          <ControlButton
+            htmlType="button"
+            className="sess-toolbar-button"
+            onClick={() => void session.stop()}
+          >
+            停止
           </ControlButton>
         ) : null}
         {waiting && !state.session?.dispatchPaused ? (
@@ -1110,6 +1249,12 @@ function SessionPageContent() {
   return (
     <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
       {lifecycleModalHolder}
+      {user && state.connection !== 'revoked' && [...new Set([
+        projectId, state.session?.projectId,
+        ...tabs.tabs.flatMap((tab) => 'projectId' in tab ? [tab.projectId] : [])
+      ])].filter((id): id is string => Boolean(id)).map((id) => (
+        <ProjectFileUpdates key={`${workspaceScope}:${id}`} projectId={id} />
+      ))}
       <FileOpenProvider openFile={openFileEntry} project={projectOpen}>
         <DocumentCollaborationSync documentId={workingDocumentId}>
           {documentOpenError || office.officeOpenError ? (
@@ -1147,6 +1292,8 @@ function SessionPageContent() {
               <section
                 ref={documentSplit.ref}
                 className="sess-collaboration"
+                data-meeting-open={meeting.open}
+                data-meeting-active={Boolean(meeting.record || meeting.open)}
                 onKeyDown={onWorkspaceKeyDown}
                 style={documentSplit.style}
                 data-document-layout={documentSplit.mode}
@@ -1193,11 +1340,39 @@ function SessionPageContent() {
                       />
                     ) : showStart ? null : (
                       <SessionTimeline
+                        agentProfile={
+                          state.session?.externalAgent
+                            ? {
+                                name: nativeAgentNames[state.session.externalAgent.provider],
+                                avatarUrl: externalAgentIcons[state.session.externalAgent.provider]
+                              }
+                            : undefined
+                        }
+                        supplementalEntries={
+                          meeting.record
+                            ? [
+                                {
+                                  key: 'meeting-transcript',
+                                  at: meeting.record.createdAt ?? meeting.record.updatedAt,
+                                  node: <MeetingTranscript meeting={meeting} />
+                                },
+                                ...(meeting.record.feedback ?? []).map((update) => ({
+                                  key: `meeting-feedback-${update.revision}`,
+                                  at: update.at ?? meeting.record!.updatedAt,
+                                  node: <MeetingFeedback meeting={meeting} update={update} />
+                                }))
+                              ]
+                            : []
+                        }
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
                         state={state}
                         draft={!sessionId}
-                        inheritedMessages={session.inheritedMessages}
+                        inheritedMessages={
+                          state.session?.nativeHistory?.state === 'ready'
+                            ? state.session.nativeHistory.messages
+                            : session.inheritedMessages
+                        }
                         showForkOrigin={session.showForkOrigin}
                         hasOlder={session.hasOlder}
                         loadingOlder={session.loadingOlder}
@@ -1247,6 +1422,16 @@ function SessionPageContent() {
                             onSettled={session.refresh}
                           />
                         ) : null}
+                        {user &&
+                        state.connection !== 'revoked' &&
+                        state.liveRun &&
+                        state.session?.mainRunId ? (
+                          <McpInputRequests
+                            key={state.session.mainRunId}
+                            runId={state.session.mainRunId}
+                            sessionId={state.session.id}
+                          />
+                        ) : null}
                         {user && state.connection !== 'revoked' && sessionId && (
                           <HumanDecisionPanel
                             key={sessionId}
@@ -1277,6 +1462,20 @@ function SessionPageContent() {
                         queued={queue}
                         onWithdraw={session.withdraw}
                         onEdit={session.editQueued}
+                        paused={state.session?.dispatchPaused}
+                        running={!!state.liveRun}
+                        onPause={
+                          state.session?.lifecycle === 'open' &&
+                          ['owner', 'editor'].includes(state.role ?? '')
+                            ? session.stop
+                            : undefined
+                        }
+                        onResume={
+                          state.session?.lifecycle === 'open' &&
+                          ['owner', 'editor'].includes(state.role ?? '')
+                            ? session.resume
+                            : undefined
+                        }
                       />
                       {session.controlError || archiveError || branchError ? (
                         <p className="sess-notice" role="alert">
@@ -1285,6 +1484,8 @@ function SessionPageContent() {
                       ) : null}
                     </div>
                     <SessionComposerAdapter
+                      meeting={meeting}
+                      meetingControls={<MeetingControls meeting={meeting} />}
                       commands={creators.commands}
                       onCreatorHumanInput={async (text) =>
                         (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
@@ -1360,7 +1561,10 @@ function SessionPageContent() {
                       }
                       onAnnotationsSent={() => setPendingAnnotations([])}
                       attachedTop={
-                        user && state.connection !== 'revoked' && sessionId ? (
+                        user &&
+                        state.connection !== 'revoked' &&
+                        sessionId &&
+                        (questions.length > 0 || approvals.length > 0) ? (
                           <>
                             <InteractionDock
                               questions={questions}
@@ -1389,6 +1593,7 @@ function SessionPageContent() {
                   full={tabs.full}
                   resize={documentSplit.resize}
                   onSelect={selectTab}
+                  onPin={tabs.pin}
                   onReorder={tabs.reorder}
                   onReopen={tabs.lastClosed ? () => void reopenClosedTab() : undefined}
                   onNewResource={(kind) => tabs.openTool(kind)}
@@ -1401,6 +1606,12 @@ function SessionPageContent() {
                   onClose={closeSelectedTab}
                   onCloseMany={closeSelectedTabs}
                   onOpen={() => setOpenDocument(true)}
+                  navigationPane={fileTreeTab ? (
+                    <FileNavigationRail key={fileTreeTab.projectId}>
+                      <ProjectFileTree projectId={fileTreeTab.projectId}
+                        selectedPath={fileTreeTab.kind === 'project-file' ? fileTreeTab.path : undefined} />
+                    </FileNavigationRail>
+                  ) : undefined}
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}
                   documentPane={(actionsContainer) => (

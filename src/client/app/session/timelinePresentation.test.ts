@@ -65,7 +65,7 @@ describe('turn grouping', () => {
         lastEventType: 'decision.recorded',
         decision: {
           point: 'agent.turn.complete',
-          providerKind: 'rule',
+          providerKind: 'human',
           choice: 'complete',
           status: 'applied'
         }

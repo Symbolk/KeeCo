@@ -43,7 +43,7 @@ export function WorkspaceSurfaceBody({
       return frame;
     case 'api_contract':
       return (
-        <ProPageContainer>
+        <ProPageContainer workspace>
           <Paragraph>
             <Text strong>API 表面</Text>
           </Paragraph>
@@ -78,8 +78,9 @@ export function WorkspaceSurfaceBody({
       return frame;
     case 'top_level_frame':
       return (
-        <ProPageContainer>
+        <ProPageContainer workspace>
           <ContentState
+            layout="fill"
             title={surface.title}
             description="此页面需要在独立窗口中打开。"
             actions={
@@ -93,6 +94,7 @@ export function WorkspaceSurfaceBody({
     default:
       return (
         <ContentState
+          layout="fill"
           tone="warning"
           title="当前页面暂不支持"
           description="请联系发布者更新这个智能体的页面配置。"

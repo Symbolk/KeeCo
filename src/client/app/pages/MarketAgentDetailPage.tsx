@@ -23,6 +23,8 @@ export default function MarketAgentDetailPage() {
     <ProPageContainer className="market-skill-detail-page" scrollable>
       <div className="market-skill-detail-shell">
         <QueryState
+          layout="fill"
+          emptyActions={<a href="/market/agents">返回智能体目录</a>}
           data={agent}
           isLoading={signedIn && query.isLoading}
           error={query.error}

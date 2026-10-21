@@ -1,3 +1,4 @@
+import { snapshotLoadedSkills } from '../packages/execution-plane/src/harness/skill-snapshot.js';
 import { newEntityId } from '@keeco/ids';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -771,7 +772,12 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       // fake; the timing contract is the harness suites' pin, the WIRING is
       // this suite's.
       const onApplied = fake.log.inputs[0]!.skills!.onApplied!;
-      await onApplied();
+      await onApplied(
+        snapshotLoadedSkills(
+          fake.log.inputs[0]!.skills!.pinned,
+          await fake.log.inputs[0]!.skills!.load()
+        )
+      );
       const { events } = await sessions.listEvents({ tenantId }, 'sess_adopt', {});
       expect(events).toHaveLength(1);
       const event = events[0]!;
@@ -796,13 +802,23 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       });
       // Crash-window replay: setup reruns on resume and fires onApplied
       // again — the deterministic event id collapses onto the stored row.
-      await onApplied();
+      await onApplied(
+        snapshotLoadedSkills(
+          fake.log.inputs[0]!.skills!.pinned,
+          await fake.log.inputs[0]!.skills!.load()
+        )
+      );
       expect((await sessions.listEvents({ tenantId }, 'sess_adopt', {})).events).toHaveLength(1);
     });
 
     it('writes nothing for a pinned run without sessionContext — the honest early return', async () => {
       await routedPinnedRun({ sessions });
-      await fake.log.inputs[0]!.skills!.onApplied!();
+      await fake.log.inputs[0]!.skills!.onApplied!(
+        snapshotLoadedSkills(
+          fake.log.inputs[0]!.skills!.pinned,
+          await fake.log.inputs[0]!.skills!.load()
+        )
+      );
       expect((await sessions.listEvents({ tenantId }, 'sess_adopt', {})).events).toHaveLength(0);
     });
 
@@ -818,7 +834,12 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
             )
         }
       });
-      await fake.log.inputs[0]!.skills!.onApplied!();
+      await fake.log.inputs[0]!.skills!.onApplied!(
+        snapshotLoadedSkills(
+          fake.log.inputs[0]!.skills!.pinned,
+          await fake.log.inputs[0]!.skills!.load()
+        )
+      );
       const enriched = (await sessions.listEvents({ tenantId }, 'sess_adopt', {})).events[0]!;
       expect((enriched.payload as Record<string, unknown>).title).toBe('载入技能 文档协作');
       expect(
@@ -830,7 +851,12 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
         sessionContext: sessionContextOf(2),
         sessions
       });
-      await fake.log.inputs[1]!.skills!.onApplied!();
+      await fake.log.inputs[1]!.skills!.onApplied!(
+        snapshotLoadedSkills(
+          fake.log.inputs[1]!.skills!.pinned,
+          await fake.log.inputs[1]!.skills!.load()
+        )
+      );
       const bare = (await sessions.listEvents({ tenantId }, 'sess_adopt', {})).events[1]!;
       expect((bare.payload as Record<string, unknown>).title).toBe('载入技能');
       const bareDetail = JSON.parse(

@@ -143,6 +143,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
     );
     await deps.onQuota?.(binding);
     const inner = createBoundModelClient({
+      securityPolicies: deps.store,
       ...(deps.writeOutput
         ? { persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal) }
         : {}),
@@ -257,6 +258,7 @@ export function createAdHocModelCall(deps: {
       throw new Error('model_ad_hoc_binding_changed');
     await deps.onQuota?.(binding, principal);
     const client = createBoundModelClient({
+      securityPolicies: deps.store,
       ...(deps.writeOutput
         ? { persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal) }
         : {}),

@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { readDeviceModelResponse } from '../apps/api/src/device-model-stream.js';
+import {
+  deviceModelErrorCode,
+  readDeviceModelResponse
+} from '../apps/api/src/device-model-stream.js';
 
 const encoder = new TextEncoder();
 function response(lines: unknown[], truncate = false) {
@@ -52,12 +55,49 @@ it('rejects a truncated stream instead of returning partial output', async () =>
   ).rejects.toThrow('provider_stream_interrupted');
 });
 
+it.each([
+  [401, 'provider_authentication_failed'],
+  [403, 'provider_permission_denied'],
+  [429, 'provider_rate_limited'],
+  [503, 'provider_service_unavailable'],
+  [400, 'provider_http_error']
+])('preserves upstream HTTP %s semantics without exposing the body', async (status, expected) => {
+  const code = deviceModelErrorCode({
+    code: 'provider_http_error',
+    status,
+    message: 'secret body'
+  });
+  expect(code).toBe(expected);
+  await expect(
+    readDeviceModelResponse(response([{ type: 'error', code }]), options())
+  ).rejects.toMatchObject({ code: expected, message: expected });
+  await expect(
+    readDeviceModelResponse(Response.json({ error: { code } }, { status: 502 }), options())
+  ).rejects.toMatchObject({ code: expected, message: expected });
+});
+
+it('does not infer an upstream credential failure from a device authentication status', () => {
+  expect(deviceModelErrorCode({ code: 'device_access_revoked', status: 401 })).toBe(
+    'device_access_revoked'
+  );
+  expect(deviceModelErrorCode({ code: 'unknown', status: 401 })).toBe(
+    'connected_model_unavailable'
+  );
+});
+
 it.each(['provider_timeout', 'secret upstream response'])(
   'only forwards allowlisted failure codes (%s)',
   async (code) => {
     await expect(
       readDeviceModelResponse(response([{ type: 'error', code }]), options())
     ).rejects.toThrow(code === 'provider_timeout' ? code : 'connected_model_unavailable');
+  }
+);
+
+it.each(['model_dlp_input_denied', 'model_dlp_output_denied', 'model_dlp_transport_unsupported', 'model_dlp_policy_unavailable'])(
+  'preserves the safe content-policy refusal %s across streaming and JSON transports', async (code) => {
+    await expect(readDeviceModelResponse(response([{ type: 'error', code }]), options())).rejects.toMatchObject({ code });
+    await expect(readDeviceModelResponse(Response.json({ error: { code } }, { status: 502 }), options())).rejects.toMatchObject({ code });
   }
 );
 
@@ -96,4 +136,13 @@ it('rejects oversized JSON responses and releases the reader', async () => {
     'connected_model_response_too_large'
   );
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('does not expose a gateway HTML error page through JSON parser errors', async () => {
+  await expect(
+    readDeviceModelResponse(
+      new Response('<html>private gateway diagnostic</html>', { status: 502 }),
+      options()
+    )
+  ).rejects.toThrow(/^connected_model_invalid_response$/);
 });

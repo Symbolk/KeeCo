@@ -1,8 +1,18 @@
+import {
+  projectGitBranchChangeSchema,
+  projectGitCommitSchema,
+  projectGitIndexUpdateSchema
+} from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import type { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
+import type { LocalCodingService } from '@keeco/plugins/builtin/project-files';
 import { z } from 'zod';
 import {
   projectCreateSchema,
+  projectDirectoryCreateSchema,
+  projectFileMoveSchema,
+  projectFileNodeRemoveSchema,
   projectFileEditSchema,
   projectFilePathSchema,
   projectFileRemoveSchema,
@@ -17,6 +27,7 @@ import {
   PgProjects,
   ProjectError,
   readProjectWorkspaceState,
+  listProjectFilePaths,
   type ProjectRepository,
   type ProjectActor,
   type ProjectMaterialDocument
@@ -39,14 +50,42 @@ export function registerProjectRoutes(
     | Pool
     | {
         projects: ProjectRepository;
+        localFolders?: LocalProjectFolders;
+        localCoding?: LocalCodingService;
+        nativeSources?: Pick<
+          import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+          'sources'
+        >;
         materials?: Pick<PgProjectMaterials, 'list' | 'add' | 'remove'>;
-        files?: Pick<PgProjectFiles, 'list' | 'read' | 'search' | 'write' | 'edit' | 'remove'>;
+        files?: Pick<
+          PgProjectFiles,
+          | 'list'
+          | 'read'
+          | 'search'
+          | 'write'
+          | 'edit'
+          | 'remove'
+          | 'observeNode'
+          | 'createDirectory'
+          | 'move'
+          | 'removeNode'
+        >;
       },
   workspace?: ProjectWorkspaceManager,
   documents?: ProjectDocumentSource
 ): ProjectRepository {
   const pool = 'projects' in storage ? undefined : storage;
   const projects = 'projects' in storage ? storage.projects : new PgProjects(storage);
+  const localFolders = 'projects' in storage ? storage.localFolders : undefined;
+  const localCoding = 'projects' in storage ? storage.localCoding : undefined;
+  const nativeSources = 'projects' in storage ? storage.nativeSources : undefined;
+  const withSource = async (
+    actor: ProjectActor,
+    project: import('@keeco/contracts').ProjectView
+  ) => {
+    const sources = await nativeSources?.sources(actor, 'project', [project.id]);
+    return { ...project, ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {}) };
+  };
   const materials = 'projects' in storage ? storage.materials : new PgProjectMaterials(storage);
   const files = 'projects' in storage ? storage.files : new PgProjectFiles(storage);
   const requireMaterials = () => {
@@ -104,20 +143,66 @@ export function registerProjectRoutes(
     };
   const idOf = (request: FastifyRequest) =>
     projectIdSchema.parse((request.params as { projectId: string }).projectId);
+  if (localCoding)
+    app.get(
+      '/api/v1/projects/:projectId/workspace/executions',
+      use(async (actor, request) => localCoding.execution.review(actor, idOf(request)))
+    );
   app.get(
     '/api/v1/projects',
     use(async (actor, request) => {
       const pages = await Promise.all(
-        (request.resourceActors ?? [actor]).map((subject) => projects.list(subject))
+        (request.resourceActors ?? [actor]).map(async (subject) => {
+          const page = await projects.list(subject);
+          const sources = await nativeSources?.sources(
+            subject,
+            'project',
+            page.projects.map((p) => p.id)
+          );
+          return {
+            ...page,
+            projects: page.projects.map((project) => ({
+              ...project,
+              ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
+            }))
+          };
+        })
       );
       return {
         available: pages.some((page) => page.available),
+        ...(localFolders ? { localFoldersAvailable: true } : {}),
         projects: pages
           .flatMap((page) => page.projects)
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       };
     })
   );
+  if (localFolders) {
+    const requireLocalOrigin = (request: FastifyRequest) => {
+      if (!request.localActor || request.headers.origin !== `${request.protocol}://${request.host}`)
+        throw new ProjectError('project_denied', '请从本机应用选择项目文件夹。');
+    };
+    app.post(
+      '/api/v1/projects/local-folder/choose',
+      use(async (actor, request) => {
+        requireLocalOrigin(request);
+        z.strictObject({}).parse(request.body);
+        return { selection: await localFolders.choose(actor) };
+      })
+    );
+    app.post(
+      '/api/v1/projects/local-folder/create',
+      use(async (actor, request) => {
+        requireLocalOrigin(request);
+        const { selectionToken, ...input } = projectCreateSchema
+          .extend({
+            selectionToken: z.string().min(32).max(100)
+          })
+          .parse(request.body);
+        return { project: await localFolders.create(actor, input, selectionToken) };
+      })
+    );
+  }
   app.post(
     '/api/v1/projects',
     use(async (actor, request) => ({
@@ -126,7 +211,9 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId',
-    use(async (actor, request) => ({ project: await projects.get(actor, idOf(request)) }))
+    use(async (actor, request) => ({
+      project: await withSource(actor, await projects.get(actor, idOf(request)))
+    }))
   );
   app.post(
     '/api/v1/projects/:projectId/update',
@@ -136,7 +223,20 @@ export function registerProjectRoutes(
   );
   app.get(
     '/api/v1/projects/:projectId/sessions',
-    use(async (actor, request) => ({ sessions: await projects.sessions(actor, idOf(request)) }))
+    use(async (actor, request) => {
+      const sessions = await projects.sessions(actor, idOf(request));
+      const sources = await nativeSources?.sources(
+        actor,
+        'session',
+        sessions.map((s) => s.id)
+      );
+      return {
+        sessions: sessions.map((session) => ({
+          ...session,
+          ...(sources?.[session.id] ? { externalAgent: sources[session.id] } : {})
+        }))
+      };
+    })
   );
   app.get(
     '/api/v1/projects/:projectId/materials',
@@ -180,6 +280,49 @@ export function registerProjectRoutes(
     })
   );
   app.get(
+    '/api/v1/projects/:projectId/files/changes',
+    use(async (actor, request) => {
+      const id = idOf(request);
+      await projects.get(actor, id);
+      if (localCoding && localFolders && (await localFolders.has(actor, id)))
+        return localCoding.changes.observe(actor, id);
+      return { state: 'periodic', revision: null };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/node',
+    use(async (actor, request) => {
+      const query = z.strictObject({ path: projectFilePathSchema }).parse(request.query);
+      return requireFiles().observeNode(actor, idOf(request), query.path);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/directories',
+    use(async (actor, request) =>
+      requireFiles().createDirectory(
+        actor,
+        idOf(request),
+        projectDirectoryCreateSchema.parse(request.body)
+      )
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/move',
+    use(async (actor, request) =>
+      requireFiles().move(actor, idOf(request), projectFileMoveSchema.parse(request.body))
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/remove-node',
+    use(async (actor, request) =>
+      requireFiles().removeNode(
+        actor,
+        idOf(request),
+        projectFileNodeRemoveSchema.parse(request.body)
+      )
+    )
+  );
+  app.get(
     '/api/v1/projects/:projectId/files/entry',
     use(async (actor, request) => {
       const query = z
@@ -213,6 +356,19 @@ export function registerProjectRoutes(
         ...(query.prefix ? { prefix: query.prefix } : {}),
         ...(query.limit !== undefined ? { limit: query.limit } : {})
       });
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/paths',
+    use(async (actor, request, reply) => {
+      const controller = new AbortController();
+      const closed = () => { if (!reply.raw.writableEnded) controller.abort(); };
+      reply.raw.once('close', closed);
+      try {
+        return await listProjectFilePaths(requireFiles(), actor, idOf(request), controller.signal);
+      } finally {
+        reply.raw.off('close', closed);
+      }
     })
   );
   app.post(
@@ -255,6 +411,8 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects/:projectId/workspace',
     use(async (actor, request, reply) => {
+      if (localFolders && (await localFolders.has(actor, idOf(request))))
+        return localFolders.status(actor, idOf(request));
       if (!workspace || !pool) return workspaceUnavailable(reply);
       const projectId = idOf(request);
       const [state, status] = await Promise.all([
@@ -267,13 +425,20 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects/:projectId/workspace/diff',
     use(async (actor, request, reply) => {
-      if (!workspace) return workspaceUnavailable(reply);
       const query = z
         .strictObject({
           path: projectFilePathSchema.optional(),
           staged: z.stringbool().optional()
         })
         .parse(request.query);
+      if (localFolders && (await localFolders.has(actor, idOf(request))))
+        return (localCoding?.git ?? localFolders).diff(
+          actor,
+          idOf(request),
+          query.path,
+          query.staged
+        );
+      if (!workspace) return workspaceUnavailable(reply);
       const diff = await workspace.gitDiff(actor, idOf(request), {
         ...(query.path ? { path: query.path } : {}),
         ...(query.staged !== undefined ? { staged: query.staged } : {})
@@ -289,13 +454,15 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/projects/:projectId/workspace/log',
     use(async (actor, request, reply) => {
-      if (!workspace) return workspaceUnavailable(reply);
       const query = z
         .strictObject({
           limit: z.coerce.number().int().min(1).max(50).optional(),
           path: projectFilePathSchema.optional()
         })
         .parse(request.query);
+      if (localFolders && (await localFolders.has(actor, idOf(request))))
+        return localFolders.log(actor, idOf(request), query.limit ?? 20, query.path);
+      if (!workspace) return workspaceUnavailable(reply);
       const log = await workspace.gitLog(actor, idOf(request), {
         ...(query.limit !== undefined ? { limit: query.limit } : {}),
         ...(query.path ? { path: query.path } : {})
@@ -307,6 +474,71 @@ export function registerProjectRoutes(
           .filter((line) => line.trim().length > 0)
           .slice(0, query.limit ?? 20)
       };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/index',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.indexReview(actor, id) : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitIndexReview(actor, id);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/index',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitIndexUpdateSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.updateIndex(actor, id, input)
+          : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitIndexUpdate(actor, id, input);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/branches',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.branches(actor, id) : workspaceUnavailable(reply);
+      return workspace ? workspace.gitBranches(actor, id) : workspaceUnavailable(reply);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/branches',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitBranchChangeSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding
+          ? localCoding.git.changeBranch(actor, id, input)
+          : workspaceUnavailable(reply);
+      return workspace ? workspace.gitBranchChange(actor, id, input) : workspaceUnavailable(reply);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/commit-preview',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.commitReview(actor, id) : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitCommitPreview(actor, id);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/commit-staged',
+    use(async (actor, request, reply) => {
+      const id = idOf(request);
+      const input = projectGitCommitSchema.parse(request.body);
+      if (localFolders && (await localFolders.has(actor, id)))
+        return localCoding ? localCoding.git.commit(actor, id, input) : workspaceUnavailable(reply);
+      if (!workspace) return workspaceUnavailable(reply);
+      return workspace.gitCommitStaged(actor, id, input);
     })
   );
   app.post(

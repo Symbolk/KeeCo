@@ -45,6 +45,31 @@ const question = (payload: unknown): SessionItemView => ({
 });
 
 describe('InteractionDock', () => {
+  it('renders multiline file previews as text and keeps the unified decision controls', () => {
+    const after = 'const html = "<script>unsafe()</script>";\nexport { html };\n';
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[
+          {
+            ...request,
+            action: 'ZCode · 创建文件',
+            changes: [],
+            more: 0,
+            fileChange: { before: null, after }
+          }
+        ]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('region', { name: '修改后' }).querySelector('pre')?.textContent).toBe(
+      after
+    );
+    expect(screen.getByText('修改前（文件尚不存在）')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '仅本次允许' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '修改后' }).querySelector('script')).toBeNull();
+  });
   it('uses the same answer handler and submission lock when a conversational prompt is skipped', async () => {
     const onAnswer = vi.fn().mockResolvedValue(undefined);
     const item = question({

@@ -42,6 +42,9 @@ function statusOfError(error: unknown): { status: UsageStatus; errorCode: string
       case 'provider_truncated':
         return { status: 'truncated', errorCode: error.code };
       case 'provider_refused':
+      case 'model_dlp_input_denied':
+      case 'model_dlp_output_denied':
+      case 'model_dlp_transport_unsupported':
         return { status: 'refused', errorCode: error.code };
       default:
         return { status: 'failed', errorCode: error.code };
@@ -98,7 +101,9 @@ export function createMeteredModelClient(
       } catch (error) {
         const { status, errorCode } = statusOfError(error);
         const usage = isProviderHttpError(error) ? error.usage : undefined;
-        await record(status, usage ? errorCode : 'usage_unavailable', usage ?? ZERO_USAGE);
+        const contentRefusal = isProviderHttpError(error) &&
+          ['model_dlp_input_denied', 'model_dlp_output_denied', 'model_dlp_transport_unsupported'].includes(error.code);
+        await record(status, usage || contentRefusal ? errorCode : 'usage_unavailable', usage ?? ZERO_USAGE);
         throw error;
       }
     }

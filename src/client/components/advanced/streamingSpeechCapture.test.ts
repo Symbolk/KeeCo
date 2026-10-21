@@ -71,6 +71,7 @@ class FakeAudioContext {
     addModule: vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
   };
   close = vi.fn().mockResolvedValue(undefined);
+  resume = vi.fn().mockResolvedValue(undefined);
 
   constructor() {
     FakeAudioContext.instances.push(this);
@@ -142,6 +143,20 @@ describe('StreamingSpeechCapture', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reports desktop OS permissions and closes ASR when microphone access is denied', async () => {
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(
+      new DOMException('Permission denied', 'NotAllowedError')
+    );
+    const capture = new StreamingSpeechCapture({
+      onFinal: vi.fn(),
+      onPartial: vi.fn(),
+      onError: vi.fn()
+    });
+    await expect(capture.start()).rejects.toThrow('系统设置的隐私权限中允许 KeeCo');
+    expect(asr.instances[0]!.close).toHaveBeenCalled();
+  });
+
   it('connects the microphone source, streams PCM frames, and keeps final text through stop', async () => {
     const onFinal = vi.fn();
     const onPartial = vi.fn();
@@ -179,6 +194,54 @@ describe('StreamingSpeechCapture', () => {
     expect(asr.instances[0]!.close).toHaveBeenCalledTimes(1);
     expect(worklet.port.postMessage).toHaveBeenCalledWith({ type: 'flush' });
     expect(track.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps delayed final results when stop is requested again after microphone teardown', async () => {
+    const onFinal = vi.fn();
+    const capture = new StreamingSpeechCapture({ onFinal, onPartial: vi.fn(), onError: vi.fn() });
+    await capture.start();
+    const client = asr.instances[0]!;
+    client.stop.mockImplementation(() => undefined);
+    const first = capture.stop();
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce());
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(capture.stop()).toBe(first);
+    client.emit({ type: 'final', text: '延迟返回的最终文字' });
+    client.emit({ type: 'ended' });
+    await first;
+    expect(onFinal).toHaveBeenCalledWith('延迟返回的最终文字');
+    expect(client.close).toHaveBeenCalledOnce();
+  });
+
+  it('retains recorded audio when the upstream connection fails', async () => {
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    const onError = vi.fn();
+    const capture = new StreamingSpeechCapture(
+      { onFinal: vi.fn(), onPartial: vi.fn(), onError },
+      { recordAudio: true }
+    );
+    await capture.start();
+    FakeMediaRecorder.instances[0]!.emitData(new Blob(['recorded']));
+    asr.instances[0]!.emit({ type: 'error', message: '上游断开' });
+    expect(onError).toHaveBeenCalledWith('上游断开');
+    const result = await capture.stop();
+    expect(result.audioBlob?.size).toBe(8);
+    expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it('notifies a meeting before reaching the recording limit so it can save the segment', async () => {
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    const onRecordingLimit = vi.fn();
+    const capture = new StreamingSpeechCapture(
+      { onFinal: vi.fn(), onPartial: vi.fn(), onError: vi.fn(), onRecordingLimit },
+      { recordAudio: true, maxRecordingBytes: 10 }
+    );
+    await capture.start();
+    FakeMediaRecorder.instances[0]!.emitData(new Blob(['123456789']));
+    expect(onRecordingLimit).toHaveBeenCalledOnce();
+    const result = await capture.stop();
+    expect(result.audioBlob?.size).toBe(9);
+    expect(result.audioLimitExceeded).toBe(false);
   });
 
   it('bounds the optional local recording without interrupting ASR capture', async () => {

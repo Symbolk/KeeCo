@@ -53,6 +53,12 @@ export class ConnectionsHost extends Service {
   refresh(...args: Parameters<ConnectionsService['refresh']>) {
     return this.service.refresh(...args);
   }
+  updateCredential(...args: Parameters<ConnectionsService['updateCredential']>) {
+    return this.service.updateCredential(...args);
+  }
+  grantOperations(...args: Parameters<ConnectionsService['grantOperations']>) {
+    return this.service.grantOperations(...args);
+  }
   disconnect(...args: Parameters<ConnectionsService['disconnect']>) {
     return this.service.disconnect(...args);
   }

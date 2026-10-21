@@ -1,7 +1,8 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { apiQuery, apiRequest } from '@keeco/shared/api';
+import { apiQuery } from '@keeco/shared/api';
+import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from './FileOpenContext';
@@ -27,6 +28,7 @@ export function PersonalFilesBrowser({
   onCompactViewChange?: (view: Partial<PersonalFilesView>) => void;
 }) {
   const openInWorkspace = useFileOpen();
+  const catalogOperation = useFileCatalogOperation();
   const [routeParams, setRouteParams] = useSearchParams();
   const [localParams, setLocalParams] = useState(new URLSearchParams());
   const params = useMemo(() => {
@@ -60,6 +62,11 @@ export function PersonalFilesBrowser({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const changed = () => { setOffset(0); setRevision((value) => value + 1); };
+    window.addEventListener(FILE_CATALOG_CHANGED, changed);
+    return () => window.removeEventListener(FILE_CATALOG_CHANGED, changed);
+  }, []);
   const [opened, setOpened] = useState<FileEntry>();
   const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
   const registerCloseGuard = useCallback(
@@ -160,16 +167,7 @@ export function PersonalFilesBrowser({
     setRevision((value) => value + 1);
   }
   async function operate(operation: FileSystemOperation<Item>) {
-    await apiRequest('/api/v1/files/operations', {
-      body: {
-        action: operation.action,
-        name: operation.name,
-        parentId: folderId || null,
-        ...(operation.item
-          ? { source: { kind: operation.item.entry.kind, id: operation.item.entry.id } }
-          : {})
-      }
-    });
+    await catalogOperation(operation.action, operation.item?.entry, folderId || null, operation.name);
   }
   const items: Item[] = (directory?.data ?? []).map((entry) => ({
     id: `${entry.kind}:${entry.id}`,

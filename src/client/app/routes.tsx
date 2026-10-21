@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { ManagementCredentialBoundary } from '../shared/auth/ManagementCredentialBoundary';
 import { lazy, useEffect } from 'react';
 import {
@@ -47,7 +48,6 @@ const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage
 const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
 const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
 const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
-const ApplicationsWindow = lazy(() => import('./desktop/ApplicationsWindow'));
 const AutomationPage = lazy(() => import('./pages/AutomationPage'));
 const MarketPage = lazy(() => import('./pages/MarketPage'));
 const MaasPage = lazy(() => import('./pages/MaasPage'));
@@ -66,6 +66,7 @@ const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
 const DeviceAuthorizationPage = lazy(() => import('./pages/DeviceAuthorizationPage'));
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MattersPage = lazy(() => import('./pages/MattersPage'));
@@ -74,6 +75,7 @@ const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 
 export const applicationRoutes: RouteObject[] = [
+  { path: '/download', element: <DesktopDownloadsPage /> },
   // The unified workspace is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },
   { path: '/desktop', element: <DesktopHomePage /> },
@@ -155,13 +157,13 @@ export const applicationRoutes: RouteObject[] = [
 
 // Historical /?cid and /agent translate to the same neutral Session entry.
 // Home is mounted by DesktopWorkspace, outside these routes.
-// The application catalog shares the same fixed navigation as all other pages.
-const applicationsWindowRoute: RouteObject = {
+// Retired launcher links return to the unified home and its direct navigation.
+const legacyApplicationsRoute: RouteObject = {
   path: '/applications',
-  element: <ApplicationsWindow />
+  element: <Navigate to="/" replace />
 };
 const windowRoutes: RouteObject[] = [
-  applicationsWindowRoute,
+  legacyApplicationsRoute,
   {
     element: <AppLayout />,
     children: applicationRoutes.map((route) =>
@@ -214,14 +216,15 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
                 element: <ProfileLayout />,
                 children: [
                   { path: '/profile', element: <ProfilePage /> },
+                  { path: '/profile/downloads', element: <ProfilePage /> },
                   { path: '/profile/token', element: <ProfilePage /> },
                   { path: '/profile/billing', element: <ProfilePage /> },
                   { path: '/profile/model-access', element: <ProfilePage /> },
                   { path: '/profile/api-keys', element: <ProfilePage /> },
                   { path: '/profile/devices', element: <ProfilePage /> },
                   { path: '/profile/connections', element: <ProfilePage /> },
-                  { path: '/profile/delegations', element: <ProfilePage /> },
-                  { path: '/profile/exit', element: <ProfilePage /> }
+                  { path: '/profile/delegations', element: <Navigate to="/profile" replace /> },
+                  { path: '/profile/exit', element: <Navigate to="/profile" replace /> }
                 ]
               }
             ]),
@@ -257,8 +260,8 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
           // URL 匹配（DesktopWorkspace 不渲染 Outlet），右侧内容由 useRoutes
           // 按 routes prop 渲染，原有守卫与页面继续生效。
           children: managementHost
-            ? [...applicationRoutes, applicationsWindowRoute, ...managementWindowRoutes]
-            : [...applicationRoutes, applicationsWindowRoute]
+            ? [...applicationRoutes, legacyApplicationsRoute, ...managementWindowRoutes]
+            : [...applicationRoutes, legacyApplicationsRoute]
         }
       ]
     }
@@ -301,7 +304,13 @@ function LegacyManagementSurfaceRedirect() {
     if (managementEnabled) window.location.replace(destination);
   }, [destination, managementEnabled]);
 
-  return managementEnabled ? null : <p role="status">当前入口不可用。</p>;
+  return managementEnabled ? null : (
+    <ContentState
+      layout="fill"
+      title="当前入口不可用。"
+      actions={<a href="/">返回首页</a>}
+    />
+  );
 }
 
 function LegacyAgentLaunchRedirect() {

@@ -10,6 +10,23 @@ const file = (key: string): SessionTab => ({
   projectId: 'project',
   path: key
 });
+it('replaces only an approved preview and preserves pinned or edited files', () => {
+  const preview = (key: string): SessionTab => ({ ...file(key), preview: true } as SessionTab);
+  const { result } = renderHook(() => useWorkspaceTabs('preview'));
+  act(() => result.current.open(preview('a')));
+  act(() => result.current.open(preview('b'), undefined, 'a'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b']);
+  act(() => result.current.pin('b'));
+  // A replacement authorized before typing cannot discard the newly pinned tab.
+  act(() => result.current.open(preview('c'), undefined, 'b'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'c']);
+  act(() => result.current.open(preview('b'), undefined, 'c'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['b', 'c']);
+  expect(result.current.tabs[0]).toMatchObject({ preview: false });
+  // A still-loading or recovered editor cannot be replaced; retain its tab.
+  act(() => result.current.open(preview('d')));
+  expect(result.current.tabs.filter((tab) => tab.kind === 'project-file' && tab.preview)).toEqual([preview('d')]);
+});
 it('restores session resources collapsed on load and return, retaining the last selection and split ratio', () => {
   for (const scope of ['quiet-one', 'quiet-two'])
     writeWorkspaceLayout(scope, { tabs: [file(scope)], active: scope, full: true, ratio: 0.6 });
@@ -272,4 +289,33 @@ it('invalidates async tab actions when the workspace unmounts', () => {
   expect(current.isCurrent()).toBe(true);
   unmount();
   expect(current.isCurrent()).toBe(false);
+});
+
+it('retargets all tabs in a moved directory while preserving order, selection and unrelated projects', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('relocate'));
+  const tabs: SessionTab[] = [file('src/a.ts'), file('src/sub/b.ts'), { ...file('src/other.ts'), projectId: 'other' } as SessionTab];
+  act(() => tabs.forEach((tab) => result.current.open(tab)));
+  act(() => result.current.select('src/sub/b.ts'));
+  act(() => result.current.moveProjectFiles('project', 'src', 'lib'));
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['project-file:project:lib/a.ts', 'project-file:project:lib/sub/b.ts', 'src/other.ts']);
+  expect(result.current.active).toBe('project-file:project:lib/sub/b.ts');
+  expect(result.current.tabs[1]).toMatchObject({ path: 'lib/sub/b.ts', title: 'b.ts' });
+});
+
+it('restores a project browser tab and reselects it without duplicating file editors', () => {
+  const scope = 'project-browser-tabs';
+  const tree: SessionTab = { key: 'project-files:p', kind: 'project-files', title: '项目 · 文件', projectId: 'p' };
+  const first = renderHook(() => useWorkspaceTabs(scope, true));
+  act(() => first.result.current.open(tree));
+  act(() => first.result.current.open(file('main.ts')));
+  act(() => first.result.current.open(tree));
+  expect(first.result.current.tabs).toHaveLength(2);
+  first.unmount();
+  const restored = renderHook(() => useWorkspaceTabs(scope, true));
+  expect(restored.result.current.active).toBe(tree.key);
+  expect(restored.result.current.tabs).toEqual([tree, file('main.ts')]);
+  act(() => restored.result.current.close(tree.key));
+  expect(restored.result.current.tabs).toEqual([file('main.ts')]);
+  restored.unmount();
+  localStorage.clear();
 });

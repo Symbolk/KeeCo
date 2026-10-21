@@ -5,7 +5,7 @@ import {
   streamingSpeechCaptureUnsupportedMessage
 } from './streamingSpeechCapture';
 
-type SpeechInputStatus = 'unsupported' | 'idle' | 'listening' | 'error';
+type SpeechInputStatus = 'unsupported' | 'idle' | 'listening' | 'transcribing' | 'error';
 
 /** Short-form voice input backed by the same PCM WebSocket capture as meetings. */
 export function useStreamingSpeechInput({
@@ -39,8 +39,12 @@ export function useStreamingSpeechInput({
     desiredListeningRef.current = false;
     const capture = captureRef.current;
     if (capture) {
+      setStatus('transcribing');
       void capture.stop().finally(() => {
-        if (captureRef.current === capture) captureRef.current = null;
+        if (captureRef.current === capture) {
+          captureRef.current = null;
+          setStatus((current) => (current === 'transcribing' ? 'idle' : current));
+        }
       });
     }
     if (wasListening) {
@@ -56,7 +60,7 @@ export function useStreamingSpeechInput({
       setStatus('error');
       return;
     }
-    if (desiredListeningRef.current) return;
+    if (desiredListeningRef.current || captureRef.current) return;
     desiredListeningRef.current = true;
     committedRef.current = '';
     interimRef.current = '';
@@ -84,6 +88,7 @@ export function useStreamingSpeechInput({
       if (!desiredListeningRef.current) await capture.stop();
     } catch (cause) {
       if (captureRef.current === capture) captureRef.current = null;
+      if (!desiredListeningRef.current) return;
       fail(cause instanceof Error ? cause.message : '无法启动流式语音识别');
     }
   }, [emitTranscript, fail, supported]);

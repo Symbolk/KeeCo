@@ -1,11 +1,15 @@
 /** Prepared for unified verification: real ToolRuntime and bridge, no substitute dispatch loop. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunBridge,
   HarnessBootstrap,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
 import { createUserMessage } from '@keeco/harness/runtime/types';
+import { assembleContextFor } from '@keeco/harness/runtime/agent';
+import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
+import { buildExecutionBinding } from '@keeco/agent-runtime';
+import type { SessionTaskMode } from '@keeco/contracts';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import {
   FixtureSessionTable,
@@ -14,7 +18,7 @@ import {
   fixtureResolver
 } from './fixtures/dsh-run-path/helpers.js';
 
-async function fixture() {
+async function fixture(mode?: SessionTaskMode, definitions: ToolDefinition[] = []) {
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });
   ledger.seedRun('tool-run');
@@ -28,8 +32,20 @@ async function fixture() {
       new Map([['tool-persistence', createMemoryPersistencePlugin('tool-persistence', [], table)]])
     )
   });
+  const tools = generation.internalContext().get('tools') as ToolRuntime;
+  for (const tool of definitions) tools.register(tool);
   const bridge = new AgentRunBridge(generation, ledger);
   const run = await bridge.start({
+    ...(mode ? {
+      sessionContext: { sessionId: 'conversation', sourceInputSeq: 1, policyRevision: 1, digest: 'mode-test', sections: [], executionOptions: { taskMode: mode } },
+      executionBinding: buildExecutionBinding({
+        principal: { tenantId: 'tenant', workspaceId: 'workspace', subject: { kind: 'user', id: 'user' }, source: 'http-session', delegatedBy: null },
+        agent: null, model: null, skills: [],
+        tools: definitions.map((tool) => ({ capability: tool.executionPin!.capability, capabilityVersion: '1.0.0', plugin: null, operations: [] })),
+        budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 }, compilerVersion: 'task-mode-test',
+        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
+      })
+    } : {}),
     ownership: {
       tenantId: 'tenant',
       conversationId: 'conversation',
@@ -42,8 +58,8 @@ async function fixture() {
     agentOptions: { provider: 'not-used', model: 'not-used' },
     resume: false
   });
-  const tools = generation.internalContext().get('tools') as ToolRuntime;
   return {
+    context: generation.internalContext(),
     ledger,
     run,
     tools,
@@ -74,6 +90,110 @@ const definition = (
 });
 
 describe('native tools use durable intent and receipt under the held writer', () => {
+  it('loads only discovered definitions into the native prompt and restores from trusted receipts', async () => {
+    const h = await fixture('execute', [
+      { ...definition(async () => ({ toolDiscovery: 'search-v1', loadedTools: ['project.files.read', 'unbound.tool'] }), 'none'),
+        name: 'agent.capabilities', executionPin: { capability: 'agent.capabilities' } },
+      { ...definition(async () => ({}), 'none'), name: 'project.files.read', executionPin: { capability: 'project.files.read' } },
+      { ...definition(async () => ({})), name: 'project.files.write', executionPin: { capability: 'project.files.write' } }
+    ]);
+    const prompt = h.run.agent.ctx.systemPrompt;
+    try {
+      const before = await prompt.assemble(assembleContextFor(h.run.agent));
+      expect(before.tools.map((tool) => tool.name)).toEqual(['agent.capabilities']);
+      await h.tools.execute({
+        callId: 'discover' as never, name: 'agent.capabilities', arguments: {},
+        agent: h.run.agent, signal: new AbortController().signal
+      });
+      const after = await prompt.assemble(assembleContextFor(h.run.agent));
+      expect(after.tools.map((tool) => tool.name).sort()).toEqual(['agent.capabilities', 'project.files.read']);
+      const restored = new NativeToolVisibility();
+      restored.restore(h.ledger.correlationsOf('tool-run'));
+      expect(restored.project(h.tools.schemas()).map((tool) => tool.name).sort()).toEqual(['agent.capabilities', 'project.files.read']);
+    } finally { await h.close(); }
+  });
+  it.each(['ask', 'plan'] as const)('enforces %s mode in the real bridge before effects, including misleading tool names', async (mode) => {
+    const write = vi.fn(async () => ({}));
+    const read = vi.fn(async () => ({ source: 'actual read' }));
+    const h = await fixture(mode, [
+      { ...definition(read, 'none'), name: 'project.files.read', executionPin: { capability: 'project.files.read' } },
+      { ...definition(write), name: 'agent.plan', executionPin: { capability: 'project.files.write' } }
+    ]);
+    const execute = (name: string) => h.tools.execute({ callId: name as never, name, arguments: {}, agent: h.run.agent, signal: new AbortController().signal });
+    try {
+      expect((await execute('project.files.read')).isError).toBe(false);
+      const denied = await execute('agent.plan');
+      expect(denied.isError).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalledOnce();
+      expect(h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:agent.plan')).toMatchObject({
+        intent: { notDispatched: true }, receipt: { outcome: 'failed', result: denied }
+      });
+    } finally { await h.close(); }
+  });
+
+  it('persists the exact pre-execution refusal without invoking the protected tool', async () => {
+    const h = await fixture();
+    const body = vi.fn(async () => ({ privateMemory: 'must not be read' }));
+    h.tools.register({ ...definition(body, 'none'), name: 'memory.read' });
+    const detach = h.context.on('tools/pre-execute', async (exec, next) => {
+      if (exec.name === 'memory.read') throw new Error('capability_not_authorized');
+      return next();
+    });
+    const request = {
+      callId: 'denied-memory' as never,
+      name: 'memory.read',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      const result = await h.tools.execute(request);
+      expect(result.isError).toBe(true);
+      expect(body).not.toHaveBeenCalled();
+      const record = h.ledger
+        .correlationsOf('tool-run')
+        .find((call) => call.callId === 'tool:denied-memory');
+      expect(record?.intent).toMatchObject({ arguments: {}, notDispatched: true });
+      expect(record?.receipt).toMatchObject({
+        outcome: 'failed',
+        toolResultVersion: 'native-tool-result-v1',
+        result
+      });
+      expect(await h.tools.execute(request)).toEqual(result);
+      expect(body).not.toHaveBeenCalled();
+    } finally {
+      detach();
+      await h.close();
+    }
+  });
+
+  it('does not return an unrecorded refusal when the receipt write fails', async () => {
+    const h = await fixture();
+    h.tools.register({ ...definition(async () => ({}), 'none'), name: 'memory.read' });
+    const detach = h.context.on('tools/pre-execute', () => {
+      throw new Error('capability_not_authorized');
+    });
+    vi.spyOn(h.ledger, 'recordReceipt').mockRejectedValue(new Error('receipt_storage_unavailable'));
+    try {
+      await expect(
+        h.tools.execute({
+          callId: 'denied-storage' as never,
+          name: 'memory.read',
+          arguments: {},
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        })
+      ).rejects.toMatchObject({
+        message: 'native_tool_result_commit_failed',
+        cause: { errors: [expect.objectContaining({ message: 'receipt_storage_unavailable' })] }
+      });
+    } finally {
+      detach();
+      await h.close();
+    }
+  });
+
   it('records stale-plan refusals before effects and accepts a reviewed batch without another model call', async () => {
     const h = await fixture();
     let effects = 0;

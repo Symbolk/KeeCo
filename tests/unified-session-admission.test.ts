@@ -14,12 +14,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
+import { newEntityId } from '@keeco/ids';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 import {
   InMemoryRunRegistry,
   InMemorySessionAdmission,
   InMemorySessionStore,
   SessionService,
+  SessionGoalContinuation,
   createMemorySessionCore,
   type SessionActorRef,
   type SessionExecutionPort
@@ -122,6 +124,34 @@ async function submitText(
 }
 
 describe('SessionService admission (US03, in-memory twin)', () => {
+  it('keeps an automatic goal wake out of a busy queue while preserving ordinary user input', async () => {
+    const h = harness();
+    const first = await submitText(h, await draft(h), { text: 'Work in progress' });
+    if (!first.ok) throw new Error(first.message);
+    const engine = new SessionGoalContinuation({
+      store: h.store,
+      goals: h.store,
+      sessions: h.service
+    });
+    const goal = await engine.createGoal({ tenantId: TENANT }, first.sessionId, {
+      goalId: newEntityId(),
+      actor,
+      objective: 'Continue',
+      stopEpoch: 0,
+      nextWake: new Date(0),
+      quota: { maxWakes: 1 },
+      now: new Date()
+    });
+    expect(await engine.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'waiting_for_idle' }]);
+    expect(await h.admission.listInputs({ tenantId: TENANT }, first.sessionId)).toHaveLength(1);
+    expect(h.port.submitted).toHaveLength(1);
+    const user = await submitText(h, await draft(h), {
+      sessionId: first.sessionId,
+      text: 'Also check tests'
+    });
+    expect(user).toMatchObject({ ok: true, disposition: 'queued' });
+  });
+
   it('S01: first accept creates the session, binds the root run and records evidence', async () => {
     const h = harness();
     const token = await draft(h);

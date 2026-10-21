@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import type { AcpConfigurationEvent, AcpConfigurationWrite } from './configuration.js';
 import type {
   AcpConnectionRecord,
   AcpPermissionOptionView,
@@ -21,6 +22,8 @@ import { isTerminalTurnState } from './types.js';
  * ledger itself stays in agent-runtime; turns only BIND to real runs.
  */
 export interface AcpProtocolStore {
+  appendConfiguration(input: AcpConfigurationWrite): Promise<AcpConfigurationEvent>;
+  listConfiguration(sessionKey: string): Promise<AcpConfigurationEvent[]>;
   // ---- connections ----
   openConnection(input: {
     role: AcpRole;
@@ -200,6 +203,21 @@ const clone = <T>(value: T): T => structuredClone(value);
  * never a multi-replica source of truth (use PgAcpProtocolStore).
  */
 export class InMemoryAcpProtocolStore implements AcpProtocolStore {
+  private readonly configuration: AcpConfigurationEvent[] = [];
+  async appendConfiguration(input: AcpConfigurationWrite): Promise<AcpConfigurationEvent> {
+    return this.transaction(() => {
+      if (!this.sessions.has(input.sessionKey)) throw new Error('Unknown ACP session');
+      const { now, ...data } = input;
+      const row = { ...data, id: newEntityId(), createdAt: now.toISOString() };
+      this.configuration.push(clone(row));
+      return clone(row);
+    });
+  }
+  async listConfiguration(sessionKey: string): Promise<AcpConfigurationEvent[]> {
+    return this.transaction(() =>
+      clone(this.configuration.filter((row) => row.sessionKey === sessionKey).slice(-200))
+    );
+  }
   private readonly connections = new Map<string, AcpConnectionRecord>();
   private readonly sessions = new Map<string, AcpSessionRecord>();
   private readonly turns = new Map<string, AcpTurnRecord>();

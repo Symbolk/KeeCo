@@ -36,6 +36,18 @@ const provider = createServer(async (req, res) => {
   const body = JSON.parse(Buffer.concat(chunks).toString());
   assert.equal(req.headers.authorization, 'Bearer isolated-test-key');
   seen.push({ model: body.model, stream: body.stream, messages: body.messages });
+  if (!body.stream) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        choices: [
+          { message: { role: 'assistant', content: '隔离会话链路' }, finish_reason: 'stop' }
+        ],
+        usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 }
+      })
+    );
+    return;
+  }
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for (const choice of [
     {
@@ -61,7 +73,7 @@ const freePort = async () => {
 };
 const request = async (host, path, data, options = {}) => {
   const res = await fetch(`${host.origin}${path}`, {
-    method: data === undefined ? 'GET' : 'POST',
+    method: options.method ?? (data === undefined ? 'GET' : 'POST'),
     headers: {
       origin: host.origin,
       cookie: host.cookie ?? '',
@@ -114,8 +126,18 @@ const makeHost = async (name) => {
         localOrigin: origin,
         cookieName: `acceptance_${name}_${randomBytes(6).toString('hex')}`
       },
-      personal: { dataRoot: join(root, name) },
+      personal: {
+        dataRoot: join(root, name),
+        externalAgents: {
+          codex: null,
+          claudeCode: null,
+          opencode: null,
+          zcode: null,
+          workbuddy: null
+        }
+      },
       artifacts: { directory: join(root, `${name}-attachments`) },
+      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
       logging: { level: 'warn' }
     })
   };
@@ -218,6 +240,12 @@ try {
   assert.match(String(run.output), /本地执行已完成/);
   assert.ok(seen.length > 0);
   check('http_session_admission_to_harness_to_model_to_durable_result');
+  await until(
+    'automatic title persists',
+    async () =>
+      (await request(source, `/api/v1/sessions/${sessionId}`)).session.title === '隔离会话链路'
+  );
+  check('automatic_title_uses_the_shared_sqlite_model_lane');
 
   const invitation = await request(target, '/api/v1/connectors/devices/pairing/invitations', {
     purpose: 'device-connect'
@@ -416,6 +444,29 @@ try {
   await page.screenshot({ path: join(artifacts, 'local-session.png'), fullPage: true });
   assert.deepEqual(report.pageErrors, []);
   check('browser_loads_local_application_without_runtime_errors');
+  const draftBox = page.getByRole('textbox').first();
+  await draftBox.fill('折叠后仍保留的草稿');
+  const currentUrl = page.url();
+  await page.locator('.workspace-rail-brand').click();
+  assert.equal(await page.getByRole('navigation', { name: '会话历史' }).isVisible(), false);
+  await page.locator('.workspace-rail-brand').click();
+  assert.equal(await page.getByRole('navigation', { name: '会话历史' }).isVisible(), true);
+  assert.equal(page.url(), currentUrl);
+  assert.equal(await draftBox.inputValue(), '折叠后仍保留的草稿');
+  check('logo_toggles_history_without_changing_session_or_draft');
+  const currentSession = (await request(source, `/api/v1/sessions/${sessionId}`)).session;
+  await request(
+    source,
+    `/api/v1/sessions/${sessionId}`,
+    { title: '人工确定的隔离会话', expectedRevision: currentSession.revision },
+    { method: 'PATCH' }
+  );
+  await page
+    .getByRole('navigation', { name: '会话历史' })
+    .getByText('人工确定的隔离会话', { exact: true })
+    .waitFor();
+  assert.equal(await draftBox.inputValue(), '折叠后仍保留的草稿');
+  check('renamed_title_refreshes_history_without_losing_draft');
   const sent = page
     .waitForResponse(
       (response) =>
@@ -433,6 +484,13 @@ try {
   });
   await settled(source, continuedId);
   assert.ok(JSON.stringify(seen.at(-1).messages).includes('本地执行已完成'));
+  await page
+    .getByRole('button', { name: '停止', exact: true })
+    .waitFor({ state: 'hidden', timeout: 15000 });
+  await page
+    .getByText('本地执行已完成，结果来自隔离的模型协议服务。', { exact: true })
+    .last()
+    .waitFor({ timeout: 15000 });
   await page.screenshot({ path: join(artifacts, 'local-continuation.png'), fullPage: true });
   check('browser_submits_second_turn_with_prior_reply_in_model_context');
   assert.equal((await request(source, '/api/self/v1/models/default')).available, true);
@@ -477,6 +535,10 @@ try {
   const resumed = (await source.runtime.delegationInitiator()).initiator;
   await resumed.reconcile({ tenantId: source.me.tenantId }, sessionId, 100);
   assert.equal(seen.length, beforeRestart);
+  assert.equal(
+    (await request(source, `/api/v1/sessions/${sessionId}`)).session.title,
+    '人工确定的隔离会话'
+  );
   check(
     'restart_preserves_account_result_sync_cursor_and_outbound_enrollment_without_duplicate_execution'
   );

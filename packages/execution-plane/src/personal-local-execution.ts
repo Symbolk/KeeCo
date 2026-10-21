@@ -20,6 +20,7 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import type { SessionPreviewPort } from './harness/runs.js';
+import { createGovernedDispatchModelClient } from './model-governance.js';
 
 /**
  * A2 model-target binding for the personal-local host (resume 2026-10-18
@@ -53,6 +54,10 @@ import type { SessionPreviewPort } from './harness/runs.js';
  */
 
 export interface PersonalLocalModelTargetOptions {
+  readonly governance?: Pick<
+    Parameters<typeof createGovernedDispatchModelClient>[0],
+    'quotaGuard' | 'usageMeter' | 'traceSink' | 'goalBudget'
+  >;
   /** Trusted host composition; all targets still use the same dispatch client. */
   readonly composeClient?: (local: ModelClient) => ModelClient;
   /** The host's own catalog (personal-local: SqliteModelCatalogStore). */
@@ -113,7 +118,7 @@ export function createPersonalLocalModelClient(
     if (!identifier) throw new Error('No authorized default model');
     return identifier;
   };
-  const client = createDispatchModelClient({
+  const deps = {
     store: options.store,
     policy,
     credentials: options.credentials,
@@ -124,7 +129,10 @@ export function createPersonalLocalModelClient(
     ...(options.writeOutput ? { writeOutput: options.writeOutput } : {}),
     ...(options.onQuota ? { onQuota: options.onQuota } : {}),
     ...(options.wrap ? { wrap: options.wrap } : {})
-  });
+  };
+  const client = options.governance
+    ? createGovernedDispatchModelClient({ ...deps, ...options.governance })
+    : createDispatchModelClient(deps);
   return options.composeClient ? options.composeClient(client) : client;
 }
 

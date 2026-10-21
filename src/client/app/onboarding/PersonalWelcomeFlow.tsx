@@ -20,7 +20,7 @@ export interface PersonalWelcomeFlowProps {
   onRetryModels?: () => void;
 }
 
-/** Follow PilotDeck's direct provider setup, using KeeCo's own identity and storage. */
+/** Direct provider setup using the account and storage owned by KeeCo. */
 export function PersonalWelcomeFlow({
   storageKey,
   signedIn,

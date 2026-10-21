@@ -1,6 +1,6 @@
 # 项目资料与跨会话检索 — 实现范围与验收记录（2026-10-09）
 
-依据：[统一入口与项目设计 §5/§8/§10](../plans/2026-10-09-project-unified-entry-design.md)、[Coding 差距评估 §4/§6](../research/2026-10-09-coding-agent-gap-analysis.md)、[个人项目验收记录](2026-10-09-personal-projects.md)。本文记录第二阶段首片；未验证项如实标注，不冒充完成。
+依据：[统一入口与项目设计 §5/§8/§10](../plans/2026-10-09-project-unified-entry-design.md)、、[个人项目验收记录](2026-10-09-personal-projects.md)。本文记录第二阶段首片；未验证项如实标注，不冒充完成。
 
 ## 交付内容（代码完成，静态交接）
 

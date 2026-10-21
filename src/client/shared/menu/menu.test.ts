@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { countRegistryPages, menuApplicationById, menuApplications, menuGroups } from './registry';
 import {
   defaultApplicationForScope,
@@ -19,6 +19,27 @@ import {
 const adminRoles = ['system_admin'];
 const tenantAdminRoles = ['tenant_admin'];
 const memberRoles = ['member'];
+
+it('keeps downloads, usage and billing on Web and removes retired personal-center entries', () => {
+  const application = menuApplicationById('personal.center')!;
+  const access = { signedIn: true, roles: [] };
+  try {
+    vi.stubGlobal('keecoHost', undefined);
+    expect(visiblePages(application, access).some((page) => page.id === 'billing')).toBe(true);
+    expect(visiblePages(application, access).find((page) => page.id === 'downloads')?.path).toBe(
+      '/profile/downloads'
+    );
+    expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(false);
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    expect(
+      visiblePages(application, access).some((page) =>
+        ['downloads', 'token', 'billing'].includes(page.id)
+      )
+    ).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function context(roles: string[], tenantId = 'tenant-0001') {
   return { signedIn: true, roles, tenantId, managementEnabled: true };
@@ -51,7 +72,7 @@ describe('application use surface', () => {
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(50);
+    expect(countRegistryPages()).toBe(48);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
@@ -59,9 +80,7 @@ describe('complete management menu registry', () => {
       'model-access',
       'api-keys',
       'devices',
-      'connections',
-      'delegations',
-      'exit'
+      'downloads'
     ]);
     expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
       'memory'

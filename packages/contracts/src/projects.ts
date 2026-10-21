@@ -13,6 +13,7 @@ export const projectUpdateSchema = z.strictObject({
   lifecycle: z.enum(['active', 'archived'])
 });
 export interface ProjectView {
+  externalAgent?: import('./external-agents.js').NativeAgentSource;
   id: string;
   name: string;
   description: string;
@@ -21,6 +22,8 @@ export interface ProjectView {
   sessionCount: number;
   createdAt: string;
   updatedAt: string;
+  /** Present only for a directory explicitly selected on this desktop host. */
+  localFolder?: { path: string };
 }
 
 /** The server pins the document's current version; the caller supplies no version facts. */
@@ -64,7 +67,7 @@ export interface ProjectContextSnapshot {
 /**
  * Workspace-relative POSIX-style path: 1–512 chars, at most 16 segments, no
  * leading/trailing slash, no `.`/`..`/backslash/control segments. Unicode file
- * names are valid; directories are implied by `/` separators.
+ * names are valid; directories use the same workspace-relative addressing.
  */
 export const projectFilePathSchema = z
   .string()
@@ -105,11 +108,37 @@ export const projectFileRemoveSchema = z.strictObject({
   path: projectFilePathSchema,
   expectedVersion: z.number().int().nonnegative()
 });
+/** A resource-owner observation token, not an entity ID or an authorization grant. */
+export const projectFileNodeRevisionSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const projectDirectoryCreateSchema = z.strictObject({ path: projectFilePathSchema });
+export const projectFileMoveSchema = z.strictObject({
+  path: projectFilePathSchema,
+  destination: projectFilePathSchema,
+  expectedRevision: projectFileNodeRevisionSchema
+});
+export const projectFileNodeRemoveSchema = z.strictObject({
+  path: projectFilePathSchema,
+  expectedRevision: projectFileNodeRevisionSchema
+});
+export interface ProjectFileNodeObservation {
+  path: string;
+  kind: 'file' | 'directory';
+  revision: string;
+}
+export interface ProjectFileMoveResult {
+  source: string;
+  destination: string;
+  kind: 'file' | 'directory';
+}
 export interface ProjectFileEntry {
   name: string;
   kind: 'file' | 'directory';
   version: number | null;
   sizeBytes: number | null;
+}
+export interface ProjectFilePathIndex {
+  paths: string[];
+  truncated: boolean;
 }
 export interface ProjectFileView {
   path: string;
@@ -174,6 +203,7 @@ export interface ProjectWorkspaceFactsSnapshot {
 
 export interface ProjectCatalogView {
   available: boolean;
+  localFoldersAvailable?: boolean;
   unavailableReason?: 'identity_unavailable' | 'service_unavailable';
   projects: ProjectView[];
 }

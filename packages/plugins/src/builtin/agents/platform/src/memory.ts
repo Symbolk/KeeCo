@@ -1717,4 +1717,100 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       });
     return Promise.resolve(structuredClone(rows));
   }
+
+  /** Complete domain state, used only by durable storage adapters under a transaction fence. */
+  snapshot(): Record<string, ReadonlyMap<string, unknown>> {
+    return {
+      agents: this.agents,
+      drafts: this.drafts,
+      editors: this.editors,
+      revisions: this.revisions,
+      candidates: this.candidates,
+      decisions: this.decisions,
+      releases: this.releases,
+      revocations: this.revocations,
+      installations: this.installations,
+      workflows: this.workflows,
+      workflowDrafts: this.workflowDrafts,
+      workflowEditors: this.workflowEditors,
+      workflowRevisions: this.workflowRevisions,
+      workflowSnapshots: this.workflowSnapshots,
+      workflowCandidates: this.workflowCandidates,
+      workflowEvidence: this.workflowEvidence,
+      workflowDecisions: this.workflowDecisions,
+      workflowReleases: this.workflowReleases,
+      workflowRevocations: this.workflowRevocations,
+      workflowRuntimeRevisions: this.workflowRuntimeRevisions,
+      workflowDebugRevisions: this.workflowDebugRevisions,
+      agentSnapshots: this.agentSnapshots,
+      constructionRuns: this.constructionRuns,
+      constructionInputs: this.constructionInputs,
+      constructionOutputs: this.constructionOutputs,
+      constructionSteps: this.constructionSteps,
+      sourceSnapshots: this.sourceSnapshots,
+      candidateSources: this.candidateSources,
+      artifactRevisions: this.artifactRevisions,
+      constructionArtifacts: this.constructionArtifacts,
+      candidateArtifacts: this.candidateArtifacts,
+      runtimePackageDrafts: this.runtimePackageDrafts,
+      pluginDefinitions: this.pluginDefinitions,
+      pluginProviders: this.pluginProviders,
+      pluginResolutions: this.pluginResolutions,
+      workflowPluginResolutions: this.workflowPluginResolutions,
+      candidateConfigurations: this.candidateConfigurations,
+      installationConfigurations: this.installationConfigurations,
+      evidence: this.evidence
+    };
+  }
+  restore(snapshot: Record<string, ReadonlyMap<string, unknown>>): void {
+    const restore = <T>(name: string, target: Map<string, T>) => {
+      const rows = snapshot[name];
+      if (rows === undefined) return;
+      if (!(rows instanceof Map)) throw new Error('Invalid Agent platform state');
+      target.clear();
+      for (const [key, value] of rows) {
+        if (typeof key !== 'string') throw new Error('Invalid Agent platform state key');
+        target.set(key, structuredClone(value) as T);
+      }
+    };
+    restore('agents', this.agents);
+    restore('drafts', this.drafts);
+    restore('editors', this.editors);
+    restore('revisions', this.revisions);
+    restore('candidates', this.candidates);
+    restore('decisions', this.decisions);
+    restore('releases', this.releases);
+    restore('revocations', this.revocations);
+    restore('installations', this.installations);
+    restore('workflows', this.workflows);
+    restore('workflowDrafts', this.workflowDrafts);
+    restore('workflowEditors', this.workflowEditors);
+    restore('workflowRevisions', this.workflowRevisions);
+    restore('workflowSnapshots', this.workflowSnapshots);
+    restore('workflowCandidates', this.workflowCandidates);
+    restore('workflowEvidence', this.workflowEvidence);
+    restore('workflowDecisions', this.workflowDecisions);
+    restore('workflowReleases', this.workflowReleases);
+    restore('workflowRevocations', this.workflowRevocations);
+    restore('workflowRuntimeRevisions', this.workflowRuntimeRevisions);
+    restore('workflowDebugRevisions', this.workflowDebugRevisions);
+    restore('agentSnapshots', this.agentSnapshots);
+    restore('constructionRuns', this.constructionRuns);
+    restore('constructionInputs', this.constructionInputs);
+    restore('constructionOutputs', this.constructionOutputs);
+    restore('constructionSteps', this.constructionSteps);
+    restore('sourceSnapshots', this.sourceSnapshots);
+    restore('candidateSources', this.candidateSources);
+    restore('artifactRevisions', this.artifactRevisions);
+    restore('constructionArtifacts', this.constructionArtifacts);
+    restore('candidateArtifacts', this.candidateArtifacts);
+    restore('runtimePackageDrafts', this.runtimePackageDrafts);
+    restore('pluginDefinitions', this.pluginDefinitions);
+    restore('pluginProviders', this.pluginProviders);
+    restore('pluginResolutions', this.pluginResolutions);
+    restore('workflowPluginResolutions', this.workflowPluginResolutions);
+    restore('candidateConfigurations', this.candidateConfigurations);
+    restore('installationConfigurations', this.installationConfigurations);
+    restore('evidence', this.evidence);
+  }
 }

@@ -297,6 +297,9 @@ describe('API and lifecycle', () => {
     expect(csp).not.toMatch(/upgrade-insecure-requests/i);
     expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval'(?:;|$)/);
     expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain(
+      "connect-src 'self' https://testplatform.tlaic.ac.cn/downloads/desktop/;"
+    );
     expect(response.headers['strict-transport-security']).toBeUndefined();
     const unknown = await app.inject('/api/v1/missing');
     expect(unknown.statusCode).toBe(404);

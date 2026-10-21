@@ -1,0 +1,16 @@
+{
+  "isolatedRootRemoved": true,
+  "isolatedPortClosed": true,
+  "dailyDatabaseWritten": false,
+  "harnessDiffSha256": "16d77742463467f322540e43b423e400e2645f09d7c098f643fef4814a497c50",
+  "model": "sophnet/DeepSeek-Flash",
+  "protocol": "openai.chat",
+  "thinking": "disabled",
+  "requests": 19,
+  "internalModelTraces": 8,
+  "successfulRuns": 3,
+  "tests": {
+    "fullDataSuite": 52,
+    "finalChangedPaths": 25
+  }
+}

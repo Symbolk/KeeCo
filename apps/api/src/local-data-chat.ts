@@ -1,0 +1,715 @@
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
+import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
+import type { FastifyInstance } from 'fastify';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
+import type { DocumentStore, DocumentAttachments } from '@keeco/document';
+import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
+import { localDataAttachments } from './local-data-attachments.js';
+import {
+  executorSealFacts,
+  type ExecutionTarget,
+  type RunStore,
+  type ExecutionPrincipal,
+  type BoundSessionPlugin
+} from '@keeco/agent-runtime';
+import type { SessionPluginSelection } from '@keeco/contracts';
+import type {
+  StandardActor,
+  StandardResourceContext,
+  TrustedServicePin
+} from '@keeco/plugin-platform';
+import { trustedServiceArtifactRetainer } from '@keeco/plugin-platform';
+import {
+  UnifiedDataStore,
+  SqliteDataModelBudget,
+  createDataModels,
+  documentResources,
+  analyzeData,
+  parseTable,
+  DATA_DISPLAY_NAME,
+  dataChatCapabilities,
+  dataChatSchemas,
+  dataChatEntry,
+  dataChatRegistration,
+  isDataSelection,
+  type DataInvocation,
+  type DataChatTool
+} from '@keeco/plugins/builtin/data';
+import type { ModelCatalogStore, ProviderCredentialResolver } from '@keeco/model-gateway';
+import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import { openLocalDataPluginHost } from './local-data-plugin.js';
+import { localDataGateway, dataGenerationBody } from './local-data-models.js';
+import {
+  permissionDigest,
+  permissionSource,
+  type CapabilityPermissions
+} from '@keeco/execution-plane';
+import {
+  DATA_PACKAGE_NAME,
+  DATA_PACKAGE_FILES,
+  DATA_PUBLIC_KEY,
+  DATA_PUBLISHER
+} from './first-party-data-package.js';
+
+const actorOf = (principal: ExecutionPrincipal): StandardActor => ({
+  tenantId: principal.tenantId,
+  subjectId: principal.subject.id,
+  subjectKind: principal.subject.kind
+});
+function contextOf(entry: BoundSessionPlugin): StandardResourceContext {
+  if (!isDataSelection(entry.selection)) throw new Error('data_binding_missing');
+  const value = (entry.entry.config as { context?: StandardResourceContext } | undefined)?.context;
+  if (
+    !value ||
+    value.revisionDigest !== entry.version ||
+    dataChatEntry(value, []).entry.name !== entry.entry.name ||
+    dataChatEntry(value, []).entry.id !== entry.entry.id
+  )
+    throw new Error('data_binding_invalid');
+  return value;
+}
+/** Sealed queued runs retain their bytes before a runtime instance is allocated. */
+export function localDataArtifactRetainer(db: SqliteDatabase): ArtifactReferenceRetainer {
+  const owner = trustedServiceArtifactRetainer(db);
+  return {
+    retained: async (fact) => {
+      if (await owner.retained(fact)) return true;
+      const rows = await db.query(
+        `SELECT 1 FROM agent_runs r,json_each(r.binding,'$.pluginComposition') p,json_each(p.value,'$.entry.config.context.assets') a
+      WHERE r.status NOT IN ('succeeded','failed','canceled') AND json_extract(p.value,'$.selection.cordis.sourceNamespace')='keeco-data'
+      AND (json_extract(a.value,'$.artifactId')=? OR (? IS NOT NULL AND json_extract(a.value,'$.digest')=?)) LIMIT 1`,
+        [fact.artifactId, fact.digest, fact.digest]
+      );
+      return rows.rows.length > 0;
+    }
+  };
+}
+
+export async function mountLocalDataChat(options: {
+  app: FastifyInstance;
+  db: SqliteDatabase;
+  artifacts: ArtifactService;
+  documents: DocumentStore;
+  attachments: DocumentAttachments;
+  extractAttachmentText(
+    actor: import('@keeco/document').DocumentActor,
+    id: string
+  ): Promise<AttachmentTextExtraction>;
+  runs: RunStore;
+  permissions: CapabilityPermissions;
+  publishCapabilities(target: ExecutionTarget | null): void;
+  workspaceId: string;
+  /** Verified current local account mapping; never request/model supplied identity. */
+  identity(userId: string): Promise<{ accountId: string; tenantId: string } | null>;
+  gateway(): Promise<{
+    catalog: ModelCatalogStore;
+    credentials: ProviderCredentialResolver;
+  } | null>;
+  standardOwners?: Parameters<typeof openLocalDataPluginHost>[0]['owners'];
+  standardCatalogAvailable?: boolean;
+  standardReady?(service: import('@keeco/plugin-platform').StandardPluginService): void;
+}) {
+  const { app, db, runs } = options;
+  const validActor = async (actor: StandardActor) => {
+    const who = actor.subjectKind === 'user' ? await options.identity(actor.subjectId) : null;
+    return who?.tenantId === actor.tenantId ? who : null;
+  };
+  const runFor = async (actor: StandardActor, runId: string) => {
+    const run = await runs.getRun(runId);
+    if (
+      !(await validActor(actor)) ||
+      !run?.binding ||
+      run.status !== 'running' ||
+      !isDeepStrictEqual(actorOf(run.binding.principal), actor) ||
+      run.workspaceId !== options.workspaceId
+    )
+      throw new Error('data_run_unauthorized');
+    if (run.input.sessionContext && !(await runs.revalidateSessionRun?.(run.id))?.ok)
+      throw new Error('session_authorization_revoked');
+    return run;
+  };
+  const host = await openLocalDataPluginHost({
+    app,
+    database: db,
+    artifacts: () => options.artifacts,
+    ...(options.standardOwners ? { owners: options.standardOwners } : {}),
+    catalogAvailable: options.standardCatalogAvailable ?? false,
+    ...(options.standardReady ? { onService: options.standardReady } : {}),
+    resolveActor: async (request) =>
+      request.localActor
+        ? actorOf({
+            tenantId: request.localActor.tenantId,
+            workspaceId: options.workspaceId,
+            subject: { kind: 'user', id: request.localActor.userId },
+            source: 'http-session',
+            delegatedBy: null
+          })
+        : null,
+    authority: {
+      authorize: async (actor, _action, target) => {
+        if (!(await validActor(actor))) return false;
+        if (target.scopeKind === 'user' && target.scopeId !== actor.subjectId) return false;
+        if (target.scopeKind === 'workspace' && target.scopeId !== options.workspaceId)
+          return false;
+        if (target.installationId) {
+          const installation = await host.store.transactStandard(actor.tenantId, (state) =>
+            state.installations.find((i) => i.id === target.installationId)
+          );
+          return (
+            !!installation &&
+            (installation.scopeKind === 'tenant' ||
+              (installation.scopeKind === 'user' && installation.scopeId === actor.subjectId) ||
+              (installation.scopeKind === 'workspace' &&
+                installation.scopeId === options.workspaceId))
+          );
+        }
+        return true;
+      }
+    },
+    publisher: (key) => (key === DATA_PUBLISHER ? DATA_PUBLIC_KEY : null),
+    authorizeRun: async (actor, runId) => {
+      try {
+        await runFor(actor, runId);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    sealedContext: async (actor, runId) => {
+      const run = await runFor(actor, runId);
+      const entry = run.binding!.pluginComposition?.find((e) => isDataSelection(e.selection));
+      if (!entry) throw new Error('data_binding_missing');
+      return contextOf(entry);
+    },
+    ports: (pin) => ({
+      perform: (input: unknown, signal: AbortSignal) => perform(pin, input, signal)
+    })
+  });
+  const budget = await SqliteDataModelBudget.open(db);
+  const perform = async (pin: TrustedServicePin, raw: unknown, signal: AbortSignal) => {
+    const input = z
+      .strictObject({
+        tool: z.enum(['data.status', 'data.ingest', 'data.query']),
+        args: z.unknown()
+      })
+      .parse(raw);
+    const args = dataChatSchemas[input.tool].parse(input.args);
+    const who = await validActor(pin.actor);
+    if (!who) throw new Error('data_account_unavailable');
+    const inv: DataInvocation = {
+      accountId: who.accountId,
+      operationId: pin.runId,
+      installationId: pin.context.installationId,
+      releaseDigest: pin.context.revisionDigest,
+      signal
+    };
+    const validate = async () => {
+      signal.throwIfAborted();
+      const run = await runFor(pin.actor, pin.runId);
+      const offer = await options.permissions.offer(run, input.tool, args);
+      if (
+        !offer ||
+        !run.input.principal ||
+        !(await options.permissions.allows(permissionSource(run.input.principal), offer, run))
+      )
+        throw new Error('data_capability_revoked');
+      await host.owner.binding(pin.actor, pin.runId);
+    };
+    const actor = {
+      tenantId: pin.actor.tenantId,
+      userId: pin.actor.subjectId,
+      admin: false,
+      managementScope: 'own' as const
+    };
+    let models: ReturnType<typeof createDataModels> | undefined;
+    const getModels = async () => {
+      if (models) return models;
+      const deps = await options.gateway();
+      if (!deps) throw new Error('data_model_gateway_unavailable');
+      const run = await runFor(pin.actor, pin.runId);
+      const generation = run.binding!.model?.identifier;
+      const embeddings = (
+        await deps.catalog.listModels(actor.tenantId, {
+          status: 'enabled',
+          page: { limit: 100, offset: 0 }
+        })
+      ).filter(
+        (m) =>
+          m.modelTypes.includes('embedding') &&
+          (m.ownerUserId === null || m.ownerUserId === actor.userId)
+      );
+      if (!generation) throw new Error('data_generation_model_unavailable');
+      models = createDataModels({
+        governedNative: await localDataGateway(db, deps.catalog, deps.credentials),
+        principal: async () => actor,
+        validate,
+        reserve: (ctx, kind) => budget.reserve(ctx, kind),
+        prepareGeneration: async (body) => {
+          const current = await runFor(pin.actor, pin.runId);
+          const bound = current.binding!.model!;
+          const record = bound.modelCatalogId
+            ? await deps.catalog.getModel(actor.tenantId, bound.modelCatalogId)
+            : null;
+          if (bound.modelCatalogId && !record) throw Error('data_generation_model_unavailable');
+          return dataGenerationBody({
+            protocol: bound.routeProtocol,
+            capabilities: record?.protocolCapabilities,
+            ...(bound.parameterProfileDigest
+              ? { profileDigest: bound.parameterProfileDigest }
+              : {}),
+            ...(bound.parameters ? { selections: bound.parameters } : {}),
+            body
+          });
+        },
+        models: {
+          generation,
+          generationProtocol: run.binding!.model?.routeProtocol ?? 'openai.chat',
+          ...(embeddings.length === 1 ? { embedding: embeddings[0]!.modelId } : {})
+        }
+      });
+      return models;
+    };
+    const resolveActor = async () => {
+      await validate();
+      return actor;
+    };
+    const documents = documentResources(options.documents, resolveActor);
+    const attachments = localDataAttachments({
+      attachments: options.attachments,
+      actor: resolveActor,
+      extract: options.extractAttachmentText
+    });
+    const data = await UnifiedDataStore.open(
+      db,
+      {
+        read: (ctx, source) =>
+          source.resource.kind === 'keeco' && source.resource.owner === 'artifact'
+            ? attachments.resources.read(ctx, source)
+            : documents.read(ctx, source)
+      },
+      input.tool === 'data.status'
+        ? {
+            plan: async () => {
+              throw new Error('data_status_has_no_model');
+            }
+          }
+        : await getModels(),
+      { authorize: validate }
+    );
+    if (input.tool === 'data.status') {
+      const rows = await data.list(inv);
+      // Reauthorize original resources before revealing their metadata.
+      const sources = [];
+      for (const row of rows) {
+        await data.resources.read(inv, row.source);
+        const resource = row.source.resource;
+        const name =
+          resource.kind === 'keeco' && resource.owner === 'artifact'
+            ? (await options.attachments.read(await resolveActor(), resource.entityId)).name
+            : resource.kind === 'keeco' && resource.owner === 'document'
+              ? (
+                  await options.documents.readDocument(
+                    await resolveActor(),
+                    resource.entityId,
+                    Number(row.source.revision)
+                  )
+                ).sourceName
+              : undefined;
+        sources.push({ name, surface: row.kind, generationId: row.id, source: row.source });
+      }
+      return {
+        installationId: pin.context.installationId,
+        releaseDigest: pin.context.revisionDigest,
+        sources
+      };
+    }
+    if (input.tool === 'data.ingest') {
+      const value = dataChatSchemas['data.ingest'].parse(args);
+      if (!value.documentId) {
+        const run = await runFor(pin.actor, pin.runId);
+        // Only host-prepared attachment source metadata conveys authority. Never parse IDs
+        // from prose, model arguments, filenames or arbitrary tool output.
+        const groups = new Map<string, Map<string, string>>();
+        for (const section of run.input.sessionContext?.sections ?? []) {
+          if (section.role !== 'input' || !section.inputId) continue;
+          for (const part of section.contentParts ?? []) {
+            if (!('source' in part) || part.source?.kind !== 'attachment') continue;
+            if (!part.source.digest) throw new Error('data_attachment_version_missing');
+            const group = groups.get(section.inputId) ?? new Map<string, string>();
+            group.set(part.source.attachmentId, part.source.digest);
+            groups.set(section.inputId, group);
+          }
+        }
+        const refs = value.filename
+          ? new Map([...groups.values()].flatMap((g) => [...g]))
+          : [...groups.values()].at(-1);
+        if (!refs?.size) return { status: 'needs_input', message: '请在聊天中上传要处理的文件。' };
+        const selected = [];
+        for (const [id, digest] of refs) {
+          const file = await options.attachments.read(await resolveActor(), id);
+          if (value.filename && file.name !== value.filename) continue;
+          selected.push({ id, digest });
+        }
+        if (value.filename && selected.length !== 1)
+          return {
+            status: 'needs_input',
+            message: selected.length
+              ? '有多个同名文件，请重新上传需要处理的文件。'
+              : '当前聊天中没有这个文件，请上传需要处理的文件。'
+          };
+        const results = [];
+        for (const { id, digest } of selected) {
+          const file = await attachments.read(id);
+          if (file.source.digest !== digest) throw new Error('data_source_changed');
+          const header = /\.csv$/i.test(file.name) ? parseTable(file.text).columns : [];
+          const surface =
+            value.surface ??
+            (/\.csv$/i.test(file.name)
+              ? ['subject', 'relation', 'object'].every((c) => header.includes(c))
+                ? 'graph'
+                : 'table'
+              : 'document');
+          const current = (await data.list(inv)).find((row) =>
+            isDeepStrictEqual(row.source.resource, file.source.resource)
+          );
+          const replayed =
+            !!current && current.kind === surface && isDeepStrictEqual(current.source, file.source);
+          const stored = replayed
+            ? { generationId: current.id, source: current.source }
+            : await data.store(inv, file.source, surface, current?.id ?? null, file.name);
+          results.push({ name: file.name, surface, ...stored, replayed });
+        }
+        return { status: 'ready', files: results };
+      }
+      const doc = await options.documents.readDocument(actor, value.documentId, 0);
+      if (doc.format !== 'text') throw new Error('data_source_format_unsupported');
+      const source = {
+        resource: { kind: 'keeco' as const, owner: 'document', entityId: doc.id },
+        revision: String(doc.version),
+        digest: `sha256:${doc.digest.replace(/^sha256:/, '')}`,
+        readMode: 'conditional' as const
+      };
+      const current = (await data.list(inv)).find(
+        (row) => row.source.resource.kind === 'keeco' && row.source.resource.entityId === doc.id
+      );
+      const surface = value.surface ?? 'document';
+      if (current && current.kind === surface && isDeepStrictEqual(current.source, source))
+        return { generationId: current.id, source, replayed: true };
+      return {
+        ...(await data.store(
+          inv,
+          source,
+          surface,
+          value.expectedGeneration === undefined ? (current?.id ?? null) : value.expectedGeneration,
+          doc.sourceName
+        )),
+        replayed: false
+      };
+    }
+    return analyzeData(data, inv, args);
+  };
+  const current = async (actor: StandardActor) => {
+    const installed = (await host.service.listInstallations(actor)).filter(
+      (row) =>
+        row.installation.scopeKind === 'user' &&
+        row.installation.scopeId === actor.subjectId &&
+        row.revision.packageKey === DATA_PACKAGE_NAME &&
+        !row.installation.revokedAt
+    );
+    if (installed.length > 1) throw new Error('data_installation_ambiguous');
+    return installed[0] ?? null;
+  };
+  let published = false;
+  const publish = (enabled: boolean) => {
+    if (published === enabled) return;
+    options.publishCapabilities(enabled ? target : null);
+    published = enabled;
+  };
+  const selected = async (principal: ExecutionPrincipal, selection: SessionPluginSelection) => {
+    if (
+      !isDataSelection(selection) ||
+      ('config' in selection && selection.config && Object.keys(selection.config).length)
+    )
+      throw new Error('data_selection_invalid');
+    if (
+      !selection.operations.length ||
+      new Set(selection.operations).size !== selection.operations.length ||
+      selection.operations.some((id) => !Object.hasOwn(dataChatSchemas, id))
+    )
+      throw new Error('data_operation_invalid');
+    const actor = actorOf(principal),
+      item = await current(actor);
+    if (!item) throw new Error('data_not_installed');
+    const component = item.revision.components.find(
+      (c) => c.kind === 'trusted-service' && c.name === DATA_PACKAGE_NAME
+    );
+    if (!component) throw new Error('data_component_missing');
+    const context = await host.service.authorizeComponent(
+      actor,
+      item.installation.id,
+      component.id,
+      item.installation.controlVersion,
+      item.revision.digest
+    );
+    publish(true);
+    return dataChatEntry(context, [...selection.operations]);
+  };
+  const target: ExecutionTarget = {
+    id: 'keeco-data-chat',
+    kind: 'local-trusted',
+    trusted: true,
+    canExecute: (id) => Object.hasOwn(dataChatSchemas, id),
+    describeCapability: (id) => dataChatCapabilities.find((c) => c.id === id) ?? null,
+    async execute(command, runtime) {
+      const receipt = { attemptId: command.attemptId, leaseGeneration: command.leaseGeneration };
+      const signal = runtime?.signal ?? AbortSignal.timeout(30000);
+      const sideEffect =
+        command.capabilityId === 'data.ingest' ? ('idempotent' as const) : ('none' as const);
+      try {
+        signal.throwIfAborted();
+        const invocation = z
+          .object({ runId: z.string(), bindingDigest: z.string(), generation: z.number().int() })
+          .parse(command.input.invocation);
+        const run = await runs.getRun(invocation.runId);
+        if (!run?.binding) throw new Error('data_run_binding_missing');
+        const actor = actorOf(run.binding.principal);
+        await runFor(actor, run.id);
+        const bound = run.binding.tools.find((t) => t.capability === command.capabilityId);
+        if (
+          !bound ||
+          command.target.id !== target.id ||
+          command.target.kind !== target.kind ||
+          bound.capabilityVersion !== command.capabilityVersion ||
+          invocation.bindingDigest !== run.binding.closureDigest ||
+          invocation.generation !== run.leaseGeneration ||
+          command.leaseGeneration !== run.leaseGeneration ||
+          command.authorization.subject !== `user:${actor.subjectId}` ||
+          command.authorization.tenantId !== actor.tenantId ||
+          command.authorization.workspaceId !== options.workspaceId
+        )
+          throw new Error('data_command_mismatch');
+        const entry = run.binding.pluginComposition?.find((e) => isDataSelection(e.selection));
+        if (
+          !entry ||
+          !entry.selection.operations.includes(command.capabilityId) ||
+          !Object.hasOwn(dataChatSchemas, command.capabilityId)
+        )
+          throw new Error('data_operation_not_granted');
+        const { invocation: _internal, ...args } = command.input;
+        dataChatSchemas[command.capabilityId as DataChatTool].parse(args);
+        const offer = await options.permissions.offer(run, command.capabilityId, args);
+        if (
+          !offer ||
+          !run.input.principal ||
+          !(await options.permissions.allows(permissionSource(run.input.principal), offer, run))
+        )
+          throw new Error('data_capability_revoked');
+        const context = contextOf(entry);
+        await host.owner.bind(actor, context.installationId, run.id);
+        const output = await host.owner.invoke(
+          actor,
+          run.id,
+          { tool: command.capabilityId, args },
+          signal
+        );
+        return {
+          ...receipt,
+          outcome: 'succeeded',
+          output: JSON.parse(JSON.stringify(output)) as Record<string, unknown>,
+          effectReport: { sideEffect, completed: true }
+        };
+      } catch (error) {
+        return {
+          ...receipt,
+          outcome: signal.aborted ? 'canceled' : 'failed',
+          error: {
+            code: 'data_call_failed',
+            message: error instanceof Error ? error.message : 'Data operation failed'
+          },
+          effectReport: { sideEffect, completed: false }
+        };
+      }
+    }
+  };
+  const compose = async (principal: ExecutionPrincipal, selection: SessionPluginSelection) => {
+    const entry = await selected(principal, selection);
+    return {
+      composition: [entry],
+      tools: dataChatCapabilities
+        .filter((c) => selection.operations.includes(c.id))
+        .map((capability) => ({
+          capability: capability.id,
+          capabilityVersion: capability.version,
+          operations: [],
+          plugin: null,
+          sessionPlugin: selection,
+          cordis: {
+            sourceNamespace: 'keeco-data',
+            packageKey: DATA_PACKAGE_NAME,
+            version: entry.version,
+            selectionOperations: [...selection.operations]
+          },
+          ...executorSealFacts([target], capability)
+        }))
+    };
+  };
+  const catalog = async (actor: StandardActor): Promise<CordisPluginDocument[]> => {
+    const item = await current(actor);
+    const enabled =
+      item?.installation.desiredState === 'enabled' && item.installation.observedState === 'active';
+    publish(enabled);
+    const selection = {
+      cordis: { sourceNamespace: 'keeco-data', packageKey: DATA_PACKAGE_NAME },
+      operations: Object.keys(dataChatSchemas)
+    };
+    return [
+      {
+        schemaVersion: 'tlaic.plugin.display/v1',
+        product: {
+          sourceNamespace: 'keeco-data',
+          packageKey: DATA_PACKAGE_NAME,
+          name: DATA_DISPLAY_NAME,
+          summary: '统一接入、跨文档/关系/表格查询与原始证据核验。',
+          documentation:
+            '安装并启用后，加入当前会话组合并保存，即可通过聊天使用。首次安装会启用查看已接入资料、接入指定文档和跨数据查询三个能力；你可以在账号能力授权中单独撤销。\n\n当前支持已有 KeeCo 文本文档和 CSV，保留原文。关系 CSV 使用 subject、relation、object 三列；条件文档需有独立的 `Condition: relation=object` 行。可将文档条件、关系和两张表结合计算，并回看原文证据。\n\n接入文档及查询前，请配置一个可用的 embedding 模型，并在聊天中选择生成模型。多个 embedding 候选会明确报错，当前尚不支持自动选择。插件不会自动扫描全部文件。',
+          publisher: 'KeeCo',
+          publisherOrigin: 'first-party',
+          distributionSource: 'bundled',
+          delivery: 'builtin-static',
+          sceneTags: ['数据', '证据'],
+          contracts: ['cordis.plugin']
+        },
+        release: null,
+        lifecycle: {
+          packageKey: DATA_PACKAGE_NAME,
+          action: !item ? 'install' : enabled ? 'disable' : 'enable',
+          controlVersion: item?.installation.controlVersion ?? null
+        },
+        context: {
+          kind: 'public',
+          installation: item ? 'installed' : 'not-installed',
+          health: enabled ? 'available' : 'unavailable',
+          admission: enabled ? 'session_available' : 'session_unavailable'
+        },
+        ...(enabled ? { sessionExecution: { selection, version: item!.revision.digest } } : {}),
+        actions: []
+      }
+    ];
+  };
+  // Installation uses the same durable import/enable lifecycle; no automatic install at boot.
+  app.post('/api/v1/session-plugins/lifecycle', async (request, reply) => {
+    const parsed = z
+      .strictObject({
+        packageKey: z.literal(DATA_PACKAGE_NAME),
+        action: z.enum(['install', 'enable', 'disable']),
+        controlVersion: z.number().int().positive().nullable()
+      })
+      .safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_plugin_action' } });
+    const command = parsed.data;
+    const local = request.localActor;
+    if (!local) return reply.code(401).send({ error: { code: 'unauthenticated' } });
+    const actor: StandardActor = {
+      tenantId: local.tenantId,
+      subjectId: local.userId,
+      subjectKind: 'user'
+    };
+    return db.coordinate(`data-install:${actor.subjectId}`, async () => {
+      const existing = await current(actor);
+      if (command.action !== 'install') {
+        if (!existing || command.controlVersion !== existing.installation.controlVersion)
+          return reply.code(409).send({ error: { code: 'plugin_version_conflict' } });
+        await host.service[command.action](actor, existing.installation.id, command.controlVersion);
+        publish(command.action === 'enable');
+        return host.service.inspect(actor, existing.installation.id);
+      }
+      const authorizeNewCapabilities = async () => {
+        const state = await options.permissions.contextsFor(
+          actor.subjectId,
+          Object.keys(dataChatSchemas)
+        );
+        const definitions = options.permissions.definitionsFor(state.identity.contexts);
+        const missing = dataChatCapabilities
+          .filter((c) => state.capabilities.get(c.id)?.settingsRevision === 0)
+          .map((c) => ({
+            capability: c.id,
+            revision: 0,
+            definitionDigest: permissionDigest(definitions.find((d) => d.id === c.id))
+          }));
+        // Explicit installation grants these advertised capabilities once; never overwrite revocations.
+        if (missing.length)
+          await options.permissions.setEnabledBatch(actor.subjectId, missing, true);
+      };
+      if (existing) {
+        // Recover an interrupted import/install/enable sequence without replacing the installation.
+        if (
+          existing.installation.observedState !== 'active' ||
+          existing.installation.desiredState !== 'enabled'
+        )
+          await host.service.enable(
+            actor,
+            existing.installation.id,
+            existing.installation.controlVersion
+          );
+        publish(true);
+        await authorizeNewCapabilities();
+        return host.service.inspect(actor, existing.installation.id);
+      }
+      const parsed = parseAgentPluginPackage({
+        market: 'agent-plugins',
+        files: DATA_PACKAGE_FILES.map((file) => ({
+          path: file.path,
+          content: Buffer.from(file.content)
+        }))
+      });
+      if (!parsed.ok) throw new Error('bundled_data_package_invalid');
+      const revision = await host.service.importPackage(
+        actor,
+        toStandardPackageSupply(parsed.pkg),
+        'bundled-data-0.1.0',
+        null
+      );
+      const installation = await host.service.install(actor, {
+        packageId: revision.packageId,
+        // The account lock and current installation lookup provide retry identity; a revoked install must not be reused.
+        idempotencyKey: `data:${newEntityId()}`,
+        scopeKind: 'user',
+        scopeId: actor.subjectId
+      });
+      await host.service.enable(actor, installation.id, installation.controlVersion);
+      publish(true);
+      await authorizeNewCapabilities();
+      return host.service.inspect(actor, installation.id);
+    });
+  });
+  const sweep = async () => {
+    const rows = (
+      await db.query(
+        "SELECT s.run_id,s.pin FROM trusted_service_runs s LEFT JOIN agent_runs r ON r.id=s.run_id WHERE s.closed=0 AND (r.id IS NULL OR r.status IN ('succeeded','failed','canceled')) LIMIT 100"
+      )
+    ).rows;
+    for (const row of rows) {
+      const pin = JSON.parse(String(row.pin)) as TrustedServicePin;
+      await host.owner.finish(pin.actor, String(row.run_id));
+    }
+    await host.service.reconcileTransitions();
+  };
+  await sweep();
+  let sweeping: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    sweeping ??= sweep()
+      .catch((error) => app.log.warn(error, 'data plugin recovery failed'))
+      .finally(() => {
+        sweeping = undefined;
+      });
+  }, 3000);
+  timer.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(timer);
+    await sweeping;
+  });
+  return { host, target, compose, catalog, registration: dataChatRegistration, sweep };
+}

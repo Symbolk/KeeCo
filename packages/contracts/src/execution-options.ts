@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 export const toolApprovalModeSchema = z.enum(['always_ask', 'on_demand', 'full_access']);
 export type ToolApprovalMode = z.infer<typeof toolApprovalModeSchema>;
+/** User task intent. Authorization and approval policy remain independent. */
+export const sessionTaskModeSchema = z.enum(['ask', 'plan', 'execute']);
+export type SessionTaskMode = z.infer<typeof sessionTaskModeSchema>;
 
 export const modelParameterSelectionsSchema = z
   .record(
@@ -18,6 +21,7 @@ export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
 
 /** Shared by Session admission and the existing Run execution path. */
 export const sessionExecutionOptionsSchema = z.strictObject({
+  taskMode: sessionTaskModeSchema.optional(),
   approvalMode: toolApprovalModeSchema.optional(),
   thinkingEffort: thinkingEffortSchema.optional(),
   speedPreference: speedPreferenceSchema.optional(),

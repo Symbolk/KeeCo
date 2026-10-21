@@ -108,6 +108,25 @@ describe('MeetingTranscriptionController', () => {
     expect(formatMeetingClock(3_665_000)).toBe('01:01:05');
   });
 
+  it('delivers stable sentences immediately and shares repeated stop completion', async () => {
+    const onStable = vi.fn();
+    const controller = new MeetingTranscriptionController({
+      onSnapshot: vi.fn(),
+      onFlush: vi.fn(),
+      onError: vi.fn(),
+      onStable
+    });
+    await controller.start();
+    speech.instances[0]!.handlers.onPartial('未确认');
+    expect(onStable).not.toHaveBeenCalled();
+    speech.instances[0]!.handlers.onFinal('已确认');
+    expect(onStable).toHaveBeenCalledWith('已确认', expect.any(Number));
+    const first = controller.stop();
+    expect(controller.stop()).toBe(first);
+    expect((await first).remainingText).toBe('已确认收尾结论');
+    expect(onStable).toHaveBeenLastCalledWith('收尾结论', expect.any(Number));
+  });
+
   it('bounds automatic delivery retries and leaves manual recovery available', async () => {
     const { meetingDeliveryMaxAttempts, meetingDeliveryRetryDelay } =
       await import('./meetingTranscription');
@@ -154,6 +173,7 @@ describe('MeetingTranscriptionController', () => {
     const capture = speech.instances[0]!;
     capture.handlers.onFinal('故障前稳定文本');
     capture.handlers.onError('连接中断');
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(onFlush).toHaveBeenCalledWith('故障前稳定文本', expect.any(Number));
     expect(onError).toHaveBeenCalledWith('连接中断');

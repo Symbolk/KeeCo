@@ -136,9 +136,10 @@ export function cordisSessionItems(
     const ready = document.context.health === 'available';
     const required = document.context.configuration === 'required';
     return {
-      id: execution?.pluginKey ?? cordisIdentity(document),
+      id: document.sessionInstallation?.id ?? execution?.pluginKey ?? cordisIdentity(document),
       cordisIdentity: cordisIdentity(document),
       cordisDocument: cordisDisplayDocument(document),
+      ...(document.lifecycle ? { lifecycle: document.lifecycle } : {}),
       ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
       selection,
       composition: document.sessionModule
@@ -154,7 +155,16 @@ export function cordisSessionItems(
             config: document.sessionModule.config
           }
         : undefined,
-      installationHandle: document.native?.installationId ?? execution?.installationHandle,
+      installationHandle:
+        document.sessionInstallation?.id ??
+        document.native?.installationId ??
+        execution?.installationHandle,
+      ...(document.sessionInstallation
+        ? {
+            installationControlVersion: document.sessionInstallation.controlVersion,
+            configurationScope: document.sessionInstallation.scopeKind
+          }
+        : {}),
       ...(document.native
         ? {
             installationControlVersion:
@@ -185,13 +195,17 @@ export function cordisSessionItems(
       removable: false,
       statusDetail: selectable
         ? '可加入会话组合；新任务使用当前版本和配置，进行中的任务保留原组合。'
-        : required
-          ? '需要完成配置后才能使用。'
-          : document.context.admission === 'session_unavailable'
-            ? '会话执行能力尚未就绪。'
-            : ready
-              ? '平台服务已加载，由运行组合管理，不提供可选的会话操作。'
-              : '服务尚未加载。',
+        : document.lifecycle?.action === 'install'
+          ? '尚未安装；安装并启用后可加入当前会话。'
+          : document.lifecycle?.action === 'enable'
+            ? '插件已停用；启用后可继续使用原有会话组合。'
+            : required
+              ? '需要完成配置后才能使用。'
+              : document.context.admission === 'session_unavailable'
+                ? '会话执行能力尚未就绪。'
+                : ready
+                  ? '平台服务已加载，由运行组合管理，不提供可选的会话操作。'
+                  : '服务尚未加载。',
       abilities:
         selection?.operations.map((id) => ({
           id,

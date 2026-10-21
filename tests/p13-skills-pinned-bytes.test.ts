@@ -12,12 +12,7 @@
  * WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  ArtifactService,
-  InMemoryArtifactMetaStore,
-  InMemoryBlobStore,
-  blobKeyForDigest
-} from '@keeco/artifacts';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import {
   InMemorySkillStore,
   SKILL_ENTRY_PATH,
@@ -176,8 +171,9 @@ describe('skills domain: pinned reads serve frozen bytes of revoked revisions (B
     });
     // Same-length blob swap: the pin says what bytes the run sealed; different
     // bytes are drift, frozen or not.
-    const digestHex = pinned.entryContentDigest.slice('sha256:'.length);
-    plane.blobs.blobs.set(blobKeyForDigest(digestHex), encoder.encode('# pin NE then tamper\n'));
+    const artifact = await plane.artifacts.findLiveByDigest(TENANT, pinned.entryContentDigest);
+    expect(artifact?.blobKey).toBeTruthy();
+    plane.blobs.blobs.set(artifact!.blobKey!, encoder.encode('# pin NE then tamper\n'));
     await expect(
       plane.skills.readInstruction(TENANT, revisionId, { pinned })
     ).rejects.toMatchObject({

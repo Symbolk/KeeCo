@@ -1,4 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
+import { useContext } from 'react';
+import { ManagementScopeContext } from '../shared/auth/ManagementScopeContext';
 
 export interface AdminRouteQuery {
   tid?: string;
@@ -35,8 +37,9 @@ export function tenantRoute(
 
 export function useAdminRouteQuery(): Required<AdminRouteQuery> {
   const [params] = useSearchParams();
+  const managementScope = useContext(ManagementScopeContext);
   return {
-    tid: params.get('tid')?.trim() || '',
+    tid: params.get('tid')?.trim() || managementScope?.tenantId || '',
     team: params.get('team')?.trim() || '',
     request: params.get('request')?.trim() || '',
     span: params.get('span')?.trim() || '',

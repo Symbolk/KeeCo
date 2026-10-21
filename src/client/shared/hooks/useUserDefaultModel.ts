@@ -57,7 +57,9 @@ export function useUserDefaultModel() {
     errorMessage: query.isError
       ? '默认模型读取失败，请重试。'
       : query.data && !query.data.available
-        ? '默认模型不可用，请在设置中选择可用模型。'
+        ? query.data.defaultModelId.startsWith('connected/')
+          ? '所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。'
+          : '尚无可用的默认模型。请选择已有模型，或连接模型服务。'
         : undefined
   };
 }

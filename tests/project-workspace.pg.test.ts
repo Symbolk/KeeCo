@@ -343,6 +343,40 @@ describePg('project workspace: materialization, process sync-back, git and facts
         expect((await access.run({ ...call, command: ['git', 'add', 'README.md'] })).exitCode).toBe(
           0
         );
+        const indexUrl = '/api/v1/projects/' + project.id + '/workspace/index';
+        const reviewed = await app.inject({ url: indexUrl, headers: owner.headers });
+        expect(reviewed.statusCode, reviewed.body).toBe(200);
+        expect(reviewed.json().stagePaths).toContain('src/app.ts');
+        const staged = await app.inject({
+          method: 'POST',
+          url: indexUrl,
+          headers: owner.headers,
+          payload: {
+            action: 'stage',
+            paths: ['src/app.ts'],
+            expectedRevision: reviewed.json().revision
+          }
+        });
+        expect(staged.statusCode, staged.body).toBe(200);
+        const stagedDiff = await access.gitDiff({ ...call, staged: true });
+        expect(stagedDiff.ok, JSON.stringify(stagedDiff)).toBe(true);
+        expect(String(stagedDiff.patch)).toContain('value = 2');
+        const freshIndex = await app.inject({ url: indexUrl, headers: owner.headers });
+        expect(freshIndex.statusCode, freshIndex.body).toBe(200);
+        const unstaged = await app.inject({
+          method: 'POST',
+          url: indexUrl,
+          headers: owner.headers,
+          payload: {
+            action: 'unstage',
+            paths: ['src/app.ts'],
+            expectedRevision: freshIndex.json().revision
+          }
+        });
+        expect(unstaged.statusCode, unstaged.body).toBe(200);
+        expect(String((await access.gitDiff({ ...call, staged: true })).patch)).toContain(
+          'staged elsewhere'
+        );
         const committed = await access.gitCommit({
           ...call,
           message: '更新 value',
@@ -357,11 +391,86 @@ describePg('project workspace: materialization, process sync-back, git and facts
         const log = await access.gitLog({ ...call, limit: 5 });
         expect(log.ok).toBe(true);
         expect(log.entries.length).toBeGreaterThanOrEqual(2);
+        await access.run({
+          ...call,
+          command: [
+            'node',
+            '-e',
+            "require('fs').writeFileSync('.keeco/home/.gitconfig','[commit]\\n gpgSign=true\\n')"
+          ]
+        });
+        const signedPreview = await app.inject({
+          url: indexUrl.replace('/index', '/commit-preview'),
+          headers: owner.headers
+        });
+        expect(signedPreview.statusCode, signedPreview.body).toBe(200);
+        expect(signedPreview.json().unavailableReason, signedPreview.body).toContain('签名');
+        await access.run({
+          ...call,
+          command: ['node', '-e', "require('fs').unlinkSync('.keeco/home/.gitconfig')"]
+        });
+        const commitPreview = await app.inject({
+          url: indexUrl.replace('/index', '/commit-preview'),
+          headers: owner.headers
+        });
+        expect(commitPreview.statusCode, commitPreview.body).toBe(200);
+        expect(commitPreview.json().paths).toEqual(['README.md']);
+        const commitStaged = await app.inject({
+          method: 'POST',
+          url: indexUrl.replace('/index', '/commit-staged'),
+          headers: owner.headers,
+          payload: {
+            expectedRevision: commitPreview.json().revision,
+            message: '保存说明',
+            author: { name: 'Review', email: 'review@example.invalid' }
+          }
+        });
+        expect(commitStaged.statusCode, commitStaged.body).toBe(200);
+        expect((await access.gitLog({ ...call, limit: 1 })).entries[0]).toContain('保存说明');
         const postCommit = await app.inject({
           url: files + '/entry?path=src/app.ts',
           headers: owner.headers
         });
         expect(postCommit.json().text).toBe('export const value = 2;\n');
+        const branchUrl = indexUrl.replace('/index', '/branches');
+        const branchReview = await app.inject({ url: branchUrl, headers: owner.headers });
+        expect(branchReview.statusCode, branchReview.body).toBe(200);
+        const originalBranch = branchReview.json().current;
+        const createdBranch = await app.inject({
+          method: 'POST',
+          url: branchUrl,
+          headers: owner.headers,
+          payload: {
+            action: 'create',
+            name: 'feature/isolated',
+            expectedRevision: branchReview.json().revision
+          }
+        });
+        expect(createdBranch.statusCode, createdBranch.body).toBe(200);
+        await writeFile('src/app.ts', 'export const value = 3;\n', postCommit.json().file.version);
+        expect(
+          (await access.gitCommit({ ...call, message: 'branch value', paths: ['src/app.ts'] }))
+            .committed
+        ).toBe(true);
+        const nextReview = await app.inject({ url: branchUrl, headers: owner.headers });
+        const switched = await app.inject({
+          method: 'POST',
+          url: branchUrl,
+          headers: owner.headers,
+          payload: {
+            action: 'switch',
+            name: originalBranch,
+            expectedRevision: nextReview.json().revision
+          }
+        });
+        expect(switched.statusCode, switched.body).toBe(200);
+        expect(switched.json().sync.changed).toContain('src/app.ts');
+        expect(switched.json().sync.conflicts).toEqual([]);
+        const restoredFile = await app.inject({
+          url: files + '/entry?path=src/app.ts',
+          headers: owner.headers
+        });
+        expect(restoredFile.json().text).toBe('export const value = 2;\n');
       }
 
       // Sessions without a project link, or another account's session, get nothing.

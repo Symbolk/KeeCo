@@ -24,8 +24,12 @@ export async function submitSessionOneShot(
     userId?: string;
     modelId?: string;
     files?: File[];
+    /** Existing backend-owned attachments restored from the local draft. */
+    attachmentVersionIds?: readonly string[];
     plugins?: SessionPluginSelection[];
     agentId?: string;
+    externalAgent?: SessionSubmitInputRequest['externalAgent'];
+    externalProjectGrantId?: string;
     /** G1: multi-agent selection — one delegation child per agent. */
     agents?: SessionSubmitInputRequest['agents'];
     knowledgeBaseIds?: string[];
@@ -34,7 +38,7 @@ export async function submitSessionOneShot(
 ): Promise<SessionHandoffResult> {
   if (!text.trim()) return { ok: false, error: '请输入内容后再发送。' };
   try {
-    const attachmentVersionIds: string[] = [];
+    const attachmentVersionIds: string[] = [...new Set(options.attachmentVersionIds ?? [])];
     for (const file of options.files ?? []) {
       const stored = uploads.get(file);
       let id = stored && stored.userId === options.userId ? stored.id : undefined;
@@ -58,18 +62,27 @@ export async function submitSessionOneShot(
       plugins: options.plugins ?? [],
       ...(options.modelId ? { modelId: options.modelId } : {}),
       ...(options.agentId ? { agentId: options.agentId } : {}),
+      ...(options.externalAgent ? { externalAgent: options.externalAgent } : {}),
+      ...(options.externalProjectGrantId
+        ? { externalProjectGrantId: options.externalProjectGrantId }
+        : {}),
       ...(options.agents?.length ? { agents: options.agents } : {}),
       ...(options.knowledgeBaseIds?.length ? { knowledgeBaseIds: options.knowledgeBaseIds } : {}),
       ...(options.runtimeMode ? { runtimeMode: options.runtimeMode } : {}),
       ...(options.executionOptions ? { executionOptions: options.executionOptions } : {})
     });
-    seedSessionPreferences(options.userId, result.sessionId, {
-      modelId: options.modelId ?? 'auto',
-      plugins: options.plugins ?? [],
-      knowledgeBaseIds: options.knowledgeBaseIds ?? [],
-      executionOptions: options.executionOptions ?? {},
-      runtimeMode: options.runtimeMode ?? null
-    }, []);
+    seedSessionPreferences(
+      options.userId,
+      result.sessionId,
+      {
+        modelId: options.modelId ?? 'auto',
+        plugins: options.plugins ?? [],
+        knowledgeBaseIds: options.knowledgeBaseIds ?? [],
+        executionOptions: options.executionOptions ?? {},
+        runtimeMode: options.runtimeMode ?? null
+      },
+      []
+    );
     return { ok: true, sessionId: result.sessionId };
   } catch (error) {
     return {

@@ -1,0 +1,214 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ProjectFileTree } from './ProjectFileTree';
+import { FileOpenProvider } from './FileOpenContext';
+import {
+  getProjectWorkspace,
+  listProjectFiles,
+  readProjectFile,
+  writeProjectFile,
+  removeProjectFile,
+  observeProjectFileNode, createProjectDirectory, moveProjectFileNode
+} from '../session/projectApi';
+
+vi.mock('../session/projectApi', () => ({
+  getProjectWorkspace: vi.fn(),
+  listProjectFiles: vi.fn(),
+  readProjectFile: vi.fn(),
+  writeProjectFile: vi.fn(),
+  removeProjectFile: vi.fn(),
+  observeProjectFileNode: vi.fn(), createProjectDirectory: vi.fn(), moveProjectFileNode: vi.fn(), removeProjectFileNode: vi.fn()
+}));
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+const file = {
+  path: 'src/main.ts',
+  version: 7,
+  digest: 'digest',
+  sizeBytes: 4,
+  updatedAt: '',
+  lifecycle: 'alive' as const
+};
+function prepareFiles() {
+  vi.mocked(listProjectFiles).mockImplementation(async (_id, prefix) => ({
+    prefix: prefix ?? '',
+    truncated: false,
+    entries:
+      prefix === 'src'
+        ? [{ name: 'main.ts', kind: 'file', version: 7, sizeBytes: 4 }]
+        : [{ name: 'src', kind: 'directory', version: null, sizeBytes: null }]
+  }));
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 0,
+      entries: [],
+      entriesTruncated: false,
+      exitCode: 0,
+      changes: []
+    }
+  });
+  vi.mocked(readProjectFile).mockResolvedValue({
+    file,
+    formatClass: 'text',
+    text: 'test',
+    offset: 0,
+    totalCharacters: 4,
+    nextOffset: null
+  });
+}
+
+it('creates in the selected directory without overwriting and retains conflicts for correction', async () => {
+  prepareFiles();
+  const openProjectFile = vi.fn();
+  vi.mocked(writeProjectFile)
+    .mockRejectedValueOnce(new Error('文件已存在'))
+    .mockResolvedValueOnce({ file: { ...file, path: 'src/created.ts', version: 1 } });
+  render(
+    <FileOpenProvider openFile={() => true} project={{ openProjectFile, openGit: vi.fn() }}>
+      <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
+    </FileOpenProvider>
+  );
+  await screen.findByRole('treeitem', { name: 'main.ts' });
+  fireEvent.click(screen.getByRole('button', { name: '新建文件' }));
+  const input = screen.getByRole('textbox', { name: '新文件名称' });
+  fireEvent.change(input, { target: { value: '../escape.ts' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(writeProjectFile).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: 'main.ts' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  await screen.findByRole('alert');
+  expect(writeProjectFile).toHaveBeenCalledWith('project', 'src/main.ts', '', 0);
+  expect(openProjectFile).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: 'created.ts' } });
+  fireEvent.click(await screen.findByRole('button', { name: '创建' }));
+  await waitFor(() =>
+    expect(openProjectFile).toHaveBeenCalledWith('project', 'src/created.ts', { preview: false })
+  );
+});
+
+it('blocks deletion for protected edits and uses the observed version when confirming', async () => {
+  prepareFiles();
+  const beforeFileChange = vi.fn().mockResolvedValue(false);
+  const fileRemoved = vi.fn();
+  vi.mocked(removeProjectFile).mockRejectedValueOnce(new Error('文件已被修改，请刷新后重试'));
+  render(
+    <FileOpenProvider
+      openFile={() => true}
+      project={{ openProjectFile: vi.fn(), openGit: vi.fn(), beforeFileChange, fileRemoved }}
+    >
+      <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
+    </FileOpenProvider>
+  );
+  await screen.findByRole('treeitem', { name: 'main.ts' });
+  const tree = screen.getByRole('tree', { name: '项目文件' });
+  fireEvent.keyDown(tree, { key: 'Delete' });
+  await waitFor(() => expect(beforeFileChange).toHaveBeenCalledTimes(1));
+  expect(readProjectFile).not.toHaveBeenCalled();
+  expect(removeProjectFile).not.toHaveBeenCalled();
+  beforeFileChange.mockResolvedValue(true);
+  fireEvent.keyDown(tree, { key: 'Delete' });
+  const confirm = await screen.findByRole('button', { name: '删除' });
+  fireEvent.click(confirm);
+  await screen.findByRole('alert');
+  expect(removeProjectFile).toHaveBeenCalledWith('project', 'src/main.ts', 7);
+  expect(fileRemoved).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+it('navigates directory hierarchy by keyboard and shows actual Git changes', async () => {
+  vi.mocked(listProjectFiles).mockImplementation(async (_id, prefix) => ({
+    prefix: prefix ?? '',
+    truncated: false,
+    entries:
+      prefix === 'src'
+        ? [{ name: 'main.ts', kind: 'file', version: 1, sizeBytes: 12 }]
+        : [
+            { name: 'src', kind: 'directory', version: null, sizeBytes: null },
+            { name: 'README.md', kind: 'file', version: 1, sizeBytes: 10 }
+          ]
+  }));
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 1,
+      entries: [],
+      entriesTruncated: false,
+      exitCode: 0,
+      changes: [
+        {
+          path: 'src/main.ts',
+          status: ' M',
+          index: ' ',
+          worktree: 'M',
+          staged: false,
+          unstaged: true,
+          untracked: false,
+          conflicted: false
+        }
+      ]
+    }
+  });
+  const openProjectFile = vi.fn();
+  render(
+    <FileOpenProvider openFile={() => true} project={{ openProjectFile, openGit: vi.fn() }}>
+      <ProjectFileTree projectId="project" />
+    </FileOpenProvider>
+  );
+  const folder = await screen.findByRole('treeitem', { name: 'src' });
+  const tree = screen.getByRole('tree', { name: '项目文件' });
+  tree.focus();
+  fireEvent.keyDown(tree, { key: 'Home' });
+  fireEvent.keyDown(tree, { key: 'ArrowRight' });
+  const file = await screen.findByRole('treeitem', { name: 'main.ts' });
+  expect(file.textContent).toContain('M');
+  fireEvent.keyDown(tree, { key: 'ArrowRight' });
+  expect(tree.getAttribute('aria-activedescendant')).toBe(file.id);
+  fireEvent.keyDown(tree, { key: 'Enter' });
+  expect(openProjectFile).toHaveBeenCalledWith('project', 'src/main.ts', { preview: false });
+  fireEvent.click(screen.getByText('main.ts'), { detail: 1 });
+  expect(openProjectFile).toHaveBeenLastCalledWith('project', 'src/main.ts', { preview: true });
+  fireEvent.doubleClick(screen.getByText('main.ts'));
+  expect(openProjectFile).toHaveBeenLastCalledWith('project', 'src/main.ts', { preview: false });
+  fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+  expect(tree.getAttribute('aria-activedescendant')).toBe(folder.id);
+  fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+  await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'main.ts' })).toBeNull());
+  fireEvent.keyDown(tree, { key: 'End' });
+  expect(tree.getAttribute('aria-activedescendant')).toBe(
+    screen.getByRole('treeitem', { name: 'README.md' }).id
+  );
+});
+
+it('creates actual folders and routes F2 renames through a fresh observation and dirty editor guard', async () => {
+  prepareFiles();
+  vi.mocked(observeProjectFileNode).mockResolvedValue({ path: 'src', kind: 'directory', revision: 'source-revision' });
+  vi.mocked(createProjectDirectory).mockResolvedValue({ path: 'src/empty', kind: 'directory', revision: 'created-revision' });
+  vi.mocked(moveProjectFileNode).mockResolvedValue({ source: 'src', destination: 'lib', kind: 'directory' });
+  const beforeFileChange = vi.fn().mockResolvedValue(false);
+  const fileMoved = vi.fn();
+  render(<FileOpenProvider openFile={() => true} project={{ openProjectFile: vi.fn(), openGit: vi.fn(), beforeFileChange, fileMoved }}><ProjectFileTree projectId="project" selectedPath="src/main.ts" /></FileOpenProvider>);
+  await screen.findByRole('treeitem', { name: 'main.ts' });
+  fireEvent.click(screen.getByRole('button', { name: '新建文件夹' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '文件夹名称' }), { target: { value: 'empty' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+  await waitFor(() => expect(createProjectDirectory).toHaveBeenCalledWith('project', 'src/empty'));
+  await waitFor(() => expect((screen.getByRole('button', { name: '新建文件夹' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }));
+  const input = await screen.findByRole('textbox', { name: '新名称' });
+  fireEvent.change(input, { target: { value: 'lib' } });
+  fireEvent.click(screen.getByRole('button', { name: '重命名' }));
+  await waitFor(() => expect(beforeFileChange).toHaveBeenCalledWith('project', 'src'));
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  await waitFor(() => expect((screen.getByRole('button', { name: '重命名' }) as HTMLButtonElement).disabled).toBe(false));
+  beforeFileChange.mockResolvedValue(true);
+  fireEvent.click(screen.getByRole('button', { name: '重命名' }));
+  await waitFor(() => expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'lib', 'source-revision'));
+  expect(fileMoved).toHaveBeenCalledWith('project', 'src', 'lib');
+});

@@ -1,3 +1,5 @@
+import type { SpeechModelResources } from './speech-models.js';
+import type { ModelPrincipal } from '@keeco/model-gateway';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import {
@@ -34,13 +36,17 @@ const ASR_NOT_CONFIGURED_MESSAGE = '流式语音识别未配置';
 const ASR_UPSTREAM_WRITE_FAILED_MESSAGE = '语音识别上游写入失败。';
 
 export interface AsrActor {
+  modelPrincipal?: ModelPrincipal;
+  accountAuthentication?: ModelPrincipal['accountAuthentication'];
   tenantId: string;
   userId: string;
   admin: boolean;
 }
 
 export interface AsrRouteOptions {
-  service: AsrService;
+  service: AsrService | (() => AsrService);
+  personalOnly?: boolean;
+  models?: SpeechModelResources | undefined;
   resolveActor: (request: FastifyRequest) => AsrActor | Promise<AsrActor>;
 }
 
@@ -92,8 +98,28 @@ function preferenceWire(view: AsrPreferenceView) {
   };
 }
 
+function validPreferenceBody(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const body = value as Record<string, unknown>;
+  if (
+    typeof body['mode'] !== 'string' ||
+    (body['provider'] !== undefined && typeof body['provider'] !== 'string')
+  )
+    return false;
+  const config = body['providerConfig'];
+  return (
+    config === undefined ||
+    (config !== null &&
+      typeof config === 'object' &&
+      !Array.isArray(config) &&
+      Object.values(config).every((v) => typeof v === 'string'))
+  );
+}
+
 export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions): void {
-  const { service, resolveActor } = options;
+  const { resolveActor } = options;
+  const service = () =>
+    typeof options.service === 'function' ? options.service() : options.service;
 
   // Scoped so the legacy "invalid body" problem shape applies only here.
   void app.register((scope, _opts, done) => {
@@ -111,49 +137,57 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
       sendError(error, request, reply);
     });
 
-    scope.get('/api/center/v1/settings/asr', async (request, reply) => {
+    scope.get('/api/self/v1/asr-models', async (request) => {
       const actor = await resolveActor(request);
-      if (!actor.admin) {
-        return fail(reply, request, 403, 'forbidden', 'Forbidden.');
-      }
-      try {
-        return reply.send(settingsWire(await service.getSettingsView(actor.tenantId)));
-      } catch (error) {
-        return sendError(error, request, reply);
-      }
+      return {
+        models: options.models ? await options.models.list(actor.modelPrincipal ?? actor) : []
+      };
     });
 
-    scope.post(
-      '/api/center/v1/settings/asr/update',
-      { bodyLimit: MAX_ASR_BODY_BYTES + 1 },
-      async (request, reply) => {
+    if (!options.personalOnly) {
+      scope.get('/api/center/v1/settings/asr', async (request, reply) => {
         const actor = await resolveActor(request);
         if (!actor.admin) {
           return fail(reply, request, 403, 'forbidden', 'Forbidden.');
         }
-        const body = (request.body ?? {}) as {
-          enabled?: boolean;
-          provider?: string;
-          providerConfig?: Record<string, string>;
-        };
         try {
-          const view = await service.updateSettings(actor.tenantId, {
-            enabled: body.enabled === true,
-            provider: typeof body.provider === 'string' ? body.provider : '',
-            providerConfig: body.providerConfig ?? {}
-          });
-          return reply.send(settingsWire(view));
+          return reply.send(settingsWire(await service().getSettingsView(actor.tenantId)));
         } catch (error) {
           return sendError(error, request, reply);
         }
-      }
-    );
+      });
 
+      scope.post(
+        '/api/center/v1/settings/asr/update',
+        { bodyLimit: MAX_ASR_BODY_BYTES + 1 },
+        async (request, reply) => {
+          const actor = await resolveActor(request);
+          if (!actor.admin) {
+            return fail(reply, request, 403, 'forbidden', 'Forbidden.');
+          }
+          const body = (request.body ?? {}) as {
+            enabled?: boolean;
+            provider?: string;
+            providerConfig?: Record<string, string>;
+          };
+          try {
+            const view = await service().updateSettings(actor.tenantId, {
+              enabled: body.enabled === true,
+              provider: typeof body.provider === 'string' ? body.provider : '',
+              providerConfig: body.providerConfig ?? {}
+            });
+            return reply.send(settingsWire(view));
+          } catch (error) {
+            return sendError(error, request, reply);
+          }
+        }
+      );
+    }
     scope.get('/api/self/v1/asr-preference', async (request, reply) => {
       const actor = await resolveActor(request);
       try {
         return reply.send(
-          preferenceWire(await service.getPreferenceView(actor.tenantId, actor.userId))
+          preferenceWire(await service().getPreferenceView(actor.tenantId, actor.userId))
         );
       } catch (error) {
         return sendError(error, request, reply);
@@ -165,19 +199,22 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
       { bodyLimit: MAX_ASR_BODY_BYTES + 1 },
       async (request, reply) => {
         const actor = await resolveActor(request);
+        if (!validPreferenceBody(request.body)) {
+          return fail(reply, request, 400, 'asr_request_invalid', '语音配置格式无效。');
+        }
         const body = (request.body ?? {}) as {
           mode?: string;
           provider?: string;
           providerConfig?: Record<string, string>;
         };
         try {
-          await service.updatePreference(actor.tenantId, actor.userId, {
+          await service().updatePreference(actor.tenantId, actor.userId, {
             mode: typeof body.mode === 'string' ? body.mode : '',
             // Pointer semantics: absent keeps the stored configuration.
             ...(body.provider !== undefined ? { provider: body.provider } : {}),
             ...(body.providerConfig !== undefined ? { providerConfig: body.providerConfig } : {})
           });
-          const view = await service.getPreferenceView(actor.tenantId, actor.userId);
+          const view = await service().getPreferenceView(actor.tenantId, actor.userId);
           return reply.send(preferenceWire(view));
         } catch (error) {
           return sendError(error, request, reply);
@@ -189,7 +226,12 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
 }
 
 export interface AsrStreamRouteOptions {
-  service: AsrService;
+  validateLegacyStream?: (actor: AsrActor) => Promise<void>;
+  models?: SpeechModelResources | undefined;
+  path?: string;
+  requireModel?: boolean;
+  revalidate?: (request: FastifyRequest) => Promise<void>;
+  service: AsrService | (() => AsrService);
   /**
    * Resolves the verified upgrade principal; trusted-local assemblies (no
    * identity) fall back to the legacy placeholder scope.
@@ -212,128 +254,206 @@ interface DownstreamFrame {
  * {"type":"stop"} to finish audio.
  */
 export function registerAsrStreamRoute(app: FastifyInstance, options: AsrStreamRouteOptions): void {
-  const { service, resolveActor } = options;
+  const { resolveActor } = options;
+  const service = () =>
+    typeof options.service === 'function' ? options.service() : options.service;
 
-  app.get(ASR_STREAM_PATH, { websocket: true }, async (socket: WebSocket, request) => {
-    const offered = (request.headers['sec-websocket-protocol'] ?? '')
-      .split(',')
-      .map((entry) => entry.trim());
-    if (!offered.includes(ASR_STREAM_PROTOCOL)) {
-      socket.close(1002, 'asr stream subprotocol required');
-      return;
-    }
-    const actor = await resolveActor(request);
-
-    let settled = false;
-    let idleTimer: NodeJS.Timeout | null = null;
-    const ageTimer = setTimeout(() => finish(1000, 'asr stream closed'), ASR_MAX_CONNECTION_AGE_MS);
-    ageTimer.unref?.();
-
-    const resetIdle = (): void => {
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => finish(1000, 'asr stream idle'), ASR_IDLE_TIMEOUT_MS);
-      idleTimer.unref?.();
-    };
-
-    const writeFrame = (frame: DownstreamFrame): Promise<void> =>
-      new Promise((resolve, reject) => {
-        if (socket.readyState !== socket.OPEN) {
-          reject(new Error('asr relay: downstream closed'));
-          return;
-        }
-        const timer = setTimeout(
-          () => reject(new Error('asr relay: write timed out')),
-          ASR_WRITE_WAIT_MS
-        );
-        socket.send(JSON.stringify(frame), (error) => {
-          clearTimeout(timer);
-          if (error) reject(error);
-          else resolve();
-        });
-      });
-
-    function finish(code: number, reason: string): void {
-      if (idleTimer) clearTimeout(idleTimer);
-      clearTimeout(ageTimer);
-      if (socket.readyState === socket.OPEN || socket.readyState === socket.CONNECTING) {
-        socket.close(code, reason);
-      }
-    }
-
-    void (async () => {
-      let client;
-      try {
-        ({ client } = await service.openStream(actor.tenantId, actor.userId));
-      } catch (error) {
-        const message =
-          error instanceof AsrError && error.code === 'asr_not_configured'
-            ? ASR_NOT_CONFIGURED_MESSAGE
-            : ASR_UPSTREAM_ERROR_MESSAGE;
-        await writeFrame({ type: 'error', message }).catch(() => undefined);
-        finish(1000, 'asr unavailable');
+  app.get(
+    options.path ?? ASR_STREAM_PATH,
+    { websocket: true },
+    async (socket: WebSocket, request) => {
+      const offered = (request.headers['sec-websocket-protocol'] ?? '')
+        .split(',')
+        .map((entry) => entry.trim());
+      if (!offered.includes(ASR_STREAM_PROTOCOL)) {
+        socket.close(1002, 'asr stream subprotocol required');
         return;
       }
-      settled = true;
-      resetIdle();
+      let actor: AsrActor;
+      try {
+        actor = await resolveActor(request);
+      } catch {
+        socket.close(1008, 'speech authorization required');
+        return;
+      }
 
-      socket.on('close', () => {
-        void client.close();
+      let settled = false;
+      let downstreamClosed = false;
+      socket.once('close', () => {
+        downstreamClosed = true;
         if (idleTimer) clearTimeout(idleTimer);
         clearTimeout(ageTimer);
       });
+      let idleTimer: NodeJS.Timeout | null = null;
+      const ageTimer = setTimeout(
+        () => finish(1000, 'asr stream closed'),
+        ASR_MAX_CONNECTION_AGE_MS
+      );
+      ageTimer.unref?.();
 
-      // Upstream pump: normalized provider events become downstream frames;
-      // provider error details never cross the relay.
-      const pump = (async () => {
-        for await (const event of client.events()) {
-          const frame = frameFor(event);
-          try {
-            await writeFrame(frame);
-          } catch {
+      const resetIdle = (): void => {
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => finish(1000, 'asr stream idle'), ASR_IDLE_TIMEOUT_MS);
+        idleTimer.unref?.();
+      };
+
+      const writeFrame = (frame: DownstreamFrame): Promise<void> =>
+        new Promise((resolve, reject) => {
+          if (socket.readyState !== socket.OPEN) {
+            reject(new Error('asr relay: downstream closed'));
             return;
           }
-          if (event.kind === 'ended' || event.kind === 'error') return;
-        }
-      })();
-      void pump.then(() => finish(1000, 'asr stream closed'));
+          const timer = setTimeout(
+            () => reject(new Error('asr relay: write timed out')),
+            ASR_WRITE_WAIT_MS
+          );
+          socket.send(JSON.stringify(frame), (error) => {
+            clearTimeout(timer);
+            if (error) reject(error);
+            else resolve();
+          });
+        });
 
-      try {
-        await writeFrame({ type: 'ready' });
-      } catch {
-        void client.close();
-        return;
+      function finish(code: number, reason: string): void {
+        if (idleTimer) clearTimeout(idleTimer);
+        clearTimeout(ageTimer);
+        if (socket.readyState === socket.OPEN || socket.readyState === socket.CONNECTING) {
+          socket.close(code, reason);
+        }
       }
 
-      socket.on('message', (data: Buffer, isBinary: boolean) => {
-        // Legacy SetReadLimit(64<<10): oversized frames kill the connection.
-        if (data.byteLength > ASR_STREAM_READ_LIMIT) {
-          socket.close(1009, 'message too big');
+      void (async () => {
+        let client;
+        try {
+          const query = request.query as Record<string, unknown>;
+          const modelId = query['modelId'];
+          if (modelId !== undefined || options.requireModel) {
+            if (typeof modelId !== 'string' || !modelId || modelId.length > 2048 || !options.models)
+              throw new AsrError('asr_invalid', '请选择可用的实时转写模型。');
+            client = await options.models.open(actor.modelPrincipal ?? actor, modelId);
+          } else {
+            const { guardSpeechStream } = await import('./speech-models.js');
+            client = await guardSpeechStream(
+              async () => (await service().openStream(actor.tenantId, actor.userId)).client,
+              () => options.validateLegacyStream?.(actor) ?? Promise.resolve()
+            );
+          }
+          if (options.revalidate) {
+            const { guardSpeechStream } = await import('./speech-models.js');
+            const selected = client;
+            try {
+              client = await guardSpeechStream(
+                async () => selected,
+                () => options.revalidate!(request)
+              );
+            } catch (error) {
+              await selected.close();
+              throw error;
+            }
+          }
+        } catch (error) {
+          const message =
+            error instanceof AsrError && error.code === 'asr_not_configured'
+              ? ASR_NOT_CONFIGURED_MESSAGE
+              : error instanceof AsrError
+                ? error.message
+                : options.models && (request.query as Record<string, unknown>)['modelId']
+                  ? '转写模型不可用或授权已失效，请重新选择。'
+                  : ASR_UPSTREAM_ERROR_MESSAGE;
+          await writeFrame({ type: 'error', message }).catch(() => undefined);
+          finish(1000, 'asr unavailable');
+          return;
+        }
+        settled = true;
+        if (downstreamClosed || socket.readyState !== socket.OPEN) {
+          await client.close();
           return;
         }
         resetIdle();
-        if (isBinary) {
-          client.sendAudio(data).catch(async () => {
-            await writeFrame({ type: 'error', message: ASR_UPSTREAM_WRITE_FAILED_MESSAGE }).catch(
-              () => undefined
-            );
-            void client.close();
-            finish(1000, 'asr stream closed');
-          });
+
+        socket.on('close', () => {
+          void client.close();
+          if (idleTimer) clearTimeout(idleTimer);
+          clearTimeout(ageTimer);
+        });
+
+        let stopping = false;
+        // Upstream pump: normalized provider events become downstream frames;
+        // provider error details never cross the relay.
+        const pump = (async () => {
+          for await (const event of client.events()) {
+            const frame = frameFor(event);
+            try {
+              await writeFrame(frame);
+            } catch {
+              return;
+            }
+            if (event.kind === 'ended' || event.kind === 'error') return;
+          }
+          await writeFrame(
+            stopping ? { type: 'ended' } : { type: 'error', message: ASR_UPSTREAM_ERROR_MESSAGE }
+          );
+        })();
+        void pump.then(
+          () => finish(1000, 'asr stream closed'),
+          () => finish(1011, 'asr stream failure')
+        );
+
+        try {
+          await writeFrame({ type: 'ready' });
+        } catch {
+          void client.close();
           return;
         }
-        try {
-          const control = JSON.parse(data.toString('utf8')) as { type?: string };
-          if ((control.type ?? '').trim() === 'stop') {
-            void client.finish().catch(() => undefined);
+
+        let writes = Promise.resolve();
+        let queuedBytes = 0;
+        const enqueue = (work: () => Promise<void>, bytes = 0) => {
+          queuedBytes += bytes;
+          if (queuedBytes > 1 << 20) {
+            finish(1009, 'audio backlog too large');
+            return;
           }
-        } catch {
-          // Legacy: undecodable text frames are ignored.
-        }
+          writes = writes
+            .then(work)
+            .catch(async () => {
+              await writeFrame({ type: 'error', message: ASR_UPSTREAM_WRITE_FAILED_MESSAGE }).catch(
+                () => undefined
+              );
+              await client.close();
+              finish(1000, 'asr stream closed');
+            })
+            .finally(() => {
+              queuedBytes -= bytes;
+            });
+        };
+        socket.on('message', (data: Buffer, isBinary: boolean) => {
+          // Legacy SetReadLimit(64<<10): oversized frames kill the connection.
+          if (data.byteLength > ASR_STREAM_READ_LIMIT) {
+            socket.close(1009, 'message too big');
+            return;
+          }
+          resetIdle();
+          if (stopping) return;
+          if (isBinary) {
+            enqueue(() => client.sendAudio(data), data.byteLength);
+            return;
+          }
+          try {
+            const control = JSON.parse(data.toString('utf8')) as { type?: string };
+            if ((control.type ?? '').trim() === 'stop') {
+              stopping = true;
+              enqueue(() => client.finish());
+            }
+          } catch {
+            // Legacy: undecodable text frames are ignored.
+          }
+        });
+      })().catch(() => {
+        if (!settled) finish(1011, 'asr stream failure');
       });
-    })().catch(() => {
-      if (!settled) finish(1011, 'asr stream failure');
-    });
-  });
+    }
+  );
 }
 
 function frameFor(event: AsrEvent): DownstreamFrame {
@@ -342,7 +462,10 @@ function frameFor(event: AsrEvent): DownstreamFrame {
     case 'final':
       return { type: event.kind, text: event.text ?? '' };
     case 'error':
-      return { type: 'error', message: ASR_UPSTREAM_ERROR_MESSAGE };
+      return {
+        type: 'error',
+        message: event.cause instanceof AsrError ? event.cause.message : ASR_UPSTREAM_ERROR_MESSAGE
+      };
     case 'ended':
       return { type: 'ended' };
   }

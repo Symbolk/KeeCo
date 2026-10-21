@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
-import type { ArtifactService } from '@keeco/artifacts';
-import type { SqliteDocumentStore } from '@keeco/document';
+import type { SqliteDocumentStore, DocumentAttachments } from '@keeco/document';
 import type { Context } from '@keeco/cordis';
 import type { Composition } from '@keeco/plugins';
 import {
   createDocumentOfficePlugin,
+  officeAttachmentsFromDocumentHost,
   firstPartyOfficeAuthorizer,
   OFFICE_DEPLOYMENT_INSTALLATION
 } from '@keeco/plugins/builtin/office';
@@ -23,45 +23,15 @@ export async function mountLocalDocumentFiles(input: {
   composition: Composition;
   db: SqliteDatabase;
   documents: SqliteDocumentStore;
-  artifacts: ArtifactService;
+  attachments: DocumentAttachments;
 }) {
-  const { app, context, db, documents, artifacts } = input;
+  const { app, context, db, documents } = input;
   const officeOptions = {
     installationAuthorizer: firstPartyOfficeAuthorizer({
       installations: [OFFICE_DEPLOYMENT_INSTALLATION],
       isLive: () => !context.office.released
     }),
-    attachments: {
-      async read(actor, id) {
-        const opened = await artifacts.open(actor.tenantId, id);
-        if (opened.record.createdBy !== actor.userId) throw new Error('attachment_not_owned');
-        const parts: Uint8Array[] = [];
-        let size = 0;
-        for await (const bytes of opened.stream) {
-          size += bytes.length;
-          if (size > 20 * 1024 * 1024) throw new Error('document_too_large');
-          parts.push(bytes);
-        }
-        return {
-          name: opened.record.name,
-          content: Buffer.concat(parts),
-          artifactId: opened.record.id
-        };
-      },
-      async publish(actor, key, name, content) {
-        const result = await artifacts.put({
-          tenantId: actor.tenantId,
-          createdBy: actor.userId,
-          name,
-          mediaType: 'application/octet-stream',
-          idempotencyKey: `document-host:${actor.userId}:${key}`,
-          content: (async function* () {
-            yield content;
-          })()
-        });
-        return { id: result.record.id, name: result.record.name };
-      }
-    }
+    attachments: officeAttachmentsFromDocumentHost(input.attachments)
   } satisfies Parameters<typeof createDocumentOfficePlugin>[0];
   const officeFiber = await input.composition.mount({
     id: 'keeco-office',
@@ -109,5 +79,11 @@ export async function mountLocalDocumentFiles(input: {
       }
     }
   };
-  return { catalog, invoke, close: () => officeFiber.dispose() };
+  return {
+    catalog,
+    invoke,
+    extractAttachmentText: context.office.extractAttachmentText.bind(context.office),
+    understandAttachment: context.office.understandAttachment.bind(context.office),
+    close: () => officeFiber.dispose()
+  };
 }

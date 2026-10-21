@@ -10,6 +10,7 @@ import {
   type RunSettlementFacts
 } from '@keeco/plugins/builtin/sessions';
 import type { ModelContentPart } from '@keeco/agent-runtime';
+import { skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
   projectSessionModelMessage,
   projectLegacySessionModelMessage
@@ -218,6 +219,10 @@ export interface SessionAdvanceOptions {
    * (accept commits before deliver by design).
    */
   readonly requeueGraceMs?: number;
+  /** Exclusive local owner restart: deliveries last updated before this
+   * boundary belonged to the previous process, so no grace wait is needed.
+   * Shared/multi-worker owners must leave this unset. */
+  readonly interruptedBefore?: Date;
   readonly now?: () => Date;
 }
 
@@ -280,18 +285,18 @@ export function createPgSkillMetadataSource(
 }
 
 /** Capture human-readable skill metadata when adoption is recorded, not on every render. */
-export async function describeSessionSkills(
+export async function describeSessionSkills<T extends { skillId: string; revisionId: string }>(
   skills: SkillMetadataPort | PgPoolLike | import('pg').Pool,
   tenantId: string,
-  pins: readonly { skillId: string; revisionId: string }[]
+  pins: readonly T[]
 ): Promise<
-  readonly {
+  readonly (T & {
     skillId: string;
     revisionId: string;
     name?: string;
     description?: string;
     enterpriseProvided?: boolean;
-  }[]
+  })[]
 > {
   if (!pins.length) return pins;
   const port =
@@ -335,6 +340,7 @@ export async function recordSessionSkillAdoption(
     skills: readonly {
       skillId: string;
       revisionId: string;
+      snapshot?: import('@keeco/contracts').SkillActivationSnapshot;
       name?: string;
       description?: string;
       enterpriseProvided?: boolean;
@@ -366,6 +372,7 @@ export async function recordSessionSkillAdoption(
             ...(skill.name ? { name: skill.name } : {}),
             ...(skill.description ? { description: skill.description } : {}),
             revisionId: skill.revisionId,
+            ...(skill.snapshot ? { snapshot: skill.snapshot } : {}),
             adoption: 'prompt_context'
           })
         },
@@ -445,6 +452,7 @@ export class SessionAdvance {
   private readonly artifacts: SessionAdvanceOptions['artifacts'];
   private readonly projection: SessionRunProjection;
   private readonly requeueGraceMs: number;
+  private readonly interruptedBefore: number;
   private readonly now: () => Date;
   /** Call events this process already appended, per session (bounded). */
   private readonly appendedCalls = new Map<string, Set<string>>();
@@ -467,6 +475,7 @@ export class SessionAdvance {
       admission: options.admission
     });
     this.requeueGraceMs = options.requeueGraceMs ?? 30_000;
+    this.interruptedBefore = options.interruptedBefore?.getTime() ?? -Infinity;
     this.now = options.now ?? (() => new Date());
   }
 
@@ -612,6 +621,14 @@ export class SessionAdvance {
           itemId: `delegation:${delegation.id}`,
           payload: {
             delegationId: delegation.id,
+            delegationState: delegation.state,
+            parentRunId: delegation.parentRunId,
+            childRunId: delegation.childRunId,
+            waitFor: delegation.waitFor,
+            resultValid: delegation.resultValid,
+            failure: delegation.failure,
+            createdAt: delegation.createdAt.toISOString(),
+            updatedAt: delegation.updatedAt.toISOString(),
             title: delegation.taskPrompt,
             status,
             ...(parentDelegation ? { parentItemId: `delegation:${parentDelegation.id}` } : {}),
@@ -729,17 +746,26 @@ export class SessionAdvance {
           ? context.appliedSkills
           : undefined;
       if (call.kind === 'model' && Array.isArray(applied)) {
-        const skills = (run.skills ?? []).filter((pin) =>
-          applied.some(
-            (entry: unknown) =>
-              entry &&
-              typeof entry === 'object' &&
-              'skillId' in entry &&
-              'revisionId' in entry &&
-              entry.skillId === pin.skillId &&
-              entry.revisionId === pin.revisionId
+        const skills = (run.skills ?? [])
+          .filter((pin) =>
+            applied.some(
+              (entry: unknown) =>
+                entry &&
+                typeof entry === 'object' &&
+                'skillId' in entry &&
+                'revisionId' in entry &&
+                entry.skillId === pin.skillId &&
+                entry.revisionId === pin.revisionId
+            )
           )
-        );
+          .map((pin) => {
+            const entry = applied.find(
+              (value: { skillId?: string; revisionId?: string } | null) =>
+                value?.skillId === pin.skillId && value?.revisionId === pin.revisionId
+            );
+            const snapshot = skillActivationSnapshotSchema.safeParse(entry);
+            return { ...pin, ...(snapshot.success ? { snapshot: snapshot.data } : {}) };
+          });
         await recordSessionSkillAdoption(this.store, {
           tenantId: scope.tenantId,
           runId: run.runId,
@@ -1099,7 +1125,8 @@ export class SessionAdvance {
         !['accepted', 'attached'].includes(input.status)
       )
         continue;
-      if (input.updatedAt.getTime() > cutoff) continue;
+      if (input.updatedAt.getTime() > cutoff && input.updatedAt.getTime() >= this.interruptedBefore)
+        continue;
       await this.admission.requeueIfUnclaimed(scope, sessionId, input.id, this.now());
     }
   }

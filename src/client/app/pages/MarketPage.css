@@ -131,22 +131,8 @@
   min-width: 0;
 }
 
-@media (min-width: 576px) {
-  .market-plugin-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 992px) {
-  .market-plugin-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1200px) {
-  .market-plugin-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.market-plugin-grid[data-layout='grid'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 }
 
 .market-create-card {
@@ -342,48 +328,15 @@
   gap: 0;
 }
 /* Both desktop styles share the same market navigation and catalog layout. */
-@media (min-width: 768px) {
-  html:is([data-system-style='windows'], [data-system-style='macos']) .market-page .market-header {
-    position: sticky;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 18px;
-    min-height: 100%;
-    padding: 24px 12px;
-    background: var(--app-surface-soft, #f5f7fb);
-    border-right: 1px solid var(--app-border-soft, #e5e9f0);
-  }
 
-  html:is([data-system-style='windows'], [data-system-style='macos']) .market-page .market-tabs {
-    flex: none;
-    width: 100%;
-  }
-
-  html:is([data-system-style='windows'], [data-system-style='macos'])
-    .market-page
-    .market-create-button {
-    width: 100%;
-    margin: 0;
-  }
-
-  html:is([data-system-style='windows'], [data-system-style='macos'])
-    .market-page
-    .market-catalog-content {
-    min-width: 0;
-    padding: 26px 30px;
-  }
+/* Catalog columns follow their available width, including the navigation rail. */
+.market-agent-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
 }
-
-@media (min-width: 768px) {
-  html[data-system-style='macos'] .market-page .market-header {
-    background: color-mix(in srgb, var(--app-surface-soft, #f3f5f9) 86%, transparent);
-    backdrop-filter: blur(20px) saturate(1.2);
-    border-right-color: color-mix(in srgb, var(--app-border-soft, #e5e9f0) 68%, transparent);
-  }
-
-  html[data-system-style='macos'] .market-page .market-catalog-content {
-    background: var(--app-surface, #fff);
-  }
+.market-agent-grid[data-layout='grid'] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
 }

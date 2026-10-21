@@ -8,6 +8,9 @@ import type { ModelToolSpec } from './model.js';
 
 /** Authorized, immutable Session history captured before Run admission. */
 export interface RunSessionContext {
+  /** Explicit desktop provider selection, sealed by Session admission. */
+  externalAgent?: 'codex' | 'claude-code' | 'opencode' | 'zcode' | 'workbuddy' | 'deepseek-harness' | 'openclaw' | 'hermes-agent';
+  externalProjectGrantId?: string;
   sessionId: string;
   policyRevision: number;
   digest: string;
@@ -21,10 +24,7 @@ export interface RunSessionContext {
   /** Server-sealed budget deadline inherited from the entire delegation ancestry. */
   budgetDeadlineAt?: number;
   /** Submission options captured from the durable Session/delegation ceiling. */
-  executionOptions?: Pick<
-    import('@keeco/contracts').RunSubmit,
-    'approvalMode' | 'thinkingEffort' | 'speedPreference' | 'modelParameters'
-  >;
+  executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
   sections: readonly {
     role: 'input' | 'agent' | 'summary' | 'notice';
     text: string;
@@ -149,6 +149,8 @@ export interface AgentSkillInstruction {
 }
 
 export interface AgentContextAssemblyRequest {
+  /** Already assembled immutable instructions, included in pressure planning. */
+  instructions?: readonly string[];
   sessionId?: string;
   runId: string;
   iteration: number;

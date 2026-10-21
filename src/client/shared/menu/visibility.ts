@@ -1,4 +1,5 @@
 import type { RoleCode } from '../domain';
+import { readHostBridge } from '../host/hostBridge';
 import { hasPermission, type Permission } from '../auth/rbac';
 import { menuApplications, menuApplicationsForScope } from './registry';
 import type {
@@ -21,13 +22,30 @@ function holdsAny(roles: string[], permissions?: string[]): boolean {
   );
 }
 
+export function pagesForHost(application: DesktopMenuApplication): ApplicationPage[] {
+  return application.pages.filter((page) => !page.webOnly || !readHostBridge());
+}
+
 export function isPageAccessible(
   page: ApplicationPage,
   application: DesktopMenuApplication,
   context: MenuAccessContext
 ): boolean {
+  if (page.webOnly && readHostBridge()) return false;
   if (application.scope !== 'personal' && context.managementEnabled !== true) return false;
   if (!context.signedIn) return false;
+  if (application.scope !== 'personal' && context.managementScopes) {
+    return context.managementScopes.some(
+      (scope) =>
+        (application.scope === 'platform' ? scope.tenantId === '' : scope.tenantId !== '') &&
+        isPageAccessible(page, application, {
+          ...context,
+          managementScopes: undefined,
+          tenantId: scope.tenantId,
+          roles: scope.roles
+        })
+    );
+  }
   if (application.requiresTenant && !context.tenantId) return false;
   if (!holdsAny(context.roles, application.entrancePermissions)) return false;
   return holdsAny(context.roles, page.permissions);

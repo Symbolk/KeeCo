@@ -1,0 +1,83 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import updaterModule from 'electron-updater';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SignedUpdateProvider } from '../apps/desktop/src/updates.js';
+import type { DesktopUpdateConfig } from '../apps/desktop/src/update-feed.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('uses the real updater version comparison with the signed provider, refusing same/older versions and tampering', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-updater-provider-'));
+  try {
+    const keys = generateKeyPairSync('ed25519');
+    const config: DesktopUpdateConfig = {
+      schemaVersion: 1,
+      channel: 'beta',
+      platform: 'win32',
+      arch: 'x64',
+      feedUrl: 'https://example.test/downloads/desktop/channels/beta/win32-x64.json',
+      publicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    };
+    const feed = (version: string) => {
+      const payload = Buffer.from(
+        JSON.stringify({
+          schemaVersion: 1,
+          channel: 'beta',
+          platform: 'win32',
+          arch: 'x64',
+          updateInfo: {
+            version,
+            files: [
+              {
+                url: `https://example.test/downloads/desktop/v${version}/KeeCo-${version}-win-x64.exe`,
+                size: 128,
+                sha512: Buffer.alloc(64, 1).toString('base64')
+              }
+            ]
+          }
+        })
+      );
+      return JSON.stringify({
+        payload: payload.toString('base64'),
+        signature: sign(null, payload, keys.privateKey).toString('base64')
+      });
+    };
+    let response = feed('0.1.0-beta.3');
+    const fetcher = vi.fn(async () => new Response(response));
+    vi.stubGlobal('fetch', fetcher);
+    const updater = new updaterModule.NsisUpdater(null, {
+      version: '0.1.0-beta.2',
+      name: 'KeeCo isolated updater',
+      isPackaged: true,
+      appUpdateConfigPath: join(root, 'unused.yml'),
+      userDataPath: root,
+      baseCachePath: root,
+      whenReady: async () => undefined,
+      relaunch: vi.fn(),
+      quit: vi.fn(),
+      onQuit: vi.fn()
+    });
+    updater.autoDownload = false;
+    updater.autoInstallOnAppQuit = false;
+    updater.allowDowngrade = false;
+    updater.logger = null;
+    const provider = { provider: 'custom' as const, updateProvider: SignedUpdateProvider, config };
+    updater.setFeedURL(provider);
+    expect((await updater.checkForUpdates())?.isUpdateAvailable).toBe(true);
+    response = feed('0.1.0-beta.2');
+    expect((await updater.checkForUpdates())?.isUpdateAvailable).toBe(false);
+    response = feed('0.1.0-beta.1');
+    expect((await updater.checkForUpdates())?.isUpdateAvailable).toBe(false);
+    response = JSON.stringify({
+      ...JSON.parse(feed('0.1.0-beta.4')),
+      signature: Buffer.alloc(64).toString('base64')
+    });
+    await expect(updater.checkForUpdates()).rejects.toThrow('update_signature_invalid');
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

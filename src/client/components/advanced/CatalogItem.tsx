@@ -64,6 +64,7 @@ export function CatalogItem({
   onOpen?: () => void;
   actions?: ReactNode;
 }) {
+  const tags = (item.tags ?? []).filter((tag) => tag.trim());
   const inherited = useContext(CatalogContext);
   const layout = explicitLayout ?? inherited.layout;
   const surface = explicitSurface ?? inherited.surface ?? 'outlined';
@@ -123,10 +124,10 @@ export function CatalogItem({
         {item.description && item.description !== '暂无描述' ? (
           <p className="catalog-item__description">{item.description}</p>
         ) : null}
-        {item.tags?.length || item.meta ? (
+        {tags.length || item.meta ? (
           <div className={`catalog-item__footer ${footerClassName}`.trim()}>
             <div className="catalog-item__tags" aria-label={`${item.title}的标签`}>
-              {(item.tags ?? []).slice(0, 4).map((tag) => (
+              {tags.slice(0, 4).map((tag) => (
                 <span key={tag} className="catalog-item__tag">
                   {tag}
                   {(item.tagCounts?.[tag] ?? 0) > 1 ? (
@@ -134,8 +135,8 @@ export function CatalogItem({
                   ) : null}
                 </span>
               ))}
-              {(item.tags?.length ?? 0) > 4 ? (
-                <span className="catalog-item__tag">+{(item.tags?.length ?? 0) - 4}</span>
+              {tags.length > 4 ? (
+                <span className="catalog-item__tag">+{tags.length - 4}</span>
               ) : null}
             </div>
             {item.meta ? <small className="catalog-item__meta">{item.meta}</small> : null}

@@ -10,6 +10,16 @@ import { managementWindowRoutes } from './workspace/managementWindowRoutes';
 import { resolveManagementRoute } from '../shared/menu/resolve';
 
 describe('application routes', () => {
+  it('keeps the legacy source-import link inside the agent route in both shells', () => {
+    for (const routes of [buildRouterRoutes(true), buildRouterRoutes(false)]) {
+      const legacy = matchRoutes(routes, '/tenant/agent/sorcestudio')?.at(-1)?.route.element as {
+        props?: { to?: string };
+      };
+      const destination = legacy.props?.to;
+      expect(destination).toBe('/tenant/agent/source-studio');
+      expect(matchRoutes(routes, destination!)?.at(-1)?.route.element).toBeTruthy();
+    }
+  });
   it.each(['/profile/memory', '/profile/experiences', '/profile/materials'])(
     'redirects retired memory page %s to the single memory application in every shell',
     (path) => {
@@ -170,7 +180,14 @@ describe('application routes', () => {
       ?.filter((route) => (route.handle as { surface?: string } | undefined)?.surface === 'app')
       .at(-1);
     const windowRoutes = (
-      desktopRoute?.element as { props?: { routes?: Array<{ path?: string }> } | undefined }
+      desktopRoute?.element as {
+        props?: {
+          routes?: Array<{
+            path?: string;
+            element?: { props?: { to?: string; replace?: boolean } };
+          }>;
+        };
+      }
     )?.props?.routes;
 
     expect(windowRoutes).toBeDefined();
@@ -178,6 +195,10 @@ describe('application routes', () => {
     for (const path of ['/applications', '/center', '/tenant', '/profile', '/forbidden']) {
       expect(windowPaths.has(path), path).toBe(true);
     }
+    expect(windowRoutes?.find((route) => route.path === '/applications')?.element?.props).toMatchObject({
+      to: '/',
+      replace: true
+    });
   });
 
   it('leaves /docs to the independently served documentation site', () => {

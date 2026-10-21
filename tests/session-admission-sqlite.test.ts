@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
 import {
+  SessionGoalContinuation,
+  SessionService,
   SqliteSessionAdmission,
   SqliteSessionStore,
   type AcceptSubmissionInput,
@@ -571,5 +574,206 @@ describe('control journal', () => {
     expect(await admission.unsettledControls({ tenantId: 'tenant-a' }, first.sessionId)).toEqual(
       []
     );
+  });
+});
+
+it('checks reviewed-plan state inside SQLite admission and preserves a rejected draft', async () => {
+  const first = await accept({
+    kind: 'context',
+    actor: {
+      type: 'human',
+      id: 'user-1',
+      authorityCeiling: { executionOptions: { taskMode: 'plan' } }
+    }
+  });
+  if (first.outcome !== 'accepted') throw new Error(first.outcome);
+  const source = await admission.getInput({ tenantId: 'tenant-a' }, first.sessionId, first.inputId);
+  expect(source?.authorityCeiling).toMatchObject({ planningProjectId: null });
+  const state = (await sessions.getSession({ tenantId: 'tenant-a' }, first.sessionId))!;
+  const reference = {
+    sourceInputId: first.inputId,
+    runId: first.inputId,
+    digest: 'a'.repeat(64),
+    projectId: null,
+    nextInputSeq: state.nextInputSeq,
+    controlRevision: state.controlRevision,
+    policyRevision: state.policyRevision
+  };
+  const request = await submit({ sessionId: first.sessionId, reviewedPlan: reference });
+  for (const change of [
+    { nextInputSeq: 100 },
+    { controlRevision: 100 },
+    { policyRevision: 100 },
+    { projectId: first.inputId }
+  ]) {
+    expect(
+      await admission.accept({ ...request, reviewedPlan: { ...reference, ...change } })
+    ).toEqual({ outcome: 'plan_review_stale' });
+    expect(
+      await admission.draftIsLive('tenant-a', 'user-1', request.submissionToken, request.now)
+    ).toBe(true);
+  }
+  expect(await admission.accept(request)).toMatchObject({
+    outcome: 'accepted',
+    disposition: 'scheduled'
+  });
+  expect(await admission.accept(request)).toMatchObject({ outcome: 'replay' });
+});
+
+describe('goal idle admission', () => {
+  const scope = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
+  const actor = { type: 'human' as const, id: 'user-1' };
+  const goalActor = { type: 'service' as const, id: 'goal-continuation' };
+
+  async function goalRequest(sessionId: string) {
+    const goal = await sessions.createGoal(scope, sessionId, {
+      goalId: newEntityId(),
+      objective: 'Finish implementation',
+      stopEpoch: 0,
+      nextWake: T0,
+      quota: { maxWakes: 2, maxElapsedMs: 60_000 },
+      now: T0,
+      authorization: {
+        principalId: actor.id,
+        historyFromInputSeq: 0,
+        sourceInputSeq: 1,
+        policyRevision: 0
+      }
+    });
+    const session = (await sessions.getSession(scope, sessionId))!;
+    return submit({
+      sessionId,
+      now: T0,
+      submissionToken: `goal:${goal.id}:wake:1`,
+      actor: {
+        ...goalActor,
+        authorityCeiling: {
+          onBehalfOf: { userId: actor.id, source: 'automation' },
+          historyFromInputSeq: 0,
+          goalContinuation: {
+            goalId: goal.id,
+            revision: goal.revision,
+            wake: 1,
+            policyRevision: session.policyRevision,
+            controlRevision: session.controlRevision
+          }
+        }
+      },
+      content: { text: 'Continue', goalId: goal.id, wake: 1 }
+    });
+  }
+
+  async function idleSession() {
+    const sessionId = newEntityId();
+    await sessions.createSession({
+      ...scope,
+      sessionId,
+      ownerType: 'human',
+      ownerId: actor.id,
+      title: 'Goal',
+      now: T0
+    });
+    return sessionId;
+  }
+
+  it('serializes competing wakes, preserves human queuing and replays an accepted wake while busy', async () => {
+    const sessionId = await idleSession();
+    const first = await goalRequest(sessionId);
+    const second = await goalRequest(sessionId);
+    const results = await Promise.all([admission.accept(first), admission.accept(second)]);
+    expect(results.map((result) => result.outcome)).toEqual(['accepted', 'session_busy']);
+    expect(
+      await admission.getSubmission(scope.tenantId, goalActor.id, second.submissionToken)
+    ).toBeNull();
+    script.liveRoot = true;
+    expect(await admission.accept(first)).toMatchObject({ outcome: 'replay' });
+    expect(await accept({ sessionId })).toMatchObject({
+      outcome: 'accepted',
+      disposition: 'queued'
+    });
+    expect(await admission.listInputs(scope, sessionId)).toHaveLength(2);
+  });
+
+  it('waits durably without spending a one-shot quota, then resumes after restart', async () => {
+    const sessionId = await idleSession();
+    let now = T0;
+    let runs = 0;
+    const service = new SessionService({
+      store: sessions,
+      admission,
+      now: () => now,
+      execution: {
+        preflight: async () => ({ ok: true }),
+        submitRun: async () => {
+          runs += 1;
+          return { outcome: 'created', runId: newEntityId() };
+        },
+        cancelRun: async () => true
+      }
+    });
+    const engine = () =>
+      new SessionGoalContinuation({
+        store: sessions,
+        goals: sessions,
+        sessions: service,
+        now: () => now
+      });
+    const goal = await engine().createGoal(scope, sessionId, {
+      goalId: newEntityId(),
+      actor,
+      objective: 'Finish implementation',
+      stopEpoch: 0,
+      nextWake: now,
+      quota: { maxWakes: 1, maxElapsedMs: 60_000 },
+      now
+    });
+    script.liveRoot = true;
+    expect(await engine().wakeDue()).toEqual([{ goalId: goal.id, outcome: 'waiting_for_idle' }]);
+    expect(await sessions.getGoal(scope, sessionId, goal.id)).toMatchObject({
+      status: 'active',
+      nextWake: after(30_000)
+    });
+    expect(await admission.listInputs(scope, sessionId)).toHaveLength(0);
+    expect(runs).toBe(0);
+    // Reopen the actual SQLite file: the waiting state is not in the engine's memory.
+    await database.close();
+    database = await SqliteDatabase.open(join(directory, 'owner.db'));
+    sessions = new SqliteSessionStore(database, {
+      bindSessionRun: async () => ({ outcome: 'bound' })
+    });
+    admission = new SqliteSessionAdmission(database, runPort(script));
+    const resumedService = new SessionService({
+      store: sessions,
+      admission,
+      now: () => now,
+      execution: {
+        preflight: async () => ({ ok: true }),
+        submitRun: async () => {
+          runs += 1;
+          return { outcome: 'created', runId: newEntityId() };
+        },
+        cancelRun: async () => true
+      }
+    });
+    const resumed = new SessionGoalContinuation({
+      store: sessions,
+      goals: sessions,
+      sessions: resumedService,
+      now: () => now
+    });
+    now = after(29_999);
+    expect(await resumed.wakeDue()).toEqual([]);
+    script.liveRoot = false;
+    now = after(30_000);
+    expect(await resumed.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
+    expect(runs).toBe(1);
+    expect(await sessions.getGoal(scope, sessionId, goal.id)).toMatchObject({
+      status: 'budget_exhausted'
+    });
+    expect(
+      (await sessions.listEvents(scope, sessionId, {})).events.filter(
+        (event) => event.type === 'goal.woken'
+      )
+    ).toHaveLength(1);
   });
 });

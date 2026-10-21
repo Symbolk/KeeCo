@@ -754,6 +754,7 @@ describePg('published automation through API and independent worker', () => {
     expect(response.statusCode, response.body).toBeLessThan(300);
     const sessionId = response.json().sessionId;
     await until(async () => (await pool.query('SELECT id FROM automation_tasks')).rowCount === 1);
+    await until(async () => (await pool.query("SELECT 1 FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='automation.create' AND c.status='succeeded'", [sessionId])).rowCount === 1);
     const decisions = await pool.query(
       "SELECT c.status,c.approval FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='automation.create'",
       [sessionId]

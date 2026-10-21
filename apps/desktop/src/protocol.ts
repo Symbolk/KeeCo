@@ -11,6 +11,11 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 
 /** IPC channels the renderer is allowed to use. Nothing else is registered. */
 export const HOST_IPC = {
+  getUpdate: 'keeco-host:get-update',
+  checkUpdate: 'keeco-host:check-update',
+  downloadUpdate: 'keeco-host:download-update',
+  installUpdate: 'keeco-host:install-update',
+  updateChanged: 'keeco-host:update-changed',
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
   statusChanged: 'keeco-host:status-changed',
@@ -22,6 +27,24 @@ export const HOST_IPC = {
 } as const;
 
 export type BackendPhase = 'starting' | 'ready' | 'restarting' | 'stopping' | 'stopped' | 'failed';
+
+export interface DesktopUpdateSnapshot {
+  mode?: 'automatic' | 'manual';
+  phase:
+    | 'disabled'
+    | 'idle'
+    | 'checking'
+    | 'available'
+    | 'downloading'
+    | 'downloaded'
+    | 'installing'
+    | 'error';
+  currentVersion: string;
+  version: string | null;
+  percent: number;
+  error: string | null;
+  retry: 'check' | 'download' | 'install' | null;
+}
 
 export interface BackendSnapshot {
   phase: BackendPhase;
@@ -102,6 +125,11 @@ export interface PickFilesOptions {
 
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  getUpdate(): Promise<DesktopUpdateSnapshot>;
+  checkUpdate(): Promise<DesktopUpdateSnapshot>;
+  downloadUpdate(): Promise<DesktopUpdateSnapshot>;
+  installUpdate(): Promise<DesktopUpdateSnapshot>;
+  onUpdate(listener: (state: DesktopUpdateSnapshot) => void): () => void;
   readonly version: 1;
   getPerformance(): Promise<{
     cpuPercent: number;
@@ -139,7 +167,8 @@ export const CONTROL_OPS = [
   'vault.get',
   'vault.put',
   'vault.remove',
-  'file.resolve'
+  'file.resolve',
+  'project.choose'
 ] as const;
 
 export type ControlOp = (typeof CONTROL_OPS)[number];

@@ -70,9 +70,10 @@ export default function MemoryPage() {
             )}
         </header>
         {scopes.isLoading ? (
-          <ContentState busy title="正在读取记忆" />
+          <ContentState layout="fill" busy title="正在读取记忆" />
         ) : scopes.isError ? (
           <ContentState
+            layout="fill"
             tone="error"
             title="记忆范围读取失败"
             actions={
@@ -83,6 +84,7 @@ export default function MemoryPage() {
           />
         ) : !scope ? (
           <ContentState
+            layout="fill"
             title={
               section === 'team'
                 ? '尚未加入团队'

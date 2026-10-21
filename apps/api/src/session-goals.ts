@@ -18,9 +18,14 @@ export function registerSessionGoalRoutes(
 ) {
   const create = z.strictObject({
     creationToken: z.string().min(16).max(200),
+    draftId: z.string().uuid().optional(),
     objective: z.string().trim().min(1).max(20_000),
     nextWake: z.iso.datetime().optional(),
-    quota: z.strictObject({ maxWakes: z.number().int().min(1).max(1000) }),
+    quota: z.strictObject({
+      maxWakes: z.number().int().min(1).max(1000),
+      maxTokens: z.number().int().min(1).max(1_000_000_000).optional(),
+      maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional()
+    }),
     continuationPolicy: z
       .strictObject({
         intervalMs: z.number().int().min(1000).max(86_400_000),
@@ -67,18 +72,30 @@ export function registerSessionGoalRoutes(
     // The draft token was issued by this server to this principal. It names
     // one creation, including retries after a lost acknowledgement.
     const visible = await options.goals.listForActor(auth.scope, auth.actor, sessionId);
-    const existing = visible?.find((goal) => goal.id === `goal:${body.creationToken}`);
     // Credential validation and consumption occur inside the goal transaction.
     // A route-level live check races a concurrent committed retry.
     try {
+      const goalId = await options.goals.creationId(
+        auth.scope,
+        auth.actor,
+        sessionId,
+        body.creationToken
+      );
+      if (body.draftId && body.draftId !== goalId)
+        throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
+      const existing = visible?.find((goal) => goal.id === goalId);
       const goal = await options.goals.createGoal(auth.scope, sessionId, {
-        goalId: `goal:${body.creationToken}`,
+        goalId,
         creationToken: body.creationToken,
         actor: auth.actor,
         objective: body.objective,
         stopEpoch: 0,
         nextWake: body.nextWake ? new Date(body.nextWake) : null,
-        quota: body.quota,
+        quota: {
+          maxWakes: body.quota.maxWakes,
+          ...(body.quota.maxTokens === undefined ? {} : { maxTokens: body.quota.maxTokens }),
+          ...(body.quota.maxElapsedMs === undefined ? {} : { maxElapsedMs: body.quota.maxElapsedMs })
+        },
         now: new Date(),
         // exactOptionalPropertyTypes honesty: only DEFINED selections join the
         // durable record — an absent maxWakes stays absent, never explicit

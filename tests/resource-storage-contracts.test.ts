@@ -56,7 +56,7 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
         await admin.query('CREATE SCHEMA "' + schema + '"');
         pool = createPool({ ...config.database, schema, maxConnections: 3 }, () => {});
         secondPool = createPool({ ...config.database, schema, maxConnections: 3 }, () => {});
-        for (const file of ['0014_artifacts.sql', '0244_resource_budget_reservations.sql'])
+        for (const file of ['0014_artifacts.sql', '0244_resource_budget_reservations.sql', '0292_goal_budget_lifetime.sql'])
           await pool.query(await readFile(resolve('migrations', file), 'utf8'));
         meta = new PgArtifactMetaStore(pool);
         otherMeta = new PgArtifactMetaStore(secondPool);
@@ -108,6 +108,29 @@ for (const backend of ['memory', 'sqlite', 'pg'] as const)
       await budget.settle(unknown.id, null);
       expect(await otherBudget.reserve({ ...unknown, id: newEntityId(), amount: 11 })).toBe(false);
     });
+    it('keeps a lifetime goal budget charged across settlement, collection and independent adapters', async () => {
+      const request = { id: newEntityId(), tenantId: newEntityId(), bucket: `goal:${newEntityId()}:tokens`,
+        limit: 100, amount: 70, windowMs: null, requestId: 'attempt:one' };
+      expect(await budget.reserve(request)).toBe(true);
+      await budget.settle(request.id, 40);
+      await otherBudget.settle(request.id, 40);
+      const maintenance = budget as MemoryBudgetReservations | PgBudgetReservations | SqliteBudgetReservations;
+      await maintenance.collectExpired();
+      expect(await otherBudget.reserve(request)).toBe(true);
+      expect(await otherBudget.reserve({ ...request, id: newEntityId(), amount: 61 })).toBe(false);
+      const results = await Promise.all(Array.from({ length: 4 }, (_, index) => (index % 2 ? budget : otherBudget).reserve({
+        ...request, id: newEntityId(), amount: 30, requestId: `attempt:${index + 2}`
+      })));
+      expect(results.filter(Boolean)).toHaveLength(2);
+      if (sqlite) {
+        const reopened = new SqliteBudgetReservations(sqlite);
+        await reopened.initialize();
+        expect(await reopened.reserve({ ...request, id: newEntityId(), amount: 1 })).toBe(false);
+        expect((await sqlite.query('SELECT expires_at,window_ms FROM resource_budget_reservations WHERE id=?', [request.id])).rows[0]).toEqual({ expires_at: null, window_ms: null });
+      }
+      if (pool) expect((await pool.query('SELECT expires_at,window_ms FROM resource_budget_reservations WHERE id=$1', [request.id])).rows[0]).toEqual({ expires_at: null, window_ms: null });
+    });
+
     it('recovers an owner-scoped import alias through the canonical artifact ID on an independent adapter', async () => {
       const blobs = new FsBlobStore(join(directory, 'import-alias'));
       const service = new ArtifactService(meta, blobs);

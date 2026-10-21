@@ -1,5 +1,4 @@
 import { nodeIdentityCrypto } from './platform-crypto-node.js';
-export * from './enterprise-access.js';
 export {
   readResourceAuthenticatedAccount,
   type DeviceResourceAuthentication,
@@ -482,3 +481,5 @@ export {
 export { nodeIdentityCrypto };
 export { SqliteAccountConnections, type AccountConnection } from './account-connections-sqlite.js';
 export { PgDeviceAccess } from './device-access-pg.js';
+
+export { enterpriseModelAccessAllowed } from './enterprise-model-access.js';

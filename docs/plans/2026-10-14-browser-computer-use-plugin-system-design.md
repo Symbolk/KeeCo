@@ -36,8 +36,6 @@ Browser-use 和 Computer-use 是操作能力；代码修改、连接器、Office
 
 不承诺所有网站、验证码自动破解、所有原生应用、移动系统任意操控、Windows 安全桌面、Wayland 全功能、真实桌面多 Agent 同时操作。首版不开放模型任意 JS/脚本 REPL、任意 CDP 命令或 OS Shell；已有代码/沙箱工具按独立授权使用。
 
-“超过 Codex”是后续对照评测结果，不是设计前提；以特定任务集的成功率、介入次数、时间、费用和恢复能力评估。
-
 ## 2. 当前代码基线与缺口
 
 2026-10-14 核对工作区 HEAD `2bc62f36867e55a2867a50820815a5d59daa8daa` 及当前未提交文件；其他工作正在进行，后续开发必须重新核验相关接口。以下是定向检查，不是全库审计。
@@ -55,7 +53,7 @@ Browser-use 和 Computer-use 是操作能力；代码修改、连接器、Office
 | `packages/execution-plane/src/project-sandbox.ts`、`sandbox-plugin.ts`                            | 有项目沙箱接入位置                                            | 评估复用隔离部署能力，不把代码容器直接当安全浏览器 |
 | 设备互联设计和复审                                                                                | 已有设备、会话权威与委派设计；文档不等于运行能力              | 统一节点契约，远程阶段另行验收                     |
 
-前置研究：[Cordis 接入评估](../research/2026-10-11-browser-computer-use-cordis.md)、[体验提升评估](../research/2026-10-11-agent-experience-opportunities.md)。本方案修订此前“Playwright MCP 优先”的建议：**产品主路径采用 Playwright SDK，MCP 作为兼容 provider 与验证参照**。原因是 Web 接管、实时画面和调试事件需要同一个受控实例，SDK 更容易集中管理；不是认定 MCP 不能实现浏览器操作。
+前置研究：、。本方案修订此前“Playwright MCP 优先”的建议：**产品主路径采用 Playwright SDK，MCP 作为兼容 provider 与验证参照**。原因是 Web 接管、实时画面和调试事件需要同一个受控实例，SDK 更容易集中管理；不是认定 MCP 不能实现浏览器操作。
 
 ## 3. 部署形态与能力矩阵
 
@@ -189,7 +187,6 @@ Playwright 的 CDP attach 仅作为指定 Chromium 连接路径；官方说明�
 ### 5.1 版本与许可证锁定
 
 - 前期已检查 DSH commit `d743267388641bc76f17c45ce8b4c231aed1d32c`，其 Playwright MCP `0.0.80`、Cua native SDK `0.28.0` 仅是参考版本。
-- PilotDeck commit `6afe9c6d646d3cc13b68e7afa87a12a2759a7ba8` 固定 Driver `0.34.1`，可作为 Cua 原型候选；不能据此宣称适配任何后续发行版。
 - 实施 WP01 必须产出 compatibility manifest：KeeCo/provider/protocol/Node/Playwright/Chromium/Driver/Helper/OS 精确版本、来源、SHA-256、签名、许可证和测试结果。未通过 gate 不发布。
 - 2026-10-14 上游明确区分 MIT Driver 与部分 FSL-1.1-MIT Spaces/流媒体/Bench 组件；不直接打包后者作为默认商业托管组件。可选 perception 扩展的许可证也不等于 Driver 许可证。最终按实际锁定文件和发行制品复核。[Cua licensing](https://github.com/trycua/cua#licensing)
 - noVNC 只作为远程显示候选，许可证及 VNC server、编解码依赖分开核对；浏览器主路径不依赖它。[noVNC](https://github.com/novnc/noVNC)
@@ -786,8 +783,4 @@ P0 需要解决的开放项：Playwright/Chromium 精确发行组合；Cua 候�
 
 ## 24. 参考与证据范围
 
-- DSH [SessionResources 源码](https://github.com/deepseek-ai/deepseek-harness/blob/d743267388641bc76f17c45ce8b4c231aed1d32c/packages/experimental/browser-use-runtime/src/index.ts)：借鉴实时实例归属、串行与清理机制；本文新增分布式 fencing/台账，不声称上游已提供。
-- DSH [Browser-use 文档](https://github.com/deepseek-ai/deepseek-harness/blob/d743267388641bc76f17c45ce8b4c231aed1d32c/docs/subsystems/browser-use.zh.md)、[Computer-use 文档](https://github.com/deepseek-ai/deepseek-harness/blob/d743267388641bc76f17c45ce8b4c231aed1d32c/docs/subsystems/computer-use.zh.md)。
-- PilotDeck [固定驱动](https://github.com/OpenBMB/PilotDeck/blob/6afe9c6d646d3cc13b68e7afa87a12a2759a7ba8/scripts/computer-use/cua-driver.json)、[宿主与权限](https://github.com/OpenBMB/PilotDeck/blob/6afe9c6d646d3cc13b68e7afa87a12a2759a7ba8/docs/cua-driver-mcp.zh.md)：作为固定版本交付参考，上游验收不等于 KeeCo 验收。
 - KeeCo [IAM](2026-10-13-iam-federation-agent-authorization-design.md)、[统一账号](2026-10-13-unified-account-identity.md)、[设备插件设计](2026-09-23-cordis-device-network-design.md)、[设备设计复审](../verification/2026-10-01-multi-device-design-review.md)。旧专题与最新 AGENTS 冲突时，以账号/本地直接使用等最新约束为准。
-- 官方资料在 2026-10-14 查阅；动态主页不等于发行版锁定证据。Codex/ZCode 对照边界见前置研究，未把其闭源/占位实现列为可直接复用驱动。

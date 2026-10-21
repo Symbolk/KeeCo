@@ -8,7 +8,7 @@ export function discoveredModelTools(tools: ModelToolSpec[], state: DriverState)
   const discovery = byName.get('agent.capabilities');
   // A pinned catalog that is unavailable must not silently expand to all schemas.
   if (!discovery) throw new Error('tool_discovery_unavailable');
-  const names = new Set(['agent.capabilities', 'agent.plan', 'session.question']);
+  const names = new Set(['agent.capabilities', 'agent.result', 'agent.plan', 'session.question']);
   for (const name of state.discoveredTools ?? []) names.add(name);
   for (const entry of state.transcript)
     for (const call of entry.toolCalls ?? []) names.add(call.name);

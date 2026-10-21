@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { readHostBridge } from '../../shared/host/hostBridge';
 
 type SpeechInputStatus = 'unsupported' | 'idle' | 'listening' | 'error';
 
@@ -26,6 +27,9 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === 'undefined') return undefined;
+  // Electron exposes the constructor without providing Chrome's recognition
+  // service. Do not mistake API presence for a usable desktop recognizer.
+  if (readHostBridge()) return undefined;
   const scope = window as typeof window & {
     SpeechRecognition?: SpeechRecognitionCtor;
     webkitSpeechRecognition?: SpeechRecognitionCtor;
@@ -36,8 +40,9 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | undefined {
 function speechErrorMessage(code: string): string {
   switch (code) {
     case 'not-allowed':
-    case 'service-not-allowed':
       return '麦克风权限被拒绝，请在浏览器设置中允许后重试';
+    case 'service-not-allowed':
+      return '当前浏览器无法使用语音识别服务，请在语音设置中选择流式识别';
     case 'audio-capture':
       return '未检测到可用的麦克风';
     case 'network':

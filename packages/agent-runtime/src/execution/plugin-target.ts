@@ -609,6 +609,9 @@ export class PluginExecutionTarget implements ExecutionTarget {
         }
       });
     const invocationContext: InvocationContext = {
+      ...(typeof invocation['sessionId'] === 'string'
+        ? { sessionId: invocation['sessionId'] }
+        : {}),
       runId,
       callId,
       attemptId: command.attemptId,

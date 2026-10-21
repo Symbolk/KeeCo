@@ -539,6 +539,15 @@ export function openQuestions(state: SessionViewState): SessionItemView[] {
   });
 }
 
+/** Durable sends still waiting for execution, including interrupted admission. */
+export function hasPendingSessionInput(state: SessionViewState): boolean {
+  return state.inputs.some(
+    (input) =>
+      ['advance', 'queue'].includes(input.kind) &&
+      ['accepted', 'attached', 'queued'].includes(input.status)
+  );
+}
+
 /** Queue rows still waiting to be claimed (撤回 stays possible until claimed). */
 export function queuedInputs(state: SessionViewState): SessionInputView[] {
   return state.inputs.filter((input) => input.status === 'queued');

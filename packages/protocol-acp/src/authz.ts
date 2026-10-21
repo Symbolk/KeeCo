@@ -25,6 +25,8 @@ export type AcpOperation =
   | { readonly kind: 'session-close'; readonly sessionKey: string }
   | { readonly kind: 'outbound-connect'; readonly peerId: string }
   | { readonly kind: 'outbound-session'; readonly peerId: string }
+  | { readonly kind: 'outbound-config-read'; readonly peerId: string }
+  | { readonly kind: 'outbound-config-write'; readonly peerId: string }
   | { readonly kind: 'outbound-prompt'; readonly peerId: string }
   | { readonly kind: 'outbound-cancel'; readonly peerId: string };
 

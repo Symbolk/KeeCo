@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketPage from './MarketPage';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import type {
   AgentCatalogView,
   AgentLaunchContext,
@@ -12,6 +13,23 @@ import type {
   TenantSkillView,
   Workflow
 } from '@keeco/shared/api';
+
+const nativeHost = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../../shared/host/hostBridge', () => ({
+  readHostBridge: () => nativeHost.enabled ? {} : null
+}));
+vi.mock('../../shared/hooks/useExternalAgents', () => ({
+  useExternalAgents: () => ({
+    data: { agents: [
+      { provider: 'codex', name: 'Codex', aliases: ['codex'], installed: true, message: 'private connection detail' },
+      { provider: 'opencode', name: 'OpenCode', aliases: ['opencode'], installed: false, message: 'not installed detail' }
+    ] },
+    loading: false,
+    refresh: vi.fn()
+  })
+}));
+afterEach(() => { nativeHost.enabled = false; });
+
 
 const authMock = vi.hoisted(() => ({
   status: 'authenticated',
@@ -126,6 +144,20 @@ const baseAgent = agentView({
 });
 
 describe('MarketPage', () => {
+it('shows only native agent icons, names and installation state in the local category', () => {
+  nativeHost.enabled = true;
+  renderPage('/market/agents?tab=local');
+  const list = screen.getByRole('region', { name: '本地智能体' });
+  expect(within(list).getByLabelText('Codex，已安装')).toBeTruthy();
+  expect(within(list).getByRole('button', { name: /Codex/ })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(within(list).getByText('OpenCode')).toBeTruthy();
+  expect(within(list).getByText('未安装')).toBeTruthy();
+  expect(list.querySelectorAll('img')).toHaveLength(2);
+  expect(screen.queryByText('private connection detail')).toBeNull();
+  expect(screen.queryByText('连接与模型选项')).toBeNull();
+  expect(screen.queryByText('前往能力与授权')).toBeNull();
+});
   const launchMutate = vi.fn<() => Promise<AgentLaunchResult>>();
 
   beforeEach(() => {
@@ -303,6 +335,16 @@ describe('MarketPage', () => {
     expect(screen.queryByText('我的')).toBeNull();
   });
 
+  it('uses global catalog navigation without duplicating the category sidebar', () => {
+    const { container } = renderPage('/market/skills', true);
+    expect(screen.queryByRole('navigation', { name: '应用商店分类' })).toBeNull();
+    expect(container.querySelector('.resource-sidebar')).toBeNull();
+    expect(container.querySelector('.resource-explorer.without-sidebar')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '创建' })).toBeTruthy();
+  });
+
   it('renders the plugin library at its own market path', () => {
     renderPage('/market/plugins');
 
@@ -311,7 +353,7 @@ describe('MarketPage', () => {
       within(screen.getByRole('navigation', { name: '应用商店分类' }))
         .getAllByRole('button')
         .map((tab) => tab.textContent)
-    ).toEqual(['探索能力', '插件', '技能', 'GenUI', '智能体', '模型', '工作流']);
+    ).toEqual(['插件', '技能', 'GenUI', '智能体', '模型', '工作流']);
     expect(screen.getByLabelText('插件目录')).toBeTruthy();
     expect(screen.queryByText('BaseAgent')).toBeNull();
   });
@@ -635,7 +677,7 @@ describe('MarketPage', () => {
   });
 });
 
-function renderPage(path = '/market/agents') {
+function renderPage(path = '/market/agents', navigationProvided = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
@@ -643,7 +685,16 @@ function renderPage(path = '/market/agents') {
     <QueryClientProvider client={queryClient}>
       <AntdApp>
         <MemoryRouter initialEntries={[path]}>
-          <MarketPage />
+          {navigationProvided ? (
+            <DesktopWindowProvider value={{
+              embedded: false,
+              navigationProvided: true,
+              setCloseWarning: () => {},
+              preservesDestination: () => true
+            }}>
+              <MarketPage />
+            </DesktopWindowProvider>
+          ) : <MarketPage />}
           <LocationProbe />
         </MemoryRouter>
       </AntdApp>

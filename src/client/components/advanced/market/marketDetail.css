@@ -714,3 +714,12 @@
     min-height: 44px;
   }
 }
+
+.market-skill-detail-shell:has(> .content-state--fill),
+.market-skill-detail-shell:has(> .guest-access-empty-page) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-block: 24px;
+}

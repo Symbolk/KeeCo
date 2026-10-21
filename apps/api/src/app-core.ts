@@ -1,5 +1,6 @@
 import { registerDevUiProxy, createUpgradeBridge } from './devUi.js';
 import { isServicePath } from './ui.js';
+import { hasLocalWebsocketRoute } from './local-websocket.js';
 import { registerLoginDeviceTransport } from './login-devices.js';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import { existsSync, createReadStream, statSync } from 'node:fs';
@@ -14,7 +15,9 @@ import {
   SessionService,
   type SessionAdmissionStore,
   type SessionExecutionPort,
-  type SessionStore
+  type SessionStore,
+  type SessionTitles,
+  type SessionServiceOptions
 } from '@keeco/plugins/builtin/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 
@@ -323,7 +326,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     // Their raw upgraded sockets still need half-close and shutdown ownership.
     socket.once('end', () => socket.destroy());
     const path = (request.url ?? '/').split('?')[0]!;
-    if (path === '/api/v1/interactions/view' && app.hasRoute({ method: 'GET', url: path })) return;
+    if (hasLocalWebsocketRoute(app, path) && app.hasRoute({ method: 'GET', url: path })) return;
     if (uiBridge && !isServicePath(path)) uiBridge.handle(request, socket, head);
     else socket.destroy();
   });
@@ -344,6 +347,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
 }
 
 export interface LocalSessionRouteOptions {
+  readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
   readonly projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   readonly store: SessionStore;
   readonly admission: SessionAdmissionStore;
@@ -360,6 +364,8 @@ export interface LocalSessionRouteOptions {
    * A1 hosts and the two existing test mounts are unchanged.
    */
   readonly kick?: () => void;
+  readonly titles?: SessionTitles;
+  readonly onInputAccepted?: SessionServiceOptions['onInputAccepted'];
 }
 
 /**
@@ -377,6 +383,7 @@ export function mountLocalSessionRoutes(
     store: options.store,
     admission: options.admission,
     execution,
+    ...(options.onInputAccepted ? { onInputAccepted: options.onInputAccepted } : {}),
     ...(options.kick === undefined ? {} : { kick: options.kick })
   });
   registerSessionRoutes(app, {
@@ -385,7 +392,9 @@ export function mountLocalSessionRoutes(
     admission: options.admission,
     workspaceId: options.workspaceId,
     resolveActor: (request) => request.localActor,
+    ...(options.titles ? { titles: options.titles } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
+    ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),
     ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {})
   });
   return service;

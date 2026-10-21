@@ -1,14 +1,224 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, FileText, Folder, GitBranch } from 'lucide-react';
-import type { ProjectFileEntry } from '@keeco/contracts';
-import { listProjectFiles } from '../session/projectApi';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IconButton } from '@keeco/components/basic/Controls';
+import { Input, Modal } from '@keeco/components/basic';
+import { Copy, FilePlus, FolderPlus, GitBranch, Pencil, Search, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
+import { projectFilePathSchema, type ProjectGitChange } from '@keeco/contracts';
+import {
+  FileNavigator,
+  type ExplorerEntry
+} from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import {
+  getProjectWorkspace,
+  listProjectFiles,
+  readProjectFile,
+  writeProjectFile,
+  removeProjectFile,
+  observeProjectFileNode,
+  createProjectDirectory,
+  moveProjectFileNode,
+  removeProjectFileNode
+} from '../session/projectApi';
+import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
+import { prepareProjectDraftMove } from './projectFileDraftMove';
 import { useProjectOpen } from './FileOpenContext';
-import './WorkspaceFiles.css';
+import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';
 
-export function ProjectFileTree({ projectId }: { projectId: string }) {
+export function ProjectFileTree({
+  projectId,
+  selectedPath
+}: {
+  projectId: string;
+  selectedPath?: string;
+}) {
+  return <ProjectFiles key={projectId} projectId={projectId} selectedPath={selectedPath} />;
+}
+
+function ProjectFiles({ projectId, selectedPath }: { projectId: string; selectedPath?: string }) {
   const open = useProjectOpen();
+  const { store } = useEditorDraft();
   const [revision, setRevision] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [directory, setDirectory] = useState('');
+  const [dialog, setDialog] = useState<
+    | { action: 'create'; parent: string }
+    | { action: 'folder'; parent: string }
+    | { action: 'rename'; parent: string; path: string; revision: string }
+    | { action: 'delete'; path: string; version?: number; revision?: string; folder: boolean }
+  >();
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const working = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'p' ||
+        [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.getClientRects().length > 0)) return;
+      event.preventDefault();
+      setQuickOpen(true);
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
+  useEffect(() => {
+    if (selectedPath !== undefined) {
+      setDirectory(
+        selectedPath.includes('/') ? selectedPath.slice(0, selectedPath.lastIndexOf('/')) : ''
+      );
+    }
+  }, [selectedPath]);
+  const newPath =
+    dialog && dialog.action !== 'delete'
+      ? dialog.parent
+        ? `${dialog.parent}/${name.trim()}`
+        : name.trim()
+      : '';
+  const validName = projectFilePathSchema.safeParse(newPath).success;
+  const changed = () =>
+    window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
+  function create(parent: string, folder = false) {
+    if (working.current) return;
+    setError('');
+    setName('');
+    setDialog({ action: folder ? 'folder' : 'create', parent });
+  }
+  async function prepareDelete(entry: ExplorerEntry) {
+    if (working.current || !open?.beforeFileChange) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (!(await open.beforeFileChange(projectId, entry.key)) || !mounted.current) return;
+      if (entry.folder) {
+        const current = await observeProjectFileNode(projectId, entry.key);
+        if (mounted.current)
+          setDialog({
+            action: 'delete',
+            path: entry.key,
+            revision: current.revision,
+            folder: true
+          });
+      } else {
+        const current = await readProjectFile(projectId, entry.key);
+        if (mounted.current)
+          setDialog({
+            action: 'delete',
+            path: entry.key,
+            version: current.file.version,
+            folder: false
+          });
+      }
+    } catch (reason) {
+      if (mounted.current) setError(reason instanceof Error ? reason.message : '文件读取失败');
+    } finally {
+      working.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function prepareRename(entry: ExplorerEntry) {
+    if (working.current || !open?.fileMoved) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const current = await observeProjectFileNode(projectId, entry.key);
+      if (!mounted.current) return;
+      setName(entry.name);
+      setDialog({
+        action: 'rename',
+        path: entry.key,
+        parent: entry.key.includes('/') ? entry.key.slice(0, entry.key.lastIndexOf('/')) : '',
+        revision: current.revision
+      });
+    } catch (reason) {
+      if (mounted.current) setError(reason instanceof Error ? reason.message : '文件读取失败');
+    } finally {
+      working.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function move(path: string, destination: string, revision: string) {
+    if (path === destination) return;
+    if (
+      !open?.beforeFileChange ||
+      !open.fileMoved ||
+      !(await open.beforeFileChange(projectId, path)) ||
+      !mounted.current
+    )
+      return false;
+    const drafts = prepareProjectDraftMove(store.scope, projectId, path, destination);
+    try {
+      await moveProjectFileNode(projectId, path, destination, revision);
+    } catch (reason) {
+      drafts.rollback();
+      throw reason;
+    }
+    if (mounted.current) open.fileMoved(projectId, path, destination);
+    drafts.commit();
+    return true;
+  }
+  async function drop(entry: ExplorerEntry, parent: ExplorerEntry | null) {
+    if (working.current) return;
+    const destination = parent ? `${parent.key}/${entry.name}` : entry.name;
+    if (destination === entry.key) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const current = await observeProjectFileNode(projectId, entry.key);
+      await move(entry.key, destination, current.revision);
+    } catch (reason) {
+      if (mounted.current) setError(reason instanceof Error ? reason.message : '移动失败');
+    } finally {
+      changed();
+      working.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function submit() {
+    if (!dialog || working.current) return;
+    if (dialog.action !== 'delete' && !validName) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (dialog.action === 'create') {
+        const path = newPath;
+        await writeProjectFile(projectId, path, '', 0);
+        if (mounted.current) open?.openProjectFile(projectId, path, { preview: false });
+      } else if (dialog.action === 'folder') {
+        await createProjectDirectory(projectId, newPath);
+      } else if (dialog.action === 'rename') {
+        if ((await move(dialog.path, newPath, dialog.revision)) === false) return;
+      } else {
+        if (
+          !open?.beforeFileChange ||
+          !(await open.beforeFileChange(projectId, dialog.path)) ||
+          !mounted.current
+        )
+          return;
+        if (dialog.folder) await removeProjectFileNode(projectId, dialog.path, dialog.revision!);
+        else await removeProjectFile(projectId, dialog.path, dialog.version!);
+        if (mounted.current) open?.fileRemoved?.(projectId, dialog.path);
+      }
+      changed();
+      if (mounted.current) setDialog(undefined);
+    } catch (reason) {
+      changed();
+      if (mounted.current) setError(reason instanceof Error ? reason.message : '文件操作失败');
+    } finally {
+      working.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  const changes = useRef<ProjectGitChange[]>([]);
   useEffect(() => {
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === projectId) setRevision((value) => value + 1);
@@ -16,113 +226,233 @@ export function ProjectFileTree({ projectId }: { projectId: string }) {
     window.addEventListener('keeco-project-files-changed', changed);
     return () => window.removeEventListener('keeco-project-files-changed', changed);
   }, [projectId]);
-  return (
-    <nav className="workspace-tree" aria-label="项目文件树">
-      <ControlButton htmlType="button" onClick={() => open?.openGit(projectId)}>
-        <GitBranch size={15} />
-        源代码管理
-      </ControlButton>
-      <Directory
-        projectId={projectId}
-        prefix=""
-        revision={revision}
-        onOpen={(path) => open?.openProjectFile(projectId, path)}
-      />
-    </nav>
+  const load = useCallback(
+    async (parent: ExplorerEntry | null, signal: AbortSignal) => {
+      if (!parent) {
+        const nextChanges = await getProjectWorkspace(projectId)
+          .then((result) => result.status.changes ?? [])
+          .catch(() => []);
+        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        changes.current = nextChanges;
+      }
+      const result = await listProjectFiles(projectId, parent?.key ?? '');
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      return {
+        entries: result.entries.map((entry) => {
+          const path = parent ? `${parent.key}/${entry.name}` : entry.name;
+          const change = changes.current.find((item) => item.path === path);
+          const descendant =
+            entry.kind === 'directory' &&
+            changes.current.some((item) => item.path.startsWith(`${path}/`));
+          return {
+            key: path,
+            name: entry.name,
+            pathLabel: path,
+            folder: entry.kind === 'directory',
+            badge: change?.conflicted
+              ? '!'
+              : change?.untracked
+                ? 'U'
+                : change?.status.trim() || (descendant ? '•' : ''),
+            badgeLabel: change?.conflicted
+              ? '存在合并冲突'
+              : change?.untracked
+                ? '未跟踪'
+                : descendant
+                  ? '目录包含变更'
+                  : change
+                    ? `Git 状态 ${change.status}`
+                    : ''
+          };
+        }),
+        ...(result.truncated ? { notice: '目录超过 2000 项，当前仅显示前 2000 项' } : {})
+      };
+    },
+    [projectId]
   );
-}
-function Directory({
-  projectId,
-  prefix,
-  revision,
-  onOpen
-}: {
-  projectId: string;
-  prefix: string;
-  revision: number;
-  onOpen: (path: string) => void;
-}) {
-  const [entries, setEntries] = useState<ProjectFileEntry[]>();
-  const [expanded, setExpanded] = useState<string[]>([]);
-  const [error, setError] = useState('');
-  const [truncated, setTruncated] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError('');
-    void listProjectFiles(projectId, prefix)
-      .then((result) => {
-        if (active) {
-          setEntries(result.entries);
-          setTruncated(result.truncated);
-        }
-      })
-      .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : '目录读取失败');
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId, prefix, revision, retry]);
-  if (error)
-    return (
-      <div role="alert">
-        {error}
-        <ControlButton htmlType="button" onClick={() => setRetry((v) => v + 1)}>
-          重试
-        </ControlButton>
-      </div>
-    );
-  if (!entries) return <p role="status">读取目录…</p>;
+  const reveal = useMemo(() => {
+    const parts = selectedPath?.split('/') ?? [];
+    return parts
+      .slice(0, -1)
+      .map((name, index) => ({ key: parts.slice(0, index + 1).join('/'), name, folder: true }));
+  }, [selectedPath]);
   return (
-    <ul>
-      {[...entries]
-        .sort((a, b) =>
-          a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1
-        )
-        .map((entry) => {
-          const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-          const folder = entry.kind === 'directory';
-          const isOpen = expanded.includes(entry.name);
-          return (
-            <li key={path}>
-              <ControlButton
-                htmlType="button"
-                title={path}
-                aria-expanded={folder ? isOpen : undefined}
-                onClick={() =>
-                  folder
-                    ? setExpanded((current) =>
-                        isOpen
-                          ? current.filter((item) => item !== entry.name)
-                          : [...current, entry.name]
-                      )
-                    : onOpen(path)
-                }
-              >
-                {folder ? (
-                  <>
-                    {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    <Folder size={15} />
-                  </>
-                ) : (
-                  <FileText size={15} />
-                )}
-                <span>{entry.name}</span>
-              </ControlButton>
-              {folder && isOpen && (
-                <Directory
-                  projectId={projectId}
-                  prefix={path}
-                  revision={revision}
-                  onOpen={onOpen}
-                />
-              )}
-            </li>
+    <>
+      <ProjectFileQuickOpen projectId={projectId} open={quickOpen} onClose={() => setQuickOpen(false)} selectedPath={selectedPath} />
+      <FileNavigator
+        label="项目文件"
+        notice={error && !dialog ? <p role="alert" className="file-navigator-error">{error}</p> : undefined}
+        load={load}
+        revision={revision}
+        selectedKey={selectedPath}
+        reveal={reveal}
+        onFolder={(entry) => setDirectory(entry.key)}
+        onOpen={(entry, preview) => {
+          setDirectory(
+            entry.key.includes('/') ? entry.key.slice(0, entry.key.lastIndexOf('/')) : ''
           );
-        })}
-      {!entries.length && <li>此目录为空</li>}
-      {truncated && <li>仅显示前 2000 项</li>}
-    </ul>
+          open?.openProjectFile(projectId, entry.key, { preview });
+        }}
+        onRename={
+          open?.fileMoved
+            ? (entry) => {
+                void prepareRename(entry);
+              }
+            : undefined
+        }
+        onMove={open?.fileMoved ? drop : undefined}
+        onDelete={
+          open?.beforeFileChange
+            ? (entry) => {
+                void prepareDelete(entry);
+              }
+            : undefined
+        }
+        toolbar={
+          <>
+            <IconButton label="快速打开文件（Ctrl / ⌘ P）" icon={<Search size={15} />} onClick={() => setQuickOpen(true)} />
+            <IconButton
+              label="新建文件"
+              disabled={busy}
+              icon={<FilePlus size={15} />}
+              onClick={() => create(directory)}
+            />
+            <IconButton
+              label="新建文件夹"
+              disabled={busy}
+              icon={<FolderPlus size={15} />}
+              onClick={() => create(directory, true)}
+            />
+          </>
+        }
+        menu={(entry, parent) => [
+          ...((entry && !entry.folder) ? [{
+            key: 'open', label: '打开并保留', icon: <SquareArrowOutUpRight size={15} />,
+            onClick: () => open?.openProjectFile(projectId, entry.key, { preview: false })
+          }, { type: 'divider' as const }] : []),
+          {
+            key: 'create',
+            label: '新建文件',
+            icon: <FilePlus size={15} />,
+            disabled: busy,
+            onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
+          },
+          {
+            key: 'folder',
+            label: '新建文件夹',
+            icon: <FolderPlus size={15} />,
+            disabled: busy,
+            onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
+          },
+          ...(entry
+            ? [
+                { type: 'divider' as const },
+                {
+                  key: 'copy-path',
+                  label: '复制相对路径',
+                  icon: <Copy size={15} />,
+                  onClick: () => {
+                    void navigator.clipboard
+                      .writeText(entry.key)
+                      .catch(() => setError('无法复制路径，请重试'));
+                  }
+                },
+                ...(open?.fileMoved
+                  ? [
+                      {
+                        key: 'rename',
+                        label: '重命名',
+                        'aria-label': '重命名',
+                        icon: <Pencil size={15} />,
+                        extra: 'F2',
+                        disabled: busy,
+                        onClick: () => {
+                          void prepareRename(entry);
+                        }
+                      }
+                    ]
+                  : []),
+                ...(open?.beforeFileChange
+                  ? [
+                      {
+                        key: 'delete',
+                        label: entry.folder ? '删除文件夹' : '删除文件',
+                        'aria-label': entry.folder ? '删除文件夹' : '删除文件',
+                        icon: <Trash2 size={15} />,
+                        extra: 'Delete',
+                        danger: true,
+                        disabled: busy,
+                        onClick: () => {
+                          void prepareDelete(entry);
+                        }
+                      }
+                    ]
+                  : [])
+              ]
+            : []),
+          { type: 'divider' },
+          { key: 'git', label: '源代码管理', icon: <GitBranch size={15} />, onClick: () => open?.openGit(projectId) }
+        ]}
+      />
+      <Modal
+        open={Boolean(dialog)}
+        overlaySize="compact"
+        title={
+          dialog?.action === 'delete'
+            ? dialog.folder
+              ? '删除文件夹'
+              : '删除文件'
+            : dialog?.action === 'rename'
+              ? '重命名'
+              : dialog?.action === 'folder'
+                ? '新建文件夹'
+                : '新建文件'
+        }
+        okText={
+          dialog?.action === 'delete' ? '删除' : dialog?.action === 'rename' ? '重命名' : '创建'
+        }
+        cancelText="取消"
+        confirmLoading={busy}
+        okButtonProps={{
+          'aria-label':
+            dialog?.action === 'delete' ? '删除' : dialog?.action === 'rename' ? '重命名' : '创建',
+          danger: dialog?.action === 'delete',
+          disabled: busy || (dialog?.action !== 'delete' && !validName)
+        }}
+        onCancel={() => {
+          if (!busy) setDialog(undefined);
+        }}
+        onOk={() => void submit()}
+      >
+        {dialog?.action === 'delete' ? (
+          <p>
+            删除 {dialog.path}
+            {dialog.folder ? ' 及其中所有文件和子文件夹' : ''}？
+          </p>
+        ) : (
+          <>
+            <p>保存位置：{dialog?.parent || '项目根目录'}</p>
+            <Input
+              autoFocus
+              disabled={busy}
+              aria-label={
+                dialog?.action === 'rename'
+                  ? '新名称'
+                  : dialog?.action === 'folder'
+                    ? '文件夹名称'
+                    : '新文件名称'
+              }
+              placeholder="例如 index.ts 或 src/index.ts"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onPressEnter={() => {
+                void submit();
+              }}
+            />
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </Modal>
+    </>
   );
 }

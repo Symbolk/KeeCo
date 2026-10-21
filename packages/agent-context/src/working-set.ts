@@ -61,9 +61,10 @@ export const originalFirstStrategy: AgentContextStrategy = {
 /** Select authorized, losslessly recoverable views. Sources own semantics; this policy owns recency. */
 export function workingSetStrategy(
   sources: readonly AgentContextStrategy[],
-  options: { recentExchanges?: number } = {}
+  options: { recentExchanges?: number; id?: string } = {}
 ): AgentContextStrategy {
   const recent = options.recentExchanges ?? 2;
+  const id = options.id ?? 'working-set-v1';
   eligibleWorkingSetResults([], recent);
   const owners = new Map(
     sources.map((source) => [
@@ -81,7 +82,7 @@ export function workingSetStrategy(
   if (
     owners.size !== sources.length ||
     [...owners.values()].some(
-      (owner) => !owner.id || !owner.version || !owner.validate || owner.id === 'working-set-v1'
+      (owner) => !owner.id || !owner.version || !owner.validate || owner.id === id
     )
   )
     throw new Error('working_set_source_invalid');
@@ -97,8 +98,8 @@ export function workingSetStrategy(
         throw new Error('working_set_source_changed');
   };
   return {
-    id: 'working-set-v1',
-    version: `working-set-v1/recent-${recent}`,
+    id,
+    version: `${id}/recent-${recent}`,
     async project(request) {
       intact();
       request.signal?.throwIfAborted();

@@ -176,7 +176,7 @@ export function dialAliyunDashScopeAt(
           task_group: 'audio',
           task: 'asr',
           function: 'recognition',
-          model: DASHSCOPE_MODEL,
+          model: config.model || DASHSCOPE_MODEL,
           input: {},
           parameters: { format: 'pcm', sample_rate: 16000, heartbeat: true }
         }

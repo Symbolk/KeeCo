@@ -46,6 +46,7 @@ export function SessionPluginComposer({
   const [query, setQuery] = useState('');
   const [failure, setFailure] = useState<string>();
   const [checking, setChecking] = useState(false);
+  const [managing, setManaging] = useState<string>();
   const [configErrors, setConfigErrors] = useState<Record<string, boolean>>({});
   const wasOpen = useRef(false);
   const generation = useRef(0);
@@ -58,15 +59,22 @@ export function SessionPluginComposer({
       setFailure(undefined);
       setConfigErrors({});
       setChecking(false);
+      setManaging(undefined);
     }
     // Opening takes a draft snapshot; background catalog refreshes never reset edits.
   }, [open, selected]);
-  const find = (value: SessionPluginSelection) =>
-    items.find(
-      (item) =>
-        item.selection &&
-        sessionPluginSelectionKey(item.selection) === sessionPluginSelectionKey(value)
-    );
+  const matches = (item: ExecutionPluginCatalogItemView, value: SessionPluginSelection) => {
+    if (item.selection)
+      return sessionPluginSelectionKey(item.selection) === sessionPluginSelectionKey(value);
+    // Disabled plugins retain their identity and draft selection, but gain no execution permission.
+    if ('cordis' in value)
+      return (
+        item.cordisDocument?.product.sourceNamespace === value.cordis.sourceNamespace &&
+        item.cordisDocument.product.packageKey === value.cordis.packageKey
+      );
+    return item.installationHandle === value.installationId;
+  };
+  const find = (value: SessionPluginSelection) => items.find((item) => matches(item, value));
   const add = (item: ExecutionPluginCatalogItemView) => {
     if (!item.selectable || !item.selection) return;
     setFailure(undefined);
@@ -94,6 +102,21 @@ export function SessionPluginComposer({
     [next[index], next[index + direction]] = [next[index + direction]!, next[index]!];
     setDraft(next);
   };
+  const manage = async (item: ExecutionPluginCatalogItemView) => {
+    if (!item.lifecycle) return;
+    setManaging(item.id);
+    setFailure(undefined);
+    const current = generation.current;
+    try {
+      await apiCommand('/api/v1/session-plugins/lifecycle', item.lifecycle);
+      if (current === generation.current) onReload();
+    } catch (cause) {
+      if (current === generation.current)
+        setFailure(cause instanceof Error ? cause.message : '插件状态更新失败，请刷新后重试。');
+    } finally {
+      if (current === generation.current) setManaging(undefined);
+    }
+  };
   const save = async () => {
     if (Object.values(configErrors).some(Boolean)) return;
     setChecking(true);
@@ -111,6 +134,7 @@ export function SessionPluginComposer({
         );
     } finally {
       if (saving === generation.current) setChecking(false);
+      setManaging(undefined);
     }
   };
   return (
@@ -166,15 +190,9 @@ export function SessionPluginComposer({
                   .includes(query.toLocaleLowerCase())
               )
               .map((item) => {
-                const chosen =
-                  item.selection &&
-                  draft.some(
-                    (value) =>
-                      sessionPluginSelectionKey(value) ===
-                      sessionPluginSelectionKey(item.selection!)
-                  );
+                const chosen = draft.some((value) => matches(item, value));
                 return (
-                  <article key={item.cordisIdentity ?? item.id}>
+                  <article key={item.installationHandle ?? item.cordisIdentity ?? item.id}>
                     <div>
                       <strong>{item.name}</strong>
                       <p>{item.summary}</p>
@@ -202,6 +220,20 @@ export function SessionPluginComposer({
                       disabled={!item.selectable || Boolean(chosen)}
                       onClick={() => add(item)}
                     />
+                    {item.lifecycle ? (
+                      <Button
+                        type="text"
+                        loading={managing === item.id}
+                        disabled={Boolean(managing)}
+                        onClick={() => void manage(item)}
+                      >
+                        {item.lifecycle.action === 'install'
+                          ? '安装并启用'
+                          : item.lifecycle.action === 'enable'
+                            ? '启用'
+                            : '停用'}
+                      </Button>
+                    ) : null}
                   </article>
                 );
               })}

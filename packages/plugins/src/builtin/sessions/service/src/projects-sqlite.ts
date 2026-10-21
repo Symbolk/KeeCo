@@ -18,7 +18,8 @@ const view = (r: Row): ProjectView => ({
   revision: Number(r.revision),
   sessionCount: Number(r.session_count ?? 0),
   createdAt: new Date(Number(r.created_at)).toISOString(),
-  updatedAt: new Date(Number(r.updated_at)).toISOString()
+  updatedAt: new Date(Number(r.updated_at)).toISOString(),
+  ...(r.local_path ? { localFolder: { path: String(r.local_path) } } : {})
 });
 const owner = `SELECT a.id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
   JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
@@ -55,8 +56,17 @@ export class SqliteProjects implements ProjectRepository {
     `
         }
       ]);
-    await database.migrate('projects', 2, [
-      { sql: 'UPDATE projects SET revision=1 WHERE revision=0' }
+    if (version <= 2)
+      await database.migrate('projects', 2, [
+        { sql: 'UPDATE projects SET revision=1 WHERE revision=0' }
+      ]);
+    await database.migrate('projects', 3, [
+      { sql: 'ALTER TABLE projects ADD COLUMN local_path TEXT' },
+      { sql: 'ALTER TABLE projects ADD COLUMN local_device TEXT' },
+      { sql: 'ALTER TABLE projects ADD COLUMN local_inode TEXT' },
+      {
+        sql: 'CREATE UNIQUE INDEX projects_local_folder ON projects(tenant_id,owner_user_id,local_path) WHERE local_path IS NOT NULL'
+      }
     ]);
     return new SqliteProjects(database);
   }
@@ -108,13 +118,18 @@ export class SqliteProjects implements ProjectRepository {
     if (!row) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     return view(row);
   }
-  async create(actor: ProjectActor, input: Parameters<PgProjects['create']>[1]) {
+  async create(
+    actor: ProjectActor,
+    input: Parameters<PgProjects['create']>[1],
+    /** Trusted host binding only; never parsed from the normal create request. */
+    folder?: { path: string; device: string; inode: string }
+  ) {
     return this.database.coordinate(
-      `project-create:${actor.tenantId}:${actor.userId}:${input.commandKey}`,
+      `project-create:${actor.tenantId}:${actor.userId}`,
       async () => {
         const account = await this.account(actor);
         const digest = createHash('sha256')
-          .update(JSON.stringify([input.name, input.description]))
+          .update(JSON.stringify([input.name, input.description, ...(folder ? [folder] : [])]))
           .digest('hex');
         const prior = (
           await this.database.query(
@@ -127,11 +142,25 @@ export class SqliteProjects implements ProjectRepository {
             throw new ProjectError('project_conflict', '这次创建请求的内容已变化。');
           return this.get(actor, String(prior.project_id));
         }
+        if (folder) {
+          const existing = (
+            await this.database.query(
+              'SELECT id FROM projects WHERE tenant_id=? AND owner_user_id=? AND local_path=?',
+              [actor.tenantId, actor.userId, folder.path]
+            )
+          ).rows[0];
+          if (existing) {
+            const project = await this.get(actor, String(existing.id));
+            if (project.lifecycle !== 'active')
+              throw new ProjectError('project_archived', '此文件夹的项目已归档，请先恢复项目。');
+            return project;
+          }
+        }
         const id = newEntityId(),
           now = Date.now();
         await this.database.transaction([
           {
-            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)',
+            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode) VALUES(?,?,?,?,?,?,1,?,?,?,?,?)',
             params: [
               id,
               actor.tenantId,
@@ -140,7 +169,10 @@ export class SqliteProjects implements ProjectRepository {
               input.name,
               input.description,
               now,
-              now
+              now,
+              folder?.path ?? null,
+              folder?.device ?? null,
+              folder?.inode ?? null
             ]
           },
           {
@@ -151,6 +183,18 @@ export class SqliteProjects implements ProjectRepository {
         return this.get(actor, id);
       }
     );
+  }
+  async localFolder(actor: ProjectActor, id: string) {
+    const project = await this.get(actor, id);
+    if (project.lifecycle !== 'active')
+      throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+    const row = (await this.rows(actor, id))[0]!;
+    if (!row.local_path) return null;
+    return {
+      path: String(row.local_path),
+      device: String(row.local_device),
+      inode: String(row.local_inode)
+    };
   }
   async update(actor: ProjectActor, id: string, input: Parameters<PgProjects['update']>[2]) {
     await this.get(actor, id);
@@ -204,14 +248,15 @@ export class SqliteProjects implements ProjectRepository {
   async admit(
     input: Parameters<SessionAdmissionProjectPort['admit']>[0]
   ): ReturnType<SessionAdmissionProjectPort['admit']> {
-    if (!input.requestedProjectId) return { ok: true };
     const prior = (
       await this.database.query(
         'SELECT project_id FROM project_sessions WHERE tenant_id=? AND session_id=?',
         [input.tenantId, input.sessionId]
       )
     ).rows[0];
-    if (!input.newSession) return { ok: prior?.project_id === input.requestedProjectId };
+    const priorId = typeof prior?.project_id === 'string' ? prior.project_id : null;
+    if (!input.requestedProjectId) return { ok: true, projectId: priorId };
+    if (!input.newSession) return { ok: priorId === input.requestedProjectId, projectId: priorId };
     if (!input.userId) return { ok: false };
     try {
       const actor = { tenantId: input.tenantId, userId: input.userId };
@@ -219,6 +264,7 @@ export class SqliteProjects implements ProjectRepository {
       if (project.lifecycle !== 'active') return { ok: false };
       return {
         ok: true,
+        projectId: project.id,
         statements: [
           {
             sql: `SELECT 1 FROM projects WHERE id=? AND tenant_id=? AND owner_user_id=? AND lifecycle='active'`,

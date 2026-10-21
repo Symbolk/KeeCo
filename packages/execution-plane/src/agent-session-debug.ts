@@ -98,6 +98,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
   constructor(
     private readonly options: {
       store: AgentPlatformStore;
+      checkGraph?: (plan: import('@keeco/agent-runtime/graph').GraphPlan) => void;
       models: ModelPublicationRevisionService;
       skills?: SkillPublicationService;
       pluginResolutions?: AgentSessionDebugPluginResolutionPort;
@@ -122,6 +123,7 @@ export class AgentSessionDebugAuthority implements AgentDebugAuthority {
     const compiled = compileGraphSource(spec);
     if (!compiled.ok) throw new Error('智能体配置无法编译');
     assertExecutableGraphPlan(compiled.plan);
+    this.options.checkGraph?.(compiled.plan);
     const requirements = graphRuntimeRequirements(spec.executionRequirements, this.options.sandbox);
     return { spec, plan: compiled.plan, requirements, digest: canonicalizeSpec(spec).digest };
   }

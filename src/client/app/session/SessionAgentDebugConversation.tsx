@@ -1,4 +1,5 @@
 import HumanDecisionPanel from '../genui/HumanDecisionPanel';
+import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
@@ -291,6 +292,13 @@ export default function SessionAgentDebugConversation({
                   intent.current = undefined;
                 }}
               />
+              {busy && session.state.session?.mainRunId ? (
+                <McpInputRequests
+                  key={session.state.session.mainRunId}
+                  runId={session.state.session.mainRunId}
+                  sessionId={session.state.session.id}
+                />
+              ) : null}
               {sessionId && (
                 <HumanDecisionPanel key={sessionId} sessionId={sessionId} active={busy} />
               )}

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
@@ -17,7 +18,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
   async () => {
     const config = await loadConfig('.local/test-database.yaml');
     const schema = `creator_retry_${randomBytes(8).toString('hex')}`;
-    const pool = createPool({ ...config.database!, schema }, () => {});
+    const pool = createPool(boundedTestDatabase(config.database!, schema), () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
       const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
@@ -29,6 +30,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         `INSERT INTO identity_users(id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at)
         VALUES ($1,$2,'retry@example.test','Retry','active','[]','!',now(),now())`,
         [actor.userId, actor.tenantId]
+      );
+      const accountId = newEntityId();
+      await pool.query('INSERT INTO identity_accounts(id,owner_user_id) VALUES($1,$2)', [
+        accountId,
+        actor.userId
+      ]);
+      await pool.query(
+        'INSERT INTO identity_account_memberships(account_id,user_id,tenant_id) VALUES($1,$2,$3)',
+        [accountId, actor.userId, actor.tenantId]
       );
       await pool.query(
         `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
@@ -105,7 +115,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toBe(1);
     } finally {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

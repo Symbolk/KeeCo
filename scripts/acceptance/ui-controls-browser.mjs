@@ -147,7 +147,7 @@ function Review() {
  <output aria-label="已确认操作次数">{count}</output>
  </div><h2>高级组件</h2>
  <AgentInputComposer value={query} onValueChange={setQuery} onSubmit={()=>setCount(n=>n+1)} features={{voice:false,model:false,permission:false,agents:false,files:false,runtimeModes:false,extensions:false}} placeholder="共享 Agent 输入组件"/>
- <div className="desktop-workspace workspace-web" style={{position:'relative',height:350,minHeight:350,marginTop:20,overflow:'hidden'}}>
+ <div className="desktop-workspace" style={{position:'relative',height:350,minHeight:350,marginTop:20,overflow:'hidden'}}>
  <ApplicationWindow windowId="preview" title="组件预览" visible active bounds={{x:0,y:0}} style={{top:12,left:110,right:12,bottom:12}} titlebar={<ApplicationTitlebar name="应用窗口" controls={<WindowControls style="web" closeLabel="关闭预览窗口" minimizeLabel="收起预览窗口" onClose={()=>{}} onMinimize={()=>{}}/>}/> }>
  <p style={{padding:20}}>窗口标题栏、内容和 Dock 由高级组件统一维护。</p></ApplicationWindow>
  <DesktopDock items={[{id:'files',label:'文件',icon:<span>文</span>,active:true,running:true,onActivate:()=>{}},{id:'settings',label:'设置',icon:<span>设</span>,onActivate:()=>{}}]}/>

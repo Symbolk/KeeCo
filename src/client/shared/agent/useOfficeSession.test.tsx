@@ -109,6 +109,33 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('reports refresh failures without losing drafts and clears the warning after a safe retry', async () => {
+  const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '稿件.docx' }));
+  await waitFor(() => expect(result.current.document?.version).toBe(4));
+  act(() =>
+    result.current.stage(
+      'block:p1',
+      [{ type: 'setTextBody', blockId: 'p1', text: '我的草稿' }],
+      '我的草稿'
+    )
+  );
+  vi.mocked(invokeOffice).mockRejectedValue(new Error('offline'));
+  await act(async () => {
+    await result.current.refresh().catch(() => undefined);
+  });
+  expect(result.current.refreshError).toContain('无法检查文档更新');
+  expect(result.current.values['block:p1']).toBe('我的草稿');
+  expect(result.current.document?.version).toBe(4);
+  vi.mocked(invokeOffice).mockResolvedValue(version(5));
+  await act(async () => {
+    await result.current.refresh();
+  });
+  expect(result.current.refreshError).toBe('');
+  expect(result.current.conflict).toBe(true);
+  expect(result.current.document?.version).toBe(4);
+  expect(result.current.values['block:p1']).toBe('我的草稿');
+});
+
 it('retains styled typing and its visible value when the previous revision finishes saving', async () => {
   const { result } = renderHook(() => useOfficeSession({ documentId: 'doc', name: '输入.docx' }));
   await waitFor(() => expect(result.current.document?.version).toBe(4));

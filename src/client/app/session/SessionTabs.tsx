@@ -8,17 +8,20 @@ export function SessionTabStart({
   hasSession,
   personalCompanion,
   onOpen,
-  onOpenFile
+  onOpenFile,
+  onWhiteboard
 }: {
   hasSession: boolean;
   personalCompanion?: boolean;
   onOpen: (tool: SessionTool) => void;
   onOpenFile: () => void;
+  onWhiteboard?: (create: boolean) => void;
 }) {
   return (
     <section className="sess-tab-start" aria-label="标签页首页">
       <nav className="sess-tab-start-content" aria-label="工具快捷入口">
         <div className="sess-tab-start-grid">
+          {onWhiteboard && <><Button type="text" onClick={() => onWhiteboard(true)}><span>新建白板</span></Button><Button type="text" onClick={() => onWhiteboard(false)}><span>打开白板</span></Button></>}
           <Button type="text" onClick={() => onOpen('changes')}>
             <FileDiff size={18} aria-hidden />
             <span>变更</span>

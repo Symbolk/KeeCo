@@ -353,42 +353,6 @@
   font-size: 11px;
   border-top: 1px solid var(--app-border-soft, #e5e9f0);
 }
-
-html[data-system-style='macos'] .files-page {
-  background: color-mix(in srgb, var(--app-surface, #fff) 94%, transparent);
-}
-
-html[data-system-style='macos'] .files-navigation {
-  background: color-mix(in srgb, var(--app-surface-soft, #f2f4f9) 84%, transparent);
-  backdrop-filter: blur(20px) saturate(1.2);
-  border-right-color: color-mix(in srgb, var(--app-border-soft, #e5e9f0) 68%, transparent);
-}
-
-html[data-system-style='macos'] .files-list {
-  margin-top: 16px;
-  padding: 0;
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #e5e9f0);
-  border-radius: 11px;
-  overflow: hidden;
-}
-
-html[data-system-style='macos'] .files-layout.has-detail .files-list {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-html[data-system-style='macos'] .files-list > a:last-of-type {
-  border-bottom: 0;
-}
-
-html[data-system-style='macos'] .files-detail {
-  margin-top: 16px;
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #e5e9f0);
-  border-left: 0;
-  border-radius: 0 11px 11px 0;
-}
 @media (max-width: 1000px) {
   .files-list-head {
     grid-template-columns: minmax(140px, 1fr) 90px 65px;
@@ -461,3 +425,9 @@ html[data-system-style='macos'] .files-detail {
 .files-unsupported {
   padding: 32px;
 }
+
+.files-location-links { display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; border-bottom: 1px solid var(--app-border-soft, #e5e9f0); }
+.files-location-links button { justify-content: flex-start; gap: 8px; font-size: 13px; }
+.files-location-links .is-current { color: var(--app-primary, #7c3aed); background: var(--app-primary-soft, #ece7fa); }
+.files-location-tree { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.files-directory-content { height: 100%; padding: 16px 22px 0; }

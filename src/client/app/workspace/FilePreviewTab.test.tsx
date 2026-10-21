@@ -11,7 +11,33 @@ vi.mock('../../shared/api/agentAttachments', () => ({
   downloadAgentAttachment: vi.fn(async () => {}),
   readAgentAttachmentBlob: vi.fn(async () => new Blob(['hello']))
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+it('retries a failed preview without closing its file tab', async () => {
+  vi.mocked(readAgentAttachmentBlob).mockRejectedValueOnce(new Error('offline'));
+  render(
+    <FilePreviewTab
+      entry={{
+        kind: 'attachment',
+        id: 'retry',
+        name: 'retry.txt',
+        mediaType: 'text/plain',
+        version: null,
+        updatedAt: '',
+        sizeBytes: 5
+      }}
+      actionsContainer={null}
+      onClose={() => {
+        throw new Error('must keep the tab open');
+      }}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '重试文件预览' }));
+  await screen.findByText('hello');
+});
 
 it('shares ordinary file actions outside the tab bar and hides inactive file actions', async () => {
   const entry = {

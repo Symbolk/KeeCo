@@ -186,7 +186,7 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
     expect(refused.json().error.message).toBe('capability_unavailable:execution');
   });
 
-  it('drives a full session turn: loop claims, run dispatches over the wire, credential sealed', async () => {
+  it('drives a full turn and immediately recovers an accepted input after host restart', async () => {
     // The provider endpoint this stake owns: records every request it sees
     // (same dual-mode wire shape as the model-binding stake).
     const seen: Array<{ authorization: string | undefined; stream: boolean }> = [];
@@ -251,7 +251,8 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
       throw new Error('wire server failed to bind');
     const baseUrl = `http://127.0.0.1:${address.port}`;
 
-    const { runtime, auth, tenantId } = await boot({ admissionRuns: true, hostKey: memoryVault() });
+    const hostKey = memoryVault();
+    const { runtime, auth, tenantId, directory } = await boot({ admissionRuns: true, hostKey });
 
     // Seed the host's OWN catalog over the SAME owner database the
     // composition mounted — the credential sealed through the SAME vault the
@@ -329,5 +330,59 @@ describe('A2 session execution lane (personal-local, A04 request 15)', () => {
     expect(run.status).toBe('succeeded');
     expect(seen.length).toBeGreaterThanOrEqual(1);
     expect(seen[0]!.authorization).toBe(`Bearer ${WIRE_KEY}`);
+
+    // Crash boundary: persist the next input without submitting its run.
+    // The fresh owner must resume it well before the normal 30-second grace.
+    const sessions = runtime.runtime.context.personalLocalSessions;
+    const scope = { tenantId };
+    const savedSession = await sessions.store.getSession(scope, sessionId);
+    if (!savedSession) throw new Error('session missing');
+    const previous = await sessions.admission.getInput(scope, sessionId, accepted.json().inputId);
+    if (!previous) throw new Error('original admission missing');
+    const interrupted = await sessions.admission.accept({
+      tenantId,
+      workspaceId: savedSession.workspaceId,
+      actor: {
+        type: previous.actorType,
+        id: previous.actorId,
+        authorityCeiling: previous.authorityCeiling
+      },
+      submissionToken: await draftToken(runtime, auth),
+      payloadDigest: 'isolated-restart-delivery',
+      sessionId,
+      kind: 'advance',
+      content: 'Reply after the host restarts.',
+      now: new Date()
+    });
+    expect(interrupted.outcome).toBe('accepted');
+    if (interrupted.outcome !== 'accepted') throw new Error('interrupted input not accepted');
+    await runtime.close();
+    runtimes.splice(runtimes.indexOf(runtime), 1);
+    const restarted = await startPersonalLocal(await loadConfig(join(directory, 'local.yaml')), {
+      admissionRuns: true,
+      hostKey
+    });
+    runtimes.push(restarted);
+    await expect
+      .poll(
+        async () =>
+          (
+            await restarted.runtime.context.personalLocalSessions.admission.getInput(
+              scope,
+              sessionId,
+              interrupted.inputId
+            )
+          )?.status,
+        { timeout: 10_000 }
+      )
+      .toBe('processed');
+    // Automatic title completion is a separate non-streaming model call.
+    // Recovery must not duplicate either of the two conversation turns.
+    expect(seen.filter((request) => request.stream)).toHaveLength(2);
+    const inputs = await restarted.runtime.context.personalLocalSessions.admission.listInputs(
+      scope,
+      sessionId
+    );
+    expect(inputs).toHaveLength(2);
   });
 });

@@ -21,6 +21,8 @@ export function QueryState<T>({
   errorMessage = '加载失败',
   errorDescription,
   skeleton,
+  layout = 'section',
+  emptyActions,
   children
 }: {
   isLoading: boolean;
@@ -33,10 +35,21 @@ export function QueryState<T>({
   errorMessage?: ReactNode;
   errorDescription?: ReactNode | ((error: ApiError) => ReactNode);
   skeleton?: ReactNode;
+  layout?: 'section' | 'fill';
+  emptyActions?: ReactNode;
   children: (data: T) => ReactNode;
 }) {
   if (isLoading) {
-    return <>{skeleton ?? <Skeleton active />}</>;
+    return (
+      <>
+        {skeleton ??
+          (layout === 'fill' ? (
+            <ContentState layout="fill" busy title="正在加载…" />
+          ) : (
+            <Skeleton active />
+          ))}
+      </>
+    );
   }
   if (error) {
     const presentation = queryErrorPresentation(error);
@@ -44,6 +57,7 @@ export function QueryState<T>({
       typeof errorDescription === 'function' ? errorDescription(error) : errorDescription;
     return (
       <ContentState
+        layout={layout}
         tone="error"
         title={errorMessage === '加载失败' ? presentation.message : errorMessage}
         description={detail ?? presentation.description}
@@ -58,7 +72,11 @@ export function QueryState<T>({
     );
   }
   if (data == null || isEmpty(data)) {
-    return <>{empty ?? <ContentState title={emptyDescription} />}</>;
+    return (
+      <>
+        {empty ?? <ContentState layout={layout} title={emptyDescription} actions={emptyActions} />}
+      </>
+    );
   }
   return <>{children(data)}</>;
 }

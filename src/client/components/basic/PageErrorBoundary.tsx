@@ -1,4 +1,4 @@
-import { Result } from 'antd';
+import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
@@ -78,18 +78,17 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
       ? `${this.props.pageLabel} 发生异常。请重试，或联系管理员查看服务状态。`
       : '页面发生异常。请重试，或联系管理员查看服务状态。';
     return (
-      <div style={{ display: 'grid', minHeight: 320, placeItems: 'center', padding: 24 }}>
-        <Result
-          status="error"
-          title="页面加载出错"
-          subTitle={subtitle}
-          extra={
-            <Button type="primary" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
-              {isPageModuleLoadError(error) ? '重新加载页面' : '重试'}
-            </Button>
-          }
-        />
-      </div>
+      <ContentState
+        layout="fill"
+        tone="error"
+        title="页面加载出错"
+        description={subtitle}
+        actions={
+          <Button type="text" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
+            {isPageModuleLoadError(error) ? '重新加载页面' : '重试'}
+          </Button>
+        }
+      />
     );
   }
 }

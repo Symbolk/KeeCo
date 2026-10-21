@@ -109,7 +109,7 @@ export function projectGitTools(
     {
       id: 'project.git.status',
       description:
-        'Show the git status of the project workspace: branch, dirty file count and bounded porcelain entries. The workspace repository keeps a baseline commit from materialization, so entries reflect changes against the current database state.',
+        'Show the git status of the current session project workspace: branch, dirty file count and bounded porcelain entries. The host resolves the authorized project directory; this operation does not modify files.',
       sideEffect: 'none',
       schema: z.strictObject({}),
       async run(input, run, signal, dispatch) {
@@ -124,7 +124,7 @@ export function projectGitTools(
     {
       id: 'project.git.diff',
       description:
-        'Show a unified diff of the project workspace against HEAD (staged plus unstaged), optionally for one path or staged-only. Output is bounded with an honest truncation flag.',
+        'Show a unified diff of the project workspace, optionally for one path or staged-only. Output is bounded with an honest truncation flag. Local directory projects return unstaged changes by default and staged changes when staged=true.',
       sideEffect: 'none',
       schema: z.strictObject({
         path: z.string().min(1).max(512).optional(),

@@ -14,6 +14,122 @@ Managed Node 24 backend (same Cordis/Session/Run/domain code)
 Data root (0700): data/ objects/ work/ cache/ backups/ logs/ run/ vault/
 ```
 
+## App downloads and updates (2026-10-20)
+
+Web users open **我的 → 下载应用**, or `/download` without logging in. The page
+reads the public catalog at
+`https://testplatform.tlaic.ac.cn/downloads/desktop/channels/beta/downloads.json`.
+It displays platform icons, titles and architecture download links; checksums and
+actual acceptance status stay in release records. Desktop hosts hide this entry
+and redirect old download routes to Settings → About.
+A failed catalog request offers retry and the stable
+download directory; it never invents a latest version.
+
+Update-enabled installed hosts check after startup and every four hours. Only a
+new version shows **下载更新** at the lower left; a click starts differential
+download (full download fallback), progress replaces the label, and completion
+shows **重启更新**. The second click drains the backend and starts native install.
+Closing the app does not opt into installing. Development hosts and ordinary
+`--acceptance` runs never install updates. Old hosts without this bridge require
+one manual installation. Settings → About and KeeCo → 检查更新… offer manual checks
+with explicit results.
+
+From beta.6, packaged test builds without an automatic installation channel
+still check the public installer catalog at startup and every 30 minutes.
+The host compares semantic versions, matches OS/architecture, and validates the
+exact HTTPS versioned installer path. A newer release shows 下载更新; clicking
+opens that installer in the system browser. The user installs it manually.
+This fallback never executes an installer, reports download progress, or promises
+incremental installation. Web deployments alone do not update desktop binaries.
+Development and normal acceptance runs do not poll the release catalog.
+
+The updater verifies an Ed25519-signed JSON envelope against a **bundled public
+key**, then checks platform, architecture, channel, HTTPS origin and SHA-512.
+Native package signature verification stays enabled. The renderer supplies no
+URL or path. Personal data and keychain entries are outside the installation.
+
+Prepare a public-only configuration outside the source tree:
+
+```json
+{
+  "schemaVersion": 1,
+  "feedUrl": "https://testplatform.tlaic.ac.cn/downloads/desktop/channels/beta/darwin-arm64.json",
+  "channel": "beta",
+  "platform": "darwin",
+  "arch": "arm64",
+  "publicKey": "<PEM Ed25519 PUBLIC KEY>"
+}
+```
+
+Run `npm run desktop:package -- --platform darwin --arch arm64 --version <version>
+--signed --update-config /absolute/public-config.json`. The signed mode requires
+real publisher credentials in the release environment. macOS builds add ZIP and
+blockmap alongside DMG, require Developer ID signing and notarization. Windows
+uses NSIS with differential packages; set `KEECO_WINDOWS_PUBLISHER` to the exact
+certificate publisher for update verification. Missing signing resources fail
+the signed build. The existing ad-hoc/unsigned test pipeline remains available
+without these flags, with catalog notifications and manual installer downloads.
+Do not bundle a
+private signing key or create a development key for a public release.
+
+Prepare local publication metadata with
+`node scripts/release/desktop-channel.mjs --plan /absolute/plan.json --output
+/absolute/new-output-directory [--private-key /private/ed25519.pem]`:
+
+```json
+{
+  "schemaVersion": 1,
+  "channel": "beta",
+  "version": "0.1.0-beta.3",
+  "downloadRoot": "https://testplatform.tlaic.ac.cn/downloads/desktop/",
+  "targets": [
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "directory": "/absolute/build/release",
+      "acceptance": "填写真实的安装与更新验收结果及未完成项目",
+      "updateAccepted": false
+    }
+  ]
+}
+```
+
+Without a private key this creates only the installer catalog. With a key it
+also validates builder metadata and artifact hashes and produces per-target
+signed feeds; public promotion requires `updateAccepted: true` for every target.
+For pre-promotion installed testing use `candidateName` (a unique lowercase
+hyphenated label): the publication plan points to a separate
+`desktop/channels/acceptance/<candidateName>/` directory and marks it candidate
+only. The test build must pin that isolated feed URL. Test native installation
+and relaunch in a disposable VM/OS account so an installer's default relaunch
+cannot accidentally open the daily profile. Normal acceptance flags deliberately
+disable updates. Do not publish candidate feeds to the active channel.
+
+The script does not upload. Its `publication-plan.json` includes local paths and
+**must not be published**. Upload listed immutable assets first, verify HTTPS,
+hashes and Range, then atomically replace catalog and signed target JSON files.
+Keep test-server download links and actual acceptance records in sync. Gitee
+publication is discontinued by the user's 2026-10-20 instruction. The fixed entry
+survives future releases without changing Web source. Retain the existing old
+release cleanup policy: missing old blockmaps/cache means a full download,
+never a reason to install an unverified patch. Key rotation requires shipping
+the next trusted public key through a version authenticated by the existing key
+before switching channels; do not replace a pinned key in a remote response.
+
+`node scripts/acceptance/desktop-updates.mjs` tests the actual current-workspace
+host/preload/UI using disposable SQLite, attachments, cookie/profile and keychain
+identity. Update transport is explicitly simulated and no installer runs. It
+does not count as Windows/macOS signed installation or bandwidth acceptance.
+For release acceptance, add `--app /absolute/test/KeeCo.app --live-catalog
+--evidence /absolute/evidence`. This launches the installed app with isolated
+data and reads the real HTTPS catalog before any network interception, so CSP
+and CORS failures cannot be hidden by UI mocks. It still simulates update
+transport and does not install an update.
+
+Use `--live-catalog --catalog-only --version <version>` to verify only the
+published download cards and require all installer links to target that version,
+without simulated update transport.
+
 ## Test installer pipeline (2026-10-19)
 
 `npm run desktop:package -- --platform darwin --arch arm64 --version 0.1.0-beta.2`
@@ -46,23 +162,39 @@ test open for visual inspection until `<evidence>/continue` exists. Windows
 installation is a separate real-machine gate owned by the tester, never inferred
 from a successful cross-build. See [test installation instructions](../../docs/releases/desktop-0.1.0-beta.2.md).
 
-After review, `scripts/release/gitee-release.mjs` publishes only an explicitly
-listed, hashed asset set to a prerelease tied to an exact commit. It reads its
-token from ignored `.local/gitee-release.token` (mode 0600), never argv or URLs.
-Signing keys, personal config, the token, and acceptance databases are not assets.
+The distribution policy (updated 2026-10-20) is to host **complete EXE and DMG
+installers** only at `https://testplatform.tlaic.ac.cn/downloads/desktop/v<version>/`
+and update the client-facing `desktop/channels/beta/downloads.json` links.
+Publish installation instructions, known issues, SHA-256 checksums and actual
+acceptance results alongside the installers. Never publish signing keys,
+personal config, tokens or private acceptance data.
 
-The asset directory contains `RELEASE-NOTES.md` and `upload-plan.json` with
-`version`, explicit `acceptance.macOS` / `acceptance.windows` records, and a
-`files` array of `{name, bytes, sha256}`. Put only intended assets in that list.
-For Gitee's 100 MB attachment limit, run
-`node scripts/release/split-desktop-assets.mjs <asset-directory>` once on the
-original installer plan. It creates 95 MB parts, verifies their reassembly,
-and writes checksums and platform-specific merge instructions, including them
-in the release body and refreshing its hash in the plan before upload.
-The publisher downloads every attachment again to verify its full SHA-256.
-`--update-notes` explicitly updates the notes of an existing prerelease.
+Do not create or update Gitee Releases or attachments. The old
+`scripts/release/gitee-release.mjs` and split helper remain historical utilities,
+outside the current release workflow. Existing Gitee releases stay unchanged.
+
+Follow the [test-server publication and cleanup sequence](../../deploy/test/README.md#desktop-installer-downloads).
+Remove old test-server public installers only after the new version passes
+isolated acceptance and its HTTPS downloads and client links are verified.
+Keep the old version if acceptance or publication fails.
+Record tester-owned or pending checks honestly; a successful build is not an
+installation acceptance result.
 
 ## Layout and permissions
+
+### Renderer recovery
+
+The host reloads a crashed renderer with bounded backoff. A repeated crash may
+escalate to one drained application restart, with a timestamp persisted in the
+isolated Chromium profile to prevent restart loops across processes. Unreadable
+recovery state disables automatic relaunch. Development restarts remain owned by
+`scripts/dev.ts`; packaged hosts use the application relaunch path.
+
+Startup failures use fixed diagnostic codes and repair guidance without exposing
+raw exception payloads. Recovery never deletes business data or keychain entries.
+Run `node scripts/acceptance/desktop-recovery.mjs` after building to smoke-test the
+current workspace on macOS with disposable storage and a separate keychain identity.
+This is development-host verification, not installer or other-platform acceptance.
 
 | Path                                                            | Purpose                                       | Mode                  |
 | --------------------------------------------------------------- | --------------------------------------------- | --------------------- |
@@ -89,7 +221,12 @@ failure, never a silent fallback.
   `senderFrame.parent === null` and the frame URL's origin.
 - Navigation to another origin is blocked (https links open in the system
   browser); downloads and permissions are allowed only from the trusted origin;
-  clipboard-sanitized-write and fullscreen are the only permission grants.
+  clipboard-sanitized-write and fullscreen are granted from that origin;
+  microphone capture additionally requires an explicit audio-only request from
+  the trusted main frame. Camera, mixed media and embedded-frame capture remain denied.
+  macOS packages declare microphone usage and the audio-input entitlement; the
+  operating system still requires the user's consent.
+
 - The master key never enters argv, URLs, renderer memory, YAML, logs or
   messages. The backend fetches it through `vault.get` on the private channel;
   when the OS keychain is unavailable the vault reports `unavailable` and the
@@ -100,6 +237,13 @@ failure, never a silent fallback.
   the tray when a tray exists; real quit drains the backend (SIGTERM, bounded
   grace, then SIGKILL) and reports an unclean drain with exit code 1. No
   background service is installed.
+
+### 语音输入的当前边界
+
+个人本地后端已接入 ASR。在「设置 → 语音输入」填写自己的供应商配置并保存，即可在输入框轻点麦克风开始、再次轻点停止，或长按说话、松开停止。配置默认采用流式识别，保存后输入框立即读取最新偏好。
+Electron 中存在 Web Speech API 构造函数不代表识别服务可用，因此桌面端不调用浏览器识别。
+配置以统一 accountId 保存在本机 SQLite，凭据经系统密钥库保护的密钥加密；不自动接入企业语音服务或复制云端凭据。点击录音后，音频发送到用户选择的第三方服务。未配置时提示配置；系统密钥库不可用时拒绝解密。
+macOS 需在系统隐私设置允许 KeeCo 使用麦克风。隔离验收见 `scripts/acceptance/personal-local-asr.mjs`：默认使用协议模拟服务，`--real` 等待用户在隔离应用填写真实凭据。两种模式均通过合成中文音频测试应用采集链路，不替代安装包首次授权或物理麦克风验收。
 
 ## Platform support (honest matrix)
 
@@ -136,6 +280,9 @@ bundled runtime is used.
 macOS 启动时只调整 npm Electron 开发运行时未密封的 `Info.plist` 显示名。
 保持原始可执行文件、路径和签名，避免改变既有钥匙串访问身份；依赖重装后自动重新应用。
 若运行时已经密封签名则明确报错，不修改签名。业务源码与编译产物始终来自当前工作区。
+开发启动会刷新当前运行时的 Launch Services 注册，使 Dock 悬停名称同步为 KeeCo。
+开发宿主就绪后使用工作区 `public/keeco.png` 设置 macOS Dock 图标，并将图案放在
+1024px 画布中央的 824px 区域，四周各留 100px 透明边距；安装版使用应用包图标。
 
 原生菜单为 KeeCo、编辑、前往、视图、窗口。设置和前往使用现有前端路由，
 页面订阅桥接后才启用，刷新或崩溃时停用；浏览器访问无需桌面桥接。

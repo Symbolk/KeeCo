@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { documentDigest, type DocumentRevision, type SqliteDocumentStore } from '@keeco/document';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
@@ -46,6 +47,11 @@ export class SqliteFileCatalog {
         sql: 'CREATE TABLE file_catalog_state(tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,revision INTEGER NOT NULL,state TEXT NOT NULL,PRIMARY KEY(tenant_id,owner_user_id))'
       }
     ]);
+    await db.migrate('file-commands', 1, [
+      {
+        sql: 'CREATE TABLE file_command_receipts(tenant_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,command_id TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(tenant_id,owner_user_id,command_id))'
+      }
+    ]);
     return new SqliteFileCatalog(db, documents);
   }
   private async snapshot(actor: Actor) {
@@ -60,13 +66,13 @@ export class SqliteFileCatalog {
       : { folders: {}, placements: {}, trash: [] };
     const documents = (
       await this.db.query(
-        'SELECT metadata FROM local_document_states WHERE tenant_id=? AND owner_user_id=? AND metadata IS NOT NULL',
+        'SELECT metadata FROM local_document_states WHERE tenant_id=? AND owner_user_id=? AND metadata IS NOT NULL ORDER BY document_id',
         [actor.tenantId, actor.userId]
       )
     ).rows;
     const artifacts = (
       await this.db.query(
-        "SELECT record FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available' AND substr(idempotency_key,1,length(?))=?",
+        "SELECT record FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available' AND substr(idempotency_key,1,length(?))=? ORDER BY id",
         [
           actor.tenantId,
           actor.userId,
@@ -103,7 +109,28 @@ export class SqliteFileCatalog {
         };
       })
     ];
-    return { row, state, sources };
+    const guards: SqliteStatement[] = [
+      {
+        sql: 'SELECT 1 WHERE (SELECT json_group_array(metadata) FROM (SELECT metadata FROM local_document_states WHERE tenant_id=? AND owner_user_id=? AND metadata IS NOT NULL ORDER BY document_id))=?',
+        params: [actor.tenantId, actor.userId, JSON.stringify(documents.map((r) => r.metadata))],
+        expectRows: 1
+      },
+      {
+        sql: "SELECT 1 WHERE (SELECT json_group_array(record) FROM (SELECT record FROM artifacts WHERE tenant_id=? AND created_by=? AND status='available' AND substr(idempotency_key,1,length(?))=? ORDER BY id))=?",
+        params: [
+          actor.tenantId,
+          actor.userId,
+          `document-host:${actor.userId}:`,
+          `document-host:${actor.userId}:`,
+          JSON.stringify(artifacts.map((r) => r.record))
+        ],
+        expectRows: 1
+      }
+    ];
+    const version = createHash('sha256')
+      .update(JSON.stringify([row ?? null, documents, artifacts]))
+      .digest('hex');
+    return { row, state, sources, guards, version };
   }
   private entries(state: State, sources: Entry[]): Entry[] {
     return [
@@ -217,13 +244,61 @@ export class SqliteFileCatalog {
       runFileOperationWithStore(store, fileOperation.parse(input))
     );
   }
+  /** Opaque preview version covers catalog AND original document/attachment versions. */
+  async version(actor: Actor): Promise<string> {
+    return (await this.snapshot(actor)).version;
+  }
+  async lookupReceipt(actor: Actor, commandId: string) {
+    const row = (
+      await this.db.query(
+        'SELECT result FROM file_command_receipts WHERE tenant_id=? AND owner_user_id=? AND command_id=?',
+        [actor.tenantId, actor.userId, commandId]
+      )
+    ).rows[0];
+    return row ? (JSON.parse(String(row.result)) as { id?: string; [key: string]: unknown }) : null;
+  }
+  command(
+    actor: Actor,
+    input: { commandId: string; expectedVersion: string; operation: z.infer<typeof fileOperation> }
+  ) {
+    if (
+      !input.commandId ||
+      input.commandId.length > 200 ||
+      !/^[a-f0-9]{64}$/.test(input.expectedVersion)
+    )
+      throw new FileError(400, '无效的文件命令');
+    const operation = fileOperation.parse(input.operation);
+    return this.mutate(actor, (store) => runFileOperationWithStore(store, operation), {
+      commandId: input.commandId,
+      expectedVersion: input.expectedVersion,
+      fingerprint: createHash('sha256')
+        .update(JSON.stringify([input.expectedVersion, operation]))
+        .digest('hex')
+    });
+  }
   private async mutate<T>(
     actor: Actor,
-    work: (store: FileOperationStore) => Promise<T>
+    work: (store: FileOperationStore) => Promise<T>,
+    command?: { commandId: string; expectedVersion: string; fingerprint: string }
   ): Promise<T> {
     return this.db.coordinate(`file-catalog:${actor.tenantId}:${actor.userId}`, async () => {
-      const { row, state, sources } = await this.snapshot(actor),
+      if (command) {
+        const prior = (
+          await this.db.query(
+            'SELECT fingerprint,result FROM file_command_receipts WHERE tenant_id=? AND owner_user_id=? AND command_id=?',
+            [actor.tenantId, actor.userId, command.commandId]
+          )
+        ).rows[0];
+        if (prior) {
+          if (prior.fingerprint !== command.fingerprint)
+            throw new FileError(409, '命令标记已用于其他操作');
+          return JSON.parse(String(prior.result)) as T;
+        }
+      }
+      const { row, state, sources, guards, version } = await this.snapshot(actor),
         statements: SqliteStatement[] = [];
+      if (command && command.expectedVersion !== version)
+        throw new FileError(409, '文件版本已变化，请重新预览');
       const entries = () => this.entries(state, sources);
       const info = async (item: FileSource) => {
         const e = entries().find((e) => e.id === item.id && e.kind === item.kind);
@@ -361,19 +436,41 @@ export class SqliteFileCatalog {
         }
       };
       const result = await work(store);
-      await this.db.transaction([
-        ...statements,
-        row
-          ? {
-              sql: 'UPDATE file_catalog_state SET state=?,revision=revision+1 WHERE tenant_id=? AND owner_user_id=? AND revision=? RETURNING revision',
-              params: [JSON.stringify(state), actor.tenantId, actor.userId, Number(row.revision)],
-              expectRows: 1
-            }
-          : {
-              sql: 'INSERT INTO file_catalog_state VALUES(?,?,1,?)',
-              params: [actor.tenantId, actor.userId, JSON.stringify(state)]
-            }
-      ]);
+      if (command)
+        statements.push({
+          sql: 'INSERT INTO file_command_receipts VALUES(?,?,?,?,?)',
+          params: [
+            actor.tenantId,
+            actor.userId,
+            command.commandId,
+            command.fingerprint,
+            JSON.stringify(result)
+          ]
+        });
+      try {
+        await this.db.transaction([
+          ...guards,
+          ...statements,
+          row
+            ? {
+                sql: 'UPDATE file_catalog_state SET state=?,revision=revision+1 WHERE tenant_id=? AND owner_user_id=? AND revision=? RETURNING revision',
+                params: [JSON.stringify(state), actor.tenantId, actor.userId, Number(row.revision)],
+                expectRows: 1
+              }
+            : {
+                sql: 'INSERT INTO file_catalog_state VALUES(?,?,1,?)',
+                params: [actor.tenantId, actor.userId, JSON.stringify(state)]
+              }
+        ]);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'sqlite_compare_and_swap_failed'
+        )
+          throw new FileError(409, '文件版本已变化，请重新预览');
+        throw error;
+      }
       return result;
     });
   }

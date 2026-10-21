@@ -134,6 +134,10 @@ function refusalCode(error: ApiError): string | undefined {
 
 export function presentSessionSubmissionError(error: unknown): string {
   if (error instanceof ApiError) {
+    if (refusalCode(error) === 'external_agent_not_ready')
+      return '所选本地智能体当前不可用，请到智能体 → 本地智能体重新扫描，并检查连接；操作授权在设置 → 能力与授权中管理。任务内容已保留。';
+    if (refusalCode(error) === 'external_agent_selection_unavailable')
+      return '当前入口不支持这次外部智能体选择。请在桌面端单独发送文本任务，任务内容已保留。';
     if (refusalCode(error) === 'document_selection_stale')
       return '文档已更新，请重新选择需要修改的内容。修改要求已保留。';
     if (refusalCode(error) === 'document_collaboration_unavailable')

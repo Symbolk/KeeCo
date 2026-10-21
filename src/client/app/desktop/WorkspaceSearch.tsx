@@ -19,6 +19,7 @@ import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
 import { hasManagementSurface } from '../../shared/auth/productSurface';
+import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
 
@@ -88,6 +89,7 @@ function WorkspaceSearchPanel({
 }: SearchProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const management = useManagementScopes(user);
   const input = useRef<HTMLInputElement>(null);
   const returnFocus = useRef(
     document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -169,12 +171,12 @@ function WorkspaceSearchPanel({
     };
   }, [requestCategory, offset, query, signedIn, retry]);
 
-  // 本地应用索引：工作应用 + 统一菜单注册表里该身份可见的管理端大菜单
-  // （2026-09-30 设计方案 §2.4；小菜单级搜索在“更多”窗口内）。
+  // 功能入口与该身份可见的管理菜单共用全局搜索。
   const apps = useMemo(() => {
     if (category !== 'all' && category !== 'other') return [];
     const needle = query.trim().toLowerCase();
     const accessContext = {
+      managementScopes: management.scopes,
       managementEnabled: hasManagementSurface(user),
       signedIn,
       roles: user?.roles ?? [],
@@ -208,7 +210,7 @@ function WorkspaceSearchPanel({
         matchedField: 'title' as const
       }));
     return [...local, ...managed];
-  }, [category, query, signedIn, user]);
+  }, [category, query, signedIn, user, management.scopes]);
 
   const remoteItems = signedIn ? response.items : [];
   const groups = categories
@@ -437,10 +439,6 @@ function WorkspaceSearchPanel({
                 搜索文件
               </ControlButton>
             ) : null}
-            <ControlButton htmlType="button" onClick={() => openHref('/applications')}>
-              <LayoutGrid size={16} />
-              打开应用
-            </ControlButton>
             {query.trim() && onAsk ? (
               <ControlButton htmlType="button" onClick={() => onAsk(query.trim())}>
                 <Sparkles size={16} />

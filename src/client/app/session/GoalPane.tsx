@@ -17,7 +17,7 @@ const statusLabels: Record<SessionGoalView['status'], string> = {
   paused: '已暂停',
   complete: '已完成',
   stopped: '已停止',
-  budget_exhausted: '次数已用完'
+  budget_exhausted: '续行预算已用完'
 };
 
 /** An optional Session capability, not another chat mode or an implicit loop. */
@@ -37,6 +37,7 @@ export default function GoalPane({
   const [objective, setObjective] = useState('');
   const [maxWakes, setMaxWakes] = useState(3);
   const [intervalMinutes, setIntervalMinutes] = useState(10);
+  const [validMinutes, setValidMinutes] = useState(60);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const lock = useRef(false);
@@ -51,7 +52,9 @@ export default function GoalPane({
     setGoals(result.goals);
     if (
       pending.current &&
-      result.goals.some((goal) => goal.id === `goal:${pending.current!.creationToken}`)
+      result.goals.some(
+        (goal) => goal.id === (pending.current!.draftId ?? `goal:${pending.current!.creationToken}`)
+      )
     ) {
       pending.current = null;
       try {
@@ -71,7 +74,10 @@ export default function GoalPane({
         setGoals(result.goals);
         if (
           pending.current &&
-          result.goals.some((goal) => goal.id === `goal:${pending.current!.creationToken}`)
+          result.goals.some(
+            (goal) =>
+              goal.id === (pending.current!.draftId ?? `goal:${pending.current!.creationToken}`)
+          )
         ) {
           pending.current = null;
           setObjective('');
@@ -122,11 +128,13 @@ export default function GoalPane({
     setError(undefined);
     const recovering = pending.current !== null;
     try {
+      const draft = pending.current ? undefined : await createSessionDraft();
       const body = pending.current ?? {
-        creationToken: (await createSessionDraft()).submissionToken,
+        creationToken: draft!.submissionToken,
+        draftId: draft!.draftId,
         objective: objective.trim(),
         nextWake: new Date().toISOString(),
-        quota: { maxWakes },
+        quota: { maxWakes, maxElapsedMs: validMinutes * 60_000 },
         continuationPolicy: { intervalMs: intervalMinutes * 60_000, maxWakes }
       };
       if (active.current !== storageKey) return;
@@ -192,7 +200,7 @@ export default function GoalPane({
   return (
     <section className="sess-goal-pane" aria-label="目标续行">
       <h3>目标</h3>
-      <p>按设定次数继续处理，完成、停止或授权失效后结束。</p>
+      <p>在次数和有效时长内继续处理；会话忙碌时等待空闲，不消耗续行次数。暂停、停止或授权失效后不再发起续行。</p>
       {goals.map((goal) => (
         <article key={goal.id} className="sess-activity">
           <strong>{goal.objective}</strong>
@@ -200,7 +208,7 @@ export default function GoalPane({
             {statusLabels[goal.status]}
             {goal.nextWake ? ` · 下次 ${new Date(goal.nextWake).toLocaleString()}` : ''}
           </p>
-          {canWrite && ['active', 'paused'].includes(goal.status) ? (
+          {canWrite && ['active', 'paused', 'budget_exhausted'].includes(goal.status) ? (
             <div className="sess-header-actions">
               {goal.status === 'active' ? (
                 <ControlButton
@@ -210,7 +218,7 @@ export default function GoalPane({
                 >
                   暂停
                 </ControlButton>
-              ) : (
+              ) : goal.status === 'paused' ? (
                 <ControlButton
                   htmlType="button"
                   disabled={busy || paused || goal.authorization?.principalId !== user?.id}
@@ -218,7 +226,7 @@ export default function GoalPane({
                 >
                   继续
                 </ControlButton>
-              )}
+              ) : null}
               <ControlButton
                 htmlType="button"
                 disabled={busy}
@@ -226,13 +234,15 @@ export default function GoalPane({
               >
                 完成目标
               </ControlButton>
-              <ControlButton
-                htmlType="button"
-                disabled={busy}
-                onClick={() => void control(goal, 'stopped')}
-              >
-                停止目标
-              </ControlButton>
+              {goal.status !== 'budget_exhausted' ? (
+                <ControlButton
+                  htmlType="button"
+                  disabled={busy}
+                  onClick={() => void control(goal, 'stopped')}
+                >
+                  停止目标
+                </ControlButton>
+              ) : null}
             </div>
           ) : null}
         </article>
@@ -264,6 +274,18 @@ export default function GoalPane({
               onChange={(event) => setMaxWakes(Number(event.target.value))}
             />
           </label>
+          <label>
+            续行有效时长（分钟，含暂停）
+            <TextInput
+              type="number"
+              min={1}
+              max={43200}
+              value={validMinutes}
+              disabled={busy || Boolean(pending.current)}
+              onChange={(event) => setValidMinutes(Number(event.target.value))}
+            />
+          </label>
+          <p>到期后不再发起新的续行，已经开始的任务仍可完成。</p>
           <label>
             间隔（分钟）
             <TextInput

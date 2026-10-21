@@ -308,6 +308,17 @@ describe('SessionTitleGeneration', () => {
     expect((await store.getSession(scope, sessionId))?.title).toBe('我的季度复盘');
   });
 
+  it('keeps a generated title when run progress changes the session revision', async () => {
+    const { store, sessionId, complete, generation } = await generator('季度复盘');
+    complete.mockImplementationOnce(async () => {
+      await store.setMainRun(scope, sessionId, null);
+      return '季度复盘';
+    });
+    await expect(generation.generate(scope, sessionId, settled())).resolves.toMatchObject({
+      outcome: 'renamed', session: { title: '季度复盘' }
+    });
+  });
+
   it('can generate again when a person resets the title to the default', async () => {
     const { titles, sessionId, generation, complete } = await generator('季度复盘');
     await generation.generate(scope, sessionId, settled());

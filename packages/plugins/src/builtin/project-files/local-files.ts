@@ -1,0 +1,482 @@
+import { LocalCodeTree } from './local-tree.js';
+import { constants } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { link, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { newEntityId } from '@keeco/ids';
+import {
+  type ProjectFileRead,
+  type ProjectFileView,
+  type ProjectFileEntry,
+  type ProjectFileSearchHit
+} from '@keeco/contracts';
+import type { SqliteDatabase } from '@keeco/storage/local';
+import { ProjectError, type ProjectActor, type PgProjectFiles } from '../sessions/index.js';
+import type { LocalProjectFolders } from '../projects/local-folders.js';
+
+const MAX_FILE = 1024 * 1024;
+const MAX_FILES = 2000;
+const MAX_TOTAL = 32 * 1024 * 1024;
+const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const denied = () =>
+  new ProjectError(
+    'project_file_invalid_path',
+    '此路径不可访问：目录元数据、凭据、依赖缓存和符号链接不属于可编辑源码。'
+  );
+const conflict = () =>
+  new ProjectError('project_file_version_conflict', '文件已被其他操作修改，请重新读取后再编辑。');
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const textOf = (bytes: Buffer) => {
+  try {
+    return bytes.includes(0) ? null : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+};
+export { allowedCodePath } from '../sessions/index.js';
+import { allowedCodePath } from '../sessions/index.js';
+type Access = Awaited<ReturnType<LocalProjectFolders['access']>>;
+export type CodeSnapshot = {
+  digest: string;
+  files: { path: string; digest: string; version: number; mode: number; bytes: Buffer }[];
+  excluded: string[];
+};
+
+/** The local filesystem is the content owner; SQLite only records monotonic revisions. */
+export class LocalCodeFiles {
+  private active = true;
+  dispose() {
+    this.active = false;
+  }
+  private async access(actor: ProjectActor, id: string) {
+    if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+    const access = await this.folders.access(actor, id);
+    return {
+      path: access.path,
+      validate: async () => {
+        if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+        await access.validate();
+      }
+    };
+  }
+  constructor(
+    readonly db: SqliteDatabase,
+    readonly folders: LocalProjectFolders
+  ) {}
+  async initialize() {
+    await this.db.migrate('local-code-files', 1, [
+      {
+        sql: `CREATE TABLE local_code_files(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id),path TEXT NOT NULL,
+        digest TEXT NOT NULL,version INTEGER NOT NULL,lifecycle TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(project_id,path))`
+      }
+    ]);
+  }
+  private async path(access: Access, path: string, createParents = false) {
+    if (!allowedCodePath(path)) throw denied();
+    await access.validate();
+    let current = access.path;
+    const parts = path.split('/');
+    for (const part of parts.slice(0, -1)) {
+      current = join(current, part);
+      if (createParents)
+        await mkdir(current).catch((error) => {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        });
+      const stat = await lstat(current);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) throw denied();
+    }
+    await access.validate();
+    return join(current, parts.at(-1)!);
+  }
+  private async bytes(
+    access: Access,
+    path: string
+  ): Promise<{ bytes: Buffer; mode: number } | null> {
+    try {
+      const absolute = await this.path(access, path);
+      const stat = await lstat(absolute);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw denied();
+      if (stat.size > MAX_FILE)
+        throw new ProjectError('project_file_too_large', '文件超过 1 MiB 源码读取上限。');
+      const file = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const opened = await file.stat();
+        if (opened.dev !== stat.dev || opened.ino !== stat.ino || opened.nlink !== 1)
+          throw conflict();
+        const buffer = Buffer.alloc(MAX_FILE + 1);
+        let length = 0;
+        while (length < buffer.length) {
+          const read = await file.read(buffer, length, buffer.length - length, length);
+          if (!read.bytesRead) break;
+          length += read.bytesRead;
+        }
+        const bytes = Buffer.from(buffer.subarray(0, length));
+        if (bytes.length > MAX_FILE)
+          throw new ProjectError('project_file_too_large', '文件超过 1 MiB 源码读取上限。');
+        await this.path(access, path);
+        const after = await lstat(absolute);
+        if (
+          after.ino !== opened.ino ||
+          after.dev !== opened.dev ||
+          after.mtimeMs !== opened.mtimeMs ||
+          after.size !== bytes.length
+        )
+          throw conflict();
+        return { bytes, mode: opened.mode & 0o777 };
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      if (missing(error)) return null;
+      throw error;
+    }
+  }
+  private async observe(
+    id: string,
+    path: string,
+    content: Buffer | null
+  ): Promise<ProjectFileView> {
+    const hash = content ? digest(content) : '';
+    const lifecycle = content ? 'alive' : 'deleted';
+    const prior = (
+      await this.db.query('SELECT * FROM local_code_files WHERE project_id=? AND path=?', [
+        id,
+        path
+      ])
+    ).rows[0];
+    const changed = !prior || prior.digest !== hash || prior.lifecycle !== lifecycle;
+    const version = Number(prior?.version ?? 0) + (changed ? 1 : 0);
+    const at = changed ? new Date().toISOString() : String(prior!.updated_at);
+    if (changed)
+      await this.db.query(
+        `INSERT INTO local_code_files(id,project_id,path,digest,version,lifecycle,updated_at) VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(project_id,path) DO UPDATE SET digest=excluded.digest,version=excluded.version,lifecycle=excluded.lifecycle,updated_at=excluded.updated_at`,
+        [prior?.id ?? newEntityId(), id, path, hash, version, lifecycle, at]
+      );
+    return {
+      path,
+      version,
+      digest: hash,
+      sizeBytes: content?.length ?? 0,
+      updatedAt: at,
+      lifecycle
+    };
+  }
+  private treeOperation<T>(
+    actor: ProjectActor,
+    id: string,
+    operation: (tree: LocalCodeTree) => Promise<T>
+  ) {
+    return this.db.coordinate(`local-code:${id}`, async () => {
+      const access = await this.access(actor, id);
+      return operation(
+        new LocalCodeTree(access, {
+          path: (owner, path, parents) => this.path(owner, path, parents),
+          allowed: allowedCodePath,
+          bytes: (owner, path) => this.bytes(owner, path),
+          moving: async (nodes, destination) => {
+            const source = nodes[0]!.path;
+            for (const node of nodes)
+              if (node.kind === 'file') {
+                await this.observe(id, node.path, null);
+                const path = destination + node.path.slice(source.length);
+                // Invalidate both observations before the filesystem commit. A
+                // metadata failure cannot turn a completed move into a failed API response.
+                await this.observe(id, path, null);
+              }
+          },
+          removed: async (nodes) => {
+            for (const node of nodes)
+              if (node.kind === 'file') await this.observe(id, node.path, null);
+          }
+        })
+      ).catch((reason: unknown) => {
+        if (reason instanceof ProjectError) throw reason;
+        const code = (reason as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT')
+          throw new ProjectError(
+            'project_file_not_found',
+            '文件或目标文件夹不存在，请刷新后重试。'
+          );
+        if (code === 'EEXIST')
+          throw new ProjectError('project_file_exists', '目标位置已存在同名文件或文件夹。');
+        if (code === 'ENOTEMPTY')
+          throw new ProjectError(
+            'project_file_version_conflict',
+            '文件夹中出现了其他内容，剩余文件已保留，请刷新后核对。'
+          );
+        if (code === 'EACCES' || code === 'EPERM')
+          throw new ProjectError(
+            'project_denied',
+            '系统拒绝了文件操作，请检查文件权限或占用状态。'
+          );
+        throw reason;
+      });
+    });
+  }
+  observeNode(actor: ProjectActor, id: string, path: string) {
+    return this.treeOperation(actor, id, (tree) => tree.observe(path));
+  }
+  createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
+    return this.treeOperation(actor, id, (tree) => tree.createDirectory(input));
+  }
+  move(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.treeOperation(actor, id, (tree) => tree.move(input));
+  }
+  removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
+    return this.treeOperation(actor, id, (tree) => tree.remove(input));
+  }
+  async list(actor: ProjectActor, id: string, prefix = '') {
+    const access = await this.access(actor, id);
+    const directory = prefix ? await this.path(access, `${prefix}/_`) : join(access.path, '_');
+    const entries: ProjectFileEntry[] = [];
+    const names = await readdir(dirname(directory), { withFileTypes: true });
+    for (const entry of names.sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_FILES)) {
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!allowedCodePath(path) || entry.isSymbolicLink()) continue;
+      if (entry.isDirectory())
+        entries.push({ name: entry.name, kind: 'directory', version: null, sizeBytes: null });
+      else if (entry.isFile()) {
+        const stat = await lstat(join(dirname(directory), entry.name));
+        if (stat.nlink !== 1) continue;
+        entries.push({ name: entry.name, kind: 'file', version: null, sizeBytes: stat.size });
+      }
+    }
+    await access.validate();
+    return { prefix, entries, truncated: names.length > MAX_FILES };
+  }
+  async read(
+    actor: ProjectActor,
+    id: string,
+    path: string,
+    offset = 0,
+    expectedVersion?: number
+  ): Promise<
+    ProjectFileRead & {
+      instructions: { path: string; text: string }[];
+    }
+  > {
+    return this.db.coordinate(`local-code:${id}`, async () => {
+      const access = await this.access(actor, id);
+      const found = await this.bytes(access, path);
+      if (!found) throw new ProjectError('project_file_not_found', '本地文件不存在。');
+      const file = await this.observe(id, path, found.bytes);
+      if (expectedVersion !== undefined && expectedVersion !== file.version) throw conflict();
+      const instructions: { path: string; text: string }[] = [];
+      let directory = '';
+      for (const segment of ['', ...path.split('/').slice(0, -1)]) {
+        if (segment) directory += `${segment}/`;
+        const instructionPath = `${directory}AGENTS.md`;
+        const source = await this.bytes(access, instructionPath);
+        if (source) {
+          if (source.bytes.length > 32_768)
+            throw new ProjectError(
+              'project_file_too_large',
+              '目录 AGENTS.md 超过 32 KiB，请先整理指令。'
+            );
+          const text = textOf(source.bytes);
+          if (text !== null) instructions.push({ path: instructionPath, text });
+        }
+      }
+      const text = textOf(found.bytes);
+      if (text === null)
+        return {
+          file,
+          formatClass: 'binary',
+          contentLength: found.bytes.length,
+          note: '非 UTF-8 文本，仅展示文件信息。',
+          instructions
+        };
+      const at = Math.max(0, Math.min(offset, text.length));
+      return {
+        file,
+        formatClass: 'text',
+        offset: at,
+        text: text.slice(at, at + 20000),
+        totalCharacters: text.length,
+        nextOffset: at + 20000 < text.length ? at + 20000 : null,
+        instructions
+      };
+    });
+  }
+  async snapshot(actor: ProjectActor, id: string): Promise<CodeSnapshot> {
+    return this.db.coordinate(`local-code:${id}`, async () => {
+      const access = await this.access(actor, id);
+      const files: CodeSnapshot['files'] = [],
+        excluded: string[] = [];
+      let total = 0,
+        visited = 0;
+      const walk = async (prefix: string) => {
+        const absolute = prefix ? dirname(await this.path(access, `${prefix}/_`)) : access.path;
+        for (const entry of (await readdir(absolute, { withFileTypes: true })).sort((a, b) =>
+          a.name.localeCompare(b.name)
+        )) {
+          if (++visited > 10_000)
+            throw new ProjectError(
+              'project_file_quota',
+              '项目条目超过快照限制，请选择更具体的项目目录。'
+            );
+          const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+          if (!allowedCodePath(path) || entry.isSymbolicLink()) {
+            if (excluded.length < 100) excluded.push(path);
+            continue;
+          }
+          if (entry.isDirectory()) await walk(path);
+          else if (entry.isFile()) {
+            const found = await this.bytes(access, path);
+            if (!found) throw conflict();
+            total += found.bytes.length;
+            if (files.length >= MAX_FILES || total > MAX_TOTAL)
+              throw new ProjectError(
+                'project_file_quota',
+                '项目超过 2000 文件 / 32 MiB 快照限制，不执行不完整快照。'
+              );
+            const file = await this.observe(id, path, found.bytes);
+            files.push({
+              path,
+              digest: file.digest,
+              version: file.version,
+              mode: found.mode,
+              bytes: found.bytes
+            });
+          } else throw denied();
+        }
+      };
+      await walk('');
+      await access.validate();
+      return {
+        files,
+        excluded,
+        digest: digest(
+          Buffer.from(JSON.stringify(files.map(({ path, digest, mode }) => [path, digest, mode])))
+        )
+      };
+    });
+  }
+  async search(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['search']>[2]) {
+    const snapshot = await this.snapshot(actor, id);
+    const hits: ProjectFileSearchHit[] = [];
+    const limit = Math.min(input.limit ?? 20, 50);
+    let scannedFiles = 0,
+      truncated = false;
+    for (const file of snapshot.files) {
+      if (input.prefix && !file.path.startsWith(`${input.prefix}/`)) continue;
+      const text = textOf(file.bytes);
+      if (text === null) continue;
+      scannedFiles++;
+      for (const [index, line] of text.split('\n').entries()) {
+        const column = line.toLocaleLowerCase().indexOf(input.query.toLocaleLowerCase());
+        if (column < 0) continue;
+        if (hits.length === limit) {
+          truncated = true;
+          break;
+        }
+        hits.push({
+          path: file.path,
+          line: index + 1,
+          column: column + 1,
+          excerpt: line.slice(Math.max(0, column - 80), column + 240)
+        });
+      }
+      if (truncated) break;
+    }
+    return { hits, scannedFiles, truncated };
+  }
+  private async mutate(
+    actor: ProjectActor,
+    id: string,
+    path: string,
+    version: number,
+    update: (text: string | null) => string | null
+  ) {
+    return this.db.coordinate(`local-code:${id}`, async () => {
+      const access = await this.access(actor, id);
+      const found = await this.bytes(access, path);
+      const previous = await this.observe(id, path, found?.bytes ?? null);
+      if ((found && (version === 0 || version !== previous.version)) || (!found && version !== 0))
+        throw conflict();
+      const text = found ? textOf(found.bytes) : null;
+      if (found && text === null)
+        throw new ProjectError('project_file_invalid_path', '二进制文件不能通过文本工具修改。');
+      const next = update(text);
+      if (next !== null && Buffer.byteLength(next) > MAX_FILE)
+        throw new ProjectError('project_file_too_large', '文件超过 1 MiB 写入上限。');
+      const absolute = await this.path(access, path, next !== null);
+      const parent = await lstat(dirname(absolute));
+      const current = await this.bytes(access, path);
+      if ((current ? digest(current.bytes) : '') !== previous.digest) throw conflict();
+      let temporary: string | undefined;
+      try {
+        if (next !== null) {
+          temporary = join(dirname(absolute), `.keeco-write-${randomBytes(16).toString('hex')}`);
+          const staged = await open(temporary, 'wx', found?.mode ?? 0o600);
+          try {
+            await staged.writeFile(next, 'utf8');
+            await staged.sync();
+          } finally {
+            await staged.close();
+          }
+        }
+        await this.path(access, path);
+        const parentNow = await lstat(dirname(absolute));
+        const latest = await this.bytes(access, path);
+        if (
+          parentNow.dev !== parent.dev ||
+          parentNow.ino !== parent.ino ||
+          (latest ? digest(latest.bytes) : '') !== previous.digest
+        )
+          throw conflict();
+        await access.validate();
+        if (next === null) await rm(absolute);
+        else if (!found) {
+          try {
+            await link(temporary!, absolute);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
+            throw error;
+          }
+          await rm(temporary!);
+          temporary = undefined;
+        } else {
+          await rename(temporary!, absolute);
+          temporary = undefined;
+        }
+        const verified = await this.bytes(access, path);
+        if ((verified?.bytes.toString('utf8') ?? null) !== next) throw conflict();
+        return this.observe(id, path, verified?.bytes ?? null);
+      } finally {
+        if (temporary) await rm(temporary, { force: true });
+      }
+    });
+  }
+  write(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['write']>[2]) {
+    return this.mutate(actor, id, input.path, input.expectedVersion, () => input.content);
+  }
+  async edit(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['edit']>[2]) {
+    let replacements = 0;
+    const file = await this.mutate(actor, id, input.path, input.expectedVersion, (text) => {
+      if (text === null) throw new ProjectError('project_file_not_found', '本地文件不存在。');
+      if (!input.oldString || input.oldString === input.newString)
+        throw new ProjectError('project_conflict', '修改内容无效。');
+      const parts = text.split(input.oldString);
+      replacements = parts.length - 1;
+      if (!replacements || (!input.replaceAll && replacements !== 1))
+        throw new ProjectError(
+          replacements ? 'project_file_edit_ambiguous' : 'project_file_edit_no_match',
+          '请重新读取文件，提供唯一的原文。'
+        );
+      return parts.join(input.newString);
+    });
+    return { file, replacements };
+  }
+  remove(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['remove']>[2]) {
+    return this.mutate(actor, id, input.path, input.expectedVersion, (text) => {
+      if (text === null) throw new ProjectError('project_file_not_found', '本地文件不存在。');
+      return null;
+    });
+  }
+}

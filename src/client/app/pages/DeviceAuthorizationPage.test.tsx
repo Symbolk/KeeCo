@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { DeviceAuthorizationCode } from './DeviceAuthorizationCode';
 import DeviceAuthorizationPage from './DeviceAuthorizationPage';
+import { ApiError } from '@keeco/shared/api/errors';
 const mocks = vi.hoisted(() => ({ request: vi.fn(), login: vi.fn(), status: 'authenticated' }));
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: mocks.request }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -64,4 +65,61 @@ it('prompts guests to sign in and does not send a grant request', () => {
   fireEvent.click(screen.getByRole('button', { name: '登录 KeeCo 继续' }));
   expect(mocks.login).toHaveBeenCalledWith('manual');
   expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it.each([
+  [409, '登录账号已变化，请重新核验设备。'],
+  [409, '授权码不存在、已使用或已过期，请在应用中重新发起。'],
+  [401, '请先登录 KeeCo。']
+])('requires fresh inspection after approval fails with %s: %s', async (status, message) => {
+  const preview = {
+    accountId: 'first-account',
+    displayName: '原账号',
+    deviceName: '本机',
+    expiresAt: '2030-01-01T00:00:00Z'
+  };
+  mocks.request
+    .mockResolvedValueOnce(preview)
+    .mockRejectedValueOnce(new ApiError(status, message))
+    .mockResolvedValueOnce({
+      ...preview,
+      accountId: 'second-account',
+      displayName: '重新核验的账号'
+    })
+    .mockResolvedValueOnce({
+      ...preview,
+      accountId: 'second-account',
+      displayName: '重新核验的账号'
+    });
+  render(<DeviceAuthorizationPage />);
+  fireEvent.paste(screen.getByLabelText('授权码第 1 位'), {
+    clipboardData: { getData: () => 'ABCD-1234-EFGH-5678' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '核验设备' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认授权此设备' }));
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '确认授权此设备' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: '授权已完成' })).toBeNull();
+  expect(mocks.request).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '核验设备' }));
+  expect(await screen.findByText('重新核验的账号')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '确认授权此设备' }));
+  await screen.findByRole('heading', { name: '授权已完成' });
+  expect(mocks.request).toHaveBeenLastCalledWith('/api/v1/account/device-authorization/approve', {
+    method: 'POST',
+    body: { code: 'ABCD1234EFGH5678', confirmAccountId: 'second-account' }
+  });
+});
+
+it('clears an invalid-code error when the user corrects the code without auto-submitting', async () => {
+  mocks.request.mockRejectedValueOnce(new ApiError(409, '授权码无效，请重新输入。'));
+  render(<DeviceAuthorizationPage />);
+  fireEvent.paste(screen.getByLabelText('授权码第 1 位'), {
+    clipboardData: { getData: () => 'ABCD-1234-EFGH-5678' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '核验设备' }));
+  await screen.findByText('授权码无效，请重新输入。');
+  fireEvent.change(screen.getByLabelText('授权码第 1 位'), { target: { value: 'Z' } });
+  expect(screen.queryByText('授权码无效，请重新输入。')).toBeNull();
+  expect(mocks.request).toHaveBeenCalledTimes(1);
 });

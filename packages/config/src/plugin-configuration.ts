@@ -52,7 +52,7 @@ export const platformPluginSettings = {
         .string()
         .regex(/^[a-z0-9][a-z0-9._-]*$/)
         .max(128)
-        .meta({ title: '上下文策略', description: '使用已注册策略的名称；full 为完整上下文。' }),
+        .meta({ title: '上下文策略', description: 'auto 按上下文压力收缩可回读的旧工具输出；full 保留完整上下文，也可指定已注册策略。' }),
       maxCharacters: z
         .number()
         .int()

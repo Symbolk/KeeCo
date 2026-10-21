@@ -1,6 +1,7 @@
 import { h2hAllows, type H2hService } from '@keeco/h2h';
 import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { inheritedTaskMode } from './harness/task-mode.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
 import {
@@ -139,6 +140,12 @@ export function createAgentRunSessionExecutionPort(options: {
   >;
   /** Fresh host-owned facts for this conversation; never model-supplied instructions. */
   sessionNotices?: (principal: ExecutionPrincipal, sessionId: string) => Promise<readonly string[]>;
+  externalAgents?: {
+    require(
+      principal: ExecutionPrincipal,
+      provider: import('@keeco/contracts').ExternalAgentProvider
+    ): Promise<void>;
+  };
   commands?: {
     resolve(
       principal: ExecutionPrincipal,
@@ -275,6 +282,38 @@ export function createAgentRunSessionExecutionPort(options: {
           input.documentReferences?.length)
       )
         return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
+      const externalAgent = input.externalAgent;
+      if (input.externalProjectGrantId && !['codex', 'zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(externalAgent ?? ''))
+        return { ok: false, reason: 'external_project_unavailable' };
+      if (externalAgent) {
+        if (
+          !options.externalAgents ||
+          input.actor.type !== 'human' ||
+          isH2h ||
+          (input.kind !== 'advance' && input.kind !== 'queue') ||
+          input.agentId ||
+          input.agentDebug ||
+          input.agents?.length ||
+          input.plugins.length ||
+          input.connectors?.length ||
+          input.skills?.length ||
+          input.documentReferences?.length ||
+          input.resourceReferences?.length ||
+          input.knowledgeBaseIds?.length ||
+          input.runtimeMode ||
+          input.targetRunId ||
+          input.parentRunId
+        )
+          return { ok: false, reason: 'external_agent_selection_unavailable' };
+        try {
+          await options.externalAgents.require(principal, externalAgent);
+        } catch (error) {
+          const reason = error instanceof Error && [
+            'external_agent_authorization_required', 'external_agent_login_required'
+          ].includes(error.message) ? error.message : 'external_agent_not_ready';
+          return { ok: false, reason };
+        }
+      }
       let commandBinding: unknown;
       try {
         commandBinding =
@@ -287,6 +326,8 @@ export function createAgentRunSessionExecutionPort(options: {
           reason: (error as { code?: string }).code ?? 'session_command_unavailable'
         };
       }
+      if (externalAgent && commandBinding)
+        return { ok: false, reason: 'external_agent_selection_unavailable' };
       if (commandBinding && input.kind === 'steer')
         return { ok: false, reason: 'session_command_requires_next_turn' };
       if (commandBinding && (input.agentId || input.agentDebug || input.agents?.length))
@@ -381,6 +422,8 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       const targetId = input.continuationRunId ?? input.parentRunId ?? input.targetRunId;
       const target = targetId ? await options.runStore.getRun(targetId) : null;
+      if (input.kind === 'steer' && target?.input.sessionContext?.externalAgent)
+        return { ok: false, reason: 'steer_not_supported' };
       let inherited = target?.binding;
       const entry =
         input.actor.type === 'service' && input.actor.id === 'execution-entry'
@@ -634,22 +677,33 @@ export function createAgentRunSessionExecutionPort(options: {
           : {}),
         ...input.executionOptions
       };
+      const taskMode = inheritedTaskMode(inheritedOptions?.taskMode, input.executionOptions?.taskMode);
+      if (taskMode) executionOptions.taskMode = taskMode;
+      if (externalAgent && taskMode && taskMode !== 'execute')
+        return { ok: false, reason: '当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。' };
+      // Task intent is sealed by Session, not forwarded as model parameters.
+      const runOptions = { ...executionOptions };
+      delete runOptions.taskMode;
       const result = await runs.prepareSessionExecution(
         {
-          ...executionOptions,
+          ...(externalAgent ? { approvalMode: executionOptions.approvalMode } : runOptions),
           ...(entry?.entryBudget ? { budget: entry.entryBudget } : {}),
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
-          ...(isCompanionGreetingActor(input.actor)
-            ? { tools: ['session.prompt'] }
-            : isH2h
-              ? { tools: nativeTools.filter(h2hAllows) }
-              : inherited && !freshAgent
-                ? { tools: inherited.tools.map((t) => t.capability) }
-                : agent || agentDebug
-                  ? {}
-                  : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
-          ...(input.modelId ? { modelPreference: input.modelId } : {})
+          ...(externalAgent
+            ? {
+                tools: [`external.${externalAgent}.run`]
+              }
+            : isCompanionGreetingActor(input.actor)
+              ? { tools: ['session.prompt'] }
+              : isH2h
+                ? { tools: nativeTools.filter(h2hAllows) }
+                : inherited && !freshAgent
+                  ? { tools: inherited.tools.map((t) => t.capability) }
+                  : agent || agentDebug
+                    ? {}
+                    : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
+          ...(!externalAgent && input.modelId ? { modelPreference: input.modelId } : {})
         },
         {
           principal,
@@ -662,6 +716,8 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
+      if (result.binding.graph && taskMode && taskMode !== 'execute')
+        return { ok: false, reason: '当前工作流尚未验证问答或计划模式约束，请使用原生会话或选择执行。' };
       if (
         isH2h &&
         (result.binding.agent ||
@@ -949,6 +1005,33 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
         const sections = [...built.sections];
+        const externalProjectGrantId = (accepted?.authorityCeiling as { externalProjectGrantId?: string } | undefined)?.externalProjectGrantId;
+        const externalAgent = (
+          accepted?.authorityCeiling as
+            { externalAgent?: import('@keeco/contracts').ExternalAgentProvider } | undefined
+        )?.externalAgent;
+        if (externalAgent) {
+          if (
+            !options.externalAgents ||
+            accepted?.actorType !== 'human' ||
+            input.runRole === 'child'
+          )
+            return { outcome: 'refused', reason: 'external_agent_selection_unavailable' };
+          try {
+            await options.externalAgents.require(principal, externalAgent);
+          } catch {
+            return { outcome: 'refused', reason: 'external_agent_not_ready' };
+          }
+          sections.push({
+            role: 'notice',
+            text: `The user explicitly selected ${externalAgent}. Delegate this input's exact verbatim text (including any leading mention) through external.${externalAgent}.run. Do not answer the task yourself or use another provider. Send only this input's explicit task text, without history or memory. If delegation fails, report the failure; never claim completion without the external result.`,
+            inputId: accepted.id,
+            sourceItemId: null,
+            runId: null,
+            adoptedByRequest: null,
+            seq: 0
+          });
+        }
         const commandBinding = (
           accepted?.authorityCeiling as { commandBinding?: unknown } | undefined
         )?.commandBinding;
@@ -1224,6 +1307,8 @@ export function createAgentRunSessionExecutionPort(options: {
                 ?.answeringInputSeq
             : undefined);
         snapshot = {
+          ...(externalAgent ? { externalAgent } : {}),
+          ...(externalProjectGrantId ? { externalProjectGrantId } : {}),
           sessionId: session.id,
           policyRevision: session.policyRevision,
           sourceInputSeq: position.historyFromInputSeq || 1,

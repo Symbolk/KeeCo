@@ -9,6 +9,7 @@ export * from './surfaces.js';
 export * from './surface-handlers.js';
 export * from './pg.js';
 export * from './memory.js';
+export * from './sqlite.js';
 export * from './a2ui.js';
 export * from './companion-prompt.js';
 

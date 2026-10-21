@@ -25,6 +25,7 @@ export default function FailedView({ degraded, failureCode }: Props) {
       : 'pages.clawFailed.unavailableSubtitle';
   return (
     <ContentState
+      layout="fill"
       tone="warning"
       title={t(title)}
       description={t(description)}

@@ -757,8 +757,8 @@ describe('AppLayout', () => {
     fireEvent.click(within(nav).getByRole('button', { name: '外观' }));
 
     expect(within(page).getByText('界面语言')).toBeTruthy();
-    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(5);
-    expect(within(page).getByRole('region', { name: '应用风格' })).toBeTruthy();
+    expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(3);
+    expect(within(page).queryByRole('region', { name: '应用风格' })).toBeNull();
     expect(within(nav).queryByRole('button', { name: '插件' })).toBeNull();
 
     fireEvent.click(within(nav).getByRole('button', { name: '账号与安全' }));

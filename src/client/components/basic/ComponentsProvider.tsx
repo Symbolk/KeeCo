@@ -1,30 +1,24 @@
 import './PickerControls.css';
 import { ConfigProvider, type ConfigProviderProps } from 'antd';
-import { createSystemAppearanceTheme, mergeSystemComponents } from './systemAppearanceTheme';
-import type { OsStyle } from '../../shared/systemAppearance/preferences';
 
 export interface ComponentsProviderProps extends ConfigProviderProps {
   density?: 'comfortable' | 'compact';
-  appearance?: OsStyle;
 }
 /** Palette and typography come from the host; control states belong to this library. */
 export function ComponentsProvider({
   theme,
   button,
   density = 'comfortable',
-  appearance,
   ...props
 }: ComponentsProviderProps) {
   const compact = density === 'compact';
-  const geometry = appearance ? createSystemAppearanceTheme(appearance) : undefined;
   const controls = {
     controlHeight: compact ? 32 : 38,
     controlHeightSM: 28,
     controlHeightLG: 40,
     borderRadius: 8,
     borderRadiusSM: 6,
-    borderRadiusLG: 8,
-    ...geometry?.token
+    borderRadiusLG: 8
   };
   const focus = 'color-mix(in srgb, var(--ant-color-primary, #7c3aed) 18%, transparent)';
   const fields = {
@@ -43,22 +37,18 @@ export function ComponentsProvider({
         ...theme,
         token: { ...theme?.token, ...controls },
         components: {
-          ...mergeSystemComponents(
-            {
-              ...theme?.components,
-              Card: {
-                headerBg: theme?.token?.colorBgContainer,
-                headerFontSize: Math.max(13, (theme?.token?.fontSize ?? 14) + 1)
-              },
-              Table: {
-                borderColor: theme?.token?.colorSplit,
-                headerBg: theme?.token?.colorFillTertiary ?? theme?.token?.colorBgLayout,
-                headerColor: theme?.token?.colorText,
-                rowSelectedBg: theme?.token?.colorPrimaryBg
-              }
-            },
-            appearance ?? 'web'
-          ),
+          ...theme?.components,
+          Card: {
+            headerBg: theme?.token?.colorBgContainer,
+            headerFontSize: Math.max(13, (theme?.token?.fontSize ?? 14) + 1)
+          },
+          Table: {
+            borderColor: theme?.token?.colorSplit,
+            headerBg: theme?.token?.colorFillTertiary ?? theme?.token?.colorBgLayout,
+            headerColor: theme?.token?.colorText,
+            rowSelectedBg: theme?.token?.colorPrimaryBg
+          },
+          Menu: { ...theme?.components?.Menu, itemHeight: 40 },
           Input: fields,
           InputNumber: fields,
           Select: { ...controls, activeOutlineColor: focus },

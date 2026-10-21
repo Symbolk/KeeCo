@@ -38,10 +38,6 @@
   background: var(--app-surface, #fff);
 }
 
-html[data-system-style='macos'] .app-settings-page {
-  background: var(--app-surface, #fff);
-}
-
 .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
   grid-template-rows: auto minmax(0, 1fr);
   gap: 14px;
@@ -54,10 +50,6 @@ html[data-system-style='macos'] .app-settings-page {
 
 .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav {
   gap: 3px;
-}
-
-html[data-system-style='macos'] .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
-  background: color-mix(in srgb, var(--app-surface-soft, #f5f7fb) 70%, transparent);
 }
 
 .app-settings-page-body {
@@ -118,10 +110,6 @@ html[data-system-style='macos'] .app-app-sidebar-settings-nav-host .tlaic-advanc
   border-radius: 0;
   box-shadow: none;
   border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
-}
-
-html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
-  background: color-mix(in srgb, var(--app-surface, #fff) 95%, transparent);
 }
 
 .app-settings-page .tlaic-appearance-row-heading strong {
@@ -274,7 +262,7 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   min-width: 0;
   padding: 22px;
   background: var(--app-surface-soft, #f8fafc);
-  border-radius: var(--system-card-radius, 12px);
+  border-radius: 12px;
 }
 
 .settings-identity > div {
@@ -420,7 +408,7 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   align-items: center;
   gap: 16px;
   padding: 16px 10px;
-  border-radius: var(--system-control-radius, 8px);
+  border-radius: 8px;
   color: inherit;
   text-decoration: none;
 }
@@ -471,5 +459,18 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   .settings-account-signout {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+.app-settings-page:has(.tlaic-advanced-settings-panel > .content-state--fill),
+.app-settings-page:has(.tlaic-advanced-settings-panel > .content-state--fill)
+  .tlaic-advanced-settings-page {
+  height: 100%;
+  min-height: 0;
+}
+@media (max-width: 720px) {
+  .app-settings-page
+    .tlaic-advanced-settings-page:has(.tlaic-advanced-settings-panel > .content-state--fill) {
+    grid-template-rows: auto minmax(0, 1fr);
   }
 }

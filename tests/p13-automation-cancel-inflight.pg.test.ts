@@ -328,13 +328,13 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
 });
 
 describe('NativeAutomationExecution.cancel maps the execution authority verdict (B08/G2)', () => {
-  const nativeRun = { id: 'run_native' } as unknown as RunRecord;
+  const nativeRun = { id: 'run_native', tenantId: 'tenant', workspaceId: 'ws', input: { principal: { subject: { kind: 'user', id: 'owner' } } } } as unknown as RunRecord;
   const make = (
     rows: { native_run_id: string | null }[],
     rowCount: number,
     cancel: ReturnType<typeof vi.fn>
   ) => {
-    const query = vi.fn().mockResolvedValue({ rows, rowCount });
+    const query = vi.fn().mockResolvedValue({ rows: rows.map(row => ({ id: 'exe_x', tenant_id: 'tenant', created_by: 'owner', workspace_id: 'ws', ...row })), rowCount });
     return {
       execution: new NativeAutomationExecution({
         pool: { query } as unknown as Pool,
@@ -347,7 +347,7 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
       query
     };
   };
-  const run = { id: 'autrun_x', tenantId: 'tenant', agentExecutionId: 'exe_x' } as AutomationRun;
+  const run = { id: 'autrun_x', tenantId: 'tenant', ownerUserId: 'owner', agentExecutionId: 'exe_x' } as AutomationRun;
 
   it('no recorded execution, or a record without a native Run, is missing — nothing is canceled', async () => {
     const cancel = vi.fn();
@@ -377,7 +377,7 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
     const plainCancel = vi.fn();
     const graphCancel = vi.fn(async () => ({ outcome: 'canceled', run: nativeRun }));
     const execution = new NativeAutomationExecution({
-      pool: { query: async () => ({ rows: [{ native_run_id: 'run_native' }], rowCount: 1 }) } as never,
+      pool: { query: async () => ({ rows: [{ id:'exe_x', tenant_id:'tenant', created_by:'owner', workspace_id:'ws', native_run_id: 'run_native' }], rowCount: 1 }) } as never,
       ledger: { getRun: async () => ({ ...nativeRun, binding: { graph: {} } }) } as never,
       runs: { cancel: plainCancel } as never, graphRuns: { cancel: graphCancel } as never,
       resolver: null as never, lifecycle: null as never, workspaceId: 'ws'

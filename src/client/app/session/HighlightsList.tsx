@@ -161,7 +161,7 @@ export function HighlightsList({
           />
         )}
         {!fixedOrigin && (
-          <div role="group" aria-label="收藏夹来源筛选">
+          <div className="tm-option-switch" role="group" aria-label="收藏夹来源筛选">
             {(
               [
                 ['all', '全部'],
@@ -177,9 +177,7 @@ export function HighlightsList({
                 onClick={() => setOrigin(key)}
                 key={key}
               >
-                <Tag variant="filled" color={origin === key ? 'purple' : 'default'}>
-                  {label}
-                </Tag>
+                {label}
               </ControlButton>
             ))}
           </div>

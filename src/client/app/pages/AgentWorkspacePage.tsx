@@ -34,7 +34,7 @@ export default function AgentWorkspacePage() {
 
   if (!signedIn) {
     return (
-      <ProPageContainer>
+      <ProPageContainer workspace>
         <GuestAccessEmpty description={t('auth.workspaceAfterLogin')} />
       </ProPageContainer>
     );
@@ -42,16 +42,17 @@ export default function AgentWorkspacePage() {
 
   if (installationsQuery.isLoading) {
     return (
-      <ProPageContainer>
-        <ContentState busy title="正在加载工作区…" />
+      <ProPageContainer workspace>
+        <ContentState layout="fill" busy title="正在加载工作区…" />
       </ProPageContainer>
     );
   }
 
   if (installationsQuery.isError) {
     return (
-      <ProPageContainer>
+      <ProPageContainer workspace>
         <ContentState
+          layout="fill"
           tone="error"
           title="无法加载智能体安装信息"
           actions={
@@ -66,8 +67,9 @@ export default function AgentWorkspacePage() {
 
   if (!installation) {
     return (
-      <ProPageContainer>
+      <ProPageContainer workspace>
         <ContentState
+          layout="fill"
           title="工作区不可用"
           description="未找到可见的安装记录，或当前账号无权访问该智能体。"
           actions={<Link to="/market/agents">返回智能体目录</Link>}
@@ -101,8 +103,9 @@ function ExperienceSpecErrorBoundary({ result }: { result: ExperienceResolutionR
   if (result.ok) return null;
   const preferredMissing = result.code === 'preferred_surface_missing';
   return (
-    <ProPageContainer>
+    <ProPageContainer workspace>
       <ContentState
+        layout="fill"
         tone="warning"
         title={preferredMissing ? '所选页面不可用' : '工作区配置有误'}
         description={

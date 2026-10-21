@@ -1,39 +1,47 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import {
   Bell,
+  Bot,
+  Boxes,
   Brain,
   CalendarClock,
   Folder,
-  House,
-  LayoutGrid,
+  MessageSquare,
+  MoreHorizontal,
   PanelLeft,
+  Puzzle,
   Search,
   Settings2,
-  UserRound
+  Sparkles,
+  UserRound,
+  Workflow
 } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
+import { Button, Popover } from '@keeco/components/basic';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import logoMark from '../../shared/assets/logo-mark.png';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
+import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 
 const entries = [
   {
     key: 'home',
-    label: '此刻',
-    title: '此刻',
+    label: '会话',
+    title: '会话',
     href: '/',
-    Icon: House,
-    matches: (path: string) => path === '/' || path === '/desktop'
+    Icon: MessageSquare,
+    matches: (path: string, search: string) =>
+      ((path === '/' || path === '/desktop') && !new URLSearchParams(search).has('purpose')) ||
+      /^\/session(\/|$)/.test(path)
   },
   {
     key: 'resources',
     label: '资料',
-    title: '资料：文件与资料、知识库、收藏夹',
+    title: '文件与资料',
     href: '/files',
     Icon: Folder,
-    matches: (path: string) => /^\/(files|knowledge|highlights)(\/|$)/.test(path)
+    matches: (path: string) => /^\/(files|highlights)(\/|$)/.test(path)
   },
   {
     key: 'memory',
@@ -44,21 +52,57 @@ const entries = [
     matches: (path: string) => path.startsWith('/memory')
   },
   {
+    key: 'agents',
+    label: '智能体',
+    title: '智能体中心',
+    href: '/market/agents',
+    Icon: Bot,
+    matches: (path: string) => /^\/(market\/agents?|workspace)(\/|$)/.test(path)
+  },
+  {
+    key: 'skills',
+    label: '技能',
+    title: '技能',
+    href: '/market/skills',
+    Icon: Sparkles,
+    matches: (path: string) => /^\/(market\/skills?|skills)(\/|$)/.test(path)
+  },
+  {
+    key: 'plugins',
+    label: '插件',
+    title: '插件',
+    href: '/market/plugins',
+    Icon: Puzzle,
+    matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
+  },
+  {
     key: 'automation',
     label: '自动化',
     title: '自动化任务',
     href: '/automations',
     Icon: CalendarClock,
     matches: (path: string) => path.startsWith('/automations')
+  }
+];
+
+const moreEntries = [
+  {
+    label: 'GenUI',
+    href: '/market/genui',
+    Icon: Sparkles,
+    matches: (path: string) => /^\/market\/genui(\/|$)/.test(path)
   },
   {
-    key: 'applications',
-    label: '应用',
-    title: '全部应用',
-    href: '/applications',
-    Icon: LayoutGrid,
-    matches: (path: string) =>
-      /^\/(applications|market|workspace|matter|matters|tenant|center)(\/|$)/.test(path)
+    label: '模型',
+    href: '/market/models',
+    Icon: Boxes,
+    matches: (path: string) => /^\/(market\/models|maas)(\/|$)/.test(path)
+  },
+  {
+    label: '工作流',
+    href: '/market/workflows',
+    Icon: Workflow,
+    matches: (path: string) => /^\/market\/workflows?(\/|$)/.test(path)
   }
 ];
 
@@ -74,7 +118,22 @@ export function WorkspaceNavigation({
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
+  const canToggleHistory = homeActive && history;
+  const historyToggleLabel = history?.historyOpen ? '收起会话侧栏' : '展开会话侧栏';
   const [searchOpen, setSearchOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreMenu = useRef<HTMLDivElement>(null);
+  const focusMoreMenu = useRef(false);
+  const moreMenuId = useId();
+  const moreActive = moreEntries.some((item) => item.matches(location.pathname));
+  useEffect(() => setMoreOpen(false), [location.pathname, location.search]);
+  useEffect(() => {
+    if (!moreOpen || !focusMoreMenu.current) return;
+    focusMoreMenu.current = false;
+    const timer = window.setTimeout(() => moreMenu.current?.querySelector('a')?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [moreOpen]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (
@@ -94,16 +153,29 @@ export function WorkspaceNavigation({
   return (
     <>
       <nav className="workspace-rail" aria-label="主导航">
-        <Link to="/" className="workspace-rail-brand" aria-label="KeeCo 首页">
+        <Link
+          to="/"
+          className="workspace-rail-brand"
+          aria-label={canToggleHistory ? historyToggleLabel : 'KeeCo 首页'}
+          title={canToggleHistory ? historyToggleLabel : 'KeeCo 首页'}
+          aria-expanded={canToggleHistory ? canToggleHistory.historyOpen : undefined}
+          onClick={(event) => {
+            if (!canToggleHistory) return;
+            event.preventDefault();
+            canToggleHistory.toggleHistory();
+          }}
+        >
           <img src={logoMark} alt="" />
         </Link>
         <div className="workspace-rail-primary">
           {entries.map(({ key, label, title, href, Icon, matches }) => {
             const retained =
-              key === 'home' || key === 'applications'
+              key === 'home'
                 ? undefined
-                : [...surfaces].reverse().find((item) => matches(item.location.pathname));
-            const active = key === 'home' ? homeActive : matches(location.pathname);
+                : [...surfaces].reverse().find((item) =>
+                    matches(item.location.pathname, item.location.search)
+                  );
+            const active = matches(location.pathname, location.search);
             return (
               <Link
                 key={key}
@@ -118,6 +190,70 @@ export function WorkspaceNavigation({
               </Link>
             );
           })}
+          <Popover
+            open={moreOpen}
+            onOpenChange={setMoreOpen}
+            trigger={['hover', 'click']}
+            placement="rightTop"
+            arrow={false}
+            mouseEnterDelay={0.1}
+            mouseLeaveDelay={0.15}
+            content={
+              <div
+                ref={moreMenu}
+                id={moreMenuId}
+                className="workspace-rail-more-menu"
+                role="menu"
+                aria-label="更多功能"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setMoreOpen(false);
+                    moreButton.current?.focus();
+                  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const links = Array.from(event.currentTarget.querySelectorAll('a'));
+                    const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+                    const next = (index + (event.key === 'ArrowDown' ? 1 : links.length - 1)) % links.length;
+                    links[next]?.focus();
+                  }
+                }}
+              >
+                {moreEntries.map(({ label, href, Icon, matches }) => (
+                  <Link
+                    key={href}
+                    to={href}
+                    role="menuitem"
+                    aria-current={matches(location.pathname) ? 'page' : undefined}
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <Icon size={18} aria-hidden />
+                    <span>{label}</span>
+                  </Link>
+                ))}
+              </div>
+            }
+          >
+            <Button
+              ref={moreButton}
+              type="text"
+              className={moreActive ? 'workspace-rail-more is-active' : 'workspace-rail-more'}
+              aria-label="更多"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              aria-controls={moreOpen ? moreMenuId : undefined}
+              onKeyDown={(event) => {
+                if (['ArrowRight', 'ArrowDown', 'Enter', ' '].includes(event.key)) {
+                  event.preventDefault();
+                  focusMoreMenu.current = true;
+                  setMoreOpen(true);
+                } else if (event.key === 'Escape') setMoreOpen(false);
+              }}
+            >
+              <MoreHorizontal size={22} aria-hidden />
+              <span>更多</span>
+            </Button>
+          </Popover>
           {homeActive && !history?.historyOpen && (
             <Button
               type="text"
@@ -126,11 +262,12 @@ export function WorkspaceNavigation({
               onClick={history?.toggleHistory}
             >
               <PanelLeft size={21} aria-hidden />
-              <span>会话</span>
+              <span>历史</span>
             </Button>
           )}
         </div>
         <div className="workspace-rail-utilities">
+          <DesktopUpdateButton />
           <Button type="text" aria-label="搜索全部内容" onClick={() => setSearchOpen(true)}>
             <Search size={20} aria-hidden />
             <span>搜索</span>

@@ -1,5 +1,6 @@
 import {
   ExecutionCapacityExceededError,
+  directExternalCapability,
   type ExecutionBinding,
   type ExecutionInstructionProvider,
   type RunStore
@@ -216,7 +217,8 @@ export function createPersonalLocalBridgedRunRouter(
   const settlement: RunSettlementCallback = async (runId, context) => {
     const verdict = await options.ledger.settleBridgedRun(runId, {
       output: null,
-      failureCode: context.controlFailure ?? 'bridge_settled_failed',
+      failureCode: 'bridge_settled_failed',
+      ...(context.controlFailure ? { failureMessage: context.controlFailure } : {}),
       forceFailure: !!context.controlFailure,
       writerFence: context.writerFence
     });
@@ -239,6 +241,8 @@ export function createPersonalLocalBridgedRunRouter(
         return 'unrouted';
       }
       if (await options.waitingForDecision?.(runId)) return 'unrouted';
+      if (run.executionKind !== 'harness' && run.binding?.graph) return 'legacy';
+      if (run.executionKind !== 'harness' && directExternalCapability(run.binding)) return 'legacy';
       const sealed = run.composition?.publicationId ?? null;
       const bridgeSealed = run.executionKind === 'harness';
       // Sealed-publication wait FIRST (mirroring the API lane's order): a run
@@ -347,14 +351,18 @@ export function createPersonalLocalBridgedRunRouter(
                   // adoption time, not on every render.
                   ...(options.sessions
                     ? {
-                        onApplied: async () => {
+                        onApplied: async (snapshots) => {
                           await recordSessionSkillAdoption(options.sessions!, {
                             tenantId: run.tenantId,
                             runId,
                             skills: await describeSessionSkills(
                               options.skillMetadata ?? EMPTY_SKILL_METADATA,
                               run.tenantId,
-                              pinnedSkills
+                              snapshots.map((snapshot) => ({
+                                skillId: snapshot.skillId,
+                                revisionId: snapshot.revisionId,
+                                snapshot
+                              }))
                             ),
                             ...(run.input.sessionContext
                               ? { context: run.input.sessionContext }

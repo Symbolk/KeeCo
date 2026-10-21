@@ -43,6 +43,7 @@ export type { InstallInput, InstallResult, RegisterPackageInput } from './servic
 
 export * from './standard-types.js';
 export { StandardPluginService } from './standard-service.js';
+export { SqliteStandardPluginStore } from './standard-sqlite.js';
 export type { StandardPluginServiceOptions } from './standard-service.js';
 
 // B02: durable harness control gate + installation→host lifecycle service.
@@ -90,3 +91,5 @@ export {
 
 export * from './human-decisions-sqlite.js';
 export * from './human-decisions-pg.js';
+
+export * from './trusted-service-owner.js';

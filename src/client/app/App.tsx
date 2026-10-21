@@ -36,7 +36,8 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { readHostBridge } from '../shared/host/hostBridge';
-import { useSystemAppearance } from '../shared/systemAppearance/useSystemAppearance';
+import { useCompactViewport } from '../shared/hooks/useCompactViewport';
+import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
@@ -149,7 +150,8 @@ export default function AppRoot() {
       }),
     [navigate]
   );
-  const { style: systemStyle } = useSystemAppearance();
+  const compact = useCompactViewport();
+  useMobileViewport(compact);
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemeSelectionId>(() =>
@@ -238,7 +240,6 @@ export default function AppRoot() {
 
   return (
     <ConfigProvider
-      appearance={systemStyle}
       empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}
       theme={{

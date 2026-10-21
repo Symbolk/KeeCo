@@ -170,6 +170,8 @@ describe('session automatic compaction', () => {
     const assembled = calls
       .map(([args]) => {
         expect(args.expectedModelFingerprint).toBe('sealed');
+        expect(args.modelCatalogId).toBe('catalog');
+        expect(args.generate.callBudget?.outputReservationTokens).toBe(8192);
         expect(args.tenantId).toBe('tenant');
         expect(args.userId).toBe('user');
         expect(args.generate.tools).toEqual([]);

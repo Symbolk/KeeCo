@@ -1,6 +1,8 @@
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useHostFeature } from '../../shared/host/useHostFeature';
+import { readHostBridge } from '../../shared/host/hostBridge';
+import { streamingSpeechCaptureUnsupportedMessage } from './streamingSpeechCapture';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
 import type { LucideIcon } from 'lucide-react';
@@ -67,14 +69,19 @@ import type {
   ModelProtocol,
   ModelProtocolCapability
 } from '../../shared/api';
-import { fetchAsrPreference, type AsrPreferenceMode } from '../../shared/api/asrStream';
+import {
+  ASR_PREFERENCE_CHANGED,
+  fetchAsrPreference,
+  type AsrPreferenceMode
+} from '../../shared/api/asrStream';
 import { BrandLogoAvatar, resolveModelProviderLogo } from '../../shared/brandLogos';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
-import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './AgentComposer';
 import { AgentFullAccessConfirmation } from './AgentFullAccessConfirmation';
 import './AgentInputComposer.css';
 import { RuntimeModeMenu, type RuntimeModeControl } from './RuntimeModeMenu';
+import { TaskModeControl, type TaskModeSelection } from './TaskModeControl';
 import {
   AGENT_COMPOSER_FILE_ACCEPT,
   composerAttachmentKind,
@@ -259,6 +266,12 @@ export interface AgentInputComposerAttachment {
 }
 
 export interface AgentInputComposerAgent {
+  iconUrl?: string;
+  badge?: string;
+  aliases?: readonly string[];
+  disabled?: boolean;
+  actionLabel?: string;
+  onUnavailable?: () => void;
   enterpriseProvided?: boolean;
   id: string;
   name: string;
@@ -380,6 +393,7 @@ export interface AgentInputComposerProps {
   className?: string;
   density?: 'comfortable' | 'compact';
   surfaceClassName?: string;
+  settingsPlacement?: 'start' | 'end';
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   inputAriaLabel?: string;
   inputDisabled?: boolean;
@@ -438,8 +452,11 @@ export interface AgentInputComposerProps {
   ) => void;
   /** 上滑免提面板中的「会议模式」入口；未提供时隐藏该按钮 */
   onMeetingMode?: () => void;
+  /** Another capture owns the microphone; keep the entry visible with a reason. */
+  voiceDisabledReason?: string;
   collaborationMode?: AgentInputComposerCollaborationMode;
   runtimeModes?: RuntimeModeControl;
+  taskMode?: TaskModeSelection;
   onCollaborationModeChange?: (mode: AgentInputComposerCollaborationMode) => void;
   permission?: AgentInputComposerPermissionMode;
   /** The current run is persisting a permission change. */
@@ -453,9 +470,12 @@ export interface AgentInputComposerProps {
   onModelProviderSelect?: (providerId: string) => void;
   modelsLoading?: boolean;
   modelsError?: string;
+  /** The directory loaded, but the current selection cannot run. */
+  modelUnavailableReason?: string;
   /** Let a parent handle submission when the model catalog requires an action such as login. */
   allowSubmitWithModelError?: boolean;
   onModelsReload?: () => void;
+  onModelsConfigure?: () => void;
   modelId?: string;
   defaultModelLabel?: string;
   defaultModelId?: string;
@@ -518,8 +538,10 @@ export function AgentInputComposer({
   onModelProviderSelect,
   modelsLoading = false,
   modelsError,
+  modelUnavailableReason,
   allowSubmitWithModelError = false,
   onModelsReload,
+  onModelsConfigure,
   modelParameters = {},
   onModelParameterChange = () => undefined,
   onAttachmentPreview,
@@ -532,11 +554,13 @@ export function AgentInputComposer({
   onFilesSelected,
   onMessageReferenceRemove,
   onMeetingMode,
+  voiceDisabledReason,
   onCollaborationModeChange = () => undefined,
   onModelChange = () => undefined,
   onOpenPermissionDocs,
   onPermissionChange = () => undefined,
   permissionPending = false,
+  taskMode,
   onSelectedParticipantsChange,
   onSuggestionSelect,
   onSpeedChange = () => undefined,
@@ -552,12 +576,12 @@ export function AgentInputComposer({
   submitDisabled,
   submitPending = false,
   surfaceClassName,
+  settingsPlacement = 'end',
   thinking = 'standard',
   value
 }: AgentInputComposerProps) {
   const enabled = { ...defaultFeatures, ...features };
-  const { style } = useDesktopStyle();
-  const mobile = style === 'ios' || style === 'android';
+  const mobile = useCompactViewport();
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   useEffect(() => {
     setMobileOptionsOpen(false);
@@ -613,32 +637,47 @@ export function AgentInputComposer({
   const streamVoice = useStreamingSpeechInput({ onTranscriptChange: handleVoiceTranscript });
   const [voiceMode, setVoiceMode] = useState<AsrPreferenceMode>('browser');
   const asrAvailable = useHostFeature('asr');
+  const desktopHost = Boolean(readHostBridge());
   const [voiceHoldActive, setVoiceHoldActive] = useState(false);
   const [voiceHoldLocked, setVoiceHoldLocked] = useState(false);
+  const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
   const voice = voiceMode === 'stream' ? streamVoice : browserVoice;
   const voiceUnsupportedReason =
-    voiceMode === 'browser' && !browserVoice.supported
-      ? typeof window !== 'undefined' && !window.isSecureContext
-        ? 'insecure'
-        : 'browser'
-      : undefined;
+    desktopHost && !asrAvailable
+      ? 'local'
+      : desktopHost && voiceMode === 'browser'
+        ? 'desktop'
+        : !voice.supported
+          ? typeof window !== 'undefined' && !window.isSecureContext
+            ? 'insecure'
+            : 'browser'
+          : undefined;
   useEffect(() => {
     if (!enabled.voice || !asrAvailable) return;
     let cancelled = false;
-    fetchAsrPreference()
-      .then((preference) => {
-        if (!cancelled && preference.mode === 'stream') setVoiceMode('stream');
-      })
-      .catch(() => undefined);
+    const refresh = () => {
+      void fetchAsrPreference()
+        .then((preference) => {
+          if (!cancelled) setVoiceMode(preference.mode);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    window.addEventListener(ASR_PREFERENCE_CHANGED, refresh);
     return () => {
       cancelled = true;
+      window.removeEventListener(ASR_PREFERENCE_CHANGED, refresh);
     };
   }, [enabled.voice, asrAvailable]);
 
   const [voiceErrorOpen, setVoiceErrorOpen] = useState(false);
   const voiceErrorShownRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!voice.error || voiceErrorShownRef.current === voice.error) return;
+    if (!voice.error) {
+      voiceErrorShownRef.current = undefined;
+      return;
+    }
+    if (voiceErrorShownRef.current === voice.error) return;
     voiceErrorShownRef.current = voice.error;
     setVoiceErrorOpen(true);
   }, [voice.error]);
@@ -667,7 +706,7 @@ export function AgentInputComposer({
   const voiceCancelValueRef = useRef('');
 
   const beginVoiceHold = () => {
-    if (voiceMode === 'browser' && !browserVoice.supported) {
+    if (voiceUnsupportedReason) {
       setVoiceHelpOpen(true);
       return;
     }
@@ -698,6 +737,13 @@ export function AgentInputComposer({
 
   const handleVoicePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (inputDisabled || !event.isPrimary) return;
+    // Pointer capture or a rerender can suppress the previous native click.
+    // Its one-gesture suppression must not swallow this gesture's stop action.
+    suppressVoiceClickRef.current = false;
+    if (voiceUnsupportedReason) {
+      setVoiceHelpOpen(true);
+      return;
+    }
     if (voiceHoldLocked) return;
     if (voice.status === 'listening') return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -733,10 +779,8 @@ export function AgentInputComposer({
     }
     suppressVoiceClickRef.current = true;
     if (Date.now() - hold.startedAt < 300) {
-      // 快速轻点：回退本次按下，交给 click 走开关逻辑
-      suppressVoiceClickRef.current = false;
-      voice.stopListening();
-      onValueChange(voiceCancelValueRef.current);
+      // A tap keeps the capture started by pointerdown. Stopping and then
+      // immediately restarting here races the asynchronous stream handshake.
       return;
     }
     // 长按松开：结束识别并提交文本
@@ -752,7 +796,7 @@ export function AgentInputComposer({
       suppressVoiceClickRef.current = false;
       return;
     }
-    if (voiceMode === 'browser' && !browserVoice.supported) {
+    if (voiceUnsupportedReason) {
       setVoiceHelpOpen(true);
       return;
     }
@@ -765,15 +809,14 @@ export function AgentInputComposer({
     voice.clearError();
     voice.toggleListening();
   }, [
-    browserVoice.supported,
+    voiceUnsupportedReason,
     finishVoiceHold,
     value,
     voice.clearError,
     voice.status,
     voice.stopListening,
     voice.toggleListening,
-    voiceHoldLocked,
-    voiceMode
+    voiceHoldLocked
   ]);
 
   const modelOptions = useMemo<AgentInputComposerModelOption[]>(
@@ -942,21 +985,34 @@ export function AgentInputComposer({
   useComposerOverlayPosition(paletteRef, Boolean(composerPaletteKind));
   const mentionSuggestions = enabled.agents
     ? agents.filter((agent) =>
-        matchesComposerQuery(normalizedTriggerQuery, agent.name, agent.description)
+        matchesComposerQuery(
+          normalizedTriggerQuery,
+          agent.name,
+          agent.description,
+          ...(agent.aliases ?? [])
+        )
       )
     : [];
   // Restored/pasted leading mentions must carry a real catalog identity too.
   // Prefer the longest complete name; duplicate names require an explicit pick.
-  const leadingMentionAgents = enabled.agents
-    ? agents
-        .filter(
-          (agent) => composerTokenIndex(value.trimStart(), composerAgentToken(agent.name)) === 0
-        )
-        .sort((a, b) => b.name.trim().length - a.name.trim().length)
-        .filter(
-          (agent, _index, matches) => agent.name.trim().length === matches[0]?.name.trim().length
-        )
+  const leadingMatches = enabled.agents
+    ? agents.flatMap((agent) => {
+        const lengths = [agent.name, ...(agent.aliases ?? [])]
+          .filter(
+            (name) =>
+              composerTokenIndex(
+                value.trimStart().toLocaleLowerCase(),
+                composerAgentToken(name).toLocaleLowerCase()
+              ) === 0
+          )
+          .map((name) => name.trim().length);
+        return lengths.length ? [{ agent, length: Math.max(...lengths) }] : [];
+      })
     : [];
+  const longestMention = Math.max(0, ...leadingMatches.map((match) => match.length));
+  const leadingMentionAgents = leadingMatches
+    .filter((match) => match.length === longestMention)
+    .map((match) => match.agent);
   const unresolvedAgentMention = Boolean(
     onSelectedParticipantsChange &&
     leadingMentionAgents.length &&
@@ -975,6 +1031,7 @@ export function AgentInputComposer({
     if (!unresolvedAgentMention || leadingMentionAgents.length !== 1 || selectedParticipants.length)
       return;
     const agent = leadingMentionAgents[0]!;
+    if (agent.disabled) return;
     onSelectedParticipantsChange?.([
       ...selectedParticipants,
       { id: agent.id, kind: 'agent', name: agent.name, description: agent.description }
@@ -1272,6 +1329,10 @@ export function AgentInputComposer({
   }
 
   function selectMention(agent: AgentInputComposerAgent) {
+    if (agent.disabled) {
+      agent.onUnavailable?.();
+      return;
+    }
     applyComposerToken(composerAgentToken(agent.name));
     if (!selectedParticipants.some((item) => item.kind === 'agent' && item.id === agent.id)) {
       onSelectedParticipantsChange?.([
@@ -1437,11 +1498,15 @@ export function AgentInputComposer({
   // Admission retains the submitted draft until the server accepts it. That
   // retained content must not hide cancellation while the request is pending.
   const interruptAction = Boolean(execution?.busy && (submitPending || !hasComposerContent));
+  const unavailableSelectedAgent = selectedParticipants.some(
+    (item) => agents.find((agent) => agent.id === item.id)?.disabled
+  );
   const normalSubmitDisabled = Boolean(
+    unavailableSelectedAgent ||
     loadingAgentMention ||
     unresolvedAgentMention ||
     submitDisabled ||
-    (enabled.model && modelsError && !allowSubmitWithModelError) ||
+    (enabled.model && (modelsError || modelUnavailableReason) && !allowSubmitWithModelError) ||
     submitPending ||
     inputDisabled ||
     !hasComposerContent ||
@@ -1453,6 +1518,7 @@ export function AgentInputComposer({
       Boolean(execution.stop.disabled || execution.stop.pending)
     : normalSubmitDisabled;
   const appendDisabled =
+    unavailableSelectedAgent ||
     loadingAgentMention ||
     unresolvedAgentMention ||
     Boolean(execution?.append?.disabled) ||
@@ -1517,6 +1583,7 @@ export function AgentInputComposer({
   }
 
   const hasMobileOptions =
+    Boolean(taskMode) ||
     enabled.extensions ||
     enabled.permission ||
     enabled.model ||
@@ -1661,6 +1728,7 @@ export function AgentInputComposer({
           </button>
         </Popover>
       ) : null}
+      {taskMode ? <TaskModeControl control={taskMode} /> : null}
       {selectedCommand ? (
         <button
           type="button"
@@ -1787,6 +1855,28 @@ export function AgentInputComposer({
                       <ChevronUp size={14} aria-hidden />
                     </div>
                   ) : null}
+                  {(modelsError || modelUnavailableReason) && onModelsConfigure ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        onModelsConfigure();
+                      }}
+                    >
+                      配置模型
+                    </button>
+                  ) : null}
+                  {(modelsError || modelUnavailableReason) && onModelsReload ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={modelsLoading}
+                      onClick={onModelsReload}
+                    >
+                      {modelsLoading ? '正在重试…' : '重新加载模型'}
+                    </button>
+                  ) : null}
                   {modelMenuView === 'model' ? (
                     <section className="agent-home-model-cascade">
                       <header>
@@ -1892,6 +1982,33 @@ export function AgentInputComposer({
                                 : (activeModelProvider?.name ?? '模型')
                             }
                           >
+                            {modelsError || modelUnavailableReason ? (
+                              <div className="agent-home-model-recovery" role="alert">
+                                <p>{modelsError || modelUnavailableReason}</p>
+                                <div>
+                                  {onModelsReload ? (
+                                    <button
+                                      type="button"
+                                      disabled={modelsLoading}
+                                      onClick={onModelsReload}
+                                    >
+                                      {modelsLoading ? '正在刷新…' : '刷新模型'}
+                                    </button>
+                                  ) : null}
+                                  {onModelsConfigure ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setModelMenuOpen(false);
+                                        onModelsConfigure();
+                                      }}
+                                    >
+                                      配置会话模型
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ) : null}
                             {!normalizedModelSearch && activeModelProvider?.warning ? (
                               <p className="agent-home-model-empty" role="alert">
                                 {activeModelProvider.warning}
@@ -2072,47 +2189,102 @@ export function AgentInputComposer({
       ) : null}
     </>
   );
+  const canChooseVoiceMode =
+    Boolean(onMeetingMode) &&
+    !voiceDisabledReason &&
+    voice.status !== 'listening' &&
+    voice.status !== 'transcribing' &&
+    !voiceHoldLocked;
   const composerVoiceControl = (
     <>
       {enabled.voice ? (
-        <button
-          className={`agent-home-circle-action agent-home-voice${
-            voice.status === 'listening' ? ' active' : ''
-          }`}
-          type="button"
-          aria-label={
-            voiceMode === 'browser' && !voice.supported
-              ? '语音输入不可用，查看原因'
-              : voice.status === 'listening'
-                ? '停止语音输入'
-                : '开始语音输入'
+        <Popover
+          open={canChooseVoiceMode && voiceMenuOpen}
+          onOpenChange={(open) => setVoiceMenuOpen(!inputDisabled && canChooseVoiceMode && open)}
+          trigger="click"
+          placement="topRight"
+          arrow={false}
+          content={
+            <div className="agent-home-voice-menu" role="menu" aria-label="语音与会议">
+              <Button
+                htmlType="button"
+                role="menuitem"
+                onClick={() => {
+                  setVoiceMenuOpen(false);
+                  toggleVoiceInput();
+                }}
+              >
+                <Mic size={18} aria-hidden />
+                语音输入
+              </Button>
+              <Button
+                htmlType="button"
+                role="menuitem"
+                onClick={() => {
+                  setVoiceMenuOpen(false);
+                  enterMeetingMode();
+                }}
+              >
+                <AudioLines size={18} aria-hidden />
+                会议模式
+              </Button>
+            </div>
           }
-          title={
-            voice.error ??
-            (voiceMode === 'browser' && !voice.supported
-              ? '语音输入不可用，点击查看原因'
-              : voice.status === 'listening'
-                ? '松开结束，上滑录音'
-                : '长按说话')
-          }
-          disabled={inputDisabled}
-          onContextMenu={(event) => event.preventDefault()}
-          onPointerDown={handleVoicePointerDown}
-          onPointerMove={handleVoicePointerMove}
-          onPointerUp={releaseVoiceHold}
-          onPointerCancel={releaseVoiceHold}
-          onClick={toggleVoiceInput}
         >
-          {voice.status === 'listening' ? (
-            <span className="agent-home-voice-bars" aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-          ) : (
-            <Mic size={20} aria-hidden />
-          )}
-        </button>
+          <button
+            className={`agent-home-circle-action agent-home-voice${
+              voice.status === 'listening' ? ' active' : ''
+            }`}
+            type="button"
+            aria-label={
+              canChooseVoiceMode || voiceDisabledReason
+                ? '语音与会议'
+                : voice.status === 'transcribing'
+                  ? '正在完成语音转写'
+                  : voiceUnsupportedReason
+                    ? '语音输入不可用，查看原因'
+                    : voice.status === 'listening'
+                      ? '停止语音输入'
+                      : '开始语音输入'
+            }
+            title={
+              voiceDisabledReason ||
+              (canChooseVoiceMode
+                ? '语音输入或会议模式'
+                : (voice.error ??
+                  (voiceUnsupportedReason
+                    ? '语音输入不可用，点击查看原因'
+                    : voice.status === 'listening'
+                      ? onMeetingMode
+                        ? '点击停止语音输入'
+                        : '松开结束，上滑录音'
+                      : '长按说话')))
+            }
+            disabled={
+              inputDisabled || Boolean(voiceDisabledReason) || voice.status === 'transcribing'
+            }
+            onContextMenu={(event) => event.preventDefault()}
+            onPointerDown={
+              canChooseVoiceMode || voiceDisabledReason ? undefined : handleVoicePointerDown
+            }
+            onPointerMove={handleVoicePointerMove}
+            onPointerUp={releaseVoiceHold}
+            onPointerCancel={releaseVoiceHold}
+            aria-haspopup={canChooseVoiceMode ? 'menu' : undefined}
+            aria-expanded={canChooseVoiceMode ? voiceMenuOpen : undefined}
+            onClick={canChooseVoiceMode || voiceDisabledReason ? undefined : toggleVoiceInput}
+          >
+            {voice.status === 'listening' ? (
+              <span className="agent-home-voice-bars" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : (
+              <Mic size={20} aria-hidden />
+            )}
+          </button>
+        </Popover>
       ) : null}
     </>
   );
@@ -2734,12 +2906,9 @@ export function AgentInputComposer({
                     mentionSuggestions.length ? (
                       <div className="agent-home-palette-options">
                         {mentionSuggestions.map((agent) => (
-                          <ComposerPaletteOption
+                          <ComposerAgentOption
                             key={agent.id}
-                            icon={Bot}
-                            name={agent.name}
-                            enterpriseProvided={agent.enterpriseProvided}
-                            description={agent.description || '指定此智能体完成请求'}
+                            agent={agent}
                             selected={selectedParticipants.some(
                               (item) => item.kind === 'agent' && item.id === agent.id
                             )}
@@ -2827,12 +2996,9 @@ export function AgentInputComposer({
                           ) : (
                             <div className="agent-home-palette-options compact">
                               {mentionSuggestions.map((agent) => (
-                                <ComposerPaletteOption
+                                <ComposerAgentOption
                                   key={agent.id}
-                                  icon={Bot}
-                                  name={agent.name}
-                                  enterpriseProvided={agent.enterpriseProvided}
-                                  description={agent.description || '指定此智能体完成请求'}
+                                  agent={agent}
                                   selected={selectedParticipants.some(
                                     (item) => item.kind === 'agent' && item.id === agent.id
                                   )}
@@ -2935,6 +3101,11 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
+            {unavailableSelectedAgent && (
+              <div role="alert" className="agent-home-model-error">
+                所选智能体当前不可用，请重新扫描或检查授权。
+              </div>
+            )}
             {loadingAgentMention ? (
               <div className="agent-home-model-error" role="status">
                 正在加载智能体，请稍候…
@@ -2948,26 +3119,20 @@ export function AgentInputComposer({
                   <button
                     type="button"
                     onClick={() =>
-                      onSelectedParticipantsChange?.([
-                        {
-                          id: leadingMentionAgents[0]!.id,
-                          kind: 'agent',
-                          name: leadingMentionAgents[0]!.name
-                        }
-                      ])
+                      leadingMentionAgents[0]!.disabled
+                        ? leadingMentionAgents[0]!.onUnavailable?.()
+                        : onSelectedParticipantsChange?.([
+                            {
+                              id: leadingMentionAgents[0]!.id,
+                              kind: 'agent',
+                              name: leadingMentionAgents[0]!.name
+                            }
+                          ])
                     }
                   >
-                    使用 {leadingMentionAgents[0]!.name}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {enabled.model && modelsError ? (
-              <div className="agent-home-model-error" role="alert">
-                <span>{modelsError}</span>
-                {onModelsReload ? (
-                  <button type="button" disabled={modelsLoading} onClick={onModelsReload}>
-                    {modelsLoading ? '正在重试…' : '重新加载模型'}
+                    {leadingMentionAgents[0]!.disabled
+                      ? (leadingMentionAgents[0]!.actionLabel ?? '查看启用条件')
+                      : `使用 ${leadingMentionAgents[0]!.name}`}
                   </button>
                 ) : null}
               </div>
@@ -2990,12 +3155,15 @@ export function AgentInputComposer({
                     </button>
                   ) : null
                 ) : (
-                  composerStartControls
+                  <>
+                    {composerStartControls}
+                    {settingsPlacement === 'start' ? composerSettingsControls : null}
+                  </>
                 )
               }
               end={
                 <>
-                  {mobile ? null : composerSettingsControls}
+                  {mobile || settingsPlacement === 'start' ? null : composerSettingsControls}
                   {composerVoiceControl}
                   {mobile ? mobileSubmitControl : composerSubmitControls}
                 </>
@@ -3086,7 +3254,13 @@ export function AgentInputComposer({
           <div className="agent-home-voice-help-icon">
             <Mic size={20} aria-hidden />
           </div>
-          {voiceUnsupportedReason === 'insecure' ? (
+          {voiceUnsupportedReason === 'local' ? (
+            <p>当前设备的语音服务不可用，请确认桌面宿主与系统密钥库正常运行后重试。</p>
+          ) : voiceUnsupportedReason === 'desktop' ? (
+            <p>
+              桌面应用不支持浏览器语音识别，请在设置的「语音输入」中选择流式识别并配置语音服务。
+            </p>
+          ) : voiceUnsupportedReason === 'insecure' ? (
             <div>
               <p>语音识别只在 HTTPS 环境下可用，当前是不安全的 HTTP 连接。</p>
               <ul>
@@ -3094,6 +3268,8 @@ export function AgentInputComposer({
                 <li>真机调试或部署：为站点启用 HTTPS</li>
               </ul>
             </div>
+          ) : voiceMode === 'stream' ? (
+            <p>{streamingSpeechCaptureUnsupportedMessage()}</p>
           ) : (
             <p>当前浏览器不支持语音识别，请改用较新版本的 Chrome、Edge 或 Safari。</p>
           )}
@@ -3122,9 +3298,22 @@ export function AgentInputComposer({
           <div>
             <p>{voice.error}</p>
             <ul>
-              <li>国内网络下 Chrome 语音服务可能不可达，可尝试切换网络</li>
-              <li>权限被拒时，在浏览器设置中允许使用麦克风</li>
-              <li>确认通过 HTTPS 访问，浏览器为较新版本</li>
+              {desktopHost ? (
+                <>
+                  <li>在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启应用</li>
+                  <li>检查语音输入设置中的服务配置及网络连接</li>
+                </>
+              ) : (
+                <>
+                  {voiceMode === 'browser' ? (
+                    <li>浏览器语音服务可能不可达，可检查网络或切换流式识别</li>
+                  ) : (
+                    <li>检查语音输入设置中的服务配置及网络连接</li>
+                  )}
+                  <li>权限被拒时，在浏览器设置中允许使用麦克风</li>
+                  <li>确认通过 HTTPS 或 localhost 访问</li>
+                </>
+              )}
             </ul>
           </div>
         </div>
@@ -3279,12 +3468,9 @@ function ComposerPlusCascade({
           ) : (
             <div className="agent-home-palette-options compact">
               {agents.map((agent) => (
-                <ComposerPaletteOption
+                <ComposerAgentOption
                   key={agent.id}
-                  icon={Bot}
-                  name={agent.name}
-                  enterpriseProvided={agent.enterpriseProvided}
-                  description={agent.description || '指定此智能体完成请求'}
+                  agent={agent}
                   selected={selectedParticipants.some(
                     (item) => item.kind === 'agent' && item.id === agent.id
                   )}
@@ -3412,12 +3598,48 @@ function ComposerPlusCategory({
   );
 }
 
+function ComposerAgentOption({
+  agent,
+  selected,
+  onSelect
+}: {
+  agent: AgentInputComposerAgent;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const option = (
+    <ComposerPaletteOption
+      icon={Bot}
+      name={agent.name}
+      iconUrl={agent.iconUrl}
+      badge={agent.badge}
+      enterpriseProvided={agent.enterpriseProvided}
+      description={agent.description ?? '指定此智能体完成请求'}
+      disabled={agent.disabled}
+      selected={selected}
+      onSelect={onSelect}
+    />
+  );
+  return agent.disabled && agent.onUnavailable ? (
+    <div className="agent-home-unavailable-agent">
+      {option}
+      <button type="button" onClick={agent.onUnavailable}>
+        {agent.actionLabel ?? '查看启用条件'}
+      </button>
+    </div>
+  ) : (
+    option
+  );
+}
+
 function ComposerPaletteOption({
   enterpriseProvided = false,
   checkable = false,
   description,
   disabled = false,
   icon: Icon,
+  iconUrl,
+  badge,
   name,
   selected = false,
   title,
@@ -3428,6 +3650,8 @@ function ComposerPaletteOption({
   description: string;
   disabled?: boolean;
   icon: LucideIcon;
+  iconUrl?: string | undefined;
+  badge?: string | undefined;
   name: string;
   selected?: boolean;
   title?: string;
@@ -3443,9 +3667,14 @@ function ComposerPaletteOption({
       title={title}
       onClick={onSelect}
     >
-      <Icon size={17} aria-hidden />
+      {iconUrl ? (
+        <img src={iconUrl} alt="" width={20} height={20} />
+      ) : (
+        <Icon size={17} aria-hidden />
+      )}
       <span>
         <b>{name}</b>
+        {badge && <small>{badge}</small>}
         {description ? <small>{description}</small> : null}
       </span>
       <EnterpriseResourceMark enterprise={enterpriseProvided} />
@@ -3755,6 +3984,6 @@ function composerAttachmentIcon(kind: ComposerAttachmentKind): LucideIcon {
 
 /** Escape glass cards and application windows that clip or contain overlays. */
 function ComposerPalettePortal({ children }: { children: ReactNode }) {
-  const { style } = useDesktopStyle();
-  return style === 'ios' || style === 'android' ? createPortal(children, document.body) : children;
+  const mobile = useCompactViewport();
+  return mobile ? createPortal(children, document.body) : children;
 }

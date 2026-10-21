@@ -455,8 +455,12 @@ describe('real AgentLoop decision boundaries', () => {
     expect(records[0]?.request.candidates).not.toContain('retry');
   });
 
-  it('records model failure recovery while keeping retry authorization with the host', async () => {
+  it('does not ask a decision provider to recover a model failure without an authorized retry', async () => {
     const h = await fixture();
+    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
+    const p = provider(evaluate);
+    h.ctx.decision.registerProvider(p);
+    h.ctx.decision.configure(AGENT_RECOVERY_DECISION, policy(p));
     const model = new ScriptedAdapter(() => [
       {
         type: 'finish',
@@ -470,10 +474,31 @@ describe('real AgentLoop decision boundaries', () => {
     );
     await a.agent.whenIdle();
     expect(model.calls).toBe(1);
-    expect(h.ctx.decision.records(a.agent.session)[0]).toMatchObject({
-      request: { point: AGENT_RECOVERY_DECISION, candidates: ['propagate', 'block'] },
-      applied: { choice: 'propagate' }
+    expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it('keeps thrown credential failures out of recovery decisions', async () => {
+    const h = await fixture();
+    const evaluate = vi.fn(async () => ({ status: 'resolved' as const, choice: 'block' }));
+    const p = provider(evaluate);
+    h.ctx.decision.registerProvider(p);
+    h.ctx.decision.configure(AGENT_RECOVERY_DECISION, policy(p));
+    const model = new ScriptedAdapter(() => {
+      throw new Error('provider_authentication_failed');
     });
+    h.ctx.llm.registerAdapter(['fixture'], model);
+    const a = await h.create();
+    a.agent.followup(
+      createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] })
+    );
+    await a.agent.whenIdle();
+    expect(model.calls).toBe(1);
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(h.ctx.decision.records(a.agent.session)).toEqual([]);
+    expect(JSON.stringify(a.agent.session.workingEvents())).toContain(
+      'provider_authentication_failed'
+    );
   });
 
   it('preserves host-authorized retries and leaves concluding tools in control of their wait protocol', async () => {

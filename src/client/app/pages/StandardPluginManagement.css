@@ -1,0 +1,50 @@
+.standard-plugin-management {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 56rem;
+  padding-block: 16px;
+  box-sizing: border-box;
+}
+.standard-plugin-management h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.standard-plugin-management > p,
+.standard-plugin-management article > p {
+  margin: 0 0 12px;
+}
+.mcp-connection-form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 20px;
+}
+.mcp-connection-form h3,
+.mcp-connection-form p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-connection-form p {
+  color: var(--app-text-secondary, #64748b);
+}
+.mcp-connection-form > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.mcp-connection-form > .mcp-network-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcp-connection-form > button {
+  justify-self: start;
+}
+.mcp-connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

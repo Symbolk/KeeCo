@@ -109,6 +109,7 @@ describe('session draft storage', () => {
         { installationId: 'installed-text-tools', controlVersion: 2, operations: ['uppercase'] }
       ],
       executionOptions: {
+        taskMode: 'plan' as const,
         approvalMode: 'full_access' as const,
         thinkingEffort: 'high' as const,
         speedPreference: 'fast' as const,

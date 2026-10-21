@@ -52,6 +52,9 @@ export interface ProjectProcessCall {
   actor: { tenantId: string; userId: string };
   sessionId: string;
   signal?: AbortSignal;
+  /** Ledger-issued invocation identity, never model arguments. */
+  runId?: string;
+  callId?: string;
 }
 
 export interface ProjectProcessToolsPort {
@@ -98,7 +101,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.read',
       description:
-        "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten.",
+        "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
       schema: z.strictObject({
         path: z.string().min(1).max(512),
         offset: z.number().int().min(0).max(64_000_000).optional(),
@@ -143,6 +146,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.write',
+      sideEffect: 'external-unknown',
       description:
         "Create or overwrite a file in the project workspace with full text content. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Keep files under 1 MiB.",
       schema: z.strictObject({
@@ -164,6 +168,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.edit',
+      sideEffect: 'external-unknown',
       description:
         'Apply a precise string replacement to a project workspace file. oldString must occur exactly once unless replaceAll is true; include surrounding context to make it unique. expectedVersion must equal the version from your last read — a stale version is a conflict, never a silent overwrite.',
       schema: z.strictObject({
@@ -191,6 +196,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.remove',
+      sideEffect: 'external-unknown',
       description:
         'Delete a file from the project workspace (tombstone; its version history keeps monotonic). expectedVersion must equal the current version. Removing an already-removed file succeeds idempotently.',
       schema: z.strictObject({
@@ -224,8 +230,9 @@ export function projectProcessNativeTools(
   return [
     {
       id: 'project.process.run',
+      executionTimeoutMs: 660_000,
       description:
-        "Run a command in this session's isolated project container at /workspace. Use container executables such as node, npm, python3 or git, not host absolute paths. command is an argv array. The tree is materialized from the project database first; afterwards file changes sync back with version checks. Output has bounded head+tail capture. Nonzero exit, timeout and cancellation are reported. Network is disabled; only this project is mounted; processes cannot survive the command. Dependencies must be available in the runtime image or project.",
+        "Run a command in this session's isolated project container at /workspace. command is an argv array using container executables (node, npm, python3), not host paths. Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and dependency caches; generated files are discarded and source edits must use project.files tools. The durable receipt records the tested source digest, image, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Dependencies must already exist in the image or included project files.",
       sideEffect: 'external-unknown',
       schema: z.strictObject({
         command: z.array(z.string().min(1).max(2_000)).min(1).max(64),
@@ -241,6 +248,8 @@ export function projectProcessNativeTools(
           ...((await host.projectProcess.run({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
+            runId: run.id,
+            callId: ctx.callId,
             command: input['command'] as string[],
             ...(input['cwd'] ? { cwd: input['cwd'] as string } : {}),
             ...(input['timeoutMs'] !== undefined

@@ -1,4 +1,5 @@
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
+import { PgStandardMarketStore, type StandardMarketStore } from './standard-market-store.js';
 import { onlinePluginConfigurationKey } from './plugin-online-configuration.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
@@ -49,7 +50,8 @@ import {
  */
 
 export interface MarketCatalogOptions {
-  pool: Pool;
+  pool?: Pool;
+  management?: StandardMarketStore;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   standard?: StandardPluginService | null;
@@ -130,6 +132,12 @@ function catalogDisplay(
   installation: StandardMarketSnapshot | null,
   canInstall: boolean
 ): unknown {
+  if (
+    revision &&
+    (!revision.components.length ||
+      revision.components.some((component) => component.kind !== 'mcp-server'))
+  )
+    revision = null;
   if (!revision) return unboundCatalogDisplay(value);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const display = value as Record<string, unknown>;
@@ -192,7 +200,9 @@ export function registerPluginMarketCatalog(
       if (error instanceof MarketError) return marketProblem(reply, request, error);
       throw error;
     });
-    const { pool, authorize, resolveActor } = options;
+    const { authorize, resolveActor } = options;
+    const pool = options.pool!;
+    const management = options.management ?? new PgStandardMarketStore(pool);
 
     const requirePermission = async (
       request: FastifyRequest,
@@ -216,15 +226,46 @@ export function registerPluginMarketCatalog(
       if (options.cordis) {
         const query = allowedQuery(request, ['tenantId', 'cursor', 'pageSize']);
         const pageSize = parsePageSize(query['pageSize'], 100);
-        const documents = await options.cordis(actor);
+        const nativeDocuments = await options.cordis(actor);
+        const revisions = await readableStandardRevisions(
+          options.standard,
+          actor,
+          await authorize(actor, 'plugin.read')
+        );
+        const installations =
+          revisions.length && options.standard
+            ? await options.standard.listInstallations(standardMarketActor(actor))
+            : [];
+        const canInstall =
+          (await authorize(actor, 'agent.manage')) && (await authorize(actor, 'plugin.manage'));
+        const heads = new Map<string, StandardRevision>();
+        for (const revision of revisions) {
+          const current = heads.get(revision.packageKey);
+          if (!current || revision.sequence > current.sequence)
+            heads.set(revision.packageKey, revision);
+        }
+        const documents = [
+          ...nativeDocuments
+            .filter((document) => document.product.sourceNamespace !== 'agent-plugins')
+            .map((document) => ({
+              identity: [document.product.sourceNamespace, document.product.packageKey],
+              display: cordisDisplayDocument(document)
+            })),
+          ...[...heads.values()]
+            .sort((a, b) => a.packageKey.localeCompare(b.packageKey))
+            .map((revision) => ({
+              identity: ['agent-plugins', revision.packageKey, revision.packageId],
+              display: catalogDisplay(
+                standardMarketRelease(revision).display,
+                revision,
+                installedSibling(revision, installations),
+                canInstall
+              )
+            }))
+        ];
         const cursor = query['cursor'] ? PlainCursor.decode(query['cursor']) : null;
         const offset = cursor?.['offset'] ?? 0;
-        const fingerprint = digestOf(
-          documents.map((document) => [
-            document.product.sourceNamespace,
-            document.product.packageKey
-          ])
-        );
+        const fingerprint = digestOf(documents.map((document) => document.identity));
         if (cursor && (cursor['version'] !== 'cordis-v1' || cursor['fingerprint'] !== fingerprint))
           throw marketFail.cursor();
         if (
@@ -234,7 +275,9 @@ export function registerPluginMarketCatalog(
           offset > documents.length
         )
           throw marketFail.cursor();
-        const items = documents.slice(offset, offset + pageSize).map(cordisDisplayDocument);
+        const items = documents
+          .slice(offset, offset + pageSize)
+          .map((document) => document.display);
         const next = offset + items.length;
         return reply.send({
           items,
@@ -380,7 +423,7 @@ export function registerPluginMarketCatalog(
       if (namespace.length > 128 || packageKey.length > 256) {
         throw marketFail.invalid('Catalog entry identity is invalid.');
       }
-      if (options.cordis && !query['packageId']) {
+      if (options.cordis && namespace !== 'agent-plugins' && !query['packageId']) {
         const document = (await options.cordis(actor)).find(
           (item) =>
             item.product.sourceNamespace === namespace && item.product.packageKey === packageKey
@@ -390,9 +433,14 @@ export function registerPluginMarketCatalog(
             ? {
                 found: true,
                 document: cordisDisplayDocument(document),
-                ...(onlinePluginConfigurationKey(document) ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) } : {}),
+                ...(onlinePluginConfigurationKey(document)
+                  ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) }
+                  : {}),
                 ...(document.documentationFiles || namespace === 'bundled'
-                  ? { documentationFiles: document.documentationFiles ?? bundledPluginDocumentation(packageKey) }
+                  ? {
+                      documentationFiles:
+                        document.documentationFiles ?? bundledPluginDocumentation(packageKey)
+                    }
                   : {})
               }
             : { found: false }
@@ -407,12 +455,11 @@ export function registerPluginMarketCatalog(
         actor,
         await authorize(actor, 'plugin.read')
       );
-      if (namespace === 'agent-plugins') {
+      if (namespace === 'agent-plugins' && pool)
         await reconcileStandardMarketCatalog(pool, actor.tenantId, standardRevisions);
-      }
-      if (packageId) {
+      if (namespace === 'agent-plugins') {
         const revision = standardRevisions.find(
-          (item) => item.packageId === packageId && item.packageKey === packageKey
+          (item) => (!packageId || item.packageId === packageId) && item.packageKey === packageKey
         );
         if (!revision) return reply.send({ found: false });
         const installations = options.standard
@@ -440,16 +487,18 @@ export function registerPluginMarketCatalog(
           document: bundled,
           documentationFiles: bundledPluginDocumentation(packageKey)
         });
-      const row = (
-        await pool.query<QueryResultRow>(
-          `SELECT c.display, r.release_json FROM plugin_market_catalog_entries c
+      if (!pool) return reply.send({ found: false });
+      const row = // Non-standard shared release intake requires its configured catalog store.
+        (
+          await pool.query<QueryResultRow>(
+            `SELECT c.display, r.release_json FROM plugin_market_catalog_entries c
            LEFT JOIN plugin_market_releases r ON r.tenant_id=c.tenant_id
              AND r.source_namespace=c.source_namespace AND r.package_key=c.package_key
              AND r.release_id=c.release_id AND r.release_digest=c.release_digest
            WHERE c.tenant_id = $1 AND c.source_namespace = $2 AND c.package_key = $3`,
-          [actor.tenantId, namespace, packageKey]
-        )
-      ).rows[0];
+            [actor.tenantId, namespace, packageKey]
+          )
+        ).rows[0];
       if (!row) return reply.send({ found: false });
       const revision = boundStandardRevision(row['release_json'], packageKey, standardRevisions);
       const installations =
@@ -564,163 +613,164 @@ export function registerPluginMarketCatalog(
     });
 
     // ----------------------------------------------------------------- imports
-    scope.post('/api/v1/plugin-market/imports', async (request, reply) => {
-      const actor = await requirePermission(request, 'tenant.manage');
-      const key = idempotencyKey(request);
-      const body = readJsonObjectBody(request);
-      const sourceId = typeof body['sourceId'] === 'string' ? body['sourceId'] : '';
-      if (sourceId !== '') {
-        // Community intake needs the hub adapter; the legacy nil-port branch.
-        throw marketFail.notConfigured();
-      }
-      const release = body['release'];
-      if (release === null || typeof release !== 'object' || Array.isArray(release)) {
-        throw marketFail.invalid('The release payload is invalid.');
-      }
-      const releaseRecord = release as Record<string, unknown>;
-      if (
-        typeof releaseRecord['schemaVersion'] !== 'string' ||
-        releaseRecord['schemaVersion'] === ''
-      ) {
-        throw marketFail.invalid('The release schema version is unknown.');
-      }
-      const product = releaseRecord['product'];
-      if (product === null || typeof product !== 'object') {
-        throw marketFail.invalid('The release payload is invalid.');
-      }
-      const productRecord = product as Record<string, unknown>;
-      const namespace =
-        typeof body['sourceNamespace'] === 'string' && body['sourceNamespace'] !== ''
-          ? body['sourceNamespace']
-          : typeof productRecord['sourceNamespace'] === 'string' &&
-              productRecord['sourceNamespace'] !== ''
-            ? productRecord['sourceNamespace']
-            : 'enterprise';
-      const packageKey = requireString(
-        productRecord['packageKey'],
-        'The release payload is invalid.'
-      );
-      const releaseId =
-        typeof body['releaseId'] === 'string' && body['releaseId'] !== ''
-          ? body['releaseId']
-          : typeof releaseRecord['releaseId'] === 'string' && releaseRecord['releaseId'] !== ''
-            ? releaseRecord['releaseId']
-            : newId('release');
-      const releaseDigest = `sha256:${sha256Hex(JSON.stringify(releaseRecord))}`;
-      const admit = body['admit'] === true;
-      if (releaseRecord['standardPackage'] !== undefined) {
-        if (!standardMarketBinding(releaseRecord))
-          throw marketFail.invalid('The standard package binding is invalid.');
+    if (pool)
+      scope.post('/api/v1/plugin-market/imports', async (request, reply) => {
+        const actor = await requirePermission(request, 'tenant.manage');
+        const key = idempotencyKey(request);
+        const body = readJsonObjectBody(request);
+        const sourceId = typeof body['sourceId'] === 'string' ? body['sourceId'] : '';
+        if (sourceId !== '') {
+          // Community intake needs the hub adapter; the legacy nil-port branch.
+          throw marketFail.notConfigured();
+        }
+        const release = body['release'];
+        if (release === null || typeof release !== 'object' || Array.isArray(release)) {
+          throw marketFail.invalid('The release payload is invalid.');
+        }
+        const releaseRecord = release as Record<string, unknown>;
         if (
-          admit &&
-          !(await boundStandardPackage(options.standard, actor, releaseRecord, packageKey))
-        )
-          throw marketFail.invalid(
-            'The standard package binding is not an eligible same-tenant revision.'
-          );
-      }
-      const requestId = newId('import');
-      const decision = admit ? 'approved' : 'submitted';
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        const inserted = await client.query(
-          `INSERT INTO plugin_market_imports
+          typeof releaseRecord['schemaVersion'] !== 'string' ||
+          releaseRecord['schemaVersion'] === ''
+        ) {
+          throw marketFail.invalid('The release schema version is unknown.');
+        }
+        const product = releaseRecord['product'];
+        if (product === null || typeof product !== 'object') {
+          throw marketFail.invalid('The release payload is invalid.');
+        }
+        const productRecord = product as Record<string, unknown>;
+        const namespace =
+          typeof body['sourceNamespace'] === 'string' && body['sourceNamespace'] !== ''
+            ? body['sourceNamespace']
+            : typeof productRecord['sourceNamespace'] === 'string' &&
+                productRecord['sourceNamespace'] !== ''
+              ? productRecord['sourceNamespace']
+              : 'enterprise';
+        const packageKey = requireString(
+          productRecord['packageKey'],
+          'The release payload is invalid.'
+        );
+        const releaseId =
+          typeof body['releaseId'] === 'string' && body['releaseId'] !== ''
+            ? body['releaseId']
+            : typeof releaseRecord['releaseId'] === 'string' && releaseRecord['releaseId'] !== ''
+              ? releaseRecord['releaseId']
+              : newId('release');
+        const releaseDigest = `sha256:${sha256Hex(JSON.stringify(releaseRecord))}`;
+        const admit = body['admit'] === true;
+        if (releaseRecord['standardPackage'] !== undefined) {
+          if (!standardMarketBinding(releaseRecord))
+            throw marketFail.invalid('The standard package binding is invalid.');
+          if (
+            admit &&
+            !(await boundStandardPackage(options.standard, actor, releaseRecord, packageKey))
+          )
+            throw marketFail.invalid(
+              'The standard package binding is not an eligible same-tenant revision.'
+            );
+        }
+        const requestId = newId('import');
+        const decision = admit ? 'approved' : 'submitted';
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const inserted = await client.query(
+            `INSERT INTO plugin_market_imports
          (tenant_id, idempotency_key, request_id, release_digest, decision, requester, release_json)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
-          [
-            actor.tenantId,
-            key,
-            requestId,
-            releaseDigest,
-            decision,
-            `user:${actor.userId}`,
-            JSON.stringify(releaseRecord)
-          ]
-        );
-        if (inserted.rowCount === 0) {
-          const existing = (
-            await client.query<QueryResultRow>(
-              `SELECT request_id, release_digest, decision, requester FROM plugin_market_imports
+            [
+              actor.tenantId,
+              key,
+              requestId,
+              releaseDigest,
+              decision,
+              `user:${actor.userId}`,
+              JSON.stringify(releaseRecord)
+            ]
+          );
+          if (inserted.rowCount === 0) {
+            const existing = (
+              await client.query<QueryResultRow>(
+                `SELECT request_id, release_digest, decision, requester FROM plugin_market_imports
                WHERE tenant_id=$1 AND idempotency_key=$2`,
-              [actor.tenantId, key]
+                [actor.tenantId, key]
+              )
+            ).rows[0];
+            if (
+              !existing ||
+              existing['release_digest'] !== releaseDigest ||
+              existing['requester'] !== `user:${actor.userId}`
             )
-          ).rows[0];
-          if (
-            !existing ||
-            existing['release_digest'] !== releaseDigest ||
-            existing['requester'] !== `user:${actor.userId}`
-          )
-            throw marketFail.conflict('The idempotency key was reused for a different request.');
-          await client.query('COMMIT');
-          return reply.send({
-            requestId: existing['request_id'],
-            releaseDigest: existing['release_digest'],
-            decision: existing['decision']
-          });
-        }
-        if (admit) {
-          const savedRelease = await client.query(
-            `INSERT INTO plugin_market_releases
+              throw marketFail.conflict('The idempotency key was reused for a different request.');
+            await client.query('COMMIT');
+            return reply.send({
+              requestId: existing['request_id'],
+              releaseDigest: existing['release_digest'],
+              decision: existing['decision']
+            });
+          }
+          if (admit) {
+            const savedRelease = await client.query(
+              `INSERT INTO plugin_market_releases
            (tenant_id, source_namespace, package_key, release_id, release_digest, release_json, admitted_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (tenant_id, source_namespace, package_key, release_id) DO NOTHING`,
-            [
-              actor.tenantId,
+              [
+                actor.tenantId,
+                namespace,
+                packageKey,
+                releaseId,
+                releaseDigest,
+                JSON.stringify(releaseRecord),
+                `user:${actor.userId}`
+              ]
+            );
+            if (savedRelease.rowCount === 0) {
+              const prior = (
+                await client.query<QueryResultRow>(
+                  `SELECT release_digest FROM plugin_market_releases
+                 WHERE tenant_id=$1 AND source_namespace=$2 AND package_key=$3 AND release_id=$4`,
+                  [actor.tenantId, namespace, packageKey, releaseId]
+                )
+              ).rows[0];
+              if (prior?.['release_digest'] !== releaseDigest)
+                throw marketFail.conflict('The release id belongs to a different digest.');
+            }
+            const display = projectDisplay(
               namespace,
               packageKey,
+              releaseRecord,
               releaseId,
-              releaseDigest,
-              JSON.stringify(releaseRecord),
-              `user:${actor.userId}`
-            ]
-          );
-          if (savedRelease.rowCount === 0) {
-            const prior = (
-              await client.query<QueryResultRow>(
-                `SELECT release_digest FROM plugin_market_releases
-                 WHERE tenant_id=$1 AND source_namespace=$2 AND package_key=$3 AND release_id=$4`,
-                [actor.tenantId, namespace, packageKey, releaseId]
-              )
-            ).rows[0];
-            if (prior?.['release_digest'] !== releaseDigest)
-              throw marketFail.conflict('The release id belongs to a different digest.');
-          }
-          const display = projectDisplay(
-            namespace,
-            packageKey,
-            releaseRecord,
-            releaseId,
-            releaseDigest
-          );
-          await client.query(
-            `INSERT INTO plugin_market_catalog_entries
+              releaseDigest
+            );
+            await client.query(
+              `INSERT INTO plugin_market_catalog_entries
              (tenant_id, source_namespace, package_key, release_id, release_digest, version, display, updated_at)
              VALUES ($1,$2,$3,$4,$5,$6,$7,now())
              ON CONFLICT (tenant_id, source_namespace, package_key) DO UPDATE SET
                release_id=EXCLUDED.release_id, release_digest=EXCLUDED.release_digest,
                version=EXCLUDED.version, display=EXCLUDED.display, updated_at=now()`,
-            [
-              actor.tenantId,
-              namespace,
-              packageKey,
-              releaseId,
-              releaseDigest,
-              String(releaseRecord['version'] ?? '1'),
-              JSON.stringify(display)
-            ]
-          );
+              [
+                actor.tenantId,
+                namespace,
+                packageKey,
+                releaseId,
+                releaseDigest,
+                String(releaseRecord['version'] ?? '1'),
+                JSON.stringify(display)
+              ]
+            );
+          }
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        } finally {
+          client.release();
         }
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
-      return reply.send({ requestId, releaseDigest, decision });
-    });
+        return reply.send({ requestId, releaseDigest, decision });
+      });
 
     // -------------------------------------------------------- install previews
     scope.post('/api/v1/plugin-market/install-previews', async (request, reply) => {
@@ -730,16 +780,7 @@ export function registerPluginMarketCatalog(
       const packageKey = requireString(body['packageKey'], 'Install preview is invalid.');
       const releaseDigest = requireString(body['releaseDigest'], 'Install preview is invalid.');
       if (!isDigest(releaseDigest)) throw marketFail.invalid('Install preview is invalid.');
-      const entry = (
-        await pool.query<QueryResultRow>(
-          `SELECT c.release_digest, r.release_json FROM plugin_market_catalog_entries c
-           LEFT JOIN plugin_market_releases r ON r.tenant_id=c.tenant_id
-             AND r.source_namespace=c.source_namespace AND r.package_key=c.package_key
-             AND r.release_id=c.release_id AND r.release_digest=c.release_digest
-           WHERE c.tenant_id = $1 AND c.source_namespace = $2 AND c.package_key = $3`,
-          [actor.tenantId, namespace, packageKey]
-        )
-      ).rows[0];
+      const entry = await management.release(actor, namespace, packageKey);
       if (!entry) throw marketFail.notFound();
       if (entry['release_digest'] !== releaseDigest) {
         throw new MarketError(
@@ -783,21 +824,15 @@ export function registerPluginMarketCatalog(
           : {})
       };
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-      await pool.query(
-        `INSERT INTO plugin_market_install_plans
-         (tenant_id, plan_ref, plan_digest, release_digest, source_namespace, package_key, expires_at, dependency_locks)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [
-          actor.tenantId,
-          planRef,
-          planDigest,
-          releaseDigest,
-          namespace,
-          packageKey,
-          expiresAt,
-          JSON.stringify([lock])
-        ]
-      );
+      await management.savePlan(actor.tenantId, {
+        plan_ref: planRef,
+        plan_digest: planDigest,
+        release_digest: releaseDigest,
+        source_namespace: namespace,
+        package_key: packageKey,
+        expires_at: expiresAt,
+        dependency_locks: [lock]
+      });
       return reply.send({
         planRef,
         planDigest,

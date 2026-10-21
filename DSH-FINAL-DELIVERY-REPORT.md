@@ -2,7 +2,7 @@
 
 本文件仅保留旧链接导航，不包含有效研发指令或独立状态。
 
-当前请阅读 [KeeCo Runtime 交付与证据记录](KEECO-RUNTIME-DELIVERY.md)；状态只查 [状态总账](KEECO-RUNTIME-STATUS.md)，历史证据见 [交付记录](KEECO-RUNTIME-DELIVERY.md)。
+当前请阅读 KeeCo Runtime 交付与证据记录（历史文档已清理：`KEECO-RUNTIME-DELIVERY.md`）；状态只查 状态总账（历史文档已清理：`KEECO-RUNTIME-STATUS.md`），历史证据见 交付记录（历史文档已清理：`KEECO-RUNTIME-DELIVERY.md`）。
 
 基础设定：采用 Cordis 内核，允许吸收成熟源码、实现逻辑和 Profile 语义；不引用 DSH 应用运行时模块，不整包复制，不为自主维护做无必要的颠覆性重写。
 

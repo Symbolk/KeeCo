@@ -8,11 +8,12 @@ export type { RunEvidenceAuthorizer } from './run-evidence.js';
 
 /** No authorization cache: every page must still refer to the same accessible revision. */
 export function officeRunEvidenceAuthorizer(
-  pool: Pool,
+  pool: Pool | null,
   documents: Pick<DocumentStore, 'readRevisionMetadata' | 'readRevisionMetadataMany'>,
-  runs: Pick<RunStore, 'getRun' | 'readToolEvidence' | 'revalidateSessionRun'>
+  runs: Pick<RunStore, 'getRun' | 'readToolEvidence' | 'revalidateSessionRun'>,
+  source?: ReturnType<typeof officeEvidenceAuthorizer>
 ): RunEvidenceAuthorizer {
-  const authorizeSource = officeEvidenceAuthorizer(pool, documents);
+  const authorizeSource = source ?? officeEvidenceAuthorizer(pool, documents);
   const authority = (run: RunRecord) => ({
     id: run.id,
     tenantId: run.tenantId,

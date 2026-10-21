@@ -431,7 +431,10 @@ try {
   });
   await send({ kind: 'done', settlement });
 } catch (error) {
-  await send({ kind: 'refused', error: String(error) });
+  const causes: string[] = [];
+  for (let current: unknown = error; current instanceof Error; current = current.cause)
+    causes.push(`${current.name}: ${current.message}`);
+  await send({ kind: 'refused', error: String(error), causes });
 } finally {
   await orchestrator.dispose();
   await bootstrap.close();

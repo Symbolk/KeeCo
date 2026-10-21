@@ -158,6 +158,9 @@ describe('single-port development proxy', () => {
     expect(csp).not.toMatch(/upgrade-insecure-requests/i);
     expect(csp).toMatch(/script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'/);
     expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain(
+      "connect-src 'self' https://testplatform.tlaic.ac.cn/downloads/desktop/ ws://"
+    );
     expect(response.headers.get('strict-transport-security')).toBeNull();
   });
 

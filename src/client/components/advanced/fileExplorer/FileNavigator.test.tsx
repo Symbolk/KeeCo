@@ -1,0 +1,138 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { FileNavigator, type ExplorerEntry, type ExplorerDirectory } from './FileNavigator';
+
+afterEach(cleanup);
+const folder = { key: 'source', name: 'source', folder: true };
+const file = { key: 'source/readme.md', name: 'readme.md', folder: false };
+
+it('refreshes open folders without collapsing them and stops loading removed branches', async () => {
+  let roots = [folder];
+  let children = [file];
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? children : roots
+  }));
+  const view = render(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={0} />);
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('readme.md');
+  children = [{ ...file, name: 'renamed.md' }];
+  view.rerender(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={1} />);
+  await screen.findByText('renamed.md');
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+  roots = [];
+  load.mockClear();
+  view.rerender(<FileNavigator label="文件" load={load} onOpen={vi.fn()} revision={2} />);
+  await waitFor(() => expect(screen.queryByText('source')).toBeNull());
+  expect(load.mock.calls.every(([parent]) => parent === null)).toBe(true);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('rejects late results from a previous file owner', async () => {
+  let complete!: (directory: ExplorerDirectory<ExplorerEntry>) => void;
+  let oldSignal!: AbortSignal;
+  const oldLoad = vi.fn((_parent: ExplorerEntry | null, signal: AbortSignal) => {
+    oldSignal = signal;
+    return new Promise<ExplorerDirectory<ExplorerEntry>>((resolve) => {
+      complete = resolve;
+    });
+  });
+  const currentLoad = vi.fn(async () => ({
+    entries: [{ key: 'current', name: 'current.txt', folder: false }]
+  }));
+  const view = render(<FileNavigator label="文件" load={oldLoad} onOpen={vi.fn()} />);
+  view.rerender(<FileNavigator label="文件" load={currentLoad} onOpen={vi.fn()} />);
+  await screen.findByText('current.txt');
+  expect(oldSignal.aborted).toBe(true);
+  await act(async () =>
+    complete({ entries: [{ key: 'private', name: 'previous-owner.txt', folder: false }] })
+  );
+  expect(screen.queryByText('previous-owner.txt')).toBeNull();
+  expect(screen.getByText('current.txt')).toBeTruthy();
+});
+
+it('reveals an active nested file, opens with Enter, and uses the focused entry for file commands', async () => {
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [file] : [folder]
+  }));
+  const onOpen = vi.fn(),
+    onRename = vi.fn(),
+    onClipboard = vi.fn();
+  render(
+    <FileNavigator
+      label="文件"
+      load={load}
+      onOpen={onOpen}
+      selectedKey={file.key}
+      reveal={[folder]}
+      onRename={onRename}
+      onClipboard={onClipboard}
+    />
+  );
+  await screen.findByRole('treeitem', { name: 'readme.md' });
+  const tree = screen.getByRole('tree');
+  tree.focus();
+  fireEvent.keyDown(tree, { key: 'End' });
+  fireEvent.keyDown(tree, { key: 'Enter' });
+  expect(onOpen).toHaveBeenLastCalledWith(file, false);
+  fireEvent.keyDown(tree, { key: 'F2' });
+  expect(onRename).toHaveBeenLastCalledWith(file);
+  fireEvent.keyDown(tree, { key: 'c', metaKey: true });
+  expect(onClipboard).toHaveBeenLastCalledWith('copy', file, folder);
+});
+
+it('collapses an active nested folder and ignores clicks on its exiting rows', async () => {
+  const child = { key: 'source/nested', name: 'nested', folder: true };
+  const leaf = { key: 'source/nested/index.ts', name: 'index.ts', folder: false };
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: !parent ? [folder] : parent.key === folder.key ? [child] : [leaf]
+  }));
+  const onOpen = vi.fn();
+  render(
+    <FileNavigator
+      label="文件"
+      load={load}
+      onOpen={onOpen}
+      selectedKey={leaf.key}
+      reveal={[folder, child]}
+    />
+  );
+  await screen.findByText('index.ts');
+  const nested = screen.getByText('nested');
+  fireEvent.click(screen.getByText('source'));
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'false'
+  );
+  // A pointer may have targeted a child before the parent collapse committed.
+  expect(() => fireEvent.click(nested)).not.toThrow();
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('source'));
+  await screen.findByText('index.ts');
+  fireEvent.click(screen.getByText('index.ts'), { detail: 1 });
+  expect(onOpen).toHaveBeenCalledWith(leaf, true);
+});
+
+it('opens row actions without opening the file and keeps portal keys out of tree commands', async () => {
+  const onOpen = vi.fn(),
+    onDelete = vi.fn(),
+    rename = vi.fn();
+  const load = vi.fn(async () => ({ entries: [file] }));
+  render(
+    <FileNavigator
+      label="文件"
+      load={load}
+      onOpen={onOpen}
+      onDelete={onDelete}
+      menu={(entry) => [{ key: 'rename', label: '重命名', onClick: () => rename(entry) }]}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '文件操作：readme.md' }));
+  const command = await screen.findByRole('menuitem', { name: '重命名' });
+  fireEvent.keyDown(command, { key: 'Delete' });
+  expect(onDelete).not.toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.click(command);
+  expect(rename).toHaveBeenCalledWith(file);
+  expect(onOpen).not.toHaveBeenCalled();
+});

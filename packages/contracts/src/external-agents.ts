@@ -1,0 +1,102 @@
+import { z } from 'zod';
+
+/** Current desktop connections use credentials outside the KeeCo model catalog. */
+export const EXTERNAL_AGENT_MODEL_CONTENT_POLICY = Object.freeze({
+  dlp: 'not-covered',
+  modelAuthority: 'external-private'
+} as const);
+export const EXTERNAL_AGENT_DLP_NOTICE =
+  'DLP 未覆盖：此智能体使用自有订阅账号或 API Key，模型请求未经过 KeeCo 内容检查。';
+
+/** Provider keys are protocol aliases, never KeeCo entity IDs. */
+export const externalAgentProviderSchema = z.enum([
+  'codex',
+  'claude-code',
+  'opencode',
+  'zcode',
+  'workbuddy',
+  'deepseek-harness',
+  'openclaw',
+  'hermes-agent'
+]);
+export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
+/** Native references are provenance, not KeeCo identity or resource authorization. */
+export interface NativeAgentSource {
+  provider: ExternalAgentProvider;
+  projectPath: string | null;
+  sessionRef?: string;
+  /** Host adapter supports resumption; execution still requires current grants. */
+  resumeSupported?: boolean;
+}
+export interface NativeAgentHistory {
+  state: 'ready' | 'unsupported' | 'unavailable';
+  messages: Array<{ role: 'input' | 'agent'; text: string; index: number }>;
+  truncated: boolean;
+}
+export interface ExternalAgentAvailability {
+  modelContentPolicy?: typeof EXTERNAL_AGENT_MODEL_CONTENT_POLICY;
+  provider: ExternalAgentProvider;
+  name: string;
+  aliases: string[];
+  installed: boolean;
+  available: boolean;
+  state:
+    | 'not-installed'
+    | 'disabled'
+    | 'unsupported'
+    | 'connection-required'
+    | 'configuration-required'
+    | 'login-required'
+    | 'authorization-required'
+    | 'available';
+  message: string;
+  installationUrl: string;
+  authentication: 'not-checked' | 'signed-out' | 'signed-in' | 'configured' | 'error';
+}
+export interface ExternalAgentSetup {
+  authMode?: 'local' | 'oauth' | 'api-key';
+  baseUrl?: string;
+  hasApiKey?: boolean;
+  model: string;
+  models: Array<{ id: string; name: string }>;
+  authentication: ExternalAgentAvailability['authentication'];
+  login: {
+    state: 'idle' | 'pending' | 'completed' | 'failed' | 'cancelled';
+    url?: string;
+  };
+  message?: string;
+}
+export interface ExternalAgentCatalog {
+  agents: ExternalAgentAvailability[];
+  pendingIntegrations?: ExternalAgentPendingIntegration[];
+}
+
+/** References belong to the external application, never KeeCo entity IDs or grants. */
+export interface ExternalAgentLibrary {
+  provider: ExternalAgentProvider;
+  state: 'ready' | 'not-found' | 'unsupported' | 'unavailable';
+  source: 'local-metadata' | 'native-protocol';
+  /** Only methods actually verified in this connection, not advertised capability claims. */
+  protocol?: { name: string; version: string; verifiedMethods: string[] };
+  readOnly: true;
+  canResume: false;
+  truncated: boolean;
+  projects: Array<{ path: string; name: string }>;
+  sessions: Array<{
+    externalRef: string;
+    title: string;
+    projectPath: string | null;
+    updatedAt: string | null;
+  }>;
+}
+/** Inventory only: these values are deliberately not executable provider IDs. */
+export interface ExternalAgentPendingIntegration {
+  provider: 'zcode' | 'workbuddy';
+  name: string;
+  installed: boolean;
+  cliDetected: boolean;
+  available: false;
+  state: 'not-installed' | 'integration-required';
+  message: string;
+  installationUrl: string;
+}

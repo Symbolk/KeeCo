@@ -96,10 +96,13 @@ html .ant-segmented .ant-segmented-item:has(input:checked) {
 html .ant-segmented .ant-segmented-item::before {
   content: '';
   position: absolute;
-  inset-inline: 8px;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: 24px;
+  max-width: calc(100% - 8px);
   bottom: 0;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 0;
   background: currentColor;
   opacity: 0;
   pointer-events: none;
@@ -153,13 +156,6 @@ html .ant-segmented .ant-segmented-item::after {
 html .ant-segmented .ant-segmented-thumb {
   background: transparent !important;
   box-shadow: none !important;
-}
-.tm-option-switch--vertical > button::after,
-html .ant-segmented.ant-segmented-vertical .ant-segmented-item::before {
-  inset-block: 8px;
-  inset-inline: 0 auto;
-  width: 2px;
-  height: auto;
 }
 @media (prefers-reduced-motion: reduce) {
   .tm-option-switch > button,

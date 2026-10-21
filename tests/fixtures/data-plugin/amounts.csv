@@ -1,0 +1,4 @@
+invoice,amount,currency
+inv-a,0.10,CNY
+inv-b,999.00,CNY
+inv-c,0.20,CNY

@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "./src/builtin/skills/service"
@@ -120,6 +122,12 @@
     },
     {
       "path": "src/builtin/credentials/service"
+    },
+    {
+      "path": "../asr"
+    },
+    {
+      "path": "../protocol-acp"
     }
   ],
   "exclude": [
@@ -147,6 +155,8 @@
     "src/builtin/authoring/creator-runtime/**",
     "src/builtin/authoring/skill-creator/**",
     "src/builtin/credentials/service/**",
-    "src/builtin/connections/service/**"
+    "src/builtin/connections/service/**",
+    "src/builtin/meeting/client",
+    "src/builtin/whiteboard/client"
   ]
 }

@@ -112,8 +112,7 @@ export function interactionNativeTools(
           return publishPrompt(request.data, run, _signal, dispatch);
         const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
           ...prepared,
-          sourceCallId: ctx.callId,
-          surfaceId: ctx.callId
+          sourceCallId: ctx.callId
         });
         if (result.outcome === 'refused') throw new Error(result.message);
         return {

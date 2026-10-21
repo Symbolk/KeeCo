@@ -127,6 +127,7 @@ export function createSessionAutoCompaction(
           tenantId: input.principal.tenantId,
           userId: input.principal.subject.id,
           modelIdentifier: input.model.identifier,
+          ...(input.model.modelCatalogId ? { modelCatalogId: input.model.modelCatalogId } : {}),
           expectedModelFingerprint: input.model.semanticDigest,
           generate: {
             instructions: [
@@ -152,7 +153,9 @@ export function createSessionAutoCompaction(
               maxInputTokens: window,
               inputAccounting: 'capacity-reservation',
               maxOutputTokens: outputTokens,
-              outputReservationTokens: outputTokens
+              // The gateway reserves the provider's enforced ceiling; the
+              // requested short summary limit is not itself a proven ceiling.
+              outputReservationTokens: capacity?.maxOutputTokens ?? window
             },
             beforeDispatch: async () => {
               signal.throwIfAborted();

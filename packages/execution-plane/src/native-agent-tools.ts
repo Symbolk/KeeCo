@@ -88,6 +88,8 @@ export type NativeAgentToolContribution = BuiltinToolContribution;
 type Tool = NativeAgentToolContribution;
 
 function nativeToolFailure(error: unknown): { code: string; message: string } {
+  if (error instanceof Error && 'code' in error && error.code === 'EXTERNAL_UNKNOWN')
+    return { code: 'EXTERNAL_UNKNOWN', message: error.message };
   if (error instanceof WebSearchError) return { code: error.code, message: error.message };
   if (error instanceof z.ZodError) {
     const violations = error.issues.map((issue) => {
@@ -360,7 +362,7 @@ export class NativeAgentTools implements ExecutionTarget {
     input: Record<string, unknown>,
     run: RunRecord,
     signal?: AbortSignal,
-    dispatch?: { readonly callId: string }
+    dispatch?: { readonly callId: string; readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[] }
   ): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('native_tool_owner_closed');
     this.dispatchStarted = true;
@@ -509,9 +511,12 @@ export class NativeAgentTools implements ExecutionTarget {
       const failure = nativeToolFailure(error);
       return {
         ...base,
-        outcome: 'failed',
+        outcome: failure.code === 'EXTERNAL_UNKNOWN' ? 'external-unknown' : 'failed',
         error: failure,
-        effectReport: { sideEffect: 'none', completed: false }
+        effectReport: {
+          sideEffect: failure.code === 'EXTERNAL_UNKNOWN' ? 'external-unknown' : 'none',
+          completed: false
+        }
       };
     }
   }

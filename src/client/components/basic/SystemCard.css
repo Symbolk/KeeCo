@@ -1,8 +1,8 @@
 .keeco-system-card {
   min-width: 0;
-  border: 1px solid var(--system-outline, #e0e5ed);
-  border-radius: var(--system-card-radius, 14px);
-  background: var(--system-surface, #fff);
+  border: 1px solid var(--tlaic-color-border, #e0e5ed);
+  border-radius: var(--tlaic-radius-card, 12px);
+  background: var(--tlaic-color-bg-container, #fff);
   color: var(--tlaic-color-text-body, inherit);
   overflow: hidden;
 }
@@ -10,7 +10,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: var(--system-card-padding, 20px);
+  padding: 20px;
   padding-bottom: 12px;
 }
 .keeco-system-card-heading h2 {
@@ -25,14 +25,14 @@
   margin-left: auto;
 }
 .keeco-system-card-body {
-  padding: 0 var(--system-card-padding, 20px) var(--system-card-padding, 20px);
+  padding: 0 20px 20px;
 }
 .keeco-system-card-footer {
-  border-top: 1px solid var(--system-outline, #e0e5ed);
-  padding: 12px var(--system-card-padding, 20px);
+  border-top: 1px solid var(--tlaic-color-border, #e0e5ed);
+  padding: 12px 20px;
 }
 .keeco-system-card-inset .keeco-system-card-heading {
-  background: var(--system-surface-tonal, #f7f8fc);
-  border-bottom: 1px solid var(--system-outline, #e0e5ed);
+  background: var(--tlaic-color-bg-fill, #f7f8fc);
+  border-bottom: 1px solid var(--tlaic-color-border, #e0e5ed);
   margin-bottom: 12px;
 }

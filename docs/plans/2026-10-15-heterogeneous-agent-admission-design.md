@@ -47,52 +47,25 @@ A2A 协议服务已经装配，不等于“用户选择任意外部智能体并�
 | LangGraph 等代码智能体 | 部署已提供 A2A 时直接接入；只有 Python/JS graph 时由发布方增加 A2A 服务适配 | 保留 graph/checkpoint；映射任务和线程；处理 interrupt、恢复与副作用幂等。使用 LangGraph 库本身不自动具备网络服务              |
 | OpenClaw 系列          | 启用官方 A2A channel 的版本先走原生 A2A；衍生版本独立测兼容性               | 当前官方 A2A 支持发送/查询文本任务，但明确拒绝 CancelTask，也不支持沿 taskId 续跑；需要可撤销业务写入时必须额外有强制控制点   |
 | Hermes Agent           | 启用其 A2A 插件的版本先走原生 A2A                                           | 核查对端身份、上下文隔离、可见工具、再委托和事件能力；必要时 Hermes2KeeCo 以 ACP/宿主接口补交互控制                           |
-| Dify                   | 已验证 A2A 扩展可直连；否则由 Dify2KeeCo 适配已发布应用 API                 | 分开 Workflow、Chatflow、Agent 模式；映射 task_id、workflow_run_id、conversation_id，接续 SSE、Human Input 与已支持的停止操作 |
 | Coze                   | 原生 A2A 实例优先；否则 Coze2KeeCo 适配发布后的 Bot/Workflow API            | bot、conversation、chat/workflow execution 分别映射；发布版本、PAT/OAuth 范围、工具回交与运行终态按实际接口验证               |
 | BISHENG                | 原生 A2A 实例优先；否则 Bisheng2KeeCo 接具体部署的公开服务接口              | 锁定部署版本、认证、文档/文件、工作流交互与结果契约；不把内部管理接口或节点调试接口直接当用户可调用服务                       |
 | 其他/企业自研          | A2A SDK 或同一适配插件 SPI                                                  | 只发布确实支持的能力；可以只提供同步建议能力，不能假装支持完整长任务生命周期                                                  |
 
 事实依据：LangChain 官方已提供 [Agent Server A2A 端点](https://docs.langchain.com/langsmith/server-a2a)，并列出版本和方法子集。OpenClaw 官方 [A2A channel](https://docs.openclaw.ai/channels/a2a) 明确记录上述停止与续跑限制；其 [安全模型](https://docs.openclaw.ai/gateway/security) 要求分清 Gateway 信任边界，不能以多人聊天等同敌对多租户隔离。Hermes 官方 [A2A 插件](https://hermes-agent.nousresearch.com/docs/user-guide/messaging/a2a) 已提供双向任务接入，因此无需先通过 OpenAI 兼容接口绕行。
 
-Dify 官方 [Workflow API](https://docs.dify.ai/en/api-reference/guides/workflow) 区分活动任务与持久运行 ID，并提供流式控制和 Human Input；[应用 API 指南](https://docs.dify.ai/en/api-reference/guides/get-started) 说明应用 Key 与每人 user 标识。Coze 的 [Chat API](https://www.coze.com/open/docs/developer_guides/chat_v3) 说明已发布 Agent 的调用及会话/消息对象；本次 `.cn` 文档未返回可读正文，不能把国际站契约直接当中国区已验证契约。BISHENG 的 [官方工作流 API 源码](https://github.com/dataelement/bisheng/blob/main/src/backend/bisheng/api/v1/workflow.py) 可核查交互与权限路径，但具体公开服务契约仍需部署方提供。
-
 特别注意：Hermes 的 [OpenAI 兼容 API](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server) 会执行工具和终端操作。即使 HTTP 请求长得像 chat completions，也必须按智能体副作用准入，不得注册成普通无副作用模型后绕过任务权限。
 
 ## 4. 总体架构：A2A 为公共边界，插件只做适配
-
-```mermaid
-flowchart TD
-    A[原生 A2A 智能体<br/>LangGraph 服务 / OpenClaw / Hermes 等] --> P[A2A 协议服务]
-    B[Dify / Coze / BISHENG 等服务] --> X[Dify2KeeCo 等适配插件]
-    X --> P
-    P --> C[AgentCatalog<br/>版本、实例与能力档案]
-    C --> AD[准入证据与允许用途]
-    U[用户 / 工作流 / 其他智能体] --> S[现有 Session 与委托]
-    AD --> G[AgentGrant 与当前资源授权]
-    G --> S
-    S --> R[现有 Run / ExecutionBinding / 预算]
-    R --> P
-    R --> E[资源、模型、工具最终执行门禁]
-    E --> T[业务系统与受控运行环境]
-    P --> O[协议事实、外部状态与结果回执]
-    T --> V[业务结果验收]
-    O --> V
-    V --> L[现有台账、反馈与运行视图]
-    L --> AD
-```
 
 图中 `插件 → A2A 协议服务` 表示复用统一协议与任务语义，不要求同进程内绕一圈 HTTP。协议层处理网络字节与协议事实；Session/Run 保持任务权威，资源领域保持最终访问权威。外部平台自己的 run 是外部事实，由本地关联记录引用，不复制成另一套 KeeCo 状态机。
 
 两种插件部署方式共用一份逻辑：
 
 - **KeeCo 内置适配插件：** 挂入现有 Cordis/plugin 服务，使用公共 A2A facade 与领域端口，不自行监听端口或创建根运行时。
-- **外置桥接服务：** 放在 Dify/BISHENG 所在网络，向 KeeCo 暴露标准 A2A；仍按一个外部部署实例准入。适用于内网、隔离域或独立语言依赖。
 
 A2A 用于智能体任务互操作；MCP 继续用于工具/资源接入；ACP 在需要本地进程和编辑器式交互时由特定插件使用。它们共享 KeeCo 授权与台账，不能用相互转接规避策略。
 
 ## 5. 准入的是版本、部署、用途及证据
-
-不能仅对“LangGraph”或“Dify”品牌打一个可信勾。准入单位应是：
 
 **AgentCatalog 条目 + 发布版本/可证明配置 + 部署实例 + 适配器版本 + 允许用途 + 当前治理条件。**
 
@@ -153,14 +126,11 @@ A2A 用于智能体任务互操作；MCP 继续用于工具/资源接入；ACP �
 以 **Dify2KeeCo** 为首个插件样板：
 
 1. 连接时在服务端保存应用 Key 的加密凭据引用，核验实际应用与 API 类型；密钥不下发前端或模型。
-2. 为验证后的 KeeCo 主体维护作用域内 external user 映射；Dify 的 `user` 字段是分区标识，不替代 KeeCo 身份验证。
 3. Workflow 输入按 schema 提交，Chatflow 单独管理 conversation 关系。启动记录与 task_id、workflow_run_id 关联落盘；不得凭同名应用或会话复用另一用户上下文。
 4. 只把真实运行状态映射为 A2A task 事实。SSE 节点事件可以展示，但不能据此声称每个工具都经过 KeeCo 授权。
 5. Human Input 进入现有 Session 问答/审批面；form token 作为敏感引用保存，验证答复者及同一用户映射后提交，随后恢复真实事件流。普通信息表单不自动提升为业务写入批准。
 6. 停止仅在已支持的模式执行；取消未确认则仍跟踪。费用和工具明细缺失显示未知，不能记为零。
 7. 平台内部有固定数据库或外发工具凭据时，KeeCo 仅授权了对该服务的调用。若需要细粒度约束，要让这些操作通过受控工具/凭据代理，或在部署侧实施并验证约束，否则保留较低治理档位。
-
-上述 Dify 原生行为依据 [Workflow API](https://docs.dify.ai/en/api-reference/guides/workflow) 和 [Human Input 流程](https://docs.dify.ai/en/api-reference/guides/human-input-flow)；不同部署版本必须重做能力探测。Coze2KeeCo/Bisheng2KeeCo 复用相同公共契约，不能复制 Dify 的状态假设。
 
 ## 8. AgentGrant 与权限：使用者、执行者、资源权威分开
 
@@ -243,7 +213,6 @@ LangGraph 中 `interrupt` 恢复会重跑所在节点，因此副作用幂等与
 | G0：统一契约与故障基线    | 收敛 P0 故障；统一最终出站策略；定义权威、故障域、SLO 和失败验收                                        | model-governance、身份、资源执行权威、现有启动与健康检查                     | 明确所有执行门禁和恢复责任；内部调用不能绕过必要策略                                             |
 | G1：完整企业任务闭环      | A2A 接入、AgentCatalog/AgentGrant、Session 委托、审批/预算/撤权、持久事件与恢复、业务验收和审计共同落地 | protocol-a2a、agent-platform、identity、session、execution-plane、成果与台账 | 一个真实场景同时通过四域及并发、切换、撤权、未知副作用和恢复演练；不得拆成先可用后治理的企业发布 |
 | G2：异构 A2A 复用         | 第二种真实 A2A 实现；协同、能力差异、状态对账与用途限制                                                 | 同一协议服务、准入、Run 和执行门禁                                           | 两种实现共用权威与故障验收套件；不支持的控制不能伪装成有效                                       |
-| G3：Dify2KeeCo 与插件扩展 | 公共 SPI/facade、Dify 样板，再扩展 Coze/BISHENG 等                                                      | 现有 Cordis/plugin 系统与公共领域服务                                        | 每个具体版本/模式通过 G1 的授权、恢复与治理门槛；插件不能建立独立权限与台账                      |
 | 按需托管/迁移             | 受控运行包、代理及语义转换                                                                              | runtime-package、沙箱、转换/Creator                                          | 替换占位镜像；验证隔离、持久性、恢复和升级回退；仍受上述共同门槛约束                             |
 
 工程工作可以并行，但企业验收不按模块分别宣告完成。A2A 优先决定协议接入顺序，不能决定管控延后。首个业务场景可以收窄，身份、权限、执行、故障恢复和业务结果的生命周期必须完整。

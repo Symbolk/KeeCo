@@ -87,7 +87,7 @@ export interface InstalledMcpState {
   bindings: InstalledMcpBinding[];
 }
 export interface InstalledMcpStore {
-  readonly durability: 'memory' | 'postgres';
+  readonly durability: 'memory' | 'postgres' | 'sqlite';
   /** Synchronous mutation under one tenant-scoped durable transaction; throwing rolls back. */
   transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T>;
   /** Startup index of clean suspensions and lease-expired live owners. */

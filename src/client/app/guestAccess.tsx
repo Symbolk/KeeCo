@@ -19,7 +19,11 @@ export function GuestAccessEmpty({
 
   return (
     <div className={`guest-access-empty guest-access-empty-${variant}`}>
-      {compact ? <p>{description}</p> : <ContentState title={description} description={hint} />}
+      {compact ? (
+        <p>{description}</p>
+      ) : (
+        <ContentState layout="fill" title={description} description={hint} />
+      )}
     </div>
   );
 }

@@ -33,6 +33,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { createPool, migrate } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
@@ -112,10 +113,10 @@ suite('workflow runtime execution (P14/F06)', () => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('PostgreSQL required');
     const schema = `wf_runtime_${randomBytes(8).toString('hex')}`;
-    const pool = createPool({ ...config.database, schema }, () => {});
+    const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
@@ -123,7 +124,7 @@ suite('workflow runtime execution (P14/F06)', () => {
     await migrate(pool, resolve('migrations'), schema);
 
     // Live openai.chat upstream fixture: echoes `answer:<upstream-model>`;
-    // failUpstream flips it to 500 for the failure-propagation suite.
+    // failUpstream flips it to a permanent 400 for the failure-propagation suite.
     const requests: { model: string; auth: string | undefined }[] = [];
     const failUpstream = { value: false };
     const server = createServer(async (request, response) => {
@@ -132,7 +133,7 @@ suite('workflow runtime execution (P14/F06)', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string };
       requests.push({ model: body.model, auth: request.headers.authorization });
       if (failUpstream.value) {
-        response.writeHead(500, { 'content-type': 'application/json' });
+        response.writeHead(400, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: { message: 'fixture upstream failure' } }));
         return;
       }
@@ -599,7 +600,7 @@ suite('workflow runtime execution (P14/F06)', () => {
     expect((await f.store.getRun(String(row.agent_run_id)))?.status).toBe('canceled');
   });
 
-  it('propagates upstream failure as a durable failed execution', async () => {
+  it('propagates a permanent upstream refusal as a durable failed execution', async () => {
     const f = await fixture();
     const id = await insertExecution(f);
     f.failUpstream.value = true;

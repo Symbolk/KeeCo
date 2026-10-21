@@ -61,6 +61,8 @@ export interface SurfaceActionClaim {
   now: Date;
 }
 export interface GenuiStore {
+  /** Backend allocation keyed by execution provenance; call identifiers are not entity IDs. */
+  surfaceIdFor(scope: SessionTenantScope, sessionId: string, sourceCallId: string): Promise<string>;
   markActionProjected(scope: SessionTenantScope, actionToken: string, now: Date): Promise<void>;
   getActionIntent(
     scope: SessionTenantScope,
@@ -230,7 +232,11 @@ export class GenuiSurfaces {
         message: `${error instanceof Error ? error.message.slice(0, 800) : 'Invalid A2UI stream.'} A2UI v0.9 uses a flat components array: Column/Row children are ID strings. TextField requires label and value; initialize data with updateDataModel. Button uses child referencing a Text component, not label.`
       };
     }
-    const surfaceId = input.surfaceId ?? newEntityId();
+    const surfaceId =
+      input.surfaceId ??
+      (input.sourceCallId
+        ? await this.surfaces.surfaceIdFor(scope, sessionId, input.sourceCallId)
+        : newEntityId());
     const existing = await this.surfaces.getSurface(scope, surfaceId);
     // Historical prompts stay readable/replayable, but all new questions are
     // owned by SessionDelegation. A raw surface cannot recreate the old path.

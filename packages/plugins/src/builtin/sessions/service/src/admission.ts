@@ -17,6 +17,11 @@ export interface SessionActorRef {
   authorityCeiling?: unknown;
 }
 
+/** Internal continuation lane: automatic wakes wait for idle admission;
+ * human messages retain their normal queue semantics. */
+export const isGoalContinuationActor = (actor: SessionActorRef): boolean =>
+  actor.type === 'service' && actor.id === 'goal-continuation';
+
 /** Internal answer lane only; HTTP callers cannot choose this actor. */
 export function answerContinuationOf(
   actor: SessionActorRef,
@@ -40,6 +45,8 @@ export function answerContinuationOf(
 export interface AcceptSubmissionInput {
   /** Trusted execution policy; never read from the request body. */
   debugRunLimit?: number;
+  /** Trusted review fence; compared inside the same transaction as input acceptance. */
+  reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   tenantId: string;
   workspaceId: string;
   actor: SessionActorRef;
@@ -93,10 +100,13 @@ export type AcceptSubmissionResult =
       createdAt: Date;
     }
   | { outcome: 'replay'; sessionId: string; inputId: string; receipt: SubmissionReceipt }
+  | { outcome: 'plan_review_stale' }
   | { outcome: 'submission_conflict' }
   | { outcome: 'draft_invalid' }
   | { outcome: 'debug_quota_exceeded' }
   | { outcome: 'queue_capacity_exceeded' }
+  | { outcome: 'session_busy' }
+  | { outcome: 'goal_state_changed' }
   | { outcome: 'session_not_found' }
   | { outcome: 'session_not_writable' }
   | { outcome: 'execution_service_conflict' }
@@ -356,4 +366,22 @@ export function debugAgentOf(ceiling: unknown): string | null {
   const debug = (ceiling as { executionBinding?: { agentDebug?: { agentId?: unknown } } } | null)
     ?.executionBinding?.agentDebug;
   return typeof debug?.agentId === 'string' ? debug.agentId : null;
+}
+
+/** Stored with a planning input, so a later project reassignment cannot retarget its proposal. */
+export function planningCeiling(ceiling: unknown, projectId: string | null): unknown {
+  const value = ceiling as { executionOptions?: { taskMode?: string } } | null;
+  return value?.executionOptions?.taskMode === 'plan'
+    ? { ...value, planningProjectId: projectId }
+    : ceiling ?? null;
+}
+export function planReviewMatches(
+  plan: import('@keeco/contracts').SessionPlanReference | undefined,
+  current: { nextInputSeq: number; revision: number; controlRevision: number; policyRevision: number },
+  projectId: string | null,
+  disposition: SubmissionDisposition
+): boolean {
+  return !plan || (disposition === 'scheduled' && plan.nextInputSeq === current.nextInputSeq &&
+    plan.controlRevision === current.controlRevision &&
+    plan.policyRevision === current.policyRevision && plan.projectId === projectId);
 }

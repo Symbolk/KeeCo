@@ -41,7 +41,7 @@
 
 .data-pro-table .ant-pro-table-search .ant-btn-lg {
   min-width: 72px;
-  height: var(--system-control-height, 32px);
+  height: 32px;
   padding-inline: 15px;
   font-size: 14px;
 }

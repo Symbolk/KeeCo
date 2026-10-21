@@ -1,5 +1,6 @@
 import type { Pool, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
+import type { AcpConfigurationEvent, AcpConfigurationWrite } from './configuration.js';
 import type {
   AcpConnectionRecord,
   AcpPermissionOptionView,
@@ -146,6 +147,22 @@ function rowToPermission(row: QueryResultRow): AcpPermissionRequestRecord {
 }
 
 export class PgAcpProtocolStore implements AcpProtocolStore {
+  async appendConfiguration(input: AcpConfigurationWrite): Promise<AcpConfigurationEvent> {
+    const { now, ...data } = input;
+    const row = { ...data, id: newEntityId(), createdAt: now.toISOString() };
+    await this.pool.query(
+      `INSERT INTO ${this.table('acp_configuration_events')} (id, session_key, connection_id, payload) VALUES ($1,$2,$3,$4::jsonb)`,
+      [row.id, row.sessionKey, row.connectionId, JSON.stringify(row)]
+    );
+    return row;
+  }
+  async listConfiguration(sessionKey: string): Promise<AcpConfigurationEvent[]> {
+    const result = await this.pool.query(
+      `SELECT payload FROM ${this.table('acp_configuration_events')} WHERE session_key=$1 ORDER BY id DESC LIMIT 200`,
+      [sessionKey]
+    );
+    return result.rows.reverse().map((row) => row['payload'] as AcpConfigurationEvent);
+  }
   private readonly prefix: string;
 
   constructor(
@@ -176,10 +193,10 @@ export class PgAcpProtocolStore implements AcpProtocolStore {
   }): Promise<AcpConnectionRecord> {
     const result = await this.pool.query(
       `INSERT INTO ${this.table('acp_connections')}
-         (role, tenant_id, workspace_id, owner_subject_kind, owner_subject_id,
+         (connection_id, role, tenant_id, workspace_id, owner_subject_kind, owner_subject_id,
           peer_id, transport, state, created_at, closed_at,
           peer_name, peer_version, peer_protocol_version)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'open',$8,NULL,NULL,NULL,NULL)
+       VALUES ($9,$1,$2,$3,$4,$5,$6,$7,'open',$8,NULL,NULL,NULL,NULL)
        RETURNING *`,
       [
         input.role,
@@ -189,7 +206,8 @@ export class PgAcpProtocolStore implements AcpProtocolStore {
         input.scope.ownerSubjectId,
         input.peerId,
         input.transport,
-        input.now
+        input.now,
+        newEntityId()
       ]
     );
     return rowToConnection(result.rows[0]!);

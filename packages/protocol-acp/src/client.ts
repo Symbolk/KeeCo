@@ -1,4 +1,10 @@
 import { RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
+import { newEntityId } from '@keeco/ids';
+import {
+  configurationOptions,
+  type AcpConfigOption,
+  type AcpConfigurationEvent
+} from './configuration.js';
 import type {
   ClientApp,
   ClientConnection,
@@ -139,6 +145,7 @@ export interface AcpClientRoleConfig {
   readonly cancelGraceMs?: number;
   readonly updateQueueCapacity?: number;
   readonly maxLineBytes?: number;
+  readonly maxOutputBytes?: number;
   /**
    * Explicit opt-in for the built-in FIRST-PARTY TRUSTED direct-spawn host
    * (tests / own-software deployments). Never enables untrusted peers, and
@@ -187,12 +194,17 @@ export interface AcpOutboundTurn {
 }
 
 interface OutboundSessionState {
+  configOptions: AcpConfigOption[];
+  configRevision: number;
+  configBusy: boolean;
+  configKnown: boolean;
   readonly sessionId: string;
   readonly sessionKey: string;
   readonly cwd: string;
   readonly queue: BoundedQueue<SessionNotification>;
   /** Accumulated agent text of the ACTIVE turn (fed by session/update). */
   assistantText: string;
+  assistantBytes: number;
   activeTurnId: string | null;
 }
 
@@ -348,6 +360,52 @@ export class AcpClientRole {
     return [...this.connections];
   }
 
+  /** Read a historical session under the same owner scope; history never proves current liveness. */
+  async configurationHistory(input: {
+    principal: AcpTransportPrincipal;
+    peerId: string;
+    sessionId: string;
+  }) {
+    const decision = await this.deps.authorization.authorize(input.principal, {
+      kind: 'outbound-config-read',
+      peerId: input.peerId
+    });
+    if (!decision.allowed)
+      throw new RequestError(ACP_ERROR.FORBIDDEN, 'ACP configuration access denied');
+    const session = await this.deps.protocolStore.findSession({
+      role: 'client',
+      peerId: input.peerId,
+      sessionId: input.sessionId,
+      scope: {
+        tenantId: input.principal.tenantId,
+        workspaceId: input.principal.workspaceId,
+        ownerSubjectKind: input.principal.kind,
+        ownerSubjectId: input.principal.id
+      }
+    });
+    if (!session) throw new Error('Unknown ACP session');
+    const events = await this.deps.protocolStore.listConfiguration(session.sessionKey);
+    const last = events.findLast((e) => e.kind === 'observed');
+    const unconfirmed = events.filter(
+      (e) =>
+        e.kind === 'requested' &&
+        !events.some(
+          (r) =>
+            r.requestId === e.requestId && ['confirmed', 'rejected', 'unknown'].includes(r.kind)
+        )
+    );
+    return {
+      available: false,
+      historical: true,
+      options: last?.options ?? [],
+      events,
+      unconfirmedRequests: unconfirmed.map((e) => ({
+        requestId: e.requestId,
+        outcome: 'unknown' as const
+      }))
+    };
+  }
+
   /**
    * Restart recovery for client-role turns: the children died with the
    * process, so any non-terminal outbound turn is honestly UNKNOWN (the
@@ -384,6 +442,7 @@ export class AcpClientRole {
 
 /** One host connection to one approved external agent (own process tree). */
 export class AcpClientConnection {
+  private canLoadSession = false;
   private readonly role: AcpClientRole;
   private readonly deps: AcpClientRoleDeps;
   private readonly now: () => Date;
@@ -489,6 +548,7 @@ export class AcpClientConnection {
         throw new Error(
           `external agent ${this.peer.peerId} speaks protocolVersion ${String(response.protocolVersion)}, expected ${ACP_PROTOCOL_VERSION}`
         );
+      this.canLoadSession = response.agentCapabilities?.loadSession === true;
       await this.deps.protocolStore.updateConnectionPeer({
         connectionId: this.record.connectionId,
         peerAgentInfo: response.agentInfo
@@ -782,6 +842,18 @@ export class AcpClientConnection {
 
   /** Creates a session on the external agent and persists the fact. */
   async newSession(cwd: string): Promise<{ sessionId: string }> {
+    return this.openSession(cwd);
+  }
+
+  /** Only business-owned references may be passed here; unsupported peers are
+   * refused rather than silently starting a different conversation. */
+  async loadSession(cwd: string, sessionId: string): Promise<{ sessionId: string }> {
+    if (!this.canLoadSession) throw new Error('acp_session_load_unsupported');
+    if (!sessionId || sessionId.length > 1024) throw new Error('acp_session_id_invalid');
+    return this.openSession(cwd, sessionId);
+  }
+
+  private async openSession(cwd: string, existingId?: string): Promise<{ sessionId: string }> {
     if (!this.sdk) throw new Error('acp client connection: not connected');
     if (!isAbsolutePath(cwd)) throw new Error(`cwd must be absolute, got ${JSON.stringify(cwd)}`);
     let decision;
@@ -795,10 +867,18 @@ export class AcpClientConnection {
     }
     if (!decision.allowed)
       throw new Error(`acp client role: outbound session on ${this.peer.peerId} forbidden`);
-    const response = await this.sdk.agent.request(methods.agent.session.new, {
-      cwd,
-      mcpServers: []
-    });
+    const response = existingId
+      ? {
+          ...(await this.sdk.agent.request(methods.agent.session.load, {
+            cwd,
+            mcpServers: [],
+            sessionId: existingId
+          })),
+          sessionId: existingId
+        }
+      : await this.sdk.agent.request(methods.agent.session.new, { cwd, mcpServers: [] });
+    if (!response.sessionId || response.sessionId.length > 1024)
+      throw new Error('acp_session_id_invalid');
     const sessionKey = `c:${this.peer.peerId}:${response.sessionId}`;
     const outcome = await this.deps.protocolStore.createSession({
       sessionKey,
@@ -819,14 +899,167 @@ export class AcpClientConnection {
     });
     if (outcome.outcome === 'exists') throw new Error('acp client: session id collision from peer');
     this.sessions.set(response.sessionId, {
+      configOptions: [],
+      configRevision: 0,
+      configBusy: false,
+      configKnown: false,
       sessionId: response.sessionId,
       sessionKey,
       cwd,
       queue: new BoundedQueue<SessionNotification>(this.queueCapacity()),
       assistantText: '',
+      assistantBytes: 0,
       activeTurnId: null
     });
+    if (response.configOptions)
+      await this.observeConfiguration(
+        this.sessions.get(response.sessionId)!,
+        configurationOptions(response.configOptions),
+        'new-session'
+      );
     return { sessionId: response.sessionId };
+  }
+
+  private async authorizeConfiguration(
+    sessionId: string,
+    write: boolean
+  ): Promise<OutboundSessionState> {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error('Unknown ACP session');
+    const decision = await this.deps.authorization.authorize(this.principal, {
+      kind: write ? 'outbound-config-write' : 'outbound-config-read',
+      peerId: this.peer.peerId
+    });
+    if (!decision.allowed)
+      throw new RequestError(ACP_ERROR.FORBIDDEN, 'ACP configuration access denied');
+    return session;
+  }
+
+  private async observeConfiguration(
+    session: OutboundSessionState,
+    options: AcpConfigOption[],
+    source: 'new-session' | 'notification' | 'set-response'
+  ): Promise<void> {
+    const revision = ++session.configRevision;
+    await this.deps.protocolStore.appendConfiguration({
+      sessionKey: session.sessionKey,
+      connectionId: this.connectionId,
+      kind: 'observed',
+      source,
+      requestId: null,
+      configId: null,
+      requestedValue: null,
+      options,
+      matchesRequest: null,
+      reason: null,
+      now: this.now()
+    });
+    if (session.configRevision === revision) {
+      session.configOptions = options;
+      session.configKnown = true;
+    }
+  }
+
+  /** Observed values, not desired settings. Reads remain useful after a closed connection. */
+  async configuration(sessionId: string) {
+    const session = await this.authorizeConfiguration(sessionId, false);
+    const events = await this.deps.protocolStore.listConfiguration(session.sessionKey);
+    return {
+      available: !this.markedClosed && session.configKnown && session.configOptions.length > 0,
+      connected: !this.markedClosed,
+      options: structuredClone(session.configOptions),
+      events
+    };
+  }
+
+  /** Send exactly once, retaining both the intent and the peer's actual acknowledgement. */
+  async setConfiguration(
+    sessionId: string,
+    configId: string,
+    value: string
+  ): Promise<AcpConfigurationEvent> {
+    const session = this.sessions.get(sessionId);
+    if (!session || this.markedClosed || !this.sdk)
+      throw new Error('ACP configuration unavailable');
+    if (session.configBusy)
+      throw new RequestError(ACP_ERROR.SESSION_BUSY, 'ACP configuration change in progress');
+    session.configBusy = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancelled = new AbortController();
+    const onClose = () => cancelled.abort();
+    this.closeSignal.signal.addEventListener('abort', onClose, { once: true });
+    try {
+      await this.authorizeConfiguration(sessionId, true);
+      if (this.markedClosed || !this.sdk) throw new Error('ACP configuration unavailable');
+      const option = session.configOptions.find((o) => o.id === configId);
+      if (!session.configKnown || !option || !option.options.some((o) => o.value === value))
+        throw RequestError.invalidParams({}, 'Unsupported ACP configuration value');
+      const revision = session.configRevision;
+      const requestId = newEntityId();
+      const base = {
+        sessionKey: session.sessionKey,
+        connectionId: this.connectionId,
+        requestId,
+        configId,
+        requestedValue: value,
+        options: null,
+        matchesRequest: null,
+        reason: null
+      };
+      await this.deps.protocolStore.appendConfiguration({
+        ...base,
+        kind: 'requested',
+        source: 'local',
+        now: this.now()
+      });
+      let kind: 'confirmed' | 'rejected' | 'unknown' = 'unknown';
+      let options: AcpConfigOption[] | null = null;
+      let reason: string | null = null;
+      try {
+        const deadline = new Promise<never>((_, reject) => {
+          const fail = () => reject(new Error('acp_config_outcome_unknown'));
+          cancelled.signal.addEventListener('abort', fail, { once: true });
+          timer = setTimeout(
+            () => cancelled.abort(),
+            this.deps.config.requestTimeoutMs ?? ACP_TRANSPORT_DEFAULTS.requestTimeoutMs
+          );
+          if (cancelled.signal.aborted) fail();
+        });
+        if (cancelled.signal.aborted || !this.sdk) throw new Error('acp_config_outcome_unknown');
+        const response = await Promise.race([
+          this.sdk.agent.request(
+            methods.agent.session.setConfigOption,
+            { sessionId, configId, value },
+            { cancellationSignal: cancelled.signal }
+          ),
+          deadline
+        ]);
+        options = configurationOptions(response.configOptions);
+        if (revision === session.configRevision && !this.markedClosed)
+          await this.observeConfiguration(session, options, 'set-response');
+        kind = 'confirmed';
+      } catch (error) {
+        kind = error instanceof RequestError && !cancelled.signal.aborted ? 'rejected' : 'unknown';
+        // Arbitrary peer exception text may include secrets; retain a reason class only.
+        reason = kind === 'rejected' ? 'peer_rejected' : 'outcome_unknown';
+        if (kind === 'unknown') session.configKnown = false;
+      }
+      return await this.deps.protocolStore.appendConfiguration({
+        ...base,
+        kind,
+        source: kind === 'confirmed' ? 'set-response' : 'local',
+        options,
+        reason,
+        matchesRequest: options
+          ? options.find((o) => o.id === configId)?.currentValue === value
+          : null,
+        now: this.now()
+      });
+    } finally {
+      clearTimeout(timer);
+      this.closeSignal.signal.removeEventListener('abort', onClose);
+      session.configBusy = false;
+    }
   }
 
   /**
@@ -942,6 +1175,7 @@ export class AcpClientConnection {
       throw new Error('acp client connection: not connected');
     }
     session.assistantText = '';
+    session.assistantBytes = 0;
     const timeoutMs = this.deps.config.requestTimeoutMs ?? ACP_TRANSPORT_DEFAULTS.requestTimeoutMs;
     const cancel = new AbortController();
     const composite = AbortSignal.any([
@@ -1106,11 +1340,42 @@ export class AcpClientConnection {
     const session = this.sessions.get(params.sessionId);
     if (!session) return; // unknown session: not ours, ignore
     const update = params.update;
+    if (update.sessionUpdate === 'config_option_update') {
+      try {
+        await this.observeConfiguration(
+          session,
+          configurationOptions(update.configOptions),
+          'notification'
+        );
+      } catch {
+        session.configRevision++;
+        session.configKnown = false;
+        await this.deps.protocolStore.appendConfiguration({
+          sessionKey: session.sessionKey,
+          connectionId: this.connectionId,
+          kind: 'unknown',
+          source: 'notification',
+          requestId: null,
+          configId: null,
+          requestedValue: null,
+          options: null,
+          matchesRequest: null,
+          reason: 'invalid_configuration_observation',
+          now: this.now()
+        });
+      }
+      return;
+    }
     if (
       session.activeTurnId !== null &&
       update.sessionUpdate === 'agent_message_chunk' &&
       update.content.type === 'text'
     ) {
+      session.assistantBytes += Buffer.byteLength(update.content.text);
+      if (session.assistantBytes > (this.deps.config.maxOutputBytes ?? 1024 * 1024)) {
+        await this.close('agent-output-limit');
+        return;
+      }
       session.assistantText += update.content.text;
     }
     await session.queue.push(params);

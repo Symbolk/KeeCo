@@ -1,4 +1,4 @@
-import { FileText, Image as ImageIcon } from 'lucide-react';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { apiQuery } from '@keeco/shared/api';
 import { ApplicationIcon } from './applications';
 
@@ -11,6 +11,7 @@ export type FileEntry = {
   version: number | null;
   updatedAt: string;
   preview?: string;
+  parentId?: string | null;
 };
 export type FileList = {
   directoriesReady: boolean;
@@ -29,7 +30,7 @@ export function FileEntryArtwork({ entry }: { entry: FileEntry }) {
     return <ApplicationIcon index={0} className="files-folder-artwork" />;
   return (
     <span className="files-document-artwork" aria-hidden="true">
-      {entry.mediaType.startsWith('image/') ? <ImageIcon size={19} /> : <FileText size={19} />}
+      <FileTypeIcon name={entry.name} />
       <span>
         {entry.name.includes('.') ? entry.name.split('.').at(-1)?.slice(0, 5).toUpperCase() : 'DOC'}
       </span>

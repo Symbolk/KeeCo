@@ -1,0 +1,224 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  eligibleWorkingSetResults,
+  workingSetStrategy,
+  type AgentContextStrategy
+} from '@keeco/agent-context';
+import {
+  historyContentDigest,
+  type AgentReferenceRequest,
+  type RunStore,
+  type RunToolEvidence,
+  type SessionToolEvidence
+} from '@keeco/agent-runtime';
+
+const VERSION = 'coding-current-run-v1';
+const TOOLS = new Set([
+  'project.files.list',
+  'project.files.read',
+  'project.files.search',
+  'project.git.status',
+  'project.git.diff',
+  'project.git.log',
+  'project.process.run'
+]);
+type Runs = Pick<
+  RunStore,
+  'getRun' | 'readToolEvidence' | 'getWorkingSnapshot' | 'revalidateSessionRun'
+>;
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const digest = (evidence: RunToolEvidence) =>
+  historyContentDigest(
+    JSON.stringify([evidence.callId, evidence.tool, evidence.arguments, evidence.result])
+  );
+const sameJson = (left: string, right: string) => {
+  try {
+    return isDeepStrictEqual(JSON.parse(left), JSON.parse(right));
+  } catch {
+    return false;
+  }
+};
+
+/** Preserve receipt metadata and failure status; only bulky payload fields leave the view. */
+export function codingResultView(evidence: RunToolEvidence): string | null {
+  if (!TOOLS.has(evidence.tool) || !evidence.arguments) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(evidence.result.content);
+  } catch {
+    return null;
+  }
+  if (!record(value) || 'historicalEvidence' in value) return null;
+  const receipt = structuredClone(value);
+  const omitted: string[] = [];
+  const shrink = (parent: Record<string, unknown>, key: string, path = key) => {
+    const content = parent[key];
+    if (typeof content === 'string' && Buffer.byteLength(content) > 4096) {
+      delete parent[key];
+      omitted.push(path);
+    } else if (Array.isArray(content) && Buffer.byteLength(JSON.stringify(content)) > 4096) {
+      delete parent[key];
+      omitted.push(path);
+    }
+  };
+  // Explicit output fields only: never infer success or erase version, exit,
+  // truncation, conflict, timeout or cancellation evidence from an arbitrary tool.
+  if (evidence.tool === 'project.files.read') shrink(receipt, 'text');
+  if (evidence.tool === 'project.files.list') shrink(receipt, 'entries');
+  if (evidence.tool === 'project.files.search') shrink(receipt, 'hits');
+  if (evidence.tool === 'project.git.diff') shrink(receipt, 'patch');
+  if (['project.git.log', 'project.git.status'].includes(evidence.tool)) shrink(receipt, 'entries');
+  for (const key of ['stdout', 'stderr'])
+    if (record(receipt[key])) shrink(receipt[key], 'text', `${key}.text`);
+  if (!omitted.length) return null;
+  return JSON.stringify({
+    ...receipt,
+    historicalEvidence: {
+      version: VERSION,
+      omitted,
+      read: {
+        tool: 'agent.result',
+        callId: evidence.callId,
+        part: 'result',
+        expectedDigest: historyContentDigest(evidence.result.content),
+        encoding: evidence.result.encoding
+      },
+      note: 'Historical tool receipt, not current workspace state. Bulky fields remain in the original ledger result; use agent.result to read them. Do not rerun a command to recover its output. Read the current file before editing; retained failures and truncation still apply.'
+    }
+  });
+}
+
+/** Exact source receipts stay in the run ledger. No summary can grant permission or assert success. */
+export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
+  const current = async (request: AgentReferenceRequest) => {
+    request.signal?.throwIfAborted();
+    const run = await runs.getRun(request.runId);
+    if (
+      !run ||
+      run.status !== 'running' ||
+      !request.principal ||
+      !run.binding ||
+      run.tenantId !== request.scope?.tenantId ||
+      run.workspaceId !== request.scope.workspaceId ||
+      !isDeepStrictEqual(run.input.principal, request.principal) ||
+      !isDeepStrictEqual(run.binding.principal, request.principal) ||
+      run.input.sessionContext?.sessionId !== request.sessionId ||
+      (run.input.sessionContext && !(await runs.revalidateSessionRun?.(run.id))?.ok)
+    )
+      throw new Error('coding_context_unauthorized');
+    request.signal?.throwIfAborted();
+    return run;
+  };
+  const settled = async (runId: string) => {
+    const snapshot = await runs.getWorkingSnapshot?.(runId);
+    return (
+      snapshot?.run.id === runId &&
+      snapshot.run.status === 'running' &&
+      !snapshot.calls.some((call) => ['pending', 'running', 'unknown'].includes(call.status))
+    );
+  };
+  return {
+    id: VERSION,
+    version: VERSION,
+    requiredTools: ['agent.result'],
+    async project(request) {
+      if (!runs.readToolEvidence) return [];
+      const schema = request.tools?.find((tool) => tool.id === 'agent.result')?.inputSchema;
+      if (!record(schema) || !record(schema.properties)) return [];
+      const properties = schema.properties;
+      if (
+        !record(properties.callId) ||
+        properties.callId.type !== 'string' ||
+        !record(properties.expectedDigest) ||
+        properties.expectedDigest.type !== 'string' ||
+        !record(properties.part) ||
+        !Array.isArray(properties.part.enum) ||
+        !properties.part.enum.includes('result')
+      )
+        return [];
+      const eligible = eligibleWorkingSetResults(request.transcript);
+      const calls = new Map(
+        request.transcript.flatMap((entry) => entry.toolCalls ?? []).map((call) => [call.id, call])
+      );
+      const candidates = [...eligible].filter((index) => {
+        const result = request.transcript[index]!;
+        return (
+          TOOLS.has(calls.get(result.toolCallId!)?.name ?? '') &&
+          Buffer.byteLength(result.content) > 4096 &&
+          !result.contentParts?.length &&
+          !request.historicalEvidence?.some((evidence) => evidence.toolCallId === result.toolCallId)
+        );
+      });
+      if (!candidates.length) return [];
+      const run = await current(request);
+      if (!(await settled(run.id))) return [];
+      const replacements: Awaited<ReturnType<AgentContextStrategy['project']>>[number][] = [];
+      for (const index of candidates) {
+        request.signal?.throwIfAborted();
+        const result = request.transcript[index]!;
+        const call = calls.get(result.toolCallId!)!;
+        let evidence: RunToolEvidence | null;
+        try {
+          evidence = await runs.readToolEvidence(run.id, call.id);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'tool_result_ambiguous') continue;
+          throw error;
+        }
+        if (
+          !evidence?.arguments ||
+          evidence.tool !== call.name ||
+          !(evidence.arguments.encoding === 'recorded-json'
+            ? evidence.arguments.content === call.arguments
+            : sameJson(evidence.arguments.content, call.arguments)) ||
+          !(evidence.result.encoding === 'text'
+            ? evidence.result.content === result.content
+            : sameJson(evidence.result.content, result.content))
+        )
+          continue;
+        const content = codingResultView(evidence);
+        if (!content || Buffer.byteLength(content) >= Buffer.byteLength(result.content)) continue;
+        const source: SessionToolEvidence = {
+          reference: evidence.callId,
+          callId: evidence.callId,
+          runId: run.id,
+          tool: evidence.tool,
+          toolCallId: call.id,
+          arguments: call.arguments,
+          content: result.content,
+          digest: historyContentDigest(evidence.result.content)
+        };
+        replacements.push({
+          toolCallId: call.id,
+          expectedContent: result.content,
+          content,
+          source: { evidence: source, digest: digest(evidence) }
+        });
+      }
+      return replacements;
+    },
+    async validate(request, adoption) {
+      const run = await current(request);
+      for (const entry of adoption.entries) {
+        request.signal?.throwIfAborted();
+        const evidence = await runs.readToolEvidence?.(run.id, entry.reference);
+        if (
+          !evidence ||
+          entry.reference !== evidence.callId ||
+          digest(evidence) !== entry.sourceDigest ||
+          historyContentDigest(evidence.result.content) !== entry.digest ||
+          entry.projection
+        )
+          throw new Error('coding_context_evidence_changed');
+        const content = codingResultView(evidence);
+        if (!content || historyContentDigest(content) !== entry.projectedDigest)
+          throw new Error('coding_context_projection_changed');
+      }
+      if (!(await settled(run.id))) throw new Error('coding_context_unsettled');
+      await current(request);
+    }
+  };
+}
+
+export const automaticCodingContextStrategy = (runs: Runs): AgentContextStrategy =>
+  workingSetStrategy([codingCurrentRunStrategy(runs)], { id: 'automatic-history-v1' });

@@ -172,6 +172,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
 
   const catalog = (
     <QueryState
+      layout="fill"
       isLoading={
         signedIn && skills.length === 0 && (skillsQuery.isLoading || packageSkillsQuery.isLoading)
       }
@@ -188,7 +189,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
       emptyDescription={search.trim() || activeTag !== 'all' ? '没有匹配的技能' : '暂无可用技能'}
     >
       {(data) => (
-        <CatalogLayout layout="list" surface="outlined">
+        <CatalogLayout layout={embedded ? catalogLayout : 'list'} surface="outlined">
           <div
             className={embedded ? 'market-plugin-grid' : 'skills-hub-grid'}
             data-layout={embedded ? catalogLayout : 'list'}

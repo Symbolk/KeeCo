@@ -92,7 +92,7 @@
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  border-radius: var(--system-item-radius, 8px);
+  border-radius: 8px;
   color: var(--app-muted, #73809a);
   font-size: 13px;
   text-decoration: none;
@@ -181,10 +181,8 @@
   overflow: auto;
 }
 
-
 /* compact（≤767px）：侧栏折叠为顶部横向小菜单条。 */
 @media (max-width: 767px) {
-
   .management-shell {
     flex-direction: column;
   }
@@ -259,7 +257,8 @@
   }
 }
 
-html:is([data-system-style='ios'], [data-system-style='android'])
-  :is(.management-shell-link, .management-shell-more, .management-shell-collapse) {
-  min-height: 44px;
+@media (max-width: 767px) {
+  html :is(.management-shell-link, .management-shell-more, .management-shell-collapse) {
+    min-height: 44px;
+  }
 }

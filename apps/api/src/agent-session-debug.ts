@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AgentSessionDebugAuthority } from '@keeco/execution-plane';
 
 /**
@@ -41,10 +41,16 @@ export interface AgentSessionDebugHistoryPort {
 export function registerAgentSessionDebugRoutes(
   app: FastifyInstance,
   authority: AgentSessionDebugAuthority,
-  history?: AgentSessionDebugHistoryPort
+  history?: AgentSessionDebugHistoryPort,
+  resolveActor: (
+    request: FastifyRequest
+  ) =>
+    { tenantId: string; id: string } | null | Promise<{ tenantId: string; id: string } | null> = (
+    request
+  ) => request.sessionPrincipal?.user ?? null
 ) {
   app.post('/api/v1/agents/session-debug-snapshots', async (request, reply) => {
-    const user = request.sessionPrincipal?.user;
+    const user = await resolveActor(request);
     if (!user) return reply.code(401).send({ code: 'unauthorized', message: '请先登录' });
     const parsed = z
       .strictObject({
@@ -90,7 +96,7 @@ export function registerAgentSessionDebugRoutes(
   // sessions are excluded from ordinary listSessions by contract, so this is
   // the only surface that lists them — and only for the sealing owner.
   app.get('/api/v1/agents/session-debug-sessions', async (request, reply) => {
-    const user = request.sessionPrincipal?.user;
+    const user = await resolveActor(request);
     if (!user) return reply.code(401).send({ code: 'unauthorized', message: '请先登录' });
     if (!history)
       return reply

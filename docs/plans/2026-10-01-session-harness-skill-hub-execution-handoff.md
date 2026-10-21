@@ -156,22 +156,14 @@ flowchart TD
 
 ## 3. 五个开源项目如何真正采纳
 
-沿用四项目固定研究版本，不追随主分支。来源见 [原采纳表](../../runtime/FOUR-PROJECT-ADOPTION.md)、[固定来源](../../runtime/four-project-reference-lock.json)、[DSH/Codex 深读](../../runtime/DSH-CODEX-DEEP-REVIEW.md)。以下“采用”是 KeeCo 的组合设计，不声称上游都具备 KeeCo 的 PG、多租户或 HA 保证。
-
 | 项目与固定版本                                                         | 应用到本项目的机制                                                                                 | 本地落点与验收                                                                      |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Codex `c248f6d48b97eb4a2aa56147a0b11b7d763278b9`                       | Thread/Turn/Item 层次；精确目标的 steer/interrupt；真实增量与稳定 Item；附件和运行分离             | admission、session-messages、reducer、InteractionDock；US03/06/10，DC01/02/04       |
-| DeepSeek Harness `4878cdabd87d4041bdaff61d04c966883b9fd07a`            | 追加事实派生历史；请求准备与精确能力快照；driver 继续/等待/结束；失败 attempt 不伪装正常历史       | Harness 请求准备、context、goal-continuation、session-advance；US04/05/06           |
-| ZCode `29628c9acdb81b703bbd4080c207a0e7ce5e276e`                       | 动态工作流 IR、依赖和有界并发、稳定分支、结构化产物                                                | 现有 graph/compile、graph/driver、fork、SurfaceRenderer；US07/09                    |
 | OpenClaw `f2715ed30db3396b5f3814c1d325467ad5e72664`                    | Session 队列与全局并发分离、原操作者权限保留、压缩与维护边界、技能可见与工具授权分开               | session-scheduler、admission、context、bindings；US03/04/05/06                      |
 | HermesAgent，当前仅有 README 快照与本次官方资料核对，未锁定源码 commit | 技能目录→入口→引用资料按需加载；已安装与发现分离；从实际任务形成技能改进；持久会话检索作为研究补充 | 复用 skills/instruction、optimization、Session provenance；US05/06/11，本文 SH 系列 |
 
 源码阅读入口：
 
-- [Codex app-server](https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/app-server/README.md)、`codex-rs/app-server-protocol/src/protocol/v2/turn.rs`、`notification.rs`、`tests/suite/v2/turn_steer.rs`。
-- [DSH Session](https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/core/session/README.md)、`packages/core/agent/src/dispatch.ts`、`packages/goal/goal-round-driver/src/index.ts`。
-- [ZCode 动态工作流](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/apps/zcode-cli/packages/dynamic-workflow/README.md)、`dynamic-workflow-runtime/README.md`、`core/src/tool/scheduler.ts`。
-- [OpenClaw 队列](https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/docs/concepts/queue.md)、`src/process/command-queue.ts`、`docs/concepts/compaction.md`、`docs/tools/skills.md`。
 - Hermes 官方 [Skills System](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills/)、[hermes_state.py](https://github.com/NousResearch/hermes-agent/blob/main/hermes_state.py)、[skills_tool.py](https://github.com/NousResearch/hermes-agent/blob/main/tools/skills_tool.py)；前者本次读取到渐进加载和来源记录机制，源码链接作为接手时锁版深读入口，不把 main 页面等同已完成源码审计。已有 README 快照位于 `docs/research/lingji-os-2026-09-30/sources/NousResearch--hermes-agent.md`，摘要在同目录 `sources-lock.json`。
 
 US01 开始时补 Hermes 固定 commit、具体函数和 SHA256，记录许可、实际采纳与差异。已有四项目锁保持历史不可改写，可增加独立增补来源记录。每个实际复制文件检查文件头及第三方许可并保留署名。不要执行上游安装脚本。
@@ -688,8 +680,6 @@ SkillUseFacts:
 docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md
 
 它整合了现有未完成项与最终目标。按文中引用的既有 US01—US14、Harness/Session契约、UX和验收矩阵实施，不重新设计另一套产品模式或运行时。
-
-完成统一 Session、其下完整 Harness、所有现有入口迁移、16类动态内容、真实事件驱动UI、多人参与/委托/审阅、DSL/代码辅助长任务、GenUI和产物交付；依据固定来源采纳 Codex、DeepSeek Harness、ZCode、OpenClaw、HermesAgent 的有效机制，并参照邻接 community 实际接口，经 https://linkee.ac.cn 完成 Skill Hub 查询、精确版本获取、技能使用和受控改进。
 
 彻底退役 Assistant/Collaboration 产品与业务根，保留有用能力及合法协议/历史边界。固定复用 AgentInputComposer，不修改组件文件或样式，不生成前端业务UUID。沿用本地Cordis、现有唯一执行账本与不可变迁移，保留当前共享工作区全部有效改动。
 

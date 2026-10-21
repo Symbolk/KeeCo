@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { CopyOutlined } from '@ant-design/icons';
@@ -87,6 +88,8 @@ export default function MarketSkillDetailPage() {
       <div className="market-skill-detail-shell">
         {id ? (
           <QueryState
+            layout="fill"
+            emptyActions={<a href="/market/skills">返回技能目录</a>}
             isLoading={signedIn && skillQuery.isLoading}
             error={signedIn ? skillQuery.error : null}
             data={skill}
@@ -191,7 +194,11 @@ export default function MarketSkillDetailPage() {
             )}
           </QueryState>
         ) : (
-          <p className="market-skill-file-empty">缺少技能编号</p>
+          <ContentState
+            layout="fill"
+            title="缺少技能编号"
+            actions={<a href="/market/skills">返回技能目录</a>}
+          />
         )}
       </div>
     </ProPageContainer>

@@ -141,6 +141,7 @@ export {
   PgWorkflowRuntime,
   WorkflowAgentPinAuthority,
   WorkflowGraphExecutionPort,
+  NativeGraphExecutionPort,
   WorkflowRunHost,
   WORKFLOW_IDEMPOTENCY_PREFIX,
   createWorkflowRunsPlugin,
@@ -168,3 +169,6 @@ export {
 export * from './current-context.js';
 export type { GovernedHistoryProjection } from './models.js';
 export { sessionPluginAdapters, sessionPluginComposition, GraphSessionCompositions, type GraphSessionCompositionPort } from './session-plugins.js';
+export { createSqliteLedgerNativeRunResolver } from './native-tool-bridge.js';
+
+export { GraphWaitInteractions, type GraphWaitPersistence, type GraphWaitFacts, type GraphWaitState } from './graph-waits.js';

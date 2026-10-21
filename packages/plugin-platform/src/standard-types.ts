@@ -44,7 +44,7 @@ export interface StandardAssetRecord {
 }
 export interface StandardComponent {
   id: string;
-  kind: 'agent-skill' | 'mcp-server';
+  kind: 'agent-skill' | 'mcp-server' | 'trusted-service';
   name: string;
   assetPaths: string[];
   descriptor: Record<string, unknown>;
@@ -179,7 +179,7 @@ export interface StandardState {
   audits: StandardAudit[];
 }
 export interface StandardPluginStore {
-  readonly standardDurability: 'memory' | 'postgres';
+  readonly standardDurability: 'memory' | 'postgres' | 'sqlite';
   /** Synchronous mutation under one tenant-scoped durable transaction. No resource IO in this callback. */
   transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T>;
   /** Bounded scan of durable activation/release transitions left by any process. */

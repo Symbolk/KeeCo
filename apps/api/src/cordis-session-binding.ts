@@ -16,6 +16,7 @@ import {
 import { Inject, type Plugin } from '@keeco/cordis';
 import { sessionPluginSelectionKey } from '@keeco/contracts';
 import type { BoundSessionPlugin } from '@keeco/agent-runtime';
+import type { StandardMcpSession } from './standard-mcp-session.js';
 
 /** Import only through the installation's existing digest-locked resolver. */
 async function nativeSessionModule(
@@ -57,14 +58,28 @@ export async function resolveSessionPluginComposition(
   principal: ExecutionPrincipal,
   selections: readonly SessionPluginSelection[],
   catalog: CordisCatalogReader,
-  application: Composition
+  application: Composition,
+  standardMcp?: StandardMcpSession | null
 ): Promise<{ tools: BoundTool[]; composition: BoundSessionPlugin[] }> {
   if (principal.subject.kind !== 'user') throw new Error('Session composition requires a user');
   if (new Set(selections.map(sessionPluginSelectionKey)).size !== selections.length)
     throw new Error('Duplicate Cordis composition entries');
   const documents = await catalog({ tenantId: principal.tenantId, userId: principal.subject.id });
   const composition: BoundSessionPlugin[] = [];
+  const mcpTools: BoundTool[] = [];
+  const moduleSelections: SessionPluginSelection[] = [];
   for (const selection of selections) {
+    if (
+      standardMcp &&
+      (await standardMcp.handles(
+        { tenantId: principal.tenantId, userId: principal.subject.id },
+        selection
+      ))
+    ) {
+      mcpTools.push(...(await standardMcp.compose(principal, selection)));
+      continue;
+    }
+    moduleSelections.push(selection);
     if (!('cordis' in selection)) {
       if (!options) throw new Error('Installed Cordis plugins are unavailable on this host');
       const owned = await ownedNativePlugin(options, principal.tenantId, selection.installationId);
@@ -126,6 +141,8 @@ export async function resolveSessionPluginComposition(
     });
   }
   const providers = new Map<string, string>();
+  if (new Set(mcpTools.map((tool) => tool.capability)).size !== mcpTools.length)
+    throw new Error('同一个 MCP 插件的多个安装不能同时加入当前会话。');
   for (const row of composition)
     for (const service of row.provide) {
       if (providers.has(service))
@@ -158,10 +175,10 @@ export async function resolveSessionPluginComposition(
     options,
     targets,
     principal,
-    selections,
+    moduleSelections,
     async () => documents
   );
-  return { tools, composition };
+  return { tools: [...tools, ...mcpTools], composition };
 }
 
 export async function resolveSessionPlugins(

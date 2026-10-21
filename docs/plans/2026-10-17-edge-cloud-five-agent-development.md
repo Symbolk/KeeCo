@@ -38,8 +38,6 @@ Electron Main / Preload：窗口、系统接口、权限提示、后端进程生
 - Browser/Computer-use 复用[已有插件方案](2026-10-14-browser-computer-use-plugin-system-design.md)，不重写驱动/桌面租约。当前本地闭环不以完整 Computer-use 完成为前置。
 - Electron/Node/原生依赖版本由 A05 提出可验证锁定清单，A01 单点处理清单和锁文件；签名、更新恢复、迁移回滚及备份纳入 T13，不把运行时 disabled 当产物裁剪。
 
-历史依据：会话《评估 Electron 多端封装成本》(`01a128a8-7caa-7c22-aa0e-4d4a6a8587d0`) 最终已否定“服务端统一编排适用全部场景”；《更新并调研 PilotDeck》(`01a129a8-a92a-7c10-97af-568f7d862a0c`) 提供原生宿主/Driver 生命周期参考。旧联网包装成本和空间切换表述不沿用。Electron 官方依据：[进程模型](https://www.electronjs.org/docs/latest/tutorial/process-model)、[安全边界](https://www.electronjs.org/docs/latest/tutorial/security)。
-
 ## 3. 五会话分工与文件所有权
 
 五个会话共享**当前工作区及未提交修改**，不创建缺失最新变更的 worktree，不切分支，不自动提交。并行通过明确所有权协调；不是文件系统安全隔离。已有其他研发会话的改动不能回退或抢占，重叠时在交接件中请求协调。

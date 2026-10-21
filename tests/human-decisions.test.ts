@@ -223,12 +223,13 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     })
   );
   await handle.agent.whenIdle();
+  const unrecoverable = failure === 'model' && !allowRetry;
   expect(handle.agent.session.workingEvents().at(-1)).toMatchObject({
     type: 'turn/end',
-    data: { reason: { kind: 'waiting-decision' } }
+    data: { reason: { kind: unrecoverable ? 'error' : 'waiting-decision' } }
   });
   expect(foldInputProcessing(handle.agent.session.workingEvents()).unresolved.has('input')).toBe(
-    true
+    !unrecoverable
   );
   const pending = (await decisions.list(sessionId, actor))[0]!;
   const restart = async () => {
@@ -448,20 +449,22 @@ describe('human decision durable inbox, API authority and recovery', () => {
 
   it.each([true, false])('offers retry only with the host permission (%s)', async (allowed) => {
     const f = await fixture('model', allowed);
-    expect(f.pending.candidates.includes('retry')).toBe(allowed);
+    if (!allowed) {
+      expect(await f.decisions.list(f.sessionId, f.actor)).toEqual([]);
+      expect(await f.decisions.waiting(f.runId)).toBe(false);
+      expect(f.model.calls).toBe(1);
+      return;
+    }
+    expect(f.pending.candidates).toContain('retry');
     await f.restart();
     await f.decisions.answer(f.sessionId, f.pending.id, f.actor, {
       digest: f.pending.digest,
-      choice: allowed ? 'retry' : 'propagate'
+      choice: 'retry'
     });
     const resumed = await f.resume();
     resumed.agent.resumePending();
     await resumed.agent.whenIdle();
-    expect(f.model.calls).toBe(allowed ? 2 : 1);
-    if (!allowed)
-      expect(
-        resumed.agent.session.workingEvents().findLast((e) => e.type === 'decision/settled')
-      ).toMatchObject({ data: { outcome: 'error', reason: 'human_decision_propagate' } });
+    expect(f.model.calls).toBe(2);
     await resumed.dispose();
   });
 

@@ -1,0 +1,177 @@
+import type { PoolClient } from 'pg';
+import { newEntityId } from '@keeco/ids';
+import type { ProjectFileEntry, ProjectFileMoveResult } from '@keeco/contracts';
+import { ProjectError, type ProjectActor } from './projects-pg.js';
+import {
+  observeProjectTreeNode,
+  planProjectDirectoryCreate,
+  planProjectTreeMove,
+  projectPathContains,
+  projectPathParents,
+  projectTreeNodes,
+  requireProjectTreePath,
+  requireProjectTreeRevision,
+  type ProjectTreeState
+} from './project-file-tree.js';
+
+/** Uses the project row lock held by the file owner's transaction. */
+export class PgProjectFileTree {
+  constructor(
+    private readonly db: PoolClient,
+    private readonly actor: ProjectActor,
+    private readonly id: string
+  ) {}
+  private get scope() {
+    return [this.actor.tenantId, this.id];
+  }
+  async state() {
+    const files = await this.db.query<{
+      id: string;
+      path: string;
+      version: number;
+      content_digest: string;
+      size_bytes: number;
+    }>(
+      'SELECT id,path,version,content_digest,size_bytes FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL',
+      this.scope
+    );
+    const directories = await this.db.query<{ id: string; path: string; revision: number }>(
+      'SELECT id,path,revision FROM project_directories WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL',
+      this.scope
+    );
+    return {
+      files: files.rows.map((file) => ({
+        ...file,
+        digest: file.content_digest,
+        sizeBytes: file.size_bytes
+      })),
+      directories: directories.rows
+    };
+  }
+  private async directories(state: ProjectTreeState, paths: string[]) {
+    const known = new Set(state.directories.map((entry) => entry.path));
+    const missing = [...new Set(paths)].filter((path) => !known.has(path));
+    if (known.size + missing.length > 32_000)
+      throw new ProjectError('project_file_quota', '项目文件夹数量超过上限。');
+    for (const path of missing)
+      await this.db.query(
+        'INSERT INTO project_directories(id,tenant_id,project_id,path) VALUES($1,$2,$3,$4)',
+        [newEntityId(), ...this.scope, path]
+      );
+  }
+  async prepareWrite(path: string) {
+    requireProjectTreePath(path);
+    const state = await this.state();
+    const nodes = projectTreeNodes(state);
+    if (
+      nodes.get(path) === 'directory' ||
+      projectPathParents(path).some((parent) => nodes.get(parent) === 'file')
+    )
+      throw new ProjectError('project_file_exists', '该路径与现有文件或文件夹冲突。');
+    await this.directories(state, projectPathParents(path));
+  }
+  async nextVersion(path: string, previous = 0) {
+    const row = await this.db.query<{ version: number }>(
+      'SELECT version FROM project_file_path_revisions WHERE tenant_id=$1 AND project_id=$2 AND path=$3',
+      [...this.scope, path]
+    );
+    return Math.max(previous, row.rows[0]?.version ?? 0) + 1;
+  }
+  async recordVersion(path: string, version: number) {
+    await this.db.query(
+      `INSERT INTO project_file_path_revisions(tenant_id,project_id,path,version) VALUES($1,$2,$3,$4)
+      ON CONFLICT(tenant_id,project_id,path) DO UPDATE SET version=greatest(project_file_path_revisions.version,excluded.version)`,
+      [...this.scope, path, version]
+    );
+  }
+  async list(prefix = '') {
+    const base = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+    if (base) requireProjectTreePath(base);
+    const state = await this.state();
+    const nodes = projectTreeNodes(state);
+    if (base && nodes.get(base) !== 'directory')
+      throw new ProjectError('project_file_not_found', '文件夹不存在。');
+    const head = base ? `${base}/` : '';
+    const files = new Map(state.files.map((file) => [file.path, file]));
+    const entries: ProjectFileEntry[] = [];
+    for (const [path, kind] of [...nodes].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!path.startsWith(head)) continue;
+      const name = path.slice(head.length);
+      if (!name || name.includes('/')) continue;
+      const file = files.get(path);
+      entries.push({
+        name,
+        kind,
+        version: file?.version ?? null,
+        sizeBytes: file?.sizeBytes ?? null
+      });
+      if (entries.length > 2000) break;
+    }
+    return { prefix: head, entries: entries.slice(0, 2000), truncated: entries.length > 2000 };
+  }
+  async observe(path: string) {
+    return observeProjectTreeNode(await this.state(), path);
+  }
+  async createDirectory(input: { path: string }) {
+    const state = await this.state();
+    await this.directories(state, planProjectDirectoryCreate(state, input.path));
+    return this.observe(input.path);
+  }
+  async move(input: {
+    path: string;
+    destination: string;
+    expectedRevision: string;
+  }): Promise<ProjectFileMoveResult> {
+    const state = await this.state();
+    const plan = planProjectTreeMove(state, input);
+    const result = { source: input.path, destination: input.destination, kind: plan.kind };
+    if (input.path === input.destination) return result;
+    const explicit = new Set(plan.directories.map((entry) => entry.path));
+    const implied = [...projectTreeNodes(state)]
+      .filter(
+        ([path, kind]) =>
+          kind === 'directory' && projectPathContains(input.path, path) && !explicit.has(path)
+      )
+      .map(([path]) => input.destination + path.slice(input.path.length));
+    for (const entry of plan.directories)
+      await this.db.query(
+        'UPDATE project_directories SET path=$2,revision=revision+1,updated_at=now() WHERE id=$1',
+        [entry.id, entry.destination]
+      );
+    for (const entry of plan.files) {
+      const version = await this.nextVersion(entry.destination, entry.version);
+      await this.recordVersion(entry.path, entry.version + 1);
+      await this.db.query(
+        'UPDATE project_files SET path=$2,version=$3,updated_at=now(),written_by=$4 WHERE id=$1',
+        [entry.id, entry.destination, version, this.actor.userId]
+      );
+      await this.recordVersion(entry.destination, version);
+    }
+    await this.directories(await this.state(), [
+      ...projectPathParents(input.path),
+      ...projectPathParents(input.destination),
+      ...implied
+    ]);
+    return result;
+  }
+  async removeNode(input: { path: string; expectedRevision: string }) {
+    const state = await this.state();
+    const source = requireProjectTreeRevision(state, input.path, input.expectedRevision);
+    await this.directories(state, projectPathParents(input.path));
+    for (const entry of state.files.filter((file) => projectPathContains(input.path, file.path))) {
+      await this.db.query(
+        'UPDATE project_files SET deleted_at=now(),updated_at=now(),version=version+1 WHERE id=$1',
+        [entry.id]
+      );
+      await this.recordVersion(entry.path, entry.version + 1);
+    }
+    for (const entry of state.directories.filter((directory) =>
+      projectPathContains(input.path, directory.path)
+    ))
+      await this.db.query(
+        'UPDATE project_directories SET deleted_at=now(),updated_at=now(),revision=revision+1 WHERE id=$1',
+        [entry.id]
+      );
+    return { path: input.path, kind: source.kind };
+  }
+}

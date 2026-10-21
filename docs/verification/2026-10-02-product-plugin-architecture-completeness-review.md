@@ -13,7 +13,7 @@
 主要依据：
 
 - [多端产品规格](../plans/2026-09-22-multi-device-product-spec.md)、[Cordis 多端技术方案](../plans/2026-09-23-cordis-device-network-design.md)、[存储分层](../plans/2026-10-01-local-storage-tiers-design.md)。三份文件的 SHA-256 与[前轮报告](2026-10-01-multi-device-design-review.md)相同。
-- 当前 `CLAUDE.md`、[运行时交接](../../KEECO-RUNTIME-HANDOFF.md)、[插件目录](../../KEECO-CORDIS-PLUGIN-CATALOG.md)、[原生插件接入](../../runtime/CORDIS-PLUGIN-AUTHORING.md)。
+- 当前 `CLAUDE.md`、运行时交接（历史文档已清理：`KEECO-RUNTIME-HANDOFF.md`）、插件目录（历史文档已清理：`KEECO-CORDIS-PLUGIN-CATALOG.md`）、[原生插件接入](../../runtime/CORDIS-PLUGIN-AUTHORING.md)。
 - `packages/plugins` 的 profile、bundle、发布、装载、注册与制品代码；`packages/harness` 的宿主、profile 与包描述；Session admission、记忆插件及身份管理的相关接口。
 - [应用窗口设计](../plans/2026-09-30-unified-application-system-design.md)、[权限桌面设计](../plans/2026-09-30-unified-desktop-applications-design.md)、菜单类型与管理能力说明。
 - 只读查看 HEAD 中已删除的 `2026-09-25-core-capability-plugins.md` 和 `2026-09-26-plugin-system-rewrite.md`，用来辨认已有设计来源。没有恢复文件；其中官方 Cordis、旧 Collaboration 等已被取代的方向不作为当前要求。

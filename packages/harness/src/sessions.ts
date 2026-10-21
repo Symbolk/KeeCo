@@ -123,6 +123,8 @@ export type BeginDispatchResult =
 
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  /** A terminal refusal recorded before dispatch; this record never authorizes execution. */
+  readonly notDispatched?: true;
   readonly display?: { readonly provider: string; readonly operation: string };
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   readonly schemaDigest: string;

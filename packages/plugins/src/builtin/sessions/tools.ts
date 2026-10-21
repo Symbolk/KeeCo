@@ -172,7 +172,6 @@ export function sessionRuntimeTools(options: {
       run.input.sessionContext!.sourceInputSeq
     );
     const published = await owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
-      surfaceId: ctx.callId,
       sourceCallId: ctx.callId,
       rendererKey: 'intent.suggestion.v1',
       components: [{ component: 'intent_suggestion', suggestionId: suggestion.id }]
@@ -440,7 +439,6 @@ export function sessionRuntimeTools(options: {
       async run(input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
         const result = await owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
-          surfaceId: ctx.callId,
           sourceCallId: ctx.callId,
           rendererKey: input['rendererKey'] as string,
           components: input['components'] as Parameters<GenuiService['publish']>[3]['components'],
@@ -612,11 +610,12 @@ export function agentRuntimeTools(options: {
               const definition = options.catalog.describeCapability(tool.capability);
               return {
                 id: tool.capability,
+                capabilityId: tool.capability,
                 description: definition?.description ?? JSON.stringify(tool.display ?? {}),
                 ...(definition?.inputSchema ? { inputSchema: definition.inputSchema } : {})
               };
             })
-          ).filter((tool) => allowed.has(tool.id));
+          ).filter((tool) => allowed.has(tool.capabilityId ?? tool.id));
           return searchToolCatalog(catalog, {
             ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
             ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),

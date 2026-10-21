@@ -1,0 +1,70 @@
+.repository-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.repository-browser-toolbar,
+.repository-browser-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.repository-browser-toolbar > .ant-select {
+  flex: 1;
+  min-width: 160px;
+}
+.repository-browser-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.repository-browser-list > button {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 48px;
+  text-align: start;
+  padding: 8px;
+}
+.repository-browser-list > button > span {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.repository-browser-list strong,
+.repository-browser-list small {
+  display: block;
+}
+.repository-browser-list small,
+.repository-browser-branches small {
+  color: var(--app-text-secondary, #68758b);
+  font-size: 12px;
+}
+.repository-browser svg {
+  flex-shrink: 0;
+}
+.repository-browser-branches {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.repository-browser-branches li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.repository-browser-branches li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.repository-clone-controls, .repository-clone-jobs { display: flex; flex-direction: column; gap: 8px; padding-block: 12px; }
+.repository-clone-jobs { border-top: 1px solid var(--app-border-soft, #e5e9f0); margin-top: 12px; }
+.repository-clone-jobs article { padding-block: 8px; }
+.repository-clone-jobs article p { margin-block: 6px; }
+.repository-clone-path { display: block; overflow-wrap: anywhere; color: var(--app-text-secondary, #68758b); }

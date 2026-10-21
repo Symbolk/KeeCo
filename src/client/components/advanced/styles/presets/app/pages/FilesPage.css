@@ -38,11 +38,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-html[data-system-style='macos'] .files-navigation :is(a),
-html[data-system-style='macos'] .files-commandbar :is(nav) {
-  border-radius: 9px;
-}
 @media (max-width: 850px) {
   .files-navigation :is(a) {
     font-size: 0;

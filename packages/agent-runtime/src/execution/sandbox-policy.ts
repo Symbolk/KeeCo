@@ -10,13 +10,40 @@ import { basename, dirname, join } from 'node:path';
  * string are not security boundaries.
  *
  * Untrusted containment on macOS is the Seatbelt profile itself: allow-listed
- * reads (not a residual blacklist on `/`), writes only to approved roots, no
- * network, no process-fork, and process-exec only for the binary sandbox-exec
+ * reads (not a residual blacklist on `/`), writes only to approved roots,
+ * network denied except explicit proxy/internal loopback ports, no process-fork,
+ * and process-exec only for the binary sandbox-exec
  * must launch. Process-group cleanup is confirmation that the owned pid is
  * gone, not a substitute for those OS rules.
  */
 
 export const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+
+// Match control paths even on case-insensitive project volumes.
+const projectControlPattern = [
+  '.git',
+  '.zcode',
+  '.codebuddy',
+  '.claude',
+  '.keeco',
+  '.opencode',
+  '.ssh',
+  '.aws',
+  '.npmrc',
+  '.netrc',
+  '.mcp.json',
+  '.zcode.json',
+  'codebuddy.json'
+]
+  .map((name) =>
+    [...name]
+      .map((char) =>
+        char === '.' ? '[.]' : /[a-z]/.test(char) ? `[${char}${char.toUpperCase()}]` : char
+      )
+      .join('')
+  )
+  .concat('[.][eE][nN][vV]([.][^/]*)?')
+  .join('|');
 
 export const DEFAULT_DENY_READ: readonly string[] = [
   '/var/run/docker.sock',
@@ -237,6 +264,9 @@ export function macosSystemReadRoots(): string[] {
 }
 
 export interface ConfineSeatbeltParams {
+  /** Trusted native auxiliary processes only; executable allowlist and filesystem policy still apply. */
+  allowProcessFork?: boolean;
+  readonly protectedProjectRoot?: string;
   readonly execParams: readonly string[];
   readonly denyRead: readonly string[];
   readonly readRoots: readonly string[];
@@ -246,6 +276,9 @@ export interface ConfineSeatbeltParams {
    * Everything else stays `(deny network*)`; no bind, no DNS, no other hosts.
    */
   readonly loopbackOutboundPorts?: readonly number[];
+  /** Trusted host-selected internal services; never model-supplied ports. */
+  readonly loopbackListenPorts?: readonly number[];
+  readonly privateSocketWriteRoot?: number;
 }
 
 function assertTcpPort(port: number, field: string): number {
@@ -256,11 +289,30 @@ function assertTcpPort(port: number, field: string): number {
 }
 
 export function seatbeltConfineProfile(params: ConfineSeatbeltParams): string {
+  const index = params.privateSocketWriteRoot;
+  if (
+    index !== undefined &&
+    (!Number.isInteger(index) || index < 0 || index >= params.writeRoots.length)
+  )
+    throw new IsolationPolicyError('invalid_args', 'private socket root must be a host write root');
+  const socketRules =
+    index === undefined
+      ? ''
+      : `(allow network-bind (local unix-socket (subpath (param "W${index}"))))
+(allow network-inbound (local unix-socket (subpath (param "W${index}"))))
+(allow network-outbound (remote unix-socket (subpath (param "W${index}"))))`;
   const loopbackRules = (params.loopbackOutboundPorts ?? [])
     .map(
       (port) =>
         `(allow network-outbound (remote ip "localhost:${assertTcpPort(port, 'loopbackOutboundPorts')}"))`
     )
+    .join('\n');
+  const listenRules = (params.loopbackListenPorts ?? [])
+    .map((port) => {
+      const endpoint = `localhost:${assertTcpPort(port, 'loopbackListenPorts')}`;
+      return `(allow network-bind (local ip "${endpoint}"))
+(allow network-inbound (local ip "${endpoint}"))`;
+    })
     .join('\n');
   const denyRules = params.denyRead
     .map((path, index) =>
@@ -284,7 +336,7 @@ export function seatbeltConfineProfile(params: ConfineSeatbeltParams): string {
 (allow file-map-executable)
 (allow process-info*)
 (allow signal)
-(deny process-fork)
+${params.allowProcessFork ? '(allow process-fork)' : '(deny process-fork)'}
 (deny process-exec)
 ${execRules}
 (allow file-read-metadata)
@@ -299,6 +351,16 @@ ${execRules}
 (allow system*)
 (deny network*)
 ${loopbackRules}
+${listenRules}
+${socketRules}
+${
+  params.protectedProjectRoot
+    ? String.raw`(deny file-read-data file-write*
+  (require-all
+    (subpath (param "PROJECT_ROOT"))
+    (regex #"/(${projectControlPattern})(/|$)")))`
+    : ''
+}
 (deny file-read*
   ${denyRules})
 `;
@@ -318,19 +380,33 @@ export function seatbeltToolProfile(
 }
 
 export interface StdioSeatbeltParams {
+  readonly protectedProjectRoot?: string;
+  readonly runtimeExecutables?: readonly string[];
   readonly denyRead: readonly string[];
   readonly readRoots: readonly string[];
   readonly writeRoots: readonly string[];
   readonly loopbackOutboundPorts?: readonly number[];
+  readonly loopbackListenPorts?: readonly number[];
+  readonly privateSocketWriteRoot?: number;
 }
 
 export function seatbeltStdioProfile(params: StdioSeatbeltParams): string {
   return seatbeltConfineProfile({
-    execParams: ['AGENT_BIN'],
+    ...(params.protectedProjectRoot ? { protectedProjectRoot: params.protectedProjectRoot } : {}),
+    execParams: [
+      'AGENT_BIN',
+      ...(params.runtimeExecutables ?? []).map((_, index) => `EXEC${index}`)
+    ],
     denyRead: params.denyRead,
     readRoots: params.readRoots,
     writeRoots: params.writeRoots,
-    ...(params.loopbackOutboundPorts ? { loopbackOutboundPorts: params.loopbackOutboundPorts } : {})
+    ...(params.loopbackOutboundPorts
+      ? { loopbackOutboundPorts: params.loopbackOutboundPorts }
+      : {}),
+    ...(params.privateSocketWriteRoot !== undefined
+      ? { privateSocketWriteRoot: params.privateSocketWriteRoot }
+      : {}),
+    ...(params.loopbackListenPorts ? { loopbackListenPorts: params.loopbackListenPorts } : {})
   });
 }
 
@@ -383,11 +459,15 @@ export function writeToolSeatbelt(
 export function writeStdioSeatbelt(
   scratchDir: string,
   params: {
+    protectedProjectRoot?: string;
     agentBin: string;
+    runtimeExecutables?: readonly string[];
     denyRead: readonly string[];
     readRoots: readonly string[];
     writeRoots: readonly string[];
     loopbackOutboundPorts?: readonly number[];
+    loopbackListenPorts?: readonly number[];
+    privateSocketWriteRoot?: number;
   }
 ): SeatbeltLaunchFiles {
   const readRoots = uniquePaths(params.readRoots);
@@ -396,16 +476,24 @@ export function writeStdioSeatbelt(
     scratchDir,
     'stdio.sb',
     seatbeltStdioProfile({
+      ...(params.protectedProjectRoot ? { protectedProjectRoot: params.protectedProjectRoot } : {}),
+      runtimeExecutables: params.runtimeExecutables ?? [],
       denyRead: params.denyRead,
       readRoots,
       writeRoots,
       ...(params.loopbackOutboundPorts
         ? { loopbackOutboundPorts: params.loopbackOutboundPorts }
-        : {})
+        : {}),
+      ...(params.privateSocketWriteRoot !== undefined
+        ? { privateSocketWriteRoot: params.privateSocketWriteRoot }
+        : {}),
+      ...(params.loopbackListenPorts ? { loopbackListenPorts: params.loopbackListenPorts } : {})
     }),
     [
       '-D',
       `AGENT_BIN=${params.agentBin}`,
+      ...(params.protectedProjectRoot ? ['-D', `PROJECT_ROOT=${params.protectedProjectRoot}`] : []),
+      ...(params.runtimeExecutables ?? []).flatMap((path, index) => ['-D', `EXEC${index}=${path}`]),
       ...rootParams('W', writeRoots),
       ...rootParams('R', readRoots),
       ...params.denyRead.flatMap((path, index) => ['-D', `D${index}=${path.replace(/\*$/, '')}`])

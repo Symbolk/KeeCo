@@ -1,3 +1,7 @@
+import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -62,7 +66,7 @@ async function database(migrationDirectory = resolve('migrations')) {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('Integration database required');
   const schema = `native_build_${randomBytes(8).toString('hex')}`;
-  const config = { ...loaded.database, schema };
+  const config = boundedTestDatabase(loaded.database, schema);
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
@@ -262,7 +266,7 @@ describePg('native Agent build (PostgreSQL)', () => {
         await cp(join('migrations', name), join(directory, name));
     }
     const db = await database(directory);
-    const h = await seed(new PgAgentPlatformStore(db.pool));
+    const h = await seed(historicalAgentStore(db.pool));
     // Historical metadata fixture only; it is not an executable OCI proof.
     const digest = `sha256:${'a'.repeat(64)}`;
     await db.pool.query(
@@ -275,7 +279,8 @@ describePg('native Agent build (PostgreSQL)', () => {
     const before = (await db.pool.query("SELECT * FROM agent_artifact_revisions WHERE id='legacy'"))
       .rows[0];
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
-    await migrate(db.pool, resolve('migrations'), db.config.schema, {
+    await cp('migrations/0098_native_agent_artifacts.sql', join(directory, '0098_native_agent_artifacts.sql'));
+    await migrate(db.pool, directory, db.config.schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true
     });
@@ -368,5 +373,15 @@ describePg('native Agent build (PostgreSQL)', () => {
     });
     expect(replay.statusCode, replay.body).toBe(200);
     expect(replay.json().candidate.id).toBe(result.json().candidate.id);
+  });
+});
+
+// Same publication/admission contract on a disposable SQLite owner.
+describe('SQLite native publication authority', () => {
+  contract(async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-agent-platform-contract-'));
+    const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+    cleanup.push(async () => { try { await db.close(); } finally { await rm(root, { recursive: true, force: true }); } });
+    return SqliteAgentPlatformStore.open(db);
   });
 });

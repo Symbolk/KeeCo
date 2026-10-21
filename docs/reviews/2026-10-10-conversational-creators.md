@@ -123,7 +123,7 @@ Cordis 实例升级释放旧贡献时，旧任务引用不再被移除；卸载�
 - `creator-final-acceptance.log`：真实 API、确定性模型、27 次请求，两个命令、技能先发布、Agent 会话内修订、重新确认和后续使用通过；检查了源输入和持久任务的归档 pin，以及引用快照。schema `creators_91b3211a4893ea79` 已清理。
 - 8080 `/health/ready` 返回 ready=true；页面包含 `/@vite/client`，API cwd 为当前 KeeCo 工作区，Vite cwd 为其 `src/client`。服务仍由既有 scripts/dev.ts 运行。
 
-完整设计的其他权限/恢复边界仍按主计划收尾，没有将全仓测试声明为全部通过。AKO 固定源码研究与两个优化插件设计已交付，见 [研究报告](../research/2026-10-10-ako-development-runtime.md)，优化插件未上线。
+完整设计的其他权限/恢复边界仍按主计划收尾，没有将全仓测试声明为全部通过。AKO 固定源码研究与两个优化插件设计已交付，见 ，优化插件未上线。
 
 ## 最终收尾：恢复入口、授权记录与归属验收
 

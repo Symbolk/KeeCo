@@ -1,11 +1,12 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { AutomationDispatcher, type AutomationExecutionPort } from './dispatcher.js';
-import { PgAutomationStore } from './store.js';
+import { PgAutomationStore, type AutomationStore } from './store.js';
 import type { AutomationActor, TaskCommand } from './types.js';
 
 export interface AutomationPluginOptions {
-  pool: Pool;
+  pool?: Pool;
+  store?: AutomationStore;
   execution: AutomationExecutionPort;
   tickMs?: number;
   batchSize?: number;
@@ -22,7 +23,7 @@ declare module '@keeco/cordis' {
 
 /** Borrows the root's pool; bootstrap must drain this service before ending it. */
 export class AutomationHost extends Service {
-  private readonly store: PgAutomationStore;
+  private readonly store: AutomationStore;
   private readonly dispatcher: AutomationDispatcher;
   private readonly execution: AutomationExecutionPort;
   private readonly operations = new Set<Promise<unknown>>();
@@ -32,7 +33,9 @@ export class AutomationHost extends Service {
 
   constructor(ctx: Context, options: AutomationPluginOptions) {
     super(ctx, 'automation');
-    this.store = new PgAutomationStore(options.pool, options.now);
+    if (Boolean(options.pool) === Boolean(options.store))
+      throw new Error('Automation requires exactly one storage authority');
+    this.store = options.store ?? new PgAutomationStore(options.pool!, options.now);
     this.execution = options.execution;
     this.dispatcher = new AutomationDispatcher(
       this.store,

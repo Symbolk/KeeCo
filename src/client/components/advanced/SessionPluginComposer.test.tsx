@@ -188,3 +188,66 @@ it('uses shared search and text save controls, and confirms removal before chang
   fireEvent.click(screen.getByRole('button', { name: '确认' }));
   await waitFor(() => expect(screen.getByRole('heading', { name: '当前组合 · 0' })).toBeTruthy());
 });
+
+it('installs from the existing composer and reloads discovery without discarding the current draft', async () => {
+  const reload = vi.fn();
+  const existing = row('已有插件', [], []);
+  const data = {
+    ...row('数据', [], []),
+    selectable: false,
+    selection: undefined,
+    statusDetail: '安装后可加入组合',
+    lifecycle: { packageKey: 'keeco-data', action: 'install' as const, controlVersion: null }
+  };
+  api.command.mockResolvedValue({});
+  render(
+    <SessionPluginComposer
+      open
+      onClose={() => {}}
+      items={[existing, data] as never}
+      selected={[existing.selection]}
+      onChange={() => {}}
+      loading={false}
+      onReload={reload}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '安装并启用' }));
+  await waitFor(() =>
+    expect(api.command).toHaveBeenCalledWith('/api/v1/session-plugins/lifecycle', data.lifecycle)
+  );
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(screen.getByRole('heading', { name: '当前组合 · 1' })).toBeTruthy();
+});
+
+it('keeps the name and selection of a disabled plugin and resumes it without removing and re-adding', async () => {
+  const enabled = row('数据', [], []);
+  const stopped = {
+    ...enabled,
+    selectable: false,
+    selection: undefined,
+    cordisDocument: { product: { sourceNamespace: 'test', packageKey: '数据' } },
+    statusDetail: '插件已停用',
+    lifecycle: { packageKey: 'keeco-data', action: 'enable' as const, controlVersion: 2 }
+  };
+  const onChange = vi.fn();
+  const props = {
+    open: true,
+    onClose: () => {},
+    selected: [enabled.selection],
+    onChange,
+    loading: false,
+    onReload: () => {}
+  };
+  const rendered = render(<SessionPluginComposer {...props} items={[stopped] as never} />);
+  expect(screen.getByRole('button', { name: '已加入 数据' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: '移除 数据' })).toBeTruthy();
+  expect(screen.queryByText('不可用插件')).toBeNull();
+  api.command.mockResolvedValue({});
+  fireEvent.click(screen.getByRole('button', { name: '启用' }));
+  await waitFor(() =>
+    expect(api.command).toHaveBeenCalledWith('/api/v1/session-plugins/lifecycle', stopped.lifecycle)
+  );
+  rendered.rerender(<SessionPluginComposer {...props} items={[enabled] as never} />);
+  fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith([enabled.selection]));
+});

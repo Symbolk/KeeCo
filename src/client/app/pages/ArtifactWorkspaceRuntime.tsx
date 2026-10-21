@@ -77,6 +77,7 @@ export function ArtifactWorkspaceRuntime({
   if (trigger.error && !current) {
     return (
       <ContentState
+        layout="fill"
         tone="error"
         title="无法打开智能体工作区"
         description={trigger.error.message}
@@ -96,6 +97,7 @@ export function ArtifactWorkspaceRuntime({
   if (failedStatuses.has(status)) {
     return (
       <ContentState
+        layout="fill"
         tone="error"
         title="智能体工作区启动失败"
         description={current.failureCode || `AgentExecution ${status}`}
@@ -111,6 +113,7 @@ export function ArtifactWorkspaceRuntime({
   if (result.error) {
     return (
       <ContentState
+        layout="fill"
         tone="error"
         title="工作区入口解析失败"
         description={result.error.message}
@@ -131,6 +134,7 @@ export function ArtifactWorkspaceRuntime({
   if (!workspace?.ok) {
     return (
       <ContentState
+        layout="fill"
         tone="error"
         title="工作区页面不可用"
         description={workspace?.message || '暂时无法获取工作区地址，请重新加载。'}

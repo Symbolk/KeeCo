@@ -1,4 +1,5 @@
 .connection-sources {
+  container: connection-sources / inline-size;
   --connection-accent: #217567;
   width: min(100%, 1060px);
   margin-inline: auto;
@@ -77,7 +78,12 @@
   background: color-mix(in srgb, var(--connection-accent) 9%, transparent);
   color: var(--connection-accent);
 }
+.connection-source > button.ant-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .connection-source-body {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -237,63 +243,10 @@
   margin-top: 14px;
 }
 
-.connected-enterprises {
-  display: grid;
-  gap: 16px;
-  margin-top: 24px;
-}
-.connected-enterprise {
-  border-top: 1px solid var(--app-border, #e2e8ec);
-  padding-top: 22px;
-}
-.connected-enterprise h4 {
-  margin: 4px 0 0;
-  font-size: 20px;
-  font-weight: 600;
-}
-.connected-enterprise small,
-.connection-empty-membership {
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-}
-.connection-resource-group h4 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  margin: 24px 0 12px;
-}
-.connection-resource-group h4 small {
-  margin-left: auto;
-  color: var(--app-muted, #64748b);
-}
-.connection-resource-group ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.connection-resource-group li {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding-block: 14px;
-  border-bottom: 1px solid var(--app-border, #e2e8ec);
-}
-.connection-resource-group li strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-.connection-resource-group li span,
-.connection-resource-group > p {
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-/* The personal account overview shares the application's typography and accent. */
+/* The local overview uses the same page typography as account connections. */
 .profile-main-column > .profile-local-account {
   width: 100%;
-  max-width: 760px;
+  max-width: 1120px;
   box-sizing: border-box;
   margin: 0 auto;
   padding: 16px 12px 48px;
@@ -304,8 +257,8 @@
   font-size: 12px;
 }
 .profile-local-account-title h1 {
-  margin: 10px 0;
-  font-size: 28px;
+  margin: 8px 0 0;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.025em;
 }
@@ -316,7 +269,7 @@
   line-height: 1.7;
 }
 .profile-local-account .account-connection {
-  margin-top: 32px;
+  margin-top: 24px;
 }
 .profile-local-account .account-connection-heading h3 {
   font-size: 12px;
@@ -329,133 +282,30 @@
   border-radius: 0;
   background: transparent;
 }
-.profile-local-account .account-connection-card-heading {
-  padding-block: 16px;
-}
-.profile-local-account .connected-enterprises {
-  margin-top: 12px;
-  gap: 16px;
-}
-.profile-local-account .connected-enterprise {
-  padding: 24px;
-  border: 1px solid var(--app-border, #e2e8ec);
-  border-radius: 18px;
-  background: var(--app-surface, white);
-  box-shadow: 0 3px 14px rgb(25 35 60 / 3%);
-}
-.profile-local-account .connected-enterprise h4 {
-  font-size: 19px;
-  letter-spacing: -0.015em;
-}
-.profile-local-account .account-connection-footer {
-  margin-top: 16px;
-  gap: 8px;
-}
-.profile-local-account .account-connection-details {
-  margin-top: 4px;
-}
-.connection-resource-group li {
-  flex-direction: row;
-  justify-content: space-between;
-  gap: 16px;
-}
-.connection-resource-group li strong {
-  overflow-wrap: anywhere;
-}
-.connection-resource-group li span {
-  text-align: right;
-}
 @media (max-width: 600px) {
-  .profile-local-account {
+  .profile-main-column > .profile-local-account {
     padding: 8px 0 32px;
   }
-  .profile-local-account .connected-enterprise {
-    padding: 18px;
-  }
-  .profile-local-account .connected-enterprise h4 {
-    font-size: 17px;
-  }
-  .connection-resource-group li {
-    flex-direction: column;
-    gap: 5px;
-  }
-  .connection-resource-group li span {
-    text-align: left;
-  }
 }
 
-/* Compact resource rows; the whole row opens the resource catalog. */
-.connected-enterprise-open {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 18px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-}
-.connected-enterprise-open:hover {
-  background: var(--app-hover, rgba(100, 116, 139, 0.06));
-}
-.connected-enterprise-open:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
-}
-.connected-enterprise-copy {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  flex: 1;
-}
-.connected-enterprise-copy strong {
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.profile-local-account .connected-enterprise,
-.connected-enterprise {
-  padding: 0;
-  border: 1px solid var(--app-border, #e2e8ec);
-  border-radius: 12px;
-  box-shadow: none;
-}
-.profile-local-account .account-connection {
-  margin-top: 24px;
-}
-.profile-local-account-title h1 {
-  font-size: 24px;
-  margin: 8px 0 0;
-}
-@media (max-width: 600px) {
-  .connected-enterprise-open {
-    flex-wrap: wrap;
-    gap: 10px;
+@container connection-sources (max-width: 560px) {
+  .connection-source {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 10px 12px;
+    align-items: start;
     padding: 14px;
   }
-  .connected-enterprise-copy {
-    flex-basis: calc(100% - 66px);
+  .connection-source-body {
+    grid-column: 2 / -1;
   }
-  .connected-enterprise-open .connection-source-status {
-    margin-left: 54px;
+  .connection-source-status {
+    grid-column: 2;
+    align-self: center;
+    margin-left: 0;
   }
-}
-
-.connection-resource-group li {
-  flex-direction: row;
-  align-items: center;
-}
-.connection-resource-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-.connection-resource-copy span {
-  text-align: left;
-  overflow-wrap: anywhere;
+  .connection-source > button.ant-btn {
+    grid-column: 3;
+    justify-self: end;
+  }
 }

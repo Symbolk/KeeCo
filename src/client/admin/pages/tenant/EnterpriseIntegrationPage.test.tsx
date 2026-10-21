@@ -101,6 +101,6 @@ function renderPage() {
       <EnterpriseIntegrationPage />
     </App>
   );
-  fireEvent.click(screen.getByRole('tab', { name: '身份与登录' }));
+  fireEvent.click(screen.getByRole('tab', { name: '登录与连接' }));
   return view;
 }

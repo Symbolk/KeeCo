@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, X, ChevronLeft, ChevronRight, MessageCircleQuestion } from 'lucide-react';
 import type { SessionItemView } from '../session/types';
 import { approvalModeLabels, type ApprovalRequest } from './approvalPresentation';
-import { toolIcon } from '../session/zcode/ToolSummaryRow';
+import { toolIcon } from '../session/tool-presentation/ToolSummaryRow';
 
 interface InteractionDockProps {
   questions: SessionItemView[];
@@ -141,6 +141,19 @@ function ApprovalPage({
         {pager}
       </header>
       <p className="sess-dock-reason">{request.reason}</p>
+      {request.fileChange ? (
+        <details className="sess-dock-file-change" open>
+          <summary>查看完整修改内容</summary>
+          <section aria-label="修改前">
+            <strong>修改前{request.fileChange.before === null ? '（文件尚不存在）' : ''}</strong>
+            <pre>{request.fileChange.before ?? '—'}</pre>
+          </section>
+          <section aria-label="修改后">
+            <strong>修改后</strong>
+            <pre>{request.fileChange.after}</pre>
+          </section>
+        </details>
+      ) : null}
       {request.changes.length ? (
         <ul className="sess-dock-changes" aria-label="将要进行的修改">
           {request.changes.map((change, index) => (

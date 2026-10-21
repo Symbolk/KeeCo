@@ -21,6 +21,7 @@
 import { spawnSync } from 'node:child_process';
 import { access, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { createPublicKey } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -365,12 +366,13 @@ async function checkSignature(report, appPath) {
 
 async function checkUpdateChannel(report, resources) {
   const feed = join(resources, 'app-update.yml');
-  if (!(await exists(feed))) {
+  const configPath = join(resources, 'desktop-update.json');
+  if (!(await exists(feed)) || !(await exists(configPath))) {
     record(
       report,
       'update-channel',
       'blocked',
-      'update_channel_not_configured: no signed update feed is staged'
+      'update_channel_not_configured: feed configuration and pinned public key are both required'
     );
     record(
       report,
@@ -381,14 +383,33 @@ async function checkUpdateChannel(report, resources) {
     return;
   }
   const text = await readFile(feed, 'utf8').catch(() => '');
-  const configured = /provider:\s*\S+/u.test(text) && /url:\s*\S+/u.test(text);
+  let configured = false;
+  try {
+    const config = JSON.parse(await readFile(configPath, 'utf8'));
+    const url = new URL(config.feedUrl);
+    configured =
+      /provider:\s*\S+/u.test(text) &&
+      /url:\s*\S+/u.test(text) &&
+      config.schemaVersion === 1 &&
+      ['stable', 'beta'].includes(config.channel) &&
+      ['darwin', 'win32'].includes(config.platform) &&
+      ['arm64', 'x64'].includes(config.arch) &&
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      createPublicKey(config.publicKey).asymmetricKeyType === 'ed25519';
+  } catch {
+    /* Malformed or missing public metadata is a failure, never a pass. */
+  }
   record(
     report,
     'update-channel',
     configured ? 'pass' : 'fail',
     configured
-      ? 'update feed configured (runtime update still requires signing)'
-      : 'app-update.yml lacks provider/url'
+      ? 'HTTPS update feed and pinned Ed25519 key configured (installed update and signature acceptance still required)'
+      : 'update provider, HTTPS channel or pinned release key is invalid'
   );
   record(
     report,

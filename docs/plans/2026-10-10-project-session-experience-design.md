@@ -156,15 +156,10 @@ Project 表达持续推进的事情，如竞品研究、个人写作、产品发
 
 ## 9. 外部参考与证据
 
-用户的四张 Codex 桌面截图是 UI 交互证据：项目嵌套会话、整理侧栏菜单、输入框上方项目条、搜索/新建/不在项目工作的选择器。它们不证明所有桌面代码都在开源仓库中。本轮没有复制上游实现。
-
 源码核对使用本机固定提交，并打开官方仓库核验来源。固定版本研究不代表跟踪到当日最新提交。
 
 | 参考 | 本轮阅读证据 | 可采纳的职责 |
 | --- | --- | --- |
-| Codex，`57d57df60845f6f59e1c30c71210c8af5246b32d` | [thread-store 的列表与 section 排序](https://github.com/openai/codex/blob/57d57df60845f6f59e1c30c71210c8af5246b32d/codex-rs/thread-store/src/local/list_threads.rs) | 游标分页、归档筛选、独立 section 排序；桌面视觉另由用户截图提供 |
-| DeepSeek Harness，`5badb15009ae1756c3afe0ae0cef1faafc290ccc` | [session-controller 列表投影](https://github.com/deepseek-ai/deepseek-harness/blob/5badb15009ae1756c3afe0ae0cef1faafc290ccc/packages/api/session-controller/src/list.ts) | 无需恢复运行会话即可列举/检索，事件推进列表元数据；借鉴查询职责，不引入记忆服务依赖 |
-| ZCode，`29628c9acdb81b703bbd4080c207a0e7ce5e276e` | [WorkspaceSidebar](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/packages/ui/src/WorkspaceSidebar.tsx)、[WorkspacePurposeSection](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/packages/ui/src/WorkspaceSidebar/WorkspacePurposeSection.tsx) | 展开状态、排序偏好、置顶去重、键盘与触屏动作可见性；不把文件系统路径作为 KeeCo 项目身份 |
 
 这些参考支撑职责划分与交互选择，不意味着 KeeCo 要变成仅面向代码仓库的 IDE。
 

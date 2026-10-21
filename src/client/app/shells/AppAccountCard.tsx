@@ -23,6 +23,8 @@ import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
 import { appSiteConfig } from '../siteConfig';
 import './AppAccountCard.css';
+import { readHostBridge } from '../../shared/host/hostBridge';
+import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
 
 interface AccountNavItem {
   key: string;
@@ -78,6 +80,7 @@ export default function AppAccountCard({
   onLogout
 }: AppAccountCardProps) {
   const { t } = useTranslation();
+  const connection = useAccountConnection();
   // 不传 month：后端按租户账期（BillingCycleDay）解析当前结算周期，
   // 与 Check/Reserve/RecordUsage 的入账桶保持同一口径。
   const quotaQuery = useAccountQuotas({ retry: false, staleTime: 60_000 });
@@ -111,35 +114,41 @@ export default function AppAccountCard({
       </section>
 
       <nav className="app-account-card-nav" aria-label="账户功能入口">
-        {accountNavItems.map((item) => {
-          const Icon = item.icon;
-          const active = activePath === item.to || activePath.startsWith(`${item.to}/`);
-          const content = (
-            <>
-              <Icon size={16} aria-hidden="true" />
-              <span>{item.label}</span>
-            </>
-          );
-          return item.external ? (
-            <a
-              key={item.key}
-              href={item.to}
-              className={`app-account-card-link${active ? ' app-account-card-link-active' : ''}`}
-              onClick={onNavigate}
-            >
-              {content}
-            </a>
-          ) : (
-            <NavLink
-              key={item.key}
-              to={item.to}
-              className={`app-account-card-link${active ? ' app-account-card-link-active' : ''}`}
-              onClick={onNavigate}
-            >
-              {content}
-            </NavLink>
-          );
-        })}
+        {accountNavItems
+          .filter(
+            (item) =>
+              (!readHostBridge() && connection.data?.mode !== 'local') ||
+              !['token', 'billing'].includes(item.key)
+          )
+          .map((item) => {
+            const Icon = item.icon;
+            const active = activePath === item.to || activePath.startsWith(`${item.to}/`);
+            const content = (
+              <>
+                <Icon size={16} aria-hidden="true" />
+                <span>{item.label}</span>
+              </>
+            );
+            return item.external ? (
+              <a
+                key={item.key}
+                href={item.to}
+                className={`app-account-card-link${active ? ' app-account-card-link-active' : ''}`}
+                onClick={onNavigate}
+              >
+                {content}
+              </a>
+            ) : (
+              <NavLink
+                key={item.key}
+                to={item.to}
+                className={`app-account-card-link${active ? ' app-account-card-link-active' : ''}`}
+                onClick={onNavigate}
+              >
+                {content}
+              </NavLink>
+            );
+          })}
         <TextButton
           autoInsertSpace={false}
           htmlType="button"

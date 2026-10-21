@@ -54,33 +54,77 @@ import { modelPublicationResolver, skillPublicationResolver } from './candidate-
 import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 
+export interface CreatorHostStorage {
+  sessions: import('@keeco/plugins/builtin/sessions').SessionStore;
+  agents: import('@keeco/plugins/builtin/agents').AgentPlatformStore;
+  models: import('@keeco/model-gateway').ModelPublicationRevisionStore;
+  skills: import('@keeco/plugins/builtin/skills').SkillPublicationStore;
+  jobs: import('@keeco/creator-runtime').CreatorStore;
+  tests: import('./creator-candidate-tests.js').CreatorTestLedger;
+  canAuthor(actor: { tenantId: string; userId: string }): Promise<boolean>;
+  selectedModel(
+    tenantId: string,
+    runId: string
+  ): Promise<{ modelCatalogId?: string; identifier?: string } | undefined>;
+  hasQuestions(actor: import('@keeco/creator-runtime').CreatorActor): Promise<boolean>;
+  pendingApproval(tenantId: string, sessionId: string): Promise<boolean>;
+}
+
 /** Shared API/worker assembly. Both consume the same authorities and durable
  * jobs, so the process which dispatches a tool cannot alter its meaning. */
 export function createPersonalCreatorServices(options: {
-  pool: Pool;
+  pool?: Pool;
+  storage?: CreatorHostStorage;
   registry: CreatorRegistry;
   models: ModelCatalogStore;
   modelPolicy: ModelAccessPolicy;
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
   skills: SkillService;
-  code?: CreatorCodeArchive;
+  code?: Pick<CreatorCodeArchive, 'load'>;
   research?: ResearchTools;
   optimizers?: OptimizationRegistry;
   evaluation?: EvaluationPort;
 }) {
-  const { pool, skills } = options;
-  const sessions = new PgSessionStore(pool);
-  const agentsStore = new PgAgentPlatformStore(pool);
+  const { skills } = options;
+  const pool = options.pool;
+  if (!pool && !options.storage) throw new CreatorError('creator_storage_unavailable');
+  const storage: CreatorHostStorage = options.storage ?? {
+    sessions: new PgSessionStore(pool!),
+    agents: new PgAgentPlatformStore(pool!),
+    models: new PgModelPublicationRevisionStore(pool!),
+    skills: new PgSkillPublicationStore(pool!),
+    jobs: new PgCreatorStore(pool!),
+    tests: new PgCreatorTestLedger(pool!),
+    canAuthor: (actor) => canUseSessionAuthoring(pool!, actor),
+    selectedModel: async (tenantId, runId) =>
+      (
+        await pool!.query<{
+          binding: { model?: { modelCatalogId?: string; identifier?: string } };
+        }>('SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2', [runId, tenantId])
+      ).rows[0]?.binding?.model,
+    hasQuestions: async (actor) =>
+      (await new PgSessionStore(pool!).listQuestions(actor, actor.sessionId, { status: 'asked' }))
+        .length > 0,
+    pendingApproval: async (tenantId, sessionId) =>
+      (
+        await pool!.query(
+          `SELECT 1 FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.tenant_id=$1 AND r.session_id=$2 AND c.approval->>'status'='pending' LIMIT 1`,
+          [tenantId, sessionId]
+        )
+      ).rows.length > 0
+  };
+  const sessions = storage.sessions;
+  const agentsStore = storage.agents;
   const agents = new AgentAuthoringService(agentsStore);
   const lifecycle = new AgentLifecycleService(agentsStore);
   const models = new ModelPublicationRevisionService(
     options.models,
     options.modelPolicy,
-    new PgModelPublicationRevisionStore(pool)
+    storage.models
   );
-  const publications = new SkillPublicationService(skills, new PgSkillPublicationStore(pool));
+  const publications = new SkillPublicationService(skills, storage.skills);
   const authorizeActor = async (actor: { tenantId: string; userId: string }) => {
-    if (!(await canUseSessionAuthoring(pool, actor)))
+    if (!(await storage.canAuthor(actor)))
       throw new CreatorError('creator_unauthorized', '当前账号或工作身份不可用，请重新登录。');
   };
   const authorize = async (
@@ -119,13 +163,9 @@ export function createPersonalCreatorServices(options: {
   };
   const selectedModel = async (actor: CreatorActor) => {
     const session = await sessions.getSession(actor, actor.sessionId);
-    const run = session?.mainRunId
-      ? await pool.query<{ binding: { model?: { modelCatalogId?: string; identifier?: string } } }>(
-          'SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2',
-          [session.mainRunId, actor.tenantId]
-        )
-      : null;
-    const selected = run?.rows[0]?.binding?.model;
+    const selected = session?.mainRunId
+      ? await storage.selectedModel(actor.tenantId, session.mainRunId)
+      : undefined;
 
     const identifier =
       selected?.modelCatalogId ??
@@ -289,7 +329,7 @@ export function createPersonalCreatorServices(options: {
     throw new CreatorError('creator_test_tool_budget_exhausted');
   };
   const test = createCreatorCandidateTests({
-    ledger: new PgCreatorTestLedger(pool),
+    ledger: storage.tests,
     authorize,
     readPublishedSkill: readSkill,
     model: callModel
@@ -297,11 +337,11 @@ export function createPersonalCreatorServices(options: {
   const author = async (
     actor: { tenantId: string; userId: string },
     agent: { createdBy: string }
-  ) => agent.createdBy === actor.userId && (await canUseSessionAuthoring(pool, actor));
+  ) => agent.createdBy === actor.userId && (await storage.canAuthor(actor));
   const configurations = new CandidateConfigurationService(agentsStore, {
     models: modelPublicationResolver(models),
     dependencies: skillPublicationResolver(publications, async (actor, revisionDigest) => {
-      if (!(await canUseSessionAuthoring(pool, actor))) return false;
+      if (!(await storage.canAuthor(actor))) return false;
       const publication = await publications.resolve(actor.tenantId, revisionDigest);
       const skill = await skills.getSkill(actor.tenantId, { id: publication.skillId });
       return skill.createdBy === actor.userId && skill.status === 'active';
@@ -381,7 +421,7 @@ export function createPersonalCreatorServices(options: {
   if (options.code)
     options.registry.setRecovery(async (pin) => (await options.code!.load(pin)).contribution);
   const service = new CreatorService({
-    store: new PgCreatorStore(pool),
+    store: storage.jobs,
     registry: options.registry,
     authorize,
     domains,
@@ -571,7 +611,7 @@ export function createPersonalCreatorServices(options: {
         };
         if (sessionId) await authorize(actor);
         else await authorizeActor(actor);
-        return binding;
+        return service.bindCommand(text);
       },
       async accept(
         principal: import('@keeco/agent-runtime').ExecutionPrincipal,
@@ -731,14 +771,8 @@ export function createPersonalCreatorServices(options: {
     },
     async hasOtherInteraction(actor: CreatorActor) {
       await authorize(actor, 'read');
-      if ((await sessions.listQuestions(actor, actor.sessionId, { status: 'asked' })).length)
-        return true;
-      const pending = await pool.query(
-        `SELECT 1 FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
-        WHERE r.tenant_id=$1 AND r.session_id=$2 AND c.approval->>'status'='pending' LIMIT 1`,
-        [actor.tenantId, actor.sessionId]
-      );
-      return (pending.rowCount ?? 0) > 0;
+      if (await storage.hasQuestions(actor)) return true;
+      return storage.pendingApproval(actor.tenantId, actor.sessionId);
     }
   };
 }

@@ -1,3 +1,5 @@
+import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
+import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 /**
  * Desktop-lite (single SQLite owner) admission store — the same
  * SessionAdmissionStore contract as PgSessionAdmission.
@@ -98,7 +100,7 @@ export interface SessionAdmissionProjectPort {
     userId: string | null;
     requestedProjectId?: string;
     newSession: boolean;
-  }): Promise<{ ok: true; statements?: SessionSqlStatement[] } | { ok: false }>;
+  }): Promise<{ ok: true; projectId?: string | null; statements?: SessionSqlStatement[] } | { ok: false }>;
 }
 
 // ---- Row helpers ----------------------------------------------------------------
@@ -482,6 +484,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
   // ---- Accept ------------------------------------------------------------------------
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
+    if (isGoalContinuationActor(input.actor) && !input.sessionId) return { outcome: 'goal_state_changed' };
     // First accept mints the session id; a concurrent retry of the SAME token
     // must not mint a second session, so token identity is the lock for the
     // create path (the id itself is unknowable to competitors until commit).
@@ -583,6 +586,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     let nextInputSeq = 1;
     let nextEventSeq = 0;
     let dispatchPaused = false;
+    let revision = 0, policyRevision = 0;
+    let projectId: string | null = null;
     const preStatements: SessionSqlStatement[] = [];
     if (input.actor.type !== 'service')
       preStatements.push({
@@ -601,13 +606,73 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
     if (input.sessionId) {
       const locked = (
         await this.database.query(
-          `SELECT id,lifecycle,control_revision,next_input_seq,next_event_seq,dispatch_paused
+          `SELECT id,lifecycle,revision,policy_revision,control_revision,next_input_seq,next_event_seq,dispatch_paused,stop_epoch
            FROM sessions WHERE id=? AND tenant_id=?`,
           [sessionId, input.tenantId]
         )
       ).rows[0];
       if (!locked) return { outcome: 'session_not_found' };
       if (text(locked['lifecycle']) !== 'open') return { outcome: 'session_not_writable' };
+      if (isGoalContinuationActor(input.actor)) {
+        const fence = goalAdmissionFence(input.actor);
+        const goal = fence
+          ? goalAdmissionRecord(
+              (
+                await this.database.query(
+                  'SELECT * FROM session_goals WHERE id=? AND session_id=? AND tenant_id=?',
+                  [fence.goalId, sessionId, input.tenantId]
+                )
+              ).rows[0]
+            )
+          : null;
+        const member =
+          goal?.authorization &&
+          (
+            await this.database.query(
+              `SELECT 1 FROM session_memberships WHERE session_id=? AND tenant_id=?
+          AND principal_type='human' AND principal_id=? AND status='active' AND role IN ('owner','editor')
+          AND (history_grant=1 OR COALESCE(history_from_input_seq,?)<=?)`,
+              [
+                sessionId,
+                input.tenantId,
+                goal.authorization.principalId,
+                num(locked['next_input_seq']),
+                goal.authorization.sourceInputSeq
+              ]
+            )
+          ).rows[0];
+        if (
+          !member ||
+          !goalAdmissionMatches(input, goal, {
+            stopEpoch: num(locked['stop_epoch']),
+            policyRevision: num(locked['policy_revision']),
+            controlRevision: num(locked['control_revision']),
+            dispatchPaused: num(locked['dispatch_paused']) === 1
+          })
+        )
+          return { outcome: 'goal_state_changed' };
+        preStatements.push({
+          sql: `SELECT 1 FROM session_goals g JOIN sessions s ON s.id=g.session_id AND s.tenant_id=g.tenant_id
+            WHERE g.id=? AND g.session_id=? AND g.tenant_id=? AND g.revision=? AND g.status='active'
+              AND s.stop_epoch=g.stop_epoch AND s.policy_revision=? AND s.control_revision=? AND s.dispatch_paused=0
+              AND s.lifecycle='open' AND g.next_wake<=?
+              AND EXISTS (SELECT 1 FROM session_memberships m WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id
+                AND m.principal_type='human' AND m.principal_id=? AND m.status='active' AND m.role IN ('owner','editor')
+                AND (m.history_grant=1 OR COALESCE(m.history_from_input_seq,s.next_input_seq)<=?))`,
+          params: [
+            fence!.goalId,
+            sessionId,
+            input.tenantId,
+            fence!.revision,
+            fence!.policyRevision,
+            fence!.controlRevision,
+            input.now.getTime(),
+            goal!.authorization!.principalId,
+            goal!.authorization!.sourceInputSeq
+          ],
+          expectRows: 1
+        });
+      }
       const first = (
         await this.database.query(
           `SELECT authority_ceiling FROM session_inputs WHERE session_id=? AND tenant_id=?
@@ -642,6 +707,8 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           (await this.runs.tryAdoptExecution?.(input.tenantId, sessionId));
         if (!adopted) return { outcome: 'execution_service_conflict' };
       }
+      revision = num(locked['revision']);
+      policyRevision = num(locked['policy_revision']);
       controlRevision = num(locked['control_revision']);
       nextInputSeq = num(locked['next_input_seq']);
       nextEventSeq = num(locked['next_event_seq']);
@@ -688,6 +755,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         newSession: !input.sessionId
       });
       if (!admitted.ok) return { outcome: 'permission_denied' };
+      projectId = admitted.projectId ?? null;
       preStatements.push(...(admitted.statements ?? []));
     } else if (input.projectId) {
       return { outcome: 'permission_denied' };
@@ -769,6 +837,11 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       }
     }
 
+    // Decide under the admission lock, after receipt replay and before creating input.
+    if (isGoalContinuationActor(input.actor) && disposition !== 'scheduled') {
+      return { outcome: 'session_busy' } as const;
+    }
+
     if (
       isCompanionGreetingActor(input.actor) &&
       (disposition !== 'scheduled' ||
@@ -782,6 +855,12 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       return { outcome: 'session_not_writable' };
 
     const inputId = newEntityId();
+    if (!planReviewMatches(input.reviewedPlan, { nextInputSeq, revision, controlRevision, policyRevision }, projectId, disposition))
+      return { outcome: 'plan_review_stale' };
+    if (input.reviewedPlan) preStatements.push({
+      sql: `SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND next_input_seq=? AND revision=? AND control_revision=? AND policy_revision=?`,
+      params: [sessionId, input.tenantId, nextInputSeq, revision, controlRevision, policyRevision], expectRows: 1
+    });
     const inputSeq = nextInputSeq;
     const eventSeq = nextEventSeq;
     const receipt: SubmissionReceipt = {
@@ -806,7 +885,7 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
           inputSeq,
           input.actor.type,
           input.actor.id,
-          JSON.stringify(input.actor.authorityCeiling ?? null),
+          JSON.stringify(planningCeiling(input.actor.authorityCeiling, projectId)),
           input.kind,
           input.targetRunId ?? null,
           input.expectedControlRevision ?? null,
@@ -878,7 +957,18 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         sql: `UPDATE session_questions SET follow_up_input_id=? WHERE session_id=? AND tenant_id=? AND question_id=?`,
         params: [inputId, sessionId, input.tenantId, source.questionId]
       });
-    await this.database.transaction(statements);
+    try {
+      await this.database.transaction(statements);
+    } catch (error) {
+      // A stale goal fence rolls the complete acceptance batch back. Disk and
+      // transport failures remain errors; they must never look like a refusal.
+      if (
+        isGoalContinuationActor(input.actor) &&
+        (error as { code?: unknown })?.code === 'sqlite_compare_and_swap_failed'
+      )
+        return { outcome: 'goal_state_changed' };
+      throw error;
+    }
     return { outcome: 'accepted', ...receipt, createdAt: input.now };
   }
 

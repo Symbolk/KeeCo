@@ -435,6 +435,7 @@ export interface SessionCapabilityDraft {
   knowledgeBaseIds: string[];
   plugins: SessionPluginSelection[];
   executionOptions: {
+    taskMode?: 'ask' | 'plan' | 'execute';
     approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
     thinkingEffort?: 'low' | 'standard' | 'high';
     speedPreference?: 'fast' | 'balanced' | 'stable';
@@ -513,6 +514,11 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
   if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
   const optionRecord = options as Record<string, unknown>;
   if (
+    optionRecord['taskMode'] !== undefined &&
+    !['ask', 'plan', 'execute'].includes(String(optionRecord['taskMode']))
+  )
+    return null;
+  if (
     optionRecord['approvalMode'] !== undefined &&
     !['always_ask', 'on_demand', 'full_access'].includes(String(optionRecord['approvalMode']))
   )
@@ -564,6 +570,9 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
     knowledgeBaseIds,
     plugins,
     executionOptions: {
+      ...(optionRecord['taskMode'] !== undefined
+        ? { taskMode: optionRecord['taskMode'] as SessionCapabilityDraft['executionOptions']['taskMode'] }
+        : {}),
       ...(optionRecord['approvalMode'] !== undefined
         ? {
             approvalMode: optionRecord[

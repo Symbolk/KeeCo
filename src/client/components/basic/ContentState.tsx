@@ -8,17 +8,20 @@ export function ContentState({
   description,
   actions,
   busy = false,
-  tone = 'neutral'
+  tone = 'neutral',
+  layout = 'section'
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   busy?: boolean;
   tone?: 'neutral' | 'error' | 'warning';
+  /** Fill and center within the owning page or content pane. */
+  layout?: 'section' | 'fill';
 }) {
   return (
     <section
-      className="content-state"
+      className={`content-state content-state--${layout}`}
       role={tone !== 'neutral' ? 'alert' : busy ? 'status' : undefined}
       aria-busy={busy || undefined}
     >

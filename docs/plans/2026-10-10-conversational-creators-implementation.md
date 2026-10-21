@@ -2,8 +2,6 @@
 
 **Goal:** 在当前会话通过两个独立插件完成智能体/技能创建；智能体自动创建缺失技能，真实测试后确认发布个人库。
 
-**用户追加目标（2026-10-10）：** 完成当前创建流程后，研究 [AKO4ALL](https://github.com/TongmingLAIC/AKO4ALL)，评估其机制用于 Agentic Agent Optimization 与 Agentic Skill Optimization 的可行性，并在可行时分别形成 Cordis 插件设计。此项纳入同一目标的后续验收，不能在仅完成 Creator 后将整项工作标为完成。具体研究范围和交付条件见 [AKO 优化阶段任务](2026-10-10-agentic-optimization-ako-intake.md)。
-
 **Architecture:** 两个 Cordis Creator 插件依赖通用会话创作宿主，业务数据与发布仍由 Agent/Skill 领域服务所有。宿主持久化创建关联、冻结的确认集合和逐步提交回执；客户端只呈现同会话命令、进度、预览和决定。
 
 **Tech Stack:** TypeScript、Cordis、Fastify、PostgreSQL、现有 Agent Runtime/Session、React、Vitest。
@@ -139,8 +137,6 @@ Agent Creator 允许省略 modelId，保存含未解析图端口的真实 Agent 
 验证：9 文件 86 项后端回归、独立 PostgreSQL 用例、API 构建、定向 lint 与 diff 检查通过。隔离实际 API 的分步发布及同会话修订验收完成 27 次确定性模型调用，新增检查输入/任务归档绑定和已测试引用快照，schema `creators_91b3211a4893ea79` 已清理。代码归档恢复测试使用可控策略/领域 fixture；本轮没有重做供应商质量实验或声称完成真实部署升级演练。8080 ready=true，页面包含 Vite client，API/Vite cwd 对应当前工作区。
 
 ## AKO 阶段：研究与设计已交付
-
-固定 AKO4ALL 提交 `bbd0e1cf1ce2fb19d4322a932680f4c3d175d80e`，阅读循环协议、轨迹脚本、评测器、模板和许可。详细机制、现有 AkoService 复用、两个独立 Cordis 插件契约、预算/版本/取消/采用、会话对比及对照实验方案见 [AKO 与 Development Runtime](../research/2026-10-10-ako-development-runtime.md)。建议新增 optimization-runtime、skill-optimizer、agent-optimizer 至本分区，先技能再智能体，未开始实现或运行优化收益实验。
 
 后续收尾仍应核验取消后在同一会话继续使用保留草稿的入口，以及跨个人/企业资源的全入口权限验收；不能将目前核心创建闭环通过替代这些检查。更广泛的插件、工作流、沙箱候选执行仍按可用宿主端口推进。历史实施记录中的“尚未接入归档”“尚不支持引用/无模型草稿”已由本节进展替代。
 

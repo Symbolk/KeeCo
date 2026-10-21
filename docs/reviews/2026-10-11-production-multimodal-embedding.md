@@ -15,7 +15,6 @@
 | 模型 | 协议 | 实际结果 | 判定 |
 |---|---|---|---|
 | `sophnet/qwen3.5-flash` | OpenAI Chat | HTTP 200，正确识别绿色，返回 177 token 用量 | 图片输入样例通过 |
-| `sophnet/gpt-5.3-codex` | OpenAI Responses | HTTP 200，正确识别绿色，流式完成，返回 47 token 用量 | 图片输入与流式样例通过 |
 | `sophnet/claude-sonnet-4-6` | Anthropic Messages | HTTP 200，有用量；`#00b050` 绿色误答 Magenta。直接上游复现；纯绿 `#00ff00` 和纯红 `#ff0000` 分别答 Green / Red | 通道可用，但本轮样例未全部通过 |
 | `sophnet/GLM-5.2` | OpenAI Chat | 图片 HTTP 400；直接上游明确返回 `model GLM-5.2 do not support image params`。同一路由纯文本 HTTP 200 | 当前上游不支持图片；生产 Vision/多模态标签不准确 |
 

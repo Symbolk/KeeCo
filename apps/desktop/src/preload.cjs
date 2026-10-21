@@ -19,6 +19,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  getUpdate: 'keeco-host:get-update',
+  checkUpdate: 'keeco-host:check-update',
+  downloadUpdate: 'keeco-host:download-update',
+  installUpdate: 'keeco-host:install-update',
+  updateChanged: 'keeco-host:update-changed',
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
   statusChanged: 'keeco-host:status-changed',
@@ -42,6 +47,16 @@ function sanitizePickOptions(options) {
 }
 
 const api = {
+  getUpdate: () => ipcRenderer.invoke(CHANNELS.getUpdate),
+  checkUpdate: () => ipcRenderer.invoke(CHANNELS.checkUpdate),
+  downloadUpdate: () => ipcRenderer.invoke(CHANNELS.downloadUpdate),
+  installUpdate: () => ipcRenderer.invoke(CHANNELS.installUpdate),
+  onUpdate: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on(CHANNELS.updateChanged, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.updateChanged, wrapped);
+  },
   version: 1,
   onNavigate: (listener) => {
     if (typeof listener !== 'function') return () => {};

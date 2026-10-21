@@ -64,24 +64,10 @@ flowchart TD
 
 ## 4. 开源项目对照
 
-前三个项目的固定提交、源码入口及 Coding 差距见 [前序报告](../research/2026-10-09-coding-agent-gap-analysis.md)。本轮额外阅读 DeerFlow、PilotDeck、OpenClaw 和 OpenHands Software Agent SDK；不把 README 的效果数字当成 KeeCo 的测量结果。
-
 | 项目 | 可借鉴的具体责任 | 在 KeeCo 中的采用边界 |
 |---|---|---|
-| DeepSeek Harness | 工具/文件 provider/策略分离；项目与会话分开；指令有目录作用域 | 借鉴接口和生命周期；不用安装插件来替代项目领域、ACL 与持久化 |
-| ZCode | 内置 Coding 工具经领域端口执行；文件版本检查；进程输出与工作台 | 支持内置模块路线；编码面板按需出现，不要求整个产品变成 IDE |
-| Codex | 核心编辑与执行、权限/沙箱编排、真实差异 | 使用受控执行与可验证结果；不将开源 CLI 视为完整桌面产品 |
-| DeerFlow | 一个 lead agent 组合工具、中间件、skills 与子任务，覆盖研究/生成/代码；执行环境按需获取 | 通用工作也可使用文件系统与执行环境；按需环境不等于按模式换引擎。其 thread 数据目录不直接作为 KeeCo 跨会话 Project |
-| PilotDeck | WorkSpace 为长期工作边界，背景任务与 workspace provider 分离；支持 worktree/snapshot provider | 借鉴长期项目与短期工作副本分离；不照搬全部记忆模型或营销成本数字，也不直接复制不同许可代码 |
-| OpenClaw | 多渠道输入按 binding 路由，Agent、Session、workspace 分开 | 渠道成为同一产品 Session 的来源；不采用默认共享私聊上下文来替代 KeeCo 多用户 ACL |
-| OpenHands SDK | Conversation 与 BaseWorkspace 分开；本地/远端实现提供命令、文件、Git 接口 | 借鉴可替换执行后端。LocalWorkspace 直接访问宿主，抽象名称“workspace”本身不意味着 OS 隔离 |
 
 补充版本和源码：
-
-- PilotDeck：cae218220e6b7c8df05c695a7888c13869bde900；[WorkspaceProvider](https://github.com/OpenBMB/PilotDeck/blob/cae218220e6b7c8df05c695a7888c13869bde900/src/always-on/workspace/WorkspaceProvider.ts)、[后台任务协议](https://github.com/OpenBMB/PilotDeck/blob/cae218220e6b7c8df05c695a7888c13869bde900/src/task/protocol/types.ts)。
-- OpenClaw：79354e397d15c03fe1f10cb02d8fcaf60347e565；[多智能体与 workspace 说明](https://github.com/openclaw/openclaw/blob/79354e397d15c03fe1f10cb02d8fcaf60347e565/docs/concepts/multi-agent.md)、[输入路由](https://github.com/openclaw/openclaw/blob/79354e397d15c03fe1f10cb02d8fcaf60347e565/src/routing/resolve-route.ts)。该说明明确 workspace 默认是 cwd，不是硬沙箱。
-- OpenHands Software Agent SDK：e00da77d776d5dc5394d7c6ecbbc6be0605c09ee；[Workspace 契约](https://github.com/OpenHands/software-agent-sdk/blob/e00da77d776d5dc5394d7c6ecbbc6be0605c09ee/openhands-sdk/openhands/sdk/workspace/base.py)、[本地实现](https://github.com/OpenHands/software-agent-sdk/blob/e00da77d776d5dc5394d7c6ecbbc6be0605c09ee/openhands-sdk/openhands/sdk/workspace/local.py)、[Conversation 工厂](https://github.com/OpenHands/software-agent-sdk/blob/e00da77d776d5dc5394d7c6ecbbc6be0605c09ee/openhands-sdk/openhands/sdk/conversation/conversation.py)。
-- DeerFlow：本机目录 /Users/zhpeng/workspace/opensource/deer-flow 是没有 Git 元数据的源码副本，不虚构 commit。阅读 lead_agent/agent.py、sandbox/middleware.py、community/aio_sandbox/aio_sandbox_provider.py，均位于 backend/packages/harness/deerflow 下；[官方仓库](https://github.com/bytedance/deer-flow)。middleware 的说明与 release 调用需结合 provider 复用实现理解，不能单凭注释承诺环境不释放。
 
 这些项目证明不同的可用模式，不证明“行业已经统一采用同一超级入口”，也不提供一套可以原样替代 KeeCo 个人/企业治理的实现。
 
@@ -168,4 +154,4 @@ flowchart TD
 - 并发编辑遵守版本条件；运行中的环境与项目修改不静默改变已受理任务。
 - 测试使用独立数据库临时 schema、附件目录与 cookie，清理完整；真实模型评测与模拟接线测试分开报告。
 
-代码证据起点：[Session 中性身份](../../packages/session/src/domain.ts)、[统一准入](../../packages/session/src/service.ts)、[原生工具桥接](../../packages/execution-plane/src/harness/native-tool-bridge.ts)、[现有项目缺口](../research/2026-10-09-coding-agent-gap-analysis.md)、[隔离验收约定](../../scripts/acceptance/README.md)。
+代码证据起点：[Session 中性身份](../../packages/session/src/domain.ts)、[统一准入](../../packages/session/src/service.ts)、[原生工具桥接](../../packages/execution-plane/src/harness/native-tool-bridge.ts)、、[隔离验收约定](../../scripts/acceptance/README.md)。

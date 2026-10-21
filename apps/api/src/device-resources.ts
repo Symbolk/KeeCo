@@ -1,3 +1,6 @@
+import { registerAsrStreamRoute, type AsrActor } from './asr.js';
+import type { SpeechModelResources } from './speech-models.js';
+import type { AsrService } from '@keeco/asr';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { DEVICE_MODEL_STREAM_TYPE, deviceModelErrorCode } from './device-model-stream.js';
@@ -96,6 +99,7 @@ class ResourceError extends Error {
 }
 export interface DeviceResourceOptions {
   pool: Pool;
+  speech?: { models: SpeechModelResources; service: AsrService };
   devices: DeviceAuthorizationPort;
   models: ModelCatalogService;
   catalog: ModelCatalogStore;
@@ -254,7 +258,25 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
     },
     catalog: async (request: FastifyRequest) => {
       const { auth, models, agents } = await catalog(request);
-      return { accountId: auth.proof.accountId, models, agents };
+      const speechModels = [];
+      for (const model of (await deps.speech?.models.list(auth.actor)) ?? []) {
+        for (const member of auth.members) {
+          const row = await deps.catalog.getModel(member.tenant_id, model.modelId);
+          if (!row || !(await deps.canUse({ tenantId: member.tenant_id, userId: member.id })))
+            continue;
+          speechModels.push({
+            id: row.id,
+            name: model.name,
+            modelId: row.modelId,
+            upstreamModelId: row.upstreamModelId,
+            providerId: row.providerId,
+            providerName: model.source,
+            source: { id: member.tenant_id, name: member.name, kind: member.kind }
+          });
+        }
+      }
+
+      return { accountId: auth.proof.accountId, models, agents, speechModels };
     },
     model: async (request: FastifyRequest) => {
       const body = modelInput.parse(request.body);
@@ -572,4 +594,31 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         }
       }
     );
+  // Registered only after the host has installed its WebSocket router.
+  return () => {
+    if (!deps.speech) return;
+    const resolveSpeechActor = async (request: FastifyRequest): Promise<AsrActor> => {
+      const auth = await authenticate(request);
+      const query = request.query as Record<string, unknown>;
+      const member = auth.members.find((item) => item.tenant_id === query['tenantId']);
+      if (
+        !member ||
+        typeof query['modelId'] !== 'string' ||
+        !(await deps.catalog.getModel(member.tenant_id, query['modelId'])) ||
+        !(await deps.canUse({ tenantId: member.tenant_id, userId: member.id }))
+      )
+        throw new ResourceError(403, 'model_not_authorized', '转写模型未授权。');
+      return auth.actor;
+    };
+    registerAsrStreamRoute(app, {
+      path: '/api/v1/device-resources/speech',
+      requireModel: true,
+      service: deps.speech.service,
+      models: deps.speech.models,
+      resolveActor: resolveSpeechActor,
+      revalidate: async (request) => {
+        await resolveSpeechActor(request);
+      }
+    });
+  };
 }

@@ -10,6 +10,7 @@ import {
   type SessionOwnershipRecord
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
+import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 
 /** A read-side proof for restoring consumed inbox entries, not dispatch authority.
  * beginDispatch and enterModelDispatch still enforce the live fence, exact input,
@@ -91,6 +92,24 @@ export function nativeInputRecoveryPlan(
     (fresh.length && !allowNewInputs)
   )
     return none;
+  // A reference/authorization refusal can happen after inbox consumption but
+  // before the first step. No dispatch was prepared for those inputs. Restore
+  // only that proven pre-step window; earlier completed calls stay receipts.
+  const start = events.findLast((event) => event.type === 'turn/start');
+  if (start?.type === 'turn/start' && nativeRecoveryCallsSettled(ownership.runId, calls)) {
+    const tail = events.filter((event) => event.seq > start.seq);
+    const end = tail.find((event) => event.type === 'turn/end');
+    const firstInputSeq = Math.min(...claimed.map((row) => row.sessionEventSeq ?? Infinity));
+    if (
+      (!end || (end.type === 'turn/end' && end.data.reason.kind === 'blocked')) &&
+      !tail.some((event) => ['step/start', 'assistant/message', 'tool/call', 'tool/result'].includes(event.type)) &&
+      claimed.every((row) => row.sessionEventSeq !== undefined && row.sessionEventSeq < start.seq &&
+        events.some((event) => event.seq === row.sessionEventSeq && event.type === 'user/message' &&
+          event.data.source.kind === 'user' && event.data.source.inputId === row.inputId)) &&
+      calls.every((call) => call.kind !== 'model' || (validNativeModelEntry(call.modelInput) &&
+        Number((call.modelInput.request.boundary as { seq?: number } | undefined)?.seq) < firstInputSeq))
+    ) return { restored: new Set(claimed.map((row) => row.inputId)) };
+  }
   const byId = new Map(calls.map((call) => [call.callId, call]));
   const superseded = (call: CallCorrelationRecord): boolean => {
     if (

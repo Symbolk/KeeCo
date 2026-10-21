@@ -45,7 +45,7 @@ import { AppSidebar } from './AppSidebar';
 import { appSidebarCollapsedStorageKey } from './appNav';
 import { AppHeaderSearchProvider, AppHeaderSearchSlot } from './AppHeaderSearch';
 import { isSandboxWorkspacePath } from './sandboxWorkspaceRoutes';
-import { isDesktopHome } from '../../shared/systemAppearance/preferences';
+import { isDesktopHome } from '../desktop/isDesktopHome';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 
 const { Content } = Layout;

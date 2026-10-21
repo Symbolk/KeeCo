@@ -1,69 +1,20 @@
 import type { ReactNode } from 'react';
-import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { FileText, MessageSquare } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
-import { apiQuery } from '@keeco/shared/api';
-import type { SessionDetail, SessionSummary } from '../session/types';
-import { getSessionItems } from '../session/sessionApi';
-import { homeResultLink, homeSessionLink, summarizeHomeThread } from './homeOverviewData';
 
 export function HomeOverview({
-  sessions,
-  signedIn,
-  loading,
-  error,
-  onRetry,
-  identity,
   composer,
   onStartIdea,
   onChooseFiles,
   draft = '',
   attachmentNames = []
 }: {
-  sessions: SessionSummary[];
-  signedIn: boolean;
-  loading: boolean;
-  error: boolean;
-  onRetry: () => void;
-  identity: string;
   composer: ReactNode;
   draft?: string;
   attachmentNames?: string[];
   onStartIdea: () => void;
   onChooseFiles: () => void;
 }) {
-  // Each recent conversation resolves independently. A slow old session must
-  // not hold every card in a repeated "正在读取" state. Limit the fan-out to six.
-  const contexts = useQueries({
-    queries: sessions.slice(0, 6).map((session) => ({
-      queryKey: ['home-thread', identity, session.id, session.revision, session.updatedAt],
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        const bounded = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
-        const [detail, page] = await Promise.all([
-          apiQuery<SessionDetail>(`/api/v1/sessions/${encodeURIComponent(session.id)}`, {
-            signal: bounded,
-            query: { limit: 1, pendingOnly: true }
-          }),
-          getSessionItems(session.id, {
-            before: Number.MAX_SAFE_INTEGER,
-            limit: 60,
-            signal: bounded
-          })
-        ]);
-        return summarizeHomeThread(session, page.items, detail.session.stopEpoch);
-      },
-      enabled: signedIn,
-      retry: false,
-      staleTime: 30_000,
-      refetchInterval: 60_000
-    }))
-  });
-  const threads = contexts.flatMap((context) => (context.data ? [context.data] : []));
-  const shown = threads.filter((thread) => thread.kind !== 'empty').slice(0, 3);
-  const busy = loading || (signedIn && contexts.some((context) => context.isLoading));
-  const incomplete = error || contexts.some((context) => Boolean(context.error));
-
   return (
     <section className="workspace-home" aria-label="首页">
       <div className="workspace-home-content">
@@ -115,61 +66,6 @@ export function HomeOverview({
               </Link>
             </div>
           </section>
-          {shown.length > 0 ? (
-            <section className="home-continue" aria-label="接着上次">
-              <div className="home-continue-heading">
-                <h2>接着上次</h2>
-                <span>最近的 {shown.length} 件事</span>
-              </div>
-              <ul>
-                {shown.map((thread) => (
-                  <li key={thread.session.id}>
-                    <Link className="home-continue-thread" to={homeSessionLink(thread.session)}>
-                      <MessageSquare size={17} aria-hidden />
-                      <span>
-                        <strong>{thread.session.title || '上次的会话'}</strong>
-                        <small>
-                          {thread.pending
-                            ? thread.heading
-                            : thread.results.length
-                              ? `${thread.results.length} 份成果留在这里，可以接着看`
-                              : thread.heading || '接着上次的话题聊'}
-                        </small>
-                      </span>
-                      {thread.pending ? (
-                        <span className="home-continue-pending">等你回应</span>
-                      ) : null}
-                    </Link>
-                    {thread.results[0] ? (
-                      <Link className="home-continue-result" to={homeResultLink(thread.results[0])}>
-                        <FileText size={14} aria-hidden /> 查看成果
-                      </Link>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {busy ? (
-            <p className="home-sync-status" role="status">
-              正在同步最近的事…
-            </p>
-          ) : null}
-          {incomplete ? (
-            <div className="home-context-error" role="status">
-              最近的事暂时未能加载，你仍可以从这里开始。
-              <Button
-                onClick={() => {
-                  onRetry();
-                  contexts
-                    .filter((context) => context.error)
-                    .forEach((context) => void context.refetch());
-                }}
-              >
-                重试
-              </Button>
-            </div>
-          ) : null}
         </div>
         <div className="workspace-home-composer">{composer}</div>
       </div>

@@ -1,3 +1,5 @@
+import { createGoalModelBudgetResolver } from './goal-model-budget.js';
+import { automaticCodingContextStrategy } from './coding-current-run-context.js';
 import {
   createBusinessToolContributions,
   mountBusinessCapabilities
@@ -10,7 +12,7 @@ import { createH2hPlugin } from '@keeco/h2h';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/builtin/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
-import { readResourceIdentity, enterpriseModelConsentAllowed } from '@keeco/identity';
+import { readResourceIdentity, enterpriseModelAccessAllowed } from '@keeco/identity';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import {
   OptimizationRegistry,
@@ -163,6 +165,7 @@ import {
   type SkillUseFact
 } from '@keeco/agent-runtime';
 import {
+  AccountParticipationService,
   IdentityAuthorizationService,
   IdentityService,
   PgIdentityAuditWriter,
@@ -204,6 +207,8 @@ import {
   InstalledMcpOwner,
   PgInstalledMcpStore,
   PgMcpIntentStore,
+  PgMcpInputDecisionStore,
+  McpInputDecisionMailbox,
   createMcpPluginExecutorResolver,
   createNodeProcessHost,
   type InstalledMcpPolicy
@@ -234,6 +239,8 @@ import {
   createConnectionsPlugin,
   createHttpRequestConnectorPlugin
 } from '@keeco/plugins/builtin/connections';
+import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
+import { createGiteeConnectorPlugin } from '@keeco/plugins/builtin/connections/gitee';
 import { startMcpDshToolSync } from './harness/mcp-sync.js';
 import { websearchTenantAuthorization } from './harness/websearch-authorization.js';
 import {
@@ -663,9 +670,14 @@ async function composeExecutionWorkerWithPool(
         undefined,
         async (principal, model) =>
           model.ownerUserId !== null ||
-          enterpriseModelConsentAllowed(
+          enterpriseModelAccessAllowed(
             pool,
-            principal.accountAuthentication,
+            {
+              ...(principal.accountAuthentication
+                ? { account: principal.accountAuthentication }
+                : {}),
+              user: { id: principal.userId, tenantId: principal.tenantId }
+            },
             model.tenantId,
             model.id
           )
@@ -765,12 +777,11 @@ async function composeExecutionWorkerWithPool(
             );
           },
           writeOutput: (principal, response, signal) => {
-            if (!artifacts || !artifactMeta) throw new Error('model_attachment_writer_unavailable');
-            return documentModelOutputWriter(new DocumentHostAttachments(artifacts, artifactMeta))(
-              principal,
-              response,
-              signal
-            );
+            return documentModelOutputWriter(
+              artifacts && artifactMeta
+                ? new DocumentHostAttachments(artifacts, artifactMeta)
+                : undefined
+            )(principal, response, signal);
           },
           contextBudget,
           store: catalogStore,
@@ -797,13 +808,16 @@ async function composeExecutionWorkerWithPool(
                   )(principal, source, signal);
                 },
                 writeOutput: (principal, response, signal) => {
-                  if (!artifacts || !artifactMeta)
-                    throw new Error('model_attachment_writer_unavailable');
                   return documentModelOutputWriter(
-                    new DocumentHostAttachments(artifacts, artifactMeta)
+                    artifacts && artifactMeta
+                      ? new DocumentHostAttachments(artifacts, artifactMeta)
+                      : undefined
                   )(principal, response, signal);
                 },
                 contextBudget,
+                goalBudget: createGoalModelBudgetResolver({
+                  runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
+                }),
                 quotaGuard,
                 usageMeter,
                 traceSink,
@@ -976,7 +990,9 @@ async function composeExecutionWorkerWithPool(
       {
         name: '@keeco/plugins/builtin/connections/http-request',
         plugin: createHttpRequestConnectorPlugin()
-      }
+      },
+      { name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin() },
+      { name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin() }
     ];
     for (const registration of registrations) {
       const fiber = options.mountCapability
@@ -1018,6 +1034,7 @@ async function composeExecutionWorkerWithPool(
   let creatorSkills: SkillService | null = null;
   let creatorServices: ReturnType<typeof createPersonalCreatorServices> | null = null;
   let installedMcp: InstalledMcpOwner | null = null;
+  let mcpDecisions: McpInputDecisionMailbox | null = null;
   // P14/F06: the workflow graph service shares this ledger and admission
   // semantics; its resolver swaps the release-pin source for the workflow
   // lifecycle tables, and the loop's own agent pins serve the installed
@@ -1028,6 +1045,7 @@ async function composeExecutionWorkerWithPool(
   let mcpDshSyncStop: (() => void) | null = null;
   let webAuthorization: IdentityAuthorizationService | null = null;
   if (!options.trustedLocal) {
+    const pluginParticipation = new AccountParticipationService(pool);
     const identityStore = new PgIdentityStore(pool);
     const identity = new IdentityService({
       store: identityStore,
@@ -1051,15 +1069,24 @@ async function composeExecutionWorkerWithPool(
     const pluginPlatformStore = new PgPluginPlatformStore(pool);
     if (artifacts && secretsBox) {
       const standardAuthority: StandardAuthority = {
-        authorize: (actor, action, _target) =>
-          userAuthorization
+        authorize: async (actor, action, target) => {
+          if (
+            actor.subjectKind === 'user' &&
+            (await pluginParticipation.ownsResourceCatalog(
+              { tenantId: actor.tenantId, userId: actor.subjectId },
+              { personalOnly: true }
+            ))
+          )
+            return target.scopeKind !== 'user' || target.scopeId === actor.subjectId;
+          return userAuthorization
             .authorize({
               subjectId: actor.subjectId,
               subjectKind: actor.subjectKind,
               scope: { kind: 'tenant', tenantId: actor.tenantId },
               permission: STANDARD_ACTION_PERMISSIONS[action]
             })
-            .then((decision) => decision.allowed)
+            .then((decision) => decision.allowed);
+        }
       };
       const mcpPolicy: InstalledMcpPolicy = {
         activationPrincipal: (context) =>
@@ -1070,18 +1097,29 @@ async function composeExecutionWorkerWithPool(
             subjectKind: context.actor.subjectKind,
             source: 'trusted-local'
           }),
-        authorize: ({ principal, operation }) =>
-          userAuthorization
+        authorize: async ({ principal, operation }) => {
+          if (
+            principal.subjectKind === 'user' &&
+            (await pluginParticipation.ownsResourceCatalog(
+              { tenantId: principal.tenantId, userId: principal.subjectId },
+              { personalOnly: true }
+            ))
+          )
+            return true;
+          return userAuthorization
             .authorize({
               subjectId: principal.subjectId,
               subjectKind: principal.subjectKind,
               scope: { kind: 'tenant', tenantId: principal.tenantId },
               permission: INSTALLED_MCP_ACTION_PERMISSIONS[operation]
             })
-            .then((decision) => decision.allowed)
+            .then((decision) => decision.allowed);
+        }
       };
       const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
       const mcpCatalogChanged: { current: () => void } = { current: () => undefined };
+      mcpDecisions = new McpInputDecisionMailbox(64, new PgMcpInputDecisionStore(pool));
+      preparationReleases.push({ name: 'mcp-input-decisions', close: () => mcpDecisions!.close() });
       installedMcp = new InstalledMcpOwner({
         store: new PgInstalledMcpStore(pool),
         platform: {
@@ -1100,6 +1138,7 @@ async function composeExecutionWorkerWithPool(
         policy: mcpPolicy,
         secrets: secretsBox,
         intents: new PgMcpIntentStore(pool),
+        decisions: mcpDecisions,
         // B06/V89: the composition root's stdio process owner — only the
         // operator-approved executables can ever spawn; the child inherits
         // exactly the leased environment and its exit is confirmed on close.
@@ -1359,6 +1398,10 @@ async function composeExecutionWorkerWithPool(
     await contextFiber;
     agentContextService = contextScope.agentContext;
   }
+  if (!consumeAgentContext) contextScope.effect(
+    () => agentContextService.addStrategy(automaticCodingContextStrategy(runStore)),
+    'worker-automatic-history'
+  );
   const memory = options.trustedLocal ? null : new PgCoreMemoryProvider(pool);
   // Register only once the shared Composer is available to native dispatch.
   if (options.registerModelRoutes && catalogStore) {
@@ -2439,6 +2482,9 @@ async function composeExecutionWorkerWithPool(
                 : []),
               ...(installedMcp
                 ? [{ name: 'installed-mcp', close: () => installedMcp.close() }]
+                : []),
+              ...(mcpDecisions
+                ? [{ name: 'mcp-input-decisions', close: () => mcpDecisions.close() }]
                 : []),
               ...(officeMount
                 ? [

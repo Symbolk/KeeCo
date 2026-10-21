@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Button } from '@keeco/components/basic';
+import { Button, ContentState } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import {
   useMatter,
@@ -34,20 +34,37 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
   const members = useMatterMembers(id, options);
   if (!id)
     return (
-      <main>
-        <p>历史记录链接不完整。</p>
-        <Link to={back}>返回历史事项</Link>
-      </main>
+      <ContentState
+        layout="fill"
+        title="历史记录链接不完整。"
+        actions={<Link to={back}>返回历史事项</Link>}
+      />
     );
   if (status !== 'authenticated')
     return (
-      <main>
-        <p>请登录后查看历史事项。</p>
-      </main>
+      <ContentState
+        layout="fill"
+        title="请登录后查看历史事项。"
+        actions={<Link to="/login">前往登录</Link>}
+      />
     );
-  if (record.isLoading) return <main role="status">正在读取历史记录…</main>;
+  if (record.isLoading) return <ContentState layout="fill" busy title="正在读取历史记录…" />;
   if (record.error || !record.data)
-    return <main role="alert">历史记录不可读取，或你已没有访问权限。</main>;
+    return (
+      <ContentState
+        layout="fill"
+        tone="error"
+        title="历史记录不可读取，或你已没有访问权限。"
+        actions={
+          <>
+            <Button type="text" onClick={() => void record.refetch()}>
+              重试
+            </Button>
+            <Link to={back}>返回历史事项</Link>
+          </>
+        }
+      />
+    );
   const names = new Map(
     record.data.aggregates?.members.map((member) => [member.id, member.displayName])
   );

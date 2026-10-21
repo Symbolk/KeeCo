@@ -7,6 +7,11 @@ import { TEXT_PACKAGE_DIGEST } from './first-party-text-package.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 
 export interface CordisPluginDocument {
+  lifecycle?: {
+    packageKey: string;
+    action: 'install' | 'enable' | 'disable';
+    controlVersion: number | null;
+  };
   documentationFiles?: PluginDocumentationFile[];
   sessionModule?: BundledPluginDocument['sessionModule'];
   schemaVersion: 'tlaic.plugin.display/v1';
@@ -39,6 +44,12 @@ export interface CordisPluginDocument {
   };
   /** Server-owned executable projection; never part of the public display schema. */
   sessionExecution?: { selection: SessionPluginSelection; version?: string } | undefined;
+  /** Standard installations retain their identity without claiming a Cordis module. */
+  sessionInstallation?: {
+    id: string;
+    controlVersion: number;
+    scopeKind: 'tenant' | 'workspace' | 'user';
+  };
   actions: [];
 }
 

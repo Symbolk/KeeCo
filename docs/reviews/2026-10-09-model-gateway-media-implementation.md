@@ -2,8 +2,6 @@
 
 日期：2026-10-09。范围：当前工作区实现、内存/本地 HTTP mock 回归、独立测试库临时 schema 下的实际 API 组装验收。此实施检查点没有调用真实模型供应商，也没有覆盖所有客户端和所有供应商扩展。同日后续已开展真实图片、Files、WebSocket 与独立 OCR 测试，结果和仍未接入的产品边界见[后续核查](2026-10-09-model-gateway-followup-assessment.md)。
 
-依据：[实施设计](../plans/2026-10-09-model-gateway-media-embedding-document-design.md)、[Codex / ZCode / DeepSeek Harness 源码研究](../research/2026-10-09-model-gateway-multimodal-embedding-references.md)。实现采用原生协议入口、中立媒体内容块、Document 附件所有权三个边界。
-
 ## 已交付范围
 
 | 链路                           | 实际实现                                                                                                                                     | 验证证据                                                                                           |

@@ -1,5 +1,4 @@
-/* KeeCo conversation skin. Visual references: ZCode DESIGN.md / ToolSummaryRow,
-   plus the installed ZCode light UI. Original styling; no upstream CSS copied. */
+/* KeeCo conversation presentation. */
 :root {
   --ink: #242424;
   --muted: #737373;

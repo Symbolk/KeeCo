@@ -127,6 +127,77 @@ describe('AgentInputComposer', () => {
     expect(submitted).toHaveBeenCalledWith([expect.objectContaining({ id: 'report-agent', name })]);
   });
 
+  it('resolves a case-insensitive provider alias to an explicit selection', async () => {
+    const submitted = vi.fn();
+    function Harness() {
+      const [value, setValue] = useState('@cLaUdE 审查这段代码');
+      const [participants, setParticipants] = useState<AgentInputComposerParticipant[]>([]);
+      return (
+        <AntdApp>
+          <AgentInputComposer
+            value={value}
+            onValueChange={setValue}
+            agents={[
+              {
+                id: 'external:claude-code',
+                name: 'Claude Code',
+                aliases: ['claude', 'claude-code']
+              }
+            ]}
+            selectedParticipants={participants}
+            onSelectedParticipantsChange={setParticipants}
+            onSubmit={() => submitted(participants)}
+          />
+        </AntdApp>
+      );
+    }
+    render(<Harness />);
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(submitted).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'external:claude-code' })
+    ]);
+  });
+
+  it('blocks a pasted unavailable provider and opens installation guidance without selecting it', () => {
+    const choose = vi.fn(),
+      guide = vi.fn(),
+      submit = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="@opencode 生成函数"
+          onValueChange={vi.fn()}
+          agents={[
+            {
+              id: 'external:opencode',
+              name: 'OpenCode',
+              aliases: ['opencode'],
+              disabled: true,
+              description: '未检测到安装',
+              actionLabel: '安装指引',
+              onUnavailable: guide
+            }
+          ]}
+          selectedParticipants={[]}
+          onSelectedParticipantsChange={choose}
+          onSubmit={submit}
+        />
+      </AntdApp>
+    );
+    expect((screen.getByRole('button', { name: '发送消息' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    fireEvent.click(screen.getByRole('button', { name: '安装指引' }));
+    expect(guide).toHaveBeenCalledOnce();
+    expect(choose).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('does not guess between duplicate agent names or send to the default assistant', () => {
     const submitted = vi.fn();
     const selection = vi.fn();
@@ -172,6 +243,16 @@ describe('AgentInputComposer', () => {
 
   it.each(['iPhone', 'Android'])('portals mobile menus outside clipping cards on %s', (device) => {
     const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(max-width: 767px)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }));
     try {
       render(<ComposerHarness onFilesSelected={vi.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
@@ -186,6 +267,7 @@ describe('AgentInputComposer', () => {
     } finally {
       cleanup();
       userAgent.mockRestore();
+      matchMedia.mockRestore();
     }
   });
 
@@ -559,7 +641,7 @@ describe('AgentInputComposer', () => {
     );
   });
 
-  it('preserves a draft during a model-list failure and allows retry before sending', () => {
+  it('preserves a draft and send guard while keeping model recovery in the model menu', async () => {
     const onSubmit = vi.fn();
     const onModelsReload = vi.fn();
     const props = {
@@ -571,13 +653,16 @@ describe('AgentInputComposer', () => {
     const { rerender } = render(
       <AgentInputComposer {...props} modelsError="模型列表加载失败，请重试。" />
     );
-    expect(screen.getByRole('alert').textContent).toContain('模型列表加载失败');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('模型列表加载失败，请重试。')).toBeNull();
+    expect(screen.queryByRole('button', { name: '重新加载模型' })).toBeNull();
     const input = screen.getByRole('textbox', { name: '消息输入' });
     expect((input as HTMLTextAreaElement).value).toBe(props.value);
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     expect(onSubmit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '重新加载模型' }));
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '重新加载模型' }));
     expect(onModelsReload).toHaveBeenCalledOnce();
 
     rerender(<AgentInputComposer {...props} />);
@@ -601,6 +686,53 @@ describe('AgentInputComposer', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '中断执行' }));
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('explains an unavailable default without misreporting a successful directory read', async () => {
+    const configure = vi.fn();
+    const reload = vi.fn();
+    const submit = vi.fn();
+    const onModelChange = vi.fn();
+    const props = {
+      value: '保留我的问题',
+      onValueChange: vi.fn(),
+      onSubmit: submit,
+      onModelsConfigure: configure,
+      onModelsReload: reload,
+      onModelChange,
+      defaultModelLabel: '默认模型不可用',
+      models: [
+        {
+          modelCatalogId: 'available',
+          modelId: 'available',
+          displayName: '可用模型',
+          providerId: 'provider',
+          providerName: '模型服务'
+        }
+      ]
+    };
+    render(
+      <AgentInputComposer
+        {...props}
+        modelUnavailableReason="所选企业模型当前不可用，请核对授权。"
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*默认模型不可用/ }));
+    expect(screen.queryByText('模型列表加载失败')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('请核对授权');
+    fireEvent.click(screen.getByRole('button', { name: '刷新模型' }));
+    expect(reload).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '可用模型，供应商：模型服务' }));
+    expect(onModelChange).toHaveBeenCalledWith('available');
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型.*默认模型不可用/ }));
+    fireEvent.click(screen.getByRole('button', { name: '配置会话模型' }));
+    expect(configure).toHaveBeenCalledOnce();
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      props.value
+    );
   });
 
   it('owns the homepage extension, permission and send interactions', () => {

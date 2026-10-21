@@ -164,3 +164,5 @@ export type {
   InstallationConfigurationView,
   UpdateInstallationConfigurationCommand
 } from './installation-configuration-service.js';
+
+export { SqliteAgentPlatformStore } from './sqlite.js';

@@ -28,6 +28,7 @@ export const NON_LANGUAGE_PROTOCOLS = [
   'openai.images.variations',
   'openai.audio.speech',
   'openai.audio.transcriptions',
+  'dashscope.asr.realtime',
   'openai.audio.translations'
 ] as const;
 

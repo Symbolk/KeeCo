@@ -478,14 +478,14 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
   });
 
   it('parks peer elicitation until an authorized operator settles it over HTTP', async () => {
-    const { server, built, cookie } = await appWithPgIdentity(['tenant_admin']);
+    const { server, built, cookie, userId } = await appWithPgIdentity(['tenant_admin']);
     const decisions = built.mcpInputDecisions;
     if (!decisions) throw new Error('decision registry not assembled');
     const invocation = {
       principal: {
         tenantId: 'local',
         workspaceId: 'default',
-        subjectId: 'subject-1',
+        subjectId: userId,
         subjectKind: 'user',
         source: 'http-session'
       }
@@ -500,6 +500,18 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
       signal: new AbortController().signal
     });
     // Park one entry in another tenant: it must stay invisible here.
+    const otherUser = decisions.decide({
+      invocation: {
+        ...invocation,
+        principal: { ...invocation.principal, subjectId: 'other-user' }
+      },
+      connectionId: 'other',
+      intentId: 'other',
+      round: 0,
+      nonce: 'other',
+      request: {},
+      signal: new AbortController().signal
+    });
     const foreign = decisions.decide({
       invocation: {
         ...invocation,
@@ -564,12 +576,34 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     });
     expect(after.json().data).toHaveLength(0);
     // The foreign-tenant entry was never listed nor settleable from here.
-    const [foreignRow] = decisions.list('tenant-other', 'default');
-    expect(decisions.settle(foreignRow!.requestId, 'local', 'default', 'cancel', undefined)).toBe(
-      false
-    );
+    const [privateRow] = await decisions.list('local', 'default', 'other-user');
     expect(
-      decisions.settle(foreignRow!.requestId, 'tenant-other', 'default', 'cancel', undefined)
+      await decisions.settle(privateRow!.requestId, 'local', 'default', 'accept', {}, userId)
+    ).toBe(false);
+    expect(
+      await decisions.settle(
+        privateRow!.requestId,
+        'local',
+        'default',
+        'cancel',
+        undefined,
+        'other-user'
+      )
+    ).toBe(true);
+    await expect(otherUser).resolves.toEqual({ nonce: 'other', action: 'cancel' });
+    const [foreignRow] = await decisions.list('tenant-other', 'default', userId);
+    expect(
+      await decisions.settle(foreignRow!.requestId, 'local', 'default', 'cancel', undefined, userId)
+    ).toBe(false);
+    expect(
+      await decisions.settle(
+        foreignRow!.requestId,
+        'tenant-other',
+        'default',
+        'cancel',
+        undefined,
+        userId
+      )
     ).toBe(true);
     await expect(foreign).resolves.toEqual({ nonce: 'nonce-2', action: 'cancel' });
   });

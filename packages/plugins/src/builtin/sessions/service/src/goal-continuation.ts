@@ -10,6 +10,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { isEntityId } from '@keeco/ids';
 import type {
   AppendEventInput,
   SessionEventRow,
@@ -22,6 +23,15 @@ import { contentVisible, readingPositionOf } from './policy.js';
 import type { SessionService } from './service.js';
 
 export type SessionGoalStatus = 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
+
+export interface SessionGoalQuota {
+  maxWakes?: number;
+  /** Lifetime native language-model tokens, shared by continuations and children. */
+  maxTokens?: number;
+  /** Maximum elapsed time for admitting continuations, including pauses.
+   * Does not cancel an already admitted run or imply a model token budget. */
+  maxElapsedMs?: number;
+}
 
 export interface SessionGoalAuthorization {
   executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
@@ -43,7 +53,7 @@ export interface SessionGoalRecord {
   nextWake: Date | null;
   /** Session stop epoch at creation — the revival gate (start-epoch rule). */
   stopEpoch: number;
-  quota: { maxWakes?: number } | null;
+  quota: SessionGoalQuota | null;
   continuationPolicy: { intervalMs?: number; maxWakes?: number } | null;
   authorization?: SessionGoalAuthorization | null;
   createdAt: Date;
@@ -59,7 +69,7 @@ export interface CreateGoalInput {
   stopEpoch: number;
   /** First wake; absent = the goal waits for an explicit nudge. */
   nextWake?: Date | null;
-  quota?: { maxWakes?: number } | null;
+  quota?: SessionGoalQuota | null;
   continuationPolicy?: { intervalMs?: number; maxWakes?: number } | null;
   authorization?: SessionGoalAuthorization | null;
   now: Date;
@@ -110,6 +120,7 @@ export interface GoalWakeOutcome {
   readonly outcome:
     | 'woken'
     | 'skipped_not_due'
+    | 'waiting_for_idle'
     | 'skipped_lifecycle'
     | 'skipped_stop_epoch'
     | 'complete'
@@ -152,6 +163,23 @@ export class SessionGoalContinuation {
     this.now = deps.now ?? (() => new Date());
   }
 
+  /** A creation credential reserves its backend-issued identity. Old records
+   * retain their original identity; never rewrite their history references. */
+  async creationId(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    token: string
+  ) {
+    if (actor.type !== 'human')
+      throw new SessionError('goal_authorization_required', '目标需要用户授权。');
+    const legacy = await this.goals.getGoal(scope, sessionId, `goal:${token}`);
+    if (legacy?.authorization?.principalId === actor.id) return legacy.id;
+    const id = await this.store.getDraftId(scope, actor.id, token);
+    if (!id || !isEntityId(id)) throw new SessionError('draft_expired', '目标创建凭据已失效。');
+    return id;
+  }
+
   /** Create a goal and record the durable `goal.created` fact. */
   async createGoal(
     scope: SessionTenantScope,
@@ -167,13 +195,25 @@ export class SessionGoalContinuation {
       throw new SessionError('goal_authorization_required', '目标需要当前成员的明确授权。');
     if (session.lifecycle !== 'open' || session.dispatchPaused)
       throw new SessionError('session_not_writable', '会话当前不能开启目标续行。');
+    if (
+      input.creationToken &&
+      input.goalId !== (await this.creationId(scope, input.actor, sessionId, input.creationToken))
+    )
+      throw new SessionError('goal_revision_conflict', '目标身份与服务器创建凭据不一致。');
     const maxWakes = input.quota?.maxWakes ?? 1;
+    const maxElapsedMs = input.quota?.maxElapsedMs;
+    const maxTokens = input.quota?.maxTokens;
     const plannedWakes = input.continuationPolicy?.maxWakes;
     const interval = input.continuationPolicy?.intervalMs;
     if (
       !Number.isSafeInteger(maxWakes) ||
       maxWakes < 1 ||
       maxWakes > 1000 ||
+      (maxTokens !== undefined && (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000_000)) ||
+      (maxElapsedMs !== undefined &&
+        (!Number.isSafeInteger(maxElapsedMs) ||
+          maxElapsedMs < 60_000 ||
+          maxElapsedMs > 2_592_000_000)) ||
       (plannedWakes !== undefined &&
         (!Number.isSafeInteger(plannedWakes) || plannedWakes < 1 || plannedWakes > maxWakes)) ||
       (interval !== undefined &&
@@ -183,7 +223,7 @@ export class SessionGoalContinuation {
         'goal_authorization_required',
         '目标必须有明确且有限的续行配额和间隔。'
       );
-    const quota = { maxWakes };
+    const quota = { maxWakes, ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }), ...(maxTokens === undefined ? {} : { maxTokens }) };
     const creationDigest = createHash('sha256')
       .update(
         JSON.stringify({
@@ -221,7 +261,10 @@ export class SessionGoalContinuation {
         // Carve the CURRENT stop epoch: a later stop/continue must gate this
         // goal out instead of letting a pre-stop objective revive.
         stopEpoch: session.stopEpoch,
-        nextWake: input.nextWake ?? null,
+        nextWake:
+          input.nextWake && maxElapsedMs !== undefined
+            ? new Date(Math.min(input.nextWake.getTime(), input.now.getTime() + maxElapsedMs))
+            : (input.nextWake ?? null),
         now: input.now
       }));
     if (
@@ -290,7 +333,10 @@ export class SessionGoalContinuation {
     const permitted =
       goal.status === input.status ||
       (goal.status === 'active' && ['paused', 'complete', 'stopped'].includes(input.status)) ||
-      (goal.status === 'paused' && ['active', 'complete', 'stopped'].includes(input.status));
+      (goal.status === 'paused' && ['active', 'complete', 'stopped'].includes(input.status)) ||
+      // The last admitted run may finish after continuation has exhausted its
+      // budget. Only this explicit human control can then attest completion.
+      (goal.status === 'budget_exhausted' && input.status === 'complete');
     if (!permitted)
       throw new SessionError(
         'goal_revision_conflict',
@@ -305,6 +351,19 @@ export class SessionGoalContinuation {
         goal.authorization.principalId !== actor.id)
     )
       throw new SessionError('goal_authorization_required', '目标需要重新授权，请创建新的目标。');
+    if (input.expectedRevision !== goal.revision)
+      throw new SessionError('goal_revision_conflict', '目标已更新，请刷新后重试。');
+    if (input.status === 'active' && this.expired(goal, this.now())) {
+      await this.stopGoal(
+        scope,
+        sessionId,
+        goal,
+        'budget_exhausted',
+        'quota_elapsed_time',
+        this.now()
+      );
+      return (await this.goals.getGoal(scope, sessionId, goalId))!;
+    }
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
       expectedRevision: input.expectedRevision,
       status: input.status,
@@ -381,10 +440,14 @@ export class SessionGoalContinuation {
     const session = await this.store.getSession(scope, sessionId);
     if (!session)
       return { goalId: goal.id, outcome: 'skipped_lifecycle', message: 'session missing' };
+    if (this.expired(goal, now)) {
+      await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'quota_elapsed_time', now);
+      return { goalId: goal.id, outcome: 'budget_exhausted' };
+    }
     if (session.dispatchPaused) {
       await this.goals.updateGoal(scope, sessionId, goal.id, {
         expectedRevision: goal.revision,
-        nextWake: new Date(now.getTime() + 30_000),
+        nextWake: this.boundedWake(goal, now.getTime() + 30_000),
         now
       });
       return { goalId: goal.id, outcome: 'skipped_lifecycle' };
@@ -425,11 +488,9 @@ export class SessionGoalContinuation {
     }
     const plannedCap = goal.continuationPolicy?.maxWakes;
     if (plannedCap !== undefined && priorWakes >= plannedCap) {
-      // The plan itself is fulfilled — completion, not exhaustion. The hard
-      // quota above stays 'budget_exhausted' (the goal wanted more wakes
-      // than its safety ceiling allows).
-      await this.stopGoal(scope, sessionId, goal, 'complete', 'policy_max_wakes', now);
-      return { goalId: goal.id, outcome: 'complete' };
+      // A continuation count is a budget, not evidence that the objective was met.
+      await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'policy_max_wakes', now);
+      return { goalId: goal.id, outcome: 'budget_exhausted' };
     }
 
     const wake = priorWakes + 1;
@@ -441,7 +502,14 @@ export class SessionGoalContinuation {
         authorityCeiling: {
           tenantId: scope.tenantId,
           historyFromInputSeq: grant.historyFromInputSeq,
-          onBehalfOf: { userId: grant.principalId, source: 'automation' }
+          onBehalfOf: { userId: grant.principalId, source: 'automation' },
+          goalContinuation: {
+            goalId: goal.id,
+            revision: goal.revision,
+            wake,
+            policyRevision: session.policyRevision,
+            controlRevision: session.controlRevision
+          }
         }
       },
       {
@@ -453,6 +521,18 @@ export class SessionGoalContinuation {
       }
     );
     if (!submitted.ok) {
+      if (submitted.code === 'goal_state_changed')
+        return { goalId: goal.id, outcome: 'conflict' };
+      if (submitted.code === 'session_busy') {
+        // Busy is a durable wait, including for one-shot goals. No input or
+        // wake fact was accepted, so the same wake token and quota survive.
+        await this.goals.updateGoal(scope, sessionId, goal.id, {
+          expectedRevision: goal.revision,
+          nextWake: this.boundedWake(goal, now.getTime() + 30_000),
+          now
+        });
+        return { goalId: goal.id, outcome: 'waiting_for_idle' };
+      }
       if (!goal.continuationPolicy?.intervalMs) {
         await this.stopGoal(scope, sessionId, goal, 'stopped', 'one_shot_submit_refused', now);
         return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
@@ -499,13 +579,16 @@ export class SessionGoalContinuation {
       return { goalId: goal.id, outcome: 'woken' };
     }
     if (reachedPlan) {
-      // The final planned wake happened — the goal completed its plan.
+      // The final wake has only been admitted; its work may not even have started.
       await this.goals.updateGoal(scope, sessionId, goal.id, {
         expectedRevision: goal.revision,
-        status: 'complete',
+        status: 'budget_exhausted',
         nextWake: null,
         now,
-        events: [event, this.stoppedEvent(sessionId, goal, 'complete', 'policy_max_wakes', now)]
+        events: [
+          event,
+          this.stoppedEvent(sessionId, goal, 'budget_exhausted', 'policy_max_wakes', now)
+        ]
       });
       return { goalId: goal.id, outcome: 'woken' };
     }
@@ -550,7 +633,19 @@ export class SessionGoalContinuation {
   private nextWakeAfter(goal: SessionGoalRecord, now: Date): Date | null {
     const interval = goal.continuationPolicy?.intervalMs;
     if (interval === undefined) return null; // one-shot unless a policy paces it
-    return new Date(now.getTime() + interval);
+    return this.boundedWake(goal, now.getTime() + interval);
+  }
+
+  private expired(goal: SessionGoalRecord, now: Date): boolean {
+    const elapsed = goal.quota?.maxElapsedMs;
+    return elapsed !== undefined && now.getTime() >= goal.createdAt.getTime() + elapsed;
+  }
+
+  private boundedWake(goal: SessionGoalRecord, time: number): Date {
+    const elapsed = goal.quota?.maxElapsedMs;
+    return new Date(
+      elapsed === undefined ? time : Math.min(time, goal.createdAt.getTime() + elapsed)
+    );
   }
 
   private stoppedEvent(

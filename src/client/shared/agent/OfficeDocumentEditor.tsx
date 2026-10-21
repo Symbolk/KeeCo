@@ -1200,6 +1200,21 @@ export function OfficeDocumentEditor({
           已恢复未保存草稿
         </p>
       ) : null}
+      {session.refreshError ? (
+        <Alert
+          type="warning"
+          title={session.refreshError}
+          action={
+            <Button
+              size="small"
+              disabled={session.refreshing || Boolean(busy)}
+              onClick={() => void session.refresh().catch(() => undefined)}
+            >
+              检查文档更新
+            </Button>
+          }
+        />
+      ) : null}
       {error ? (
         <Alert
           type="error"

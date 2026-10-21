@@ -6,7 +6,6 @@
 ## 当前保留的源码
 
 - packages/cordis、packages/cosmokit、packages/cordis-plugin-loader、packages/cordis-plugin-include、packages/schemastery。
-- 来源基线：deepseek-ai/deepseek-harness 的固定提交 477b4f420553e8a52c2fbccc464d7561b239c443；逐文件记录见 upstream-lock.json，许可原文见各包 LICENSE 与 THIRD-PARTY-NOTICES.md。
 - 旧 M02 已对这些本地包的内部标识与 manifest 作接线调整；目前尚未完成生产消费者和构建整合，不能称为可用或验证通过。
 - 采用的 Cordis/Profile/Include 行为可继续本地维护，不要求故意改变其语义。未来更新逐项评估，不自动跟随原仓库。
 

@@ -151,6 +151,7 @@ export default function KnowledgeHubPage() {
           <>
             <Button onClick={closeDetail}>返回知识库</Button>
             <QueryState
+              layout="fill"
               isLoading={detailQuery.isLoading}
               error={detailQuery.error}
               data={activeBase}
@@ -174,6 +175,7 @@ export default function KnowledgeHubPage() {
             onChange={(value) => setKeyword(value)}
           />
           <QueryState
+            layout="fill"
             isLoading={signedIn && knowledgeQuery.isLoading}
             error={signedIn ? knowledgeQuery.error : null}
             data={signedIn ? items : []}

@@ -72,8 +72,8 @@ describe('live status', () => {
     render(<TurnLiveStatus live={{ kind: 'draft', itemId: 'd' }} state={state} items={[]} />);
     expect(screen.getByRole('status').textContent).toBe('正在准备');
     expect(document.body.textContent).not.toContain('行程.html');
-    expect(screen.getByLabelText('输入 — tokens')).toBeTruthy();
-    expect(screen.getByLabelText('输出 — tokens')).toBeTruthy();
+    expect(document.querySelector('.sess-live-tokens')).toBeNull();
+    expect(document.querySelector('.sess-live-model')).toBeNull();
   });
   it('shows the actual model and sums only model receipts from this turn', () => {
     const receipt = (

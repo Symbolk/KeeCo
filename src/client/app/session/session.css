@@ -41,6 +41,12 @@
 .sess-history[hidden] {
   display: none;
 }
+.sess-history-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 .sess-history-tools {
   display: flex;
   align-items: center;
@@ -266,6 +272,13 @@
   width: min(100%, calc(var(--sess-column) - 56px));
   margin: 0 auto;
 }
+.sess-composer-wrap[data-embedded] {
+  padding: 0;
+  background: transparent;
+}
+.sess-composer-wrap[data-embedded] > .sess-composer {
+  width: 100%;
+}
 /* Welcome content scrolls separately; the shared composer stays at the bottom. */
 .sess-conversation[data-start='true'] {
   overflow: hidden;
@@ -473,6 +486,49 @@
 }
 .sess-message-bubble:empty {
   display: none;
+}
+
+/* Failure is a quiet part of the reply, with diagnostics kept off the reading surface. */
+.sess-failure {
+  width: 100%;
+  max-width: 560px;
+  padding: 4px 0;
+  color: var(--sess-text);
+}
+.sess-failure-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.sess-failure-heading > svg {
+  flex-shrink: 0;
+  color: var(--tlaic-color-warning, #b77a35);
+}
+.sess-failure-description,
+.sess-failure-hint {
+  margin: 7px 0 0 24px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--sess-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.sess-failure-hint {
+  margin-top: 2px;
+}
+.sess-failure-copy.ant-btn {
+  margin: 12px 0 0 17px;
+  padding-inline: 7px;
+  min-height: 32px;
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-failure-copy.ant-btn svg {
+  width: 13px;
+  height: 13px;
 }
 .sess-reasoning {
   color: var(--sess-muted);
@@ -885,6 +941,7 @@
 }
 .sess-input-queue h3 {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 0;
@@ -1074,6 +1131,22 @@
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--sess-muted);
+}
+.sess-dock-file-change {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.sess-dock-file-change summary {
+  cursor: pointer;
+}
+.sess-dock-file-change pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre;
+  font-size: 12px;
+}
+.sess-dock-file-change section {
+  margin-top: 12px;
 }
 .sess-dock-changes {
   display: grid;

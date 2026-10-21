@@ -777,6 +777,55 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     expect(recovered?.status).toBe('runtime_received');
   });
 
+  it.each(['previous process', 'current process', 'paused'] as const)(
+    'recovers interrupted local admission without waiting or stealing live delivery: %s',
+    async (scenario) => {
+      const h = harness();
+      const restartedAt = new Date();
+      const credential = await h.service.createDraft(TENANT, actor);
+      const accepted = await h.admission.accept({
+        tenantId: TENANT,
+        workspaceId: WORKSPACE,
+        actor,
+        submissionToken: credential.submissionToken,
+        payloadDigest: 'restart-recovery',
+        kind: 'advance',
+        content: 'preserved message',
+        attachmentVersionIds: [],
+        now: new Date(restartedAt.getTime() + (scenario === 'current process' ? 1 : -1000))
+      });
+      if (accepted.outcome !== 'accepted') throw new Error('admission failed');
+      if (scenario === 'paused') {
+        await h.service.control({ tenantId: TENANT }, actor, accepted.sessionId, {
+          action: 'stop',
+          controlToken: 'pause-before-restart',
+          expectedControlRevision: 0
+        });
+      }
+      const advance = new SessionAdvance({
+        service: h.service,
+        admission: h.admission,
+        store: h.store,
+        runs: { getRun: async () => null },
+        interruptedBefore: restartedAt,
+        now: () => new Date(restartedAt.getTime() + 100)
+      });
+      const scope = { tenantId: TENANT };
+      const pass = await advance.advanceSession(scope, accepted.sessionId);
+      expect(pass.resumed).toBe(scenario === 'previous process');
+      const recovered = await h.admission.getInput(scope, accepted.sessionId, accepted.inputId);
+      expect(recovered?.status).toBe(
+        scenario === 'previous process'
+          ? 'runtime_received'
+          : scenario === 'paused'
+            ? 'queued'
+            : 'accepted'
+      );
+      expect((await advance.advanceSession(scope, accepted.sessionId)).resumed).toBe(false);
+      expect(await h.admission.listInputs(scope, accepted.sessionId)).toHaveLength(1);
+    }
+  );
+
   it('isolates per-session failures: one failing session does not block others', async () => {
     const h = harness();
     const good = await startSession(h);

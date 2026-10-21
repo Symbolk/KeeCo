@@ -37,8 +37,6 @@
 
 不采用的做法：
 
-- **不采用 Codex 的“JSONL 为权威”。** Codex 的会话只有一个写者、没有跨记录事务；KeeCo 的 Run 台账、outbox、配置准备和审批都需要事务和唯一约束。
-- **不采用 OpenClaw 的明文 `auth-profiles.json`。** KeeCo 已有加密格式和密钥轮换（`packages/secrets`），不能退回 0600 明文。
 - **不采用 PGlite。** LobeHub 已经放弃本地模式；PGlite 能复用 PG SQL，但单线程、包体和移动端支持都不如 SQLite，且 advisory lock、`SKIP LOCKED` 等语义同样需要单独验证。D0 可以把它作为对照实验，不作为默认路线。
 
 ## 2. 三种存储形态
@@ -126,7 +124,6 @@ SQLite 连接参数：`journal_mode=WAL`、`synchronous=NORMAL`（台账提交�
 
 - 主密钥保存在系统密钥库：macOS Keychain、Windows Credential Manager（DPAPI 保护）、Linux Secret Service。数据库中的凭据行沿用 `packages/secrets` 的 AES-256-GCM 格式和密钥环轮换，不新增加密格式。
 - 无图形会话的 Linux 服务器没有 Secret Service 时，回落到 0600 的主密钥文件，启动时在诊断中明确标记“主密钥未受系统密钥库保护”。不提供明文凭据文件模式。
-- 密钥库条目按数据目录区分（参考 Codex 用 `sha256(codex_home)` 前缀区分账户），同一台电脑上的多个数据目录互不覆盖。
 - 主密钥丢失（例如系统重装、密钥库被清空）时，加密的凭据无法恢复，界面要求重新登录或重新导入；其余非秘密数据不受影响。
 
 ## 4. 文件格式的使用边界
@@ -140,13 +137,10 @@ SQLite 连接参数：`journal_mode=WAL`、`synchronous=NORMAL`（台账提交�
 | 会话导出、备份、升级迁移                         | JSONL（每行一个带版本的记录，首行为清单） | 否，导入时重新走准入                  |
 | 诊断报告                                         | JSON                                      | 否，默认脱敏                          |
 
-会话导出格式参考 Codex 的 rollout：首行清单（导出格式版本、来源节点、Session ID、范围、摘要），之后按事件顺序每行一条记录；附件以内容哈希引用，单独打包。导入方按导入 ID 幂等处理，不重放工具调用和审批。
-
 ## 5. 移动端
 
 ### 5.1 两种工作方式
 
-- **连接模式（默认，参考 OpenClaw 的薄节点）。** 会话归属电脑、服务器或企业服务，手机保存投影缓存、草稿、命令 outbox 和游标；执行由所选节点负责。
 - **独立模式。** 手机用自己的云模型配置进行纯对话，会话由手机拥有。只支持对话，不调用工具，不运行 Agent 编排，不产生 Run 台账记录。
 
 ### 5.2 手机本地账本

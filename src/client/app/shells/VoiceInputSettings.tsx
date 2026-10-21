@@ -13,6 +13,7 @@ import { Button, Input, Select } from '@keeco/components/basic';
 import { Globe, Radio } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { readHostBridge } from '../../shared/host/hostBridge';
 import './VoiceInputSettings.css';
 
 const modes = [
@@ -31,6 +32,7 @@ const modes = [
 ] as const;
 
 export function VoiceInputSettings() {
+  const desktopHost = Boolean(readHostBridge());
   const { t } = useTranslation();
   const fieldId = useId();
   const [saved, setSaved] = useState<AsrPreference>();
@@ -164,9 +166,13 @@ export function VoiceInputSettings() {
                   name="voice-recognition-mode"
                   value={value}
                   label={label}
-                  description={hint}
+                  description={
+                    value === 'browser' && desktopHost
+                      ? '桌面应用不支持浏览器识别，请选择流式识别。'
+                      : hint
+                  }
                   checked={saved.mode === value}
-                  disabled={saving}
+                  disabled={saving || (desktopHost && value === 'browser')}
                   icon={<Icon size={21} />}
                   onChange={() => void selectMode(value)}
                 />
@@ -175,7 +181,9 @@ export function VoiceInputSettings() {
           </section>
           {saved.mode === 'browser' ? (
             <p className="voice-settings-help">
-              首次使用时，请允许浏览器访问麦克风。如果当前浏览器不支持语音识别，可切换为流式识别。
+              {desktopHost
+                ? '桌面应用不支持浏览器识别，请选择流式识别并配置语音服务。首次使用时，请允许 KeeCo 访问麦克风。'
+                : '首次使用时，请允许浏览器访问麦克风。如果当前浏览器不支持语音识别，可切换为流式识别。'}
             </p>
           ) : (
             <section className="voice-settings-section" aria-labelledby={`${fieldId}-service`}>
@@ -188,7 +196,9 @@ export function VoiceInputSettings() {
               <p className="voice-settings-help">
                 {saved.configured && saved.provider
                   ? `当前使用：${providerName(saved.provider)}。个人配置优先用于语音输入。`
-                  : '配置自己的语音服务即可使用。未配置时，系统会尝试使用当前空间提供的服务。'}
+                  : desktopHost
+                    ? '配置自己的语音服务即可使用。录音仅在你启动语音输入后发送到所选服务，密钥加密保存在本机。'
+                    : '配置自己的语音服务即可使用。未配置时，系统会尝试使用已授权的语音服务。'}
               </p>
               <form
                 className="voice-settings-form"

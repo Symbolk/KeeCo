@@ -25,7 +25,7 @@
 | [原 Session 架构专题](2026-09-29-unified-session-runtime-design.md)                                                      | Session 重构与数据迁移的展开说明；不另立根身份             |
 | [实施计划](2026-09-29-unified-session-runtime-implementation.md)                                                         | 唯一 US01—US14 研发任务；Harness 增补仍映射这些任务        |
 | [完整性矩阵](../../runtime/HARNESS-COMPLETENESS-MATRIX.md) / [Session 验收](../../runtime/UNIFIED-SESSION-ACCEPTANCE.md) | 系统覆盖与具体故障断言；一起进入 US14                      |
-| [四项目采用](../../runtime/FOUR-PROJECT-ADOPTION.md) / [深读](../../runtime/DSH-CODEX-DEEP-REVIEW.md)                    | 源码依据、取舍、本地差异；不代替实现证据                   |
+|  /                     | 源码依据、取舍、本地差异；不代替实现证据                   |
 | 状态总账（历史文档已清理：`KEECO-RUNTIME-STATUS.md`）                                                                    | 唯一实施/验证/部署状态；其余文档不另维护一套进度           |
 
 本综合设计在明确列出的目标边界上补充/修订前案；没有明确修订的 Session 事务、输入证据、fence、ACL 和副作用规则继续有效。旧 C/K/P/F 基座契约与历史交付保留，能满足目标的实现映射复用，不重做。旧产品契约在切换前仍描述现状，不能因目标设计存在就宣称已迁移。
@@ -305,7 +305,3 @@ sequenceDiagram
 最终验收必须覆盖：简单问答、原生插件工具、工具内治理模型、非工具观察贡献、代码长任务、图/子Agent、人工问题与审批、多人文档、GenUI、产物交付、插件升级/回滚、故障恢复，以及真实默认 Session/发布 Agent/Workflow 三条入口。缺任一约定必需路径即保留未完成项，不能以其它路径通过替代。
 
 ## 11. 参考依据及其边界
-
-采用四项目固定源码版本，详见采用矩阵与两个来源锁。DSH 提供作用域组合、工具管线、事实日志/输入语义；Codex 提供请求范围快照、定向控制、调用生命周期与流式呈现；ZCode 提供编译/IR与结构化产物参考；OpenClaw 提供队列与维护边界参考。
-
-本轮复核的主依据包括 [Codex StepContext](https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/core/src/session/step_context.rs) 与 [DSH tools](https://github.com/deepseek-ai/deepseek-harness/blob/4878cdabd87d4041bdaff61d04c966883b9fd07a/packages/core/tools/README.md)。PG 事务、租户授权、持久等待、预算树和多进程恢复的组合是 KeeCo 的设计，须由本地验收证明，不能归功于引用上游。

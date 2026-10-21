@@ -29,6 +29,8 @@ export interface MemoryScopeAccess extends MemoryScopeView {
 export interface MemoryScopeAuthority<Actor> {
   scopes(db: PoolClient, actor: Actor, write: boolean): Promise<MemoryScopeAccess[]>;
 }
+/** Public domain contract shared by storage adapters; private driver state is never part of a host port. */
+export type CoreMemoryPort<Actor> = Pick<CoreMemory<Actor>, keyof CoreMemory<Actor>>;
 interface Row extends QueryResultRow {
   id: string;
   scope_kind: MemoryScopeRef['kind'];

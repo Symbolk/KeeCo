@@ -197,6 +197,8 @@ export interface BoundPlugin {
  */
 export interface InvocationContext {
   readonly runId: string;
+  /** Trusted conversation association for user interaction; never an authorization grant. */
+  readonly sessionId?: string;
   readonly callId: string;
   readonly attemptId: string;
   readonly generation: number;

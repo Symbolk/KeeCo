@@ -181,8 +181,10 @@ export class SessionTitleGeneration {
         title,
         source: 'auto',
         eventId: `generated:${run.runId}`,
-        expectedTitle: DEFAULT_SESSION_TITLE,
-        expectedRevision: session.revision
+        // Run admission/settlement may advance the revision while the model
+        // answers. The title writer retries against the current revision and
+        // checks the expected title on every attempt, protecting human edits.
+        expectedTitle: DEFAULT_SESSION_TITLE
       }
     );
   }

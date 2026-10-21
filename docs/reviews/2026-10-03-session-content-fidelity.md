@@ -4,12 +4,6 @@
 
 完整目标仍包括 Session 生命周期、技能/工具/插件、Office 文件、Markdown、增量显示、GenUI 图表/网页和 Canvas 产物，以及稳定流程。本记录只证明下面实际完成的内容，不代表完整目标验收完成。
 
-用户指定参考顺序：Codex → DeepSeek Harness → ZCode → OpenClaw。展示内容必须来自真实模型返回、调用、加载记录或保存的产物；不得根据正文中的“准备执行”生成活动，也不得补写思考内容。
-
-本轮先核对 Codex 固定版本 `c248f6d48b97eb4a2aa56147a0b11b7d763278b9` 的 `codex-rs/app-server-protocol/src/protocol/v2/item.rs`：`AgentMessage`、`Reasoning`、`FunctionCallOutput` 是不同内容类型，并有对应的文本增量通知。参考来源：<https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/app-server-protocol/src/protocol/v2/item.rs>。下载副本保存在 `.local/session-fidelity-20261003/codex-item.rs`。
-
-KeeCo 的 Harness 台账已有 `reasoning` / `text` 内容块，本次使用这些实际字段；没有声称 KeeCo 的 Session API 就是 Codex RPC。此前的通用结果组件来自 ZCode MCP renderer，将其套在模型正文上产生重复展示，本次按调用身份去重。
-
 ## 已修复
 
 - API 从既有模型回执读取 reasoning，与 text 分开返回；只保存思考的完成回执也可投影。模型正文仍是后续上下文的文本来源，思考字段没有混入回答上下文。
@@ -62,8 +56,6 @@ API 在确认无进行中任务后加载修复。前端由当前工作目录的 
 
 定位到两层错误说明丢失：Office 参数校验只返回 `invalid_request`，执行循环又只把错误代码交给模型。新增限定于本地参数校验的 `OfficeArgumentError`，返回允许字段和 `operation` 应放在工具顶层的具体说明；未知字段名、字段值和基础设施异常信息不进入这条提示。工具定义也明确了现有 envelope 结构，没有自动删除或改写模型传入的错误字段。执行循环保留工具回执已有的错误说明，外部副作用不确定时仍终止执行。
 
-源码依据为 Codex 固定版本 `c248f6d48b97eb4a2aa56147a0b11b7d763278b9` 的 `codex-rs/core/src/tools/router.rs`：参数解析错误通过 `FunctionCallError::RespondToModel` 返回模型。链接：<https://github.com/openai/codex/blob/c248f6d48b97eb4a2aa56147a0b11b7d763278b9/codex-rs/core/src/tools/router.rs>。
-
 API 确认无活动运行后重载到 PID 48087。Chrome 从暂停状态继续同一测试会话，新运行 `01a0fda7-5a7c-72ea-bcc0-dd4782b7b87a` 实际完成 inspect → transact → inspect。transact 调用 `01a0fda7-a1af-744f-bff7-dbe4a09f6f21` 的参数不再包含重复的 operation，批准后保存 v2。随后从产物面板打开编辑器，实际显示标题“真实产物验证”和正文“这份文件用于验证会话产物的保存、预览和下载。”。
 
 v2 实际大小 4399 字节，摘要 `d898100ac339d05d1371a6ae762d9acf442fd2fe92e5cc2811845f1444bb6bfd`。浏览器下载窗口在实际键入新文件名并离开输入框后启用保存按钮，成功保存为 `/Users/zhpeng/Downloads/Session-v2.docx`；Chrome 显示下载完成。独立读取落盘文件的 SHA-256 与回执一致，解包 `word/document.xml` 确认两段实际文字。因此本次 Word 的创建、修改、读取、预览和固定版本下载已获得真实流程证据。
@@ -75,8 +67,6 @@ v2 实际大小 4399 字节，摘要 `d898100ac339d05d1371a6ae762d9acf442fd2fe92
 ## A2UI 标准消息与图表联调
 
 发现现有 `surfaceComponentSchema` 是项目自定义格式，不能将其称为 A2UI 标准。旧 ChartComponent 的 bar/pie 仅有数据表，未真正绘图。保留历史消息兼容性，同时新增原始 A2UI v0.9 JSONL 的存储和渲染路径。
-
-参考顺序核对：已读取的 Codex item 协议区分消息/调用/推理；DeepSeek Harness 仓库的 session surface 是执行记录。ZCode 树中有工作流产物与 chart preset。标准消息的具体接入依据选用 OpenClaw 固定版本 `f2715ed30db3396b5f3814c1d325467ad5e72664` 的 [a2ui-jsonl.ts](https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/extensions/canvas/src/a2ui-jsonl.ts) 和 [bootstrap-v0.9.js](https://github.com/openclaw/openclaw/blob/f2715ed30db3396b5f3814c1d325467ad5e72664/extensions/canvas/src/host/a2ui-app/bootstrap-v0.9.js)，并核对 [A2UI 官方 v0.9 规范](https://a2ui.org/specification/v0.9-a2ui/)。没有宣称四个项目都提供同一种 GenUI 实现。
 
 - 使用官方 `@a2ui/web_core@0.12.0` 和 `@a2ui/lit@0.12.0` 的 v0.9 入口。服务端验证消息、catalog、组件属性及最终引用图；客户端使用官方 MessageProcessor 和 A2uiSurface，不自行重写协议渲染器。保留原始 JSONL 及顺序，拒绝不合法消息而非静默修正。当前标准路径是 A2UI v0.9 basic catalog，未宣称涵盖所有版本或任意自定义 catalog。
 - 模型通过已有 `session.surface.publish` 发布，持久化沿用现有调用来源、会话可见性和动作令牌。A2UI 的事件名称仅映射已准入的 actionKey，真实 context 交给现有 owner。取消重复的外层动作按钮，防止空参数按钮与协议内按钮并列。
@@ -94,8 +84,6 @@ v2 实际大小 4399 字节，摘要 `d898100ac339d05d1371a6ae762d9acf442fd2fe92
 未完成项明确保留：标准协议内的图表 catalog 扩展、网页/Canvas 产物、更多 Office 格式、技能实际读取链和整体生命周期。首轮在 API 重启及前端热更新期间出现审批显示延迟，刷新可恢复；后续同类调用实时更新正常，但根因尚未确证，不能据此声称同步全场景稳定。
 
 ## 已保存 HTML / Canvas 文件的真实预览
-
-继续沿用 Document/Office 文件所有者、版本和下载权限。核对 ZCode 固定版本 `29628c9acdb81b703bbd4080c207a0e7ce5e276e` 的 [conversation-preview-artifacts.ts](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/packages/shared/src/conversation-preview-artifacts.ts)：HTML 是由文件路径/类型识别的预览类别。未照搬其正文文件引用提取；本实现必须先有已授权文件版本事实。OpenClaw 的 canvas widget presenter 使用 hostedUrl 和节点呈现调用，与这里的浏览器文件预览不是同一运行环境，不声称实现了它的节点 RPC。
 
 - Office 的既有 code 格式接受 `.html` / `.htm` / `.css`，仍由原文引擎保存和修改字节。工具定义说明创建后的文件为空，必须实际写入页面。没有新造网页发布工具。
 - 产物面板新增“预览此版本”，从原有鉴权且校验摘要的 resource-content 读取固定版本。限制 2 MB，拒绝超量和无效编码，不截断网页继续执行；支持现有 UTF-8 / UTF-16 源文件。下载原始字节，源码编辑继续使用当前文档。
@@ -434,8 +422,6 @@ Session及共享待办26文件168项通过；随后新增Office展开与技术�
 
 ## 真实节点事件、恢复与 Session 步骤记录
 
-上一目标轮只复查了已修正的展示，没有新增执行能力，本轮按 no-progress 复查后继续补执行记录。参考本地 Codex `859dbe27616c593238bad63be63e13a2d80579d9` 的 `codex-rs/app-server-protocol/src/protocol/event_mapping.rs` 中 ItemStarted / ItemCompleted 对真实开始、完成事件及时间的映射；没有把工作流静态节点列表当作执行历史。
-
 GraphDriver 每次 advance / accept 返回该次实际产生的节点变化，包含准确路径和尝试身份；不在检查点中累积无限历史。GraphRunDriver 将它们放入原有 Run journal，与状态、调用意图共用 commitDriver 的版本/代际 CAS 事务，终态事件同时携带最后的变化。开始、结束、被选择的分支、汇聚、循环和等待节点现在都有实际记录；汇聚要等全部已激活分支到达，循环要等循环真正结束才完成。失败后使用默认值仍保留失败事实；重复或过期回执不产生新变化。
 
 工作流观察接口分页读取固定 journal head，消除原先仅取前 200 项导致后续记录缺失的问题。节点名称和种类来自准确封存计划，执行事实只来自事件或旧调用回执。历史运行没有节点 journal 时仅保留原调用，不追补开始、汇聚或结束。未完成的节点随运行停止显示“执行已停止”，未知外部结果显示“结果待确认”，实际 timeout 路径显示“已超时”，不从整个工作流成功推断每一步成功。浏览器发现等待列表的 nodeRunId 误用待办 ID，已改为保存的 request_key；待办自己的操作 ID、权限与决定协议不变。
@@ -459,8 +445,6 @@ Session 的可展开步骤列表使用上述事实，显示可读名称和状态
 另发现现代已发布智能体仍存在明确的运行缺口：lifecycle-service 拒绝非空图 spec，Session 的已安装智能体执行入口仍走该校验。不能删除拒绝后静默忽略图，也不能用旧版空图智能体的成功替代完整验收。图智能体 Session 执行、已发布技能/工具/Office 路径继续保留在目标待办。
 
 ## 图智能体节点的多次调用基础
-
-上一轮实际修改配置标签和旧版模型读取并通过回归，属于有效进展。本轮继续处理现代图智能体缺口。参考本地 Codex 同一提交的 `codex-rs/core/src/session/turn.rs`：模型请求与真实工具回执形成后续采样循环，模型需要 follow-up 时不能提前结束整轮。
 
 在原 GraphRunDriver 增加可选 advance 接口；一个节点尝试可以按序产生多次 Call，仍使用原 Run/Call 账本、代际、版本 CAS、调用预算和派发权限。每个调用键从准确节点请求键及序号派生；模型路由检查同步校验序号与账本键，不能借序号换节点、模型或计划。没有引入平行账本或伪造的节点结果。
 
@@ -504,8 +488,6 @@ Session 的可展开步骤列表使用上述事实，显示可读名称和状态
 
 ## 已发布图智能体的技能加载事实与 Markdown 换行
 
-上一轮完成真实 Word 读取、下载及后台订阅释放，属于有效进展。本轮对照本地 Codex `codex-rs/core/src/session/turn.rs` 的 `build_skill_injections` 与 SkillInstructions 上下文注入，补齐图路径缺失的技能加载记录。
-
 AgentRunService 在校验技能字节并完成上下文组装后，只将实际保留在模型 instructions 中的技能 pin 写入该模型调用的 context.appliedSkills；普通循环与图节点共用这一逻辑。Session 从持久化模型调用读取这些事实，并与该运行封存的技能版本核对，之后使用已有 skill.applied 事件投影可读名称。配置列表本身、历史指令文字或工具参数均不能触发技能加载记录。事件沿用运行及技能版本的幂等键、准确调用时间和子任务父项，重放不重复；没有加载证据的历史运行不补造技能事件。技能名称无法获取时显示“载入技能”，不显示内部 ID。
 
 实际浏览器选择已发布的“Session 文档助手验收”，发送给定材料的摘要请求。运行 `01a1010c-0642-71d8-95be-39d59546f766` succeeded；真实模型调用包含封存技能的 appliedSkills，Session 只保存一项 skill.applied。页面显示“加载技能 · Session 摘要真实性联调”，展开说明不含内部编号。模型实际返回事实/材料依据表，缺失项显示“材料未提供”。证据 `skill-adoption-real-facts.json`、`skill-adoption-real-browser.png`，均在 `.local/session-fidelity-20261003/`。
@@ -525,8 +507,6 @@ AgentRunService 在校验技能字节并完成上下文组装后，只将实际�
 五个前端测试文件 42 项通过，客户端类型检查、定向 ESLint 与 diff 检查通过。测试覆盖原始正文、零偏移、技能空列表以及升级决定跨会话恢复。浏览器打开截图对应的本机会话，展开创建文档、调用详情和产物侧栏，文件名、实际文档正文、版本与操作均可见；未显示资源 ID、SHA 或插件键。截图 `.local/session-fidelity-20261003/friendly-identifiers-recheck.png`。没有为此次展示修正重新运行模型，也没有改写历史回复。远端 `100.88.137.67:8080` 本次 10 秒连接超时，不能声称远端已验收。本轮只修改前端展示，不重载 API，也不代表其他执行能力已经完成。
 
 ## 图智能体执行中补充要求的接收、采样与恢复
-
-上一轮展示边界修正属于有效进展，本轮继续接通图智能体执行中的补充消息。参考本地 Codex `codex-rs/core/src/session/turn.rs` 在下一次采样前读取 pending input 的实现。图驱动将补充内容与准确活动 AgentStep 的请求键一起保存，和驱动状态使用同一版本/代际 CAS。重复 inputId 和相同内容返回原接收事实，不重复追加；内容冲突拒绝。恢复新代际时，尚未完成节点的补充内容随请求键一起迁移。
 
 节点通过已保存模型、工具回执重建上下文。补充消息不更改已发出的模型请求；收到原回答后保留原文，再发起包含补充内容的下一次模型请求。已完成工具回执继续复用。每次模型调用记录准确纳入的补充身份，回放校验内容与已接收记录一致；上下文组装若丢掉补充内容则明确失败，不能伪称模型已收到。API 与独立 worker 均将图运行补充投递给图执行服务。
 
@@ -584,8 +564,6 @@ A2UI 已受理、处理中、失效分别使用对应状态；已受理提示采
 
 新增封闭的协议字段转换：OpenAI Chat / Ark Chat、Responses、Anthropic Messages、Gemini 使用各自协议字段。零采样值保留；负惩罚按千分值转换；topK=0 按原契约视为未设置；最大输出必须为正数。协议不支持的组合明确拒绝，不静默丢弃或改用别的模型。供应商具体模型仍可能进一步限制参数，不能把协议字段支持宣称为所有模型都支持。现有目录中的 reasoning/speed 参数配置继续使用原校验和编译机制。
 
-参考现有 provider 边界，并核对官方接口：[OpenAI Responses](https://developers.openai.com/api/reference/cli/resources/responses/methods/create)、[OpenAI Chat Completions](https://platform.openai.com/docs/api-reference/chat/create)、[Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create)、[Gemini GenerateContent](https://ai.google.dev/api/generate-content)。本地 Codex 的 API 模块未提供可以直接代替 KeeCo 多协议节点配置的实现，没有声称这些控制是 Codex 原生界面。
-
 浏览器真实操作发现正式发布遗漏了候选插件版本解析，而试运行已有该步骤。发布现在先保存草稿、核对候选行为摘要，使用现有插件选择构建函数解析每个候选的准确插件版本，再进入校验和准入；准备期间草稿改变则停止。插件失效及缺少额外校验的错误给出可读说明，不直接显示内部错误码。
 
 原测试工作流引用旧 Office 版本。浏览器重新选择当前已安装 Office 并恢复 create 操作，数据库确认文档名称/格式参数未改变。候选 `01a10167-e21f-728b-9a31-e51fceb5931c` 已有 1 条真实插件解析记录，结构校验 passed；正式准入仍 denied，原因为 `evidence_missing.safety`。没有创建正式发布，也没有把结构校验冒充 safety 校验。该额外校验要求及其可用执行路径需后续继续审查。
@@ -599,8 +577,6 @@ A2UI 已受理、处理中、失效分别使用对应状态；已受理提示采
 ## GenUI 发布状态与按钮动作一致性（19:25）
 
 上一轮只复核了用户指出的编号展示，未推进新执行能力。本轮先复现并修复两个发布缺口：A2UI 创建后删除所有 surface 仍返回发布成功；Button 的事件没有与服务端已准入动作对应。继续使用安装版本的官方 A2UI v0.9 MessageProcessor、ButtonApi 与最终组件模型，不自建组件协议。空的最终界面拒绝发布，最终保留的按钮事件必须匹配 actions[].actionKey；覆盖前的按钮与已删除界面不充当当前动作，模板按钮同样核对。标准 functionCall 本地操作不被误当成服务器事件。原始 JSONL、消息顺序和实际数据不改写。
-
-历史中已存下的空白或不完整界面在客户端显示可读错误；所有 surface 的根组件与引用关系检查完后才加入页面，避免出现部分界面而无提示。有效协议替换后可恢复正常。参考官方 [A2UI v0.9 协议](https://github.com/a2ui-project/a2ui/blob/main/specification/v0_9/docs/a2ui_protocol.md) 对服务器 event 与本地 functionCall 的区分，并查看本地 OpenClaw extensions/canvas/src/a2ui-jsonl.ts；这是现有 Session 发布边界的修复，不宣称实现 OpenClaw Canvas RPC。
 
 验证先后记录：隔离 PG 测试复现未准入事件仍发布；修正新增测试的语法后，单测复现最终空界面被接受。前端复现空白无提示，随后修正测试环境不支持的 DOM matcher。最终服务端协议、隔离 PG 发布恢复与既有动作处理三文件 23 项通过；前端 A2uiSurface/SurfaceRenderer 两文件 22 项通过。服务端构建、tools/client 类型检查、定向 lint、格式及 diff 检查通过。日志前缀 genui-admission-*；失败日志作为复现记录保留，最终通过以 server.log/client.log 为准。
 
@@ -621,8 +597,6 @@ API 在确认无活动运行后重载，当前 PID67850；4313 隔离服务未�
 浏览器从“运行此版本”输入“计算 31 乘 23，用 Markdown 表格回答。”，真实生产执行 01a1019c-81c0-707f-a479-94a9bede611c succeeded，运行 01a1019c-8514-743b-866e-0e4b5d8bf1e2 succeeded，Session 01a1019c-8611-7002-8af0-4af6e9aa9a81。准确使用上述发布运行版本；数据库只有一条该工作流执行。模型实际返回 31×23=713 的 Markdown 表格，toolCalls=[]。刷新后用户请求、表格和真实工作流节点记录仍在。
 
 启动/发布组件两文件 12 项、生产 API 文件 6 项通过；客户端类型检查、服务端构建及定向 lint 通过。证据 workflow-launch-real-facts.json、已目视检查的 workflow-launch-after-reload.png，日志 workflow-launch-*。刷新丢失响应、重复点击、迟到受理等反例由组件测试覆盖，不声称浏览器模拟过网络丢包。
-
-## 对照 Codex 开源工具与技能边界（20:08）
 
 按用户最新要求核对本地官方 openai/codex checkout，提交 859dbe27616c593238bad63be63e13a2d80579d9，README/LICENSE 确认 Apache-2.0。明确检查：core-skills/src/injection.rs 读取成功的技能正文进入 SkillInjections.items，失败为 warnings；core/src/session/turn.rs 将技能正文转换为 SkillInstructions 上下文。tui/src/history_cell/mcp.rs 以实际 invocation、完成回执、content 和 error 展示工具调用。本轮依据公开 core/TUI 语义进行 React 适配，未声称获得或复制 Codex 桌面界面源码。
 
@@ -673,8 +647,6 @@ API 当前 PID24327，最终数据库活动运行计数 0；隔离端口4313没�
 ## 首屏订阅、思考通道与真实正文增量（21:54）
 
 上一轮首次受理后出现缺失流片段提示，源码确认客户端等完整 item hydration 完成才订阅。现改为详情确认权限后立即订阅，在首屏消息与文件读取期间缓冲真实 envelope，完成可见快照后按原顺序应用；已有已提交回复优先，不能用缓冲预览覆盖。缓冲最多 512 个 envelope，超过上限则重新读取事实，临时片段仍允许丢失，不补造文本。撤权取消未完成读取并丢弃缓冲；身份和会话改变仍隔离原回调。初始实时订阅可能从旧历史开始，客户端只忽略相同 policy 下已由实际 projection watermark 覆盖的事件，不能用更高的详情 eventHead 跳过投影落后事件；游标继续采用真实服务端 cursor。
-
-另发现发布执行桥接的 sessionPreviewPort 转发遗漏 contentKind，已原样保留上游 reasoning/text 标记。原生 AgentRunService 转发原本已有该字段，不改变模型内容。查阅官方 Codex app-server request_processors/thread_processor.rs 的 thread/start 自动挂监听逻辑，及项目 Session 契约 §9 的先缓冲后应用、最终回执校正要求；此处是现有 KeeCo HTTP/SSE 的适配，未新增假执行事件或声称使用桌面源码。仍有明确边界：详情权限请求之前已错过的临时帧不会重放，进程崩溃也不能恢复未保存 token。
 
 真实浏览器证据：新 Session 01a10201-34ee-713c-a1e0-e86688401a5b 首次使用 qwen3.7-plus 生成 301 至 400 每个整数乘以 109 的 Markdown 表格，运行 01a10201-382c-73cc-9481-aa49a91fedaf succeeded，仅一项模型调用、toolCalls=[]。保存的正文恰好 100 行，逐行算术核对通过，最后为“表格输出完毕”；供应商真实 reasoning 3945 字符。思考通道展开截图显示从计算到 328 附近增长至 352 附近，当时仍处理中。事实 initial-stream-real-facts.json，已目视截图 initial-stream-reasoning.png、initial-stream-partial-1.png。名称为 body-1/body-2 的早期记录分别是仍在思考与最终完整表格，不能当作表格正文中途增长证据。
 

@@ -15,6 +15,27 @@ const input: SessionInputView = {
   attachmentVersionIds: ['file']
 };
 afterEach(cleanup);
+it('keeps pause and resume available while no run exists and preserves queue editing', async () => {
+  const pause = vi.fn().mockResolvedValue(undefined);
+  const resume = vi.fn().mockResolvedValue(undefined);
+  const props = {
+    queued: [input],
+    onEdit: vi.fn(),
+    onWithdraw: vi.fn(),
+    onPause: pause,
+    onResume: resume
+  };
+  const view = render(<InputQueue {...props} />);
+  expect(screen.getByText('等待开始，可继续输入')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '停止并暂停队列' }));
+  await waitFor(() => expect(pause).toHaveBeenCalledTimes(1));
+  view.rerender(<InputQueue {...props} paused />);
+  expect(screen.getByText('继续后依次处理')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
+  await waitFor(() => expect(resume).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: '编辑排队消息 2' }));
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(input.text);
+});
 it('shows content, saves edits in place, and deletes the selected queued input', async () => {
   const edit = vi.fn().mockResolvedValue(undefined);
   const remove = vi.fn().mockResolvedValue(undefined);

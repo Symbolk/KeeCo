@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { configSchema, loadConfig } from '@keeco/config';
+import { configSchema } from '@keeco/config';
+import { accountWorld } from './helpers/account-world.js';
 import { buildApp } from '../apps/api/src/app.js';
 
 /** Standard package routes mount only when their database authority exists. */
@@ -34,14 +35,9 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('standard plugin wiring with a database', () => {
   it('registers the surface but requires authentication', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
-    if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const built = await buildApp(
-      configSchema.parse({ logging: { level: 'silent' }, database: fileConfig.database })
-    );
-    cleanup.push(() => built.app.close());
+    const { app } = await accountWorld(cleanup, 'standard_surface');
     for (const endpoint of ENDPOINTS) {
-      const response = await built.app.inject({ method: endpoint.method, url: endpoint.url });
+      const response = await app.inject({ method: endpoint.method, url: endpoint.url });
       expect(response.statusCode).toBe(401);
     }
   });

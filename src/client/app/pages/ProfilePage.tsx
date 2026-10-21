@@ -4,30 +4,26 @@ import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileConnectionsSection from './ProfileConnectionsSection';
 import { ProfileUnifiedConnection, useAccountConnection } from './ProfileUnifiedConnection';
-import ProfileDelegationsSection from './ProfileDelegationsSection';
-import ProfileExitPlanSection from './ProfileExitPlanSection';
 import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import {
   Bot,
   ChevronRight,
-  CloudOff,
   Copy,
+  Download,
   Home,
   KeyRound,
   LineChart,
-  ListChecks,
   Mail,
   ReceiptText,
   Server,
   ShieldCheck,
   Users,
-  WalletCards,
-  Wifi
+  WalletCards
 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useMemo, type ComponentType, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, Navigate, NavLink, useLocation } from 'react-router-dom';
 import {
   usageApi,
   type UsageBillingPeriod,
@@ -68,6 +64,8 @@ import {
   AppUsageTrendChart
 } from './AppUsageCharts';
 import ProfileAPIKeysSection from './ProfileAPIKeysSection';
+import DesktopDownloadsPage from './DesktopDownloadsPage';
+import { readHostBridge } from '../../shared/host/hostBridge';
 
 const MaasPage = lazy(() => import('./MaasPage'));
 
@@ -80,14 +78,14 @@ type ProfileSection =
   | 'api-keys'
   | 'devices'
   | 'connections'
-  | 'delegations'
-  | 'exit';
+  | 'downloads';
 
 interface NavItem {
   key: ProfileSection;
   label: string;
   icon: IconComponent;
   to: string;
+  webOnly?: boolean;
 }
 
 interface NavGroup {
@@ -116,9 +114,7 @@ const sideNavItems: NavItem[] = [
   { key: 'model-access', label: '模型接入', icon: Server, to: '/profile/model-access' },
   { key: 'api-keys', label: 'API Keys', icon: KeyRound, to: '/profile/api-keys' },
   { key: 'devices', label: '登录设备', icon: ShieldCheck, to: '/profile/devices' },
-  { key: 'connections', label: '连接来源', icon: Wifi, to: '/profile/connections' },
-  { key: 'delegations', label: '委托与预算', icon: ListChecks, to: '/profile/delegations' },
-  { key: 'exit', label: '退出云端', icon: CloudOff, to: '/profile/exit' }
+  { key: 'downloads', label: '下载应用', icon: Download, to: '/profile/downloads', webOnly: true }
 ];
 
 const sideNavGroups: NavGroup[] = [
@@ -137,6 +133,8 @@ const sideNavGroups: NavGroup[] = [
 ];
 
 function resolveProfileSection(pathname: string): ProfileSection {
+  // Existing account and device flows can still open connection details without a menu entry.
+  if (pathname === '/profile/connections') return 'connections';
   const routeItem = sideNavItems.find(
     (item) => item.to !== '/profile' && pathname.startsWith(item.to)
   );
@@ -158,11 +156,47 @@ export default function ProfilePage() {
   const section = resolveProfileSection(useLocation().pathname);
   const signedIn = useSignedIn();
   const connection = useAccountConnection();
-  if (
-    signedIn &&
-    connection.data?.mode === 'local' &&
-    ['token', 'billing', 'api-keys', 'model-access'].includes(section)
-  ) {
+  if (section === 'downloads')
+    return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
+  if (signedIn && !connection.data)
+    return (
+      <ProfilePageLayout
+        currentSection={section}
+        sectionContent={
+          connection.isError ? (
+            <Alert
+              type="warning"
+              title="账号连接状态暂不可用"
+              action={
+                <Button type="text" onClick={() => void connection.refetch()}>
+                  重试
+                </Button>
+              }
+            />
+          ) : (
+            <Skeleton active paragraph={{ rows: 5 }} />
+          )
+        }
+      />
+    );
+  if (signedIn && connection.data?.mode === 'local') {
+    if (section === 'token' || section === 'billing') return <Navigate to="/profile" replace />;
+    if (section === 'overview')
+      return (
+        <ProfilePageLayout
+          currentSection="overview"
+          sectionContent={
+            <div className="profile-local-account">
+              <header className="profile-local-account-title">
+                <span>个人中心</span>
+                <h1>我的账号</h1>
+                <p>查看连接的企业和获授权资源，用量与费用由对应企业服务提供。</p>
+              </header>
+              <ProfileUnifiedConnection compact />
+            </div>
+          }
+        />
+      );
     if (section === 'model-access')
       return (
         <ProfilePageLayout
@@ -174,43 +208,24 @@ export default function ProfilePage() {
           }
         />
       );
-    const title = sideNavItems.find((item) => item.key === section)!.label;
-    return (
-      <ProfilePageLayout
-        currentSection={section}
-        sectionContent={
-          <section className="profile-single-page">
-            <ProfileSectionIntro
-              title={title}
-              description={
-                section === 'api-keys'
-                  ? '本机通过设备授权使用企业资源，不需要复制企业 API Key。'
-                  : '企业调用的用量和费用记录保存在资源来源服务，本次调用回执也会在执行结果中展示。'
-              }
-            />
-            {connection.data.connections
-              .filter((item) => item.state === 'connected' && item.availability === 'available')
-              .map((item) => (
-                <p key={item.id}>
-                  <a
-                    className="profile-link"
-                    href={`${item.baseUrl}/profile/${section}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    前往 {new URL(item.baseUrl).host} 查看{title}{' '}
-                    <ChevronRight size={14} aria-hidden />
-                  </a>
-                </p>
-              ))}
-            <p>本机用量汇总尚未提供。这里不会将未读取到的用量显示为零。</p>
-            <Link className="profile-link" to="/profile/connections">
-              查看账号连接 <ChevronRight size={14} aria-hidden />
-            </Link>
-          </section>
-        }
-      />
-    );
+    if (section === 'api-keys')
+      return (
+        <ProfilePageLayout
+          currentSection={section}
+          sectionContent={
+            <section className="profile-single-page">
+              <ProfileSectionIntro
+                title="API Keys"
+                description="本机通过设备授权使用企业资源，无需复制企业 API Key。"
+              />
+              <p>当前客户端尚未提供供其他本地智能体框架连接的模型代理与访问密钥。</p>
+              <Link className="profile-link" to="/profile">
+                查看企业与资源 <ChevronRight size={14} aria-hidden />
+              </Link>
+            </section>
+          }
+        />
+      );
   }
   // These pages own their queries. Unrelated billing/profile endpoints must
   // not prevent local connections and device management from rendering.
@@ -219,10 +234,6 @@ export default function ProfilePage() {
       <ProfileConnectionsSection />
     ) : section === 'devices' ? (
       <ProfileDevicesSection />
-    ) : section === 'delegations' ? (
-      <ProfileDelegationsSection />
-    ) : section === 'exit' ? (
-      <ProfileExitPlanSection />
     ) : null;
   if (signedIn && independent)
     return <ProfilePageLayout currentSection={section} sectionContent={independent} />;
@@ -240,7 +251,6 @@ function ProfileAccountPage() {
   const needsDetailUsage = currentSection === 'token' || currentSection === 'billing';
   const profile = useSelfProfile({ enabled: signedIn });
   const memberships = useAccountWorkContexts(profile.data?.id, signedIn);
-  const accountConnection = useAccountConnection();
   const quota = useAccountQuotas({ enabled: signedIn });
   const usageSummaryParams = useMemo<UsageQueryParams>(
     () => ({ period: 'billing', sections: PROFILE_USAGE_SUMMARY_SECTIONS }),
@@ -448,27 +458,6 @@ function ProfileAccountPage() {
     );
   }
 
-  if (
-    accountConnection.data?.mode === 'local' &&
-    isOverviewSection &&
-    (profile.error || !profile.data)
-  ) {
-    return (
-      <ProfilePageLayout
-        currentSection="overview"
-        sectionContent={
-          <div className="profile-local-account">
-            <header className="profile-local-account-title">
-              <span>个人中心</span>
-              <h1>我的账号</h1>
-            </header>
-            <ProfileUnifiedConnection compact />
-          </div>
-        }
-      />
-    );
-  }
-
   if (bootstrapping || profile.error || !profile.data) {
     return (
       <ProPageContainer>
@@ -549,22 +538,14 @@ function ProfileAccountPage() {
   const displayName = user?.displayName || user?.email || '成员';
   const roleText = '个人账号';
   // The member/storage user ID is not the person's authoritative account ID.
-  const localConnection = accountConnection.data?.mode === 'local';
-  const accountId = localConnection
-    ? accountConnection.data?.connections.find((connection) => connection.state === 'connected')
-        ?.accountId
-    : memberships.isError
-      ? undefined
-      : memberships.data?.accountId;
-  const profileId = accountId
-    ? accountId
-    : localConnection
-      ? '尚未连接统一账号'
-      : memberships.isError
-        ? '账号 ID 读取失败'
-        : memberships.isLoading
-          ? '正在读取账号 ID…'
-          : '账号 ID 暂不可用';
+  const accountId = memberships.isError ? undefined : memberships.data?.accountId;
+  const profileId =
+    accountId ??
+    (memberships.isError
+      ? '账号 ID 读取失败'
+      : memberships.isLoading
+        ? '正在读取账号 ID…'
+        : '账号 ID 暂不可用');
   const teamNames = memberships.data?.contexts
     .filter((context) => context.state === 'active')
     .flatMap((context) =>
@@ -825,10 +806,6 @@ function ProfileAccountPage() {
         return <ProfileDevicesSection />;
       case 'connections':
         return <ProfileConnectionsSection />;
-      case 'delegations':
-        return <ProfileDelegationsSection />;
-      case 'exit':
-        return <ProfileExitPlanSection />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:
@@ -946,6 +923,7 @@ function ProfilePageLayout({
   sectionContent: ReactNode;
 }) {
   const embedded = useDesktopWindow()?.embedded === true;
+  const local = useAccountConnection().data?.mode === 'local';
   return (
     <ProPageContainer scrollable>
       <main
@@ -958,19 +936,22 @@ function ProfilePageLayout({
                 <section className="profile-side-nav-group" key={group.title}>
                   <strong>{group.title}</strong>
                   <div>
-                    {group.items.map((item) => (
-                      <NavLink
-                        className={({ isActive }) =>
-                          `profile-side-nav-item${isActive ? ' profile-side-nav-item-active' : ''}`
-                        }
-                        end={item.to === '/profile'}
-                        key={item.key}
-                        to={item.to}
-                      >
-                        <item.icon size={17} aria-hidden />
-                        <span>{item.label}</span>
-                      </NavLink>
-                    ))}
+                    {group.items
+                      .filter((item) => !local || !['token', 'billing'].includes(item.key))
+                      .filter((item) => !item.webOnly || !readHostBridge())
+                      .map((item) => (
+                        <NavLink
+                          className={({ isActive }) =>
+                            `profile-side-nav-item${isActive ? ' profile-side-nav-item-active' : ''}`
+                          }
+                          end={item.to === '/profile'}
+                          key={item.key}
+                          to={item.to}
+                        >
+                          <item.icon size={17} aria-hidden />
+                          <span>{item.label}</span>
+                        </NavLink>
+                      ))}
                   </div>
                 </section>
               ))}

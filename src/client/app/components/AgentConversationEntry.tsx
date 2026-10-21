@@ -19,6 +19,7 @@ import type { ComposerParticipant } from '../pages/agentComposerContext';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { EntryModeControl, type EntryMode } from './EntryModeControl';
 import { EntryContextControl } from './EntryContextControl';
+import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 
 export interface AgentConversationEntryProps {
   className?: string;
@@ -46,14 +47,21 @@ export function AgentConversationEntry({
   suggestions = []
 }: AgentConversationEntryProps) {
   const navigate = useNavigate();
-  const { status } = useAuth();
+  const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
-  const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
   const runtimeStatus = useCollaborationRuntimeStatus(signedIn);
   const [defaults, updateDefaults] = useUserTaskDefaults();
   const defaultModel = useUserDefaultModel();
   const [modelId, setModelId] = useState('auto');
+  const [modelSetupOpen, setModelSetupOpen] = useState(false);
+  const models = useSelfExecutionModels({
+    enabled: signedIn,
+    includePersonalProviders: true,
+    scopeKey: user?.accountId,
+    selectedModelId:
+      modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId
+  });
   const [value, setValue] = useState('');
   const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
   const sessionPlugins = useSessionPlugins(plugins, setPlugins);
@@ -178,9 +186,15 @@ export function AgentConversationEntry({
         modelProvidersError={models.providersError}
         onModelProvidersReload={models.reloadProviders}
         onModelProviderSelect={models.loadProviderModels}
-        modelsLoading={models.isLoading}
+        modelsLoading={models.isFetching}
         modelsError={models.error ? '模型列表加载失败，请重试。' : undefined}
-        onModelsReload={() => void models.refetch()}
+        modelUnavailableReason={modelId === 'auto' ? defaultModel.errorMessage : undefined}
+        onModelsConfigure={() => (signedIn ? setModelSetupOpen(true) : requestLogin('manual'))}
+        onModelsReload={() => {
+          void models.refetch();
+          models.reloadProviders();
+          void defaultModel.refetch();
+        }}
         modelId={signedIn ? modelId : 'auto'}
         defaultModelLabel={defaultModel.label}
         defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
@@ -190,6 +204,7 @@ export function AgentConversationEntry({
         speed={defaults.speed}
         onSpeedChange={(speed) => updateDefaults({ speed })}
       />
+      {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
     </>
   );
 }

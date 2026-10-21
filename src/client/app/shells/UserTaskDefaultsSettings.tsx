@@ -1,3 +1,4 @@
+import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { LocalPerformanceSettings } from './LocalPerformanceSettings';
 import { DecisionSettings } from './DecisionSettings';
 import { ChoiceCard } from '@keeco/components/basic/ChoiceCard';
@@ -39,7 +40,6 @@ import { AccountCredentialSetup } from '../../shared/auth/AccountCredentialSetup
 import { AccountLoginMethods, useAccountLoginMethods } from '../../shared/auth/AccountLoginMethods';
 import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
-import DesktopStyleSettings from '../desktop/DesktopStyleSettings';
 import {
   collaborationThinkingLabels,
   useUserTaskDefaults,
@@ -52,6 +52,8 @@ import { useAppSitePreferences } from '../sitePreferences';
 import { useAppFrame } from './AppFrame';
 import './UserTaskDefaultsSettings.css';
 import { VoiceInputSettings } from './VoiceInputSettings';
+import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
+import { readHostBridge } from '../../shared/host/hostBridge';
 
 const permissionOptions: Array<{
   value: CollaborationPermissionMode;
@@ -163,6 +165,7 @@ export function UserTaskDefaultsSettingsPage() {
   const [confirmFullAccess, setConfirmFullAccess] = useState(false);
   const [defaults, updateDefaults] = useUserTaskDefaults();
   const defaultModel = useUserDefaultModel();
+  const [modelSetupOpen, setModelSetupOpen] = useState(false);
   const models = useSelfExecutionModels({
     enabled: signedIn,
     includePersonalProviders: true,
@@ -239,24 +242,11 @@ export function UserTaskDefaultsSettingsPage() {
             {
               id: 'appearance',
               label: t('settings.tabs.appearance'),
-              description: '调整桌面风格、语言、主题和文字显示。',
+              description: '调整语言、主题和文字显示。',
               icon: <Palette size={16} />,
-              keywords: [
-                '主题',
-                '语言',
-                '外观',
-                '字体',
-                '字号',
-                '桌面',
-                '系统',
-                'Windows',
-                'macOS',
-                'Android',
-                'iOS'
-              ],
+              keywords: ['主题', '语言', '外观', '字体', '字号'],
               content: (
                 <>
-                  <DesktopStyleSettings />
                   <AppearanceSettings
                     sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
                     currentLanguage={currentLanguage}
@@ -324,6 +314,10 @@ export function UserTaskDefaultsSettingsPage() {
                       />
                     </div>
                   </section>
+                  <Button type="text" onClick={() => setModelSetupOpen(true)}>
+                    连接或配置模型
+                  </Button>
+                  {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
                   {(defaultModel.errorMessage || defaultModel.save.isError) && (
                     <p role="alert">
                       {defaultModel.save.isError
@@ -708,6 +702,8 @@ function AboutSettingsPanel() {
         </div>
       </section>
       <section className="settings-detail-section" aria-labelledby="settings-resources-heading">
+        <DesktopUpdateButton details />
+        {!readHostBridge() && <Link to="/download">下载应用</Link>}
         <div className="settings-detail-heading">
           <h3 id="settings-resources-heading">了解与使用</h3>
         </div>

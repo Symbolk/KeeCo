@@ -1,5 +1,4 @@
 import { enUS, jaJP, koKR, zhCN, zhTW } from '@keeco/components/basic/locales';
-import { useDesktopStyle } from '../shared/systemAppearance/preferences';
 import {
   App as AntApp,
   ComponentsProvider as ConfigProvider,
@@ -132,7 +131,6 @@ function useSystemPrefersDark() {
  *   - 渲染当前路由的 Outlet
  */
 export default function AdminApp() {
-  const { style: systemStyle } = useDesktopStyle();
   const { i18n } = useTranslation();
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemePackageId>(() =>
@@ -220,7 +218,6 @@ export default function AdminApp() {
 
   return (
     <ConfigProvider
-      appearance={systemStyle}
       density="compact"
       empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}

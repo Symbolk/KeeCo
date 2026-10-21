@@ -55,6 +55,8 @@ export interface ListPage {
 
 /** Store port for the model catalog. All reads/writes are tenant-scoped. */
 export interface ModelCatalogStore {
+  /** Live content policy of the actual model resource owner, independent of the caller's home. */
+  getSecurityPolicy(tenantId: string): Promise<import('../security-policy.js').GatewaySecurityPolicy>;
   getCatalogDefault(tenantId: string): Promise<string | null>;
   setCatalogDefault(tenantId: string, modelCatalogId: string, updatedBy: string): Promise<void>;
   // Providers

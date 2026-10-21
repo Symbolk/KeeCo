@@ -24,7 +24,7 @@ export function documentModelMediaReader(attachments: DocumentAttachments): Mode
 }
 
 /** Keep binary model outputs out of transcript/journal rows; Document owns their bytes. */
-export function documentModelOutputWriter(attachments: DocumentAttachments): ModelOutputWriter {
+export function documentModelOutputWriter(attachments?: DocumentAttachments): ModelOutputWriter {
   return async (principal, response, signal) => {
     if (!response.contentParts) return response;
     const contentParts = [];
@@ -35,6 +35,7 @@ export function documentModelOutputWriter(attachments: DocumentAttachments): Mod
         continue;
       }
       const source = part.source;
+      if (!attachments) throw new Error('model_attachment_writer_unavailable');
       if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(source.data))
         throw new Error('model_media_invalid_encoding');
       const content = Buffer.from(source.data, 'base64');

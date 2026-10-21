@@ -71,15 +71,19 @@ export class AccountParticipationService {
 
   /** Compatibility catalog containers are private only when the account owns
    * their sole subject. No tenant kind or selected UI context grants access. */
-  async ownsResourceCatalog(actor: { tenantId: string; userId: string }): Promise<boolean> {
+  async ownsResourceCatalog(
+    actor: { tenantId: string; userId: string },
+    options: { personalOnly?: boolean } = {}
+  ): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM identity_accounts a
        JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
        JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.status='linked'
        JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
        WHERE a.status='active' AND u.id=$2 AND u.tenant_id=$1
+       AND (NOT $3::boolean OR t.kind='personal')
        AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=u.tenant_id AND other.id<>u.id)`,
-      [actor.tenantId, actor.userId]
+      [actor.tenantId, actor.userId, options.personalOnly === true]
     );
     return result.rowCount === 1;
   }

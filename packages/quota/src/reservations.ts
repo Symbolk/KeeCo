@@ -6,7 +6,8 @@ export interface BudgetReservation {
   bucket: string;
   limit: number;
   amount: number;
-  windowMs: number;
+  /** null retains charges for the lifetime of the owning task. */
+  windowMs: number | null;
   /** Shared usage/trace request identity; each reservation still has its own ID. */
   requestId?: string;
 }
@@ -37,7 +38,8 @@ export interface BudgetReservationStore {
   settle(id: string, actual: number | null): Promise<void>;
 }
 export function validateReservation(input: BudgetReservation) {
-  if (![input.limit, input.amount, input.windowMs].every((n) => Number.isSafeInteger(n) && n > 0))
+  if (![input.limit, input.amount].every((n) => Number.isSafeInteger(n) && n > 0) ||
+      (input.windowMs !== null && (!Number.isSafeInteger(input.windowMs) || input.windowMs <= 0)))
     throw new Error('invalid_budget_reservation');
 }
 
@@ -46,7 +48,7 @@ export class MemoryBudgetReservations
 {
   private readonly rows = new Map<
     string,
-    BudgetReservation & { expiresAt: number; actual: number | null; settled: boolean }
+    BudgetReservation & { expiresAt: number | null; actual: number | null; settled: boolean }
   >();
   constructor(private readonly now: () => number = Date.now) {}
   async reserve(input: BudgetReservation): Promise<boolean> {
@@ -55,7 +57,7 @@ export class MemoryBudgetReservations
     // An unconfirmed call may still be running upstream. Time alone is not a
     // release receipt; crash recovery must settle it conservatively.
     for (const [id, row] of this.rows)
-      if (row.settled && row.expiresAt <= now) this.rows.delete(id);
+      if (row.settled && row.expiresAt !== null && row.expiresAt <= now) this.rows.delete(id);
     const previous = this.rows.get(input.id);
     if (previous) {
       if (
@@ -76,7 +78,7 @@ export class MemoryBudgetReservations
       ...input,
       actual: null,
       settled: false,
-      expiresAt: now + 15 * 60_000 + input.windowMs
+      expiresAt: input.windowMs === null ? null : now + 15 * 60_000 + input.windowMs
     });
     return true;
   }
@@ -93,7 +95,7 @@ export class MemoryBudgetReservations
     }
     row.actual = actual;
     row.settled = true;
-    row.expiresAt = this.now() + row.windowMs;
+    row.expiresAt = row.windowMs === null ? null : this.now() + row.windowMs;
   }
   async pending(limit = 100): Promise<PendingBudgetReservation[]> {
     return [...this.rows.values()]
@@ -127,7 +129,7 @@ export class MemoryBudgetReservations
     let deleted = 0;
     for (const [id, row] of this.rows) {
       if (deleted >= maintenanceLimit(limit)) break;
-      if (row.settled && row.expiresAt <= this.now()) {
+      if (row.settled && row.expiresAt !== null && row.expiresAt <= this.now()) {
         this.rows.delete(id);
         deleted++;
       }
@@ -157,7 +159,7 @@ export class PgBudgetReservations implements BudgetReservationStore, BudgetReser
         (id,tenant_id,bucket,amount,window_ms,expires_at,request_id)
         SELECT $1,$2,$3,$4::bigint,$5::bigint,clock_timestamp()+($5::bigint+900000)*interval '1 millisecond',$7
         WHERE $4::bigint + COALESCE((SELECT sum(COALESCE(actual,amount)) FROM resource_budget_reservations
-          WHERE tenant_id=$2 AND bucket=$3 AND (NOT settled OR expires_at>clock_timestamp())),0) <= $6::bigint ON CONFLICT(id) DO NOTHING RETURNING id`,
+          WHERE tenant_id=$2 AND bucket=$3 AND (NOT settled OR expires_at IS NULL OR expires_at>clock_timestamp())),0) <= $6::bigint ON CONFLICT(id) DO NOTHING RETURNING id`,
         [
           input.id,
           input.tenantId,
@@ -180,7 +182,7 @@ export class PgBudgetReservations implements BudgetReservationStore, BudgetReser
             row.tenant_id !== input.tenantId ||
             row.bucket !== input.bucket ||
             Number(row.amount) !== input.amount ||
-            Number(row.window_ms) !== input.windowMs ||
+            (row.window_ms === null ? null : Number(row.window_ms)) !== input.windowMs ||
             row.request_id !== (input.requestId ?? null)
           )
             throw new Error('budget_reservation_conflict');

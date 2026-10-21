@@ -106,8 +106,19 @@ const withInstruction = (base: OptimizationBaseline, instruction: string) => {
   return spec;
 };
 
+export interface OptimizationHostStorage extends Pick<
+  import('./creator-platform.js').CreatorHostStorage,
+  'sessions' | 'agents' | 'models' | 'skills' | 'canAuthor' | 'selectedModel'
+> {
+  jobs: import('@keeco/optimization-runtime').OptimizationStore;
+  ako: import('@keeco/plugins/builtin/skills').AkoStore;
+  suites(actor: OptimizationActor): Promise<{ id: string; name: string; skillId?: string }[]>;
+  recoverUsage(actor: OptimizationActor, operationId: string): Promise<number | undefined>;
+}
+
 export function createPersonalOptimizationServices(options: {
-  pool: Pool;
+  pool?: Pool;
+  storage?: OptimizationHostStorage;
   registry: OptimizationRegistry;
   models: ModelCatalogStore;
   modelPolicy: ModelAccessPolicy;
@@ -116,23 +127,53 @@ export function createPersonalOptimizationServices(options: {
   ako?: AkoService;
   evaluation?: EvaluationPort;
 }) {
-  const { pool, skills, registry } = options;
-  const sessions = new PgSessionStore(pool);
-  const agentStore = new PgAgentPlatformStore(pool),
+  const { skills, registry, pool } = options;
+  if (!pool && !options.storage) throw new OptimizationError('optimization_storage_unavailable');
+  const storage: OptimizationHostStorage = options.storage ?? {
+    sessions: new PgSessionStore(pool!),
+    agents: new PgAgentPlatformStore(pool!),
+    models: new PgModelPublicationRevisionStore(pool!),
+    skills: new PgSkillPublicationStore(pool!),
+    jobs: new PgOptimizationStore(pool!),
+    ako: new PgAkoStore(pool!),
+    canAuthor: (actor) => canUseSessionAuthoring(pool!, actor),
+    selectedModel: async (tenantId, runId) =>
+      (
+        await pool!.query<{
+          binding: { model?: { modelCatalogId?: string; identifier?: string } };
+        }>('SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2', [runId, tenantId])
+      ).rows[0]?.binding?.model,
+    suites: async (actor) =>
+      (
+        await pool!.query<{ body: { id: string; name: string; skillId?: string } }>(
+          "SELECT body FROM ako_suites WHERE tenant_id=$1 AND body->>'createdBy'=$2 ORDER BY body->>'createdAt' DESC LIMIT 100",
+          [actor.tenantId, actor.userId]
+        )
+      ).rows.map((r) => r.body),
+    recoverUsage: async (actor, operationId) =>
+      (
+        await pool!.query<{ total_tokens: number }>(
+          'SELECT total_tokens FROM usage_events WHERE tenant_id=$1 AND subject_user_id=$2 AND request_id=$3 AND prompt_tokens>0 AND completion_tokens>0 AND total_tokens>=prompt_tokens+completion_tokens',
+          [actor.tenantId, actor.userId, operationId]
+        )
+      ).rows[0]?.total_tokens
+  };
+  const sessions = storage.sessions,
+    agentStore = storage.agents,
     agents = new AgentAuthoringService(agentStore),
     lifecycle = new AgentLifecycleService(agentStore);
   const models = new ModelPublicationRevisionService(
     options.models,
     options.modelPolicy,
-    new PgModelPublicationRevisionStore(pool)
+    storage.models
   );
-  const publications = new SkillPublicationService(skills, new PgSkillPublicationStore(pool));
+  const publications = new SkillPublicationService(skills, storage.skills);
   // Borrow the existing AKO owner in API; workers need only its durable suite
   // reader. This is not another Cordis `skills` service or evaluator.
   const ako =
     options.ako ??
     new AkoService({
-      store: new PgAkoStore(pool),
+      store: storage.ako,
       skills,
       executor: {
         async run() {
@@ -141,8 +182,7 @@ export function createPersonalOptimizationServices(options: {
       }
     });
   const authorizeActor = async (actor: { tenantId: string; userId: string }) => {
-    if (!(await canUseSessionAuthoring(pool, actor)))
-      throw new OptimizationError('optimization_unauthorized');
+    if (!(await storage.canAuthor(actor))) throw new OptimizationError('optimization_unauthorized');
   };
   const authorize = async (actor: OptimizationActor) => {
     await authorizeActor(actor);
@@ -170,12 +210,12 @@ export function createPersonalOptimizationServices(options: {
   const author = async (
     actor: { tenantId: string; userId: string },
     agent: { createdBy: string }
-  ) => agent.createdBy === actor.userId && (await canUseSessionAuthoring(pool, actor));
+  ) => agent.createdBy === actor.userId && (await storage.canAuthor(actor));
   const build = new NativeAgentBuildService(agentStore, author);
   const configurations = new CandidateConfigurationService(agentStore, {
     models: modelPublicationResolver(models),
     dependencies: skillPublicationResolver(publications, async (actor, revisionDigest) => {
-      if (!(await canUseSessionAuthoring(pool, actor))) return false;
+      if (!(await storage.canAuthor(actor))) return false;
       const publication = await publications.resolve(actor.tenantId, revisionDigest);
       const skill = await skills.getSkill(actor.tenantId, { id: publication.skillId });
       return skill.createdBy === actor.userId && skill.status === 'active';
@@ -193,14 +233,10 @@ export function createPersonalOptimizationServices(options: {
   );
   const selectedModel = async (actor: OptimizationActor): Promise<ModelPin> => {
     const session = await sessions.getSession(actor, actor.sessionId);
-    const run = session?.mainRunId
-      ? await pool.query<{ binding: { model?: { modelCatalogId?: string; identifier?: string } } }>(
-          'SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2',
-          [session.mainRunId, actor.tenantId]
-        )
-      : null;
+    const selected = session?.mainRunId
+      ? await storage.selectedModel(actor.tenantId, session.mainRunId)
+      : undefined;
 
-    const selected = run?.rows[0]?.binding?.model;
     const identifier =
       selected?.modelCatalogId ??
       selected?.identifier ??
@@ -401,13 +437,7 @@ export function createPersonalOptimizationServices(options: {
       return capacity;
     },
     async recoverUsage(actor, operationId) {
-      const receipt = await pool.query<{ total_tokens: number }>(
-        `SELECT total_tokens FROM usage_events WHERE tenant_id=$1 AND subject_user_id=$2
-         AND request_id=$3 AND prompt_tokens>0 AND completion_tokens>0
-         AND total_tokens>=prompt_tokens+completion_tokens`,
-        [actor.tenantId, actor.userId, operationId]
-      );
-      return receipt.rows[0]?.total_tokens;
+      return storage.recoverUsage(actor, operationId);
     },
     async generate(input) {
       await authorize(input.actor);
@@ -645,7 +675,7 @@ export function createPersonalOptimizationServices(options: {
       };
     }
   };
-  const service = new OptimizationService(new PgOptimizationStore(pool), registry, ports);
+  const service = new OptimizationService(storage.jobs, registry, ports);
   const actorOf = (principal: ExecutionPrincipal, sessionId: string): OptimizationActor => {
     if (principal.subject.kind !== 'user')
       throw new OptimizationError('optimization_session_required');
@@ -659,10 +689,7 @@ export function createPersonalOptimizationServices(options: {
     ports,
     async catalog(actor: OptimizationActor) {
       await authorize(actor);
-      const suiteRows = await pool.query<{ body: { id: string; name: string; skillId?: string } }>(
-        "SELECT body FROM ako_suites WHERE tenant_id=$1 AND body->>'createdBy'=$2 ORDER BY body->>'createdAt' DESC LIMIT 100",
-        [actor.tenantId, actor.userId]
-      );
+      const suites = await storage.suites(actor);
       return {
         skills: (await skills.listSkills(actor.tenantId))
           .filter(
@@ -681,7 +708,7 @@ export function createPersonalOptimizationServices(options: {
                 limitations: p.limitations
               }))
             : []),
-          ...suiteRows.rows.map(({ body }) => ({
+          ...suites.map((body) => ({
             id: body.id,
             name: body.name,
             skillId: body.skillId
@@ -705,10 +732,10 @@ export function createPersonalOptimizationServices(options: {
         const match = /^\s*\/(agent|skill)-optimize(?:\s+([\s\S]*))?$/.exec(text);
         if (!match || principal.subject.kind !== 'user') return null;
         const kind = match[1] as OptimizationKind;
-        const strategy = registry.resolve(kind);
         const actor = actorOf(principal, sessionId ?? '');
         if (sessionId) await authorize(actor);
         else await authorizeActor(actor);
+        const strategy = registry.resolve(kind);
         return {
           type: 'optimization',
           kind,

@@ -1,9 +1,7 @@
-import type { OsStyle } from '../../shared/systemAppearance/preferences';
 import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 
 /** Common application chrome. Pages supply their title and actions through the toolbar slot. */
 export function ApplicationTitlebar({
-  osStyle = 'web',
   navigation,
   toolbarNavigation,
   logo,
@@ -12,7 +10,6 @@ export function ApplicationTitlebar({
   toolbarRef,
   ...headerProps
 }: ComponentPropsWithoutRef<'header'> & {
-  osStyle?: OsStyle;
   navigation?: ReactNode;
   toolbarNavigation?: ReactNode;
   logo?: ReactNode;
@@ -23,7 +20,6 @@ export function ApplicationTitlebar({
   return (
     <header
       {...headerProps}
-      data-window-style={osStyle}
       className={`desktop-window-titlebar ${headerProps.className ?? ''}`}
     >
       {navigation}

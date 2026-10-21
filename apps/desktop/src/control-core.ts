@@ -44,6 +44,7 @@ export interface HostControlSessionOptions {
   nonce: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  chooseProject?: () => Promise<string | null>;
   hostInfo: ControlHostInfo;
   /** Sanitized diagnostics only: event codes, never payloads or paths. */
   log?: (event: string, detail?: string) => void;
@@ -150,6 +151,10 @@ export class HostControlSession {
           return await this.handleVaultRemove(envelope);
         case 'file.resolve':
           return this.handleFileResolve(envelope);
+        case 'project.choose':
+          if (!this.options.chooseProject)
+            return { reply: this.error(envelope.id, 'project_picker_unavailable', 'Project selection is unavailable.'), close: false };
+          return this.ok(envelope.id, { path: await this.options.chooseProject() });
         default:
           return this.ok(envelope.id, null);
       }

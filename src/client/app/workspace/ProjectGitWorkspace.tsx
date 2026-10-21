@@ -1,33 +1,64 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
+import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
+import { ProjectGitCommitDialog } from './ProjectGitCommitDialog';
+import type { ProjectGitIndexReview } from '@keeco/contracts';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
-import { FileDiff, History, RefreshCw } from 'lucide-react';
+import {
+  FileDiff,
+  GitBranch,
+  GitCommitHorizontal,
+  History, Cloud,
+  RefreshCw,
+  Terminal
+} from 'lucide-react';
 import { ApiError } from '@keeco/shared/api';
 import { FileTabActions } from '../../shared/agent/FileTabActions';
 import {
   getProjectWorkspace,
+  getProjectGitIndex,
+  updateProjectGitIndex,
   getProjectWorkspaceDiff,
   getProjectWorkspaceLog,
   type ProjectWorkspaceStatus
 } from '../session/projectApi';
+import { ProjectExecutionReview } from './ProjectExecutionReview';
 import { parseGitEntry } from './gitEntry';
-import { useProjectOpen } from './FileOpenContext';
+import { ProjectDiffViewer } from './ProjectDiffViewer';
+import { ProjectChangesTree } from './ProjectChangesTree';
 import './WorkspaceFiles.css';
-const CodeEditor = lazy(() => import('@keeco/components/advanced/CodeEditor'));
 
-export function ProjectGitWorkspace({
+export function ProjectGitWorkspace(props: {
+  projectId: string;
+  actionsContainer: HTMLElement | null;
+}) {
+  return <ProjectGitView key={props.projectId} {...props} />;
+}
+
+function ProjectGitView({
   projectId,
   actionsContainer
 }: {
   projectId: string;
   actionsContainer: HTMLElement | null;
 }) {
-  const open = useProjectOpen();
+  const [indexReview, setIndexReview] = useState<ProjectGitIndexReview>();
+  const [indexBusy, setIndexBusy] = useState(false);
+  const indexPending = useRef(false);
+  const [indexError, setIndexError] = useState('');
+  const [indexUnavailable, setIndexUnavailable] = useState('');
+  const [indexNotice, setIndexNotice] = useState('');
   const [status, setStatus] = useState<ProjectWorkspaceStatus>();
+  const [loadingStatus, setLoadingStatus] = useState(true);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [selection, setSelection] = useState<{ path?: string; staged: boolean }>({ staged: false });
+  const [executions, setExecutions] = useState(false);
   const [history, setHistory] = useState(false);
+  const [commitOpen, setCommitOpen] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [patch, setPatch] = useState<string>();
   const [truncated, setTruncated] = useState(false);
   const [log, setLog] = useState<string[]>();
@@ -40,8 +71,8 @@ export function ProjectGitWorkspace({
   }, [projectId]);
   useEffect(() => {
     let active = true;
+    setLoadingStatus(true);
     setError('');
-    setStatus(undefined);
     setPatch(undefined);
     setLog(undefined);
     void getProjectWorkspace(projectId)
@@ -49,10 +80,35 @@ export function ProjectGitWorkspace({
         if (active) {
           if (result.status.exitCode !== 0) throw new Error('当前项目尚无可读取的 Git 仓库。');
           setStatus(result.status);
+          setRevision((value) => value + 1);
+          const entries =
+            result.status.changes ??
+            result.status.entries.map(parseGitEntry).filter((entry) => entry !== null);
+          setSelection((current) => {
+            if (
+              entries.some(
+                (entry) =>
+                  (!current.path || entry.path === current.path) &&
+                  (current.staged
+                    ? entry.staged
+                    : entry.unstaged || (Boolean(current.path) && entry.untracked))
+              )
+            )
+              return current;
+            const first =
+              entries.find((entry) => entry.unstaged) ??
+              entries.find((entry) => entry.untracked) ??
+              entries[0];
+            return {
+              staged: Boolean(first?.staged && !first.unstaged),
+              ...(first?.untracked ? { path: first.path } : {})
+            };
+          });
         }
       })
       .catch((cause) => {
-        if (active)
+        if (active) {
+          setStatus(undefined);
           setError(
             cause instanceof ApiError && cause.status === 503
               ? '当前项目尚未启用 Git 工作区。'
@@ -60,13 +116,17 @@ export function ProjectGitWorkspace({
                 ? cause.message
                 : 'Git 状态读取失败'
           );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingStatus(false);
       });
     return () => {
       active = false;
     };
   }, [projectId, reload]);
   useEffect(() => {
-    if (!status) return;
+    if (loadingStatus || !status || status.exitCode !== 0 || executions) return;
     let active = true;
     setPatch(undefined);
     setLog(undefined);
@@ -92,13 +152,56 @@ export function ProjectGitWorkspace({
     return () => {
       active = false;
     };
-  }, [projectId, status, selection, history]);
-  const entries = (status?.entries ?? []).map(parseGitEntry).filter((entry) => entry !== null);
+  }, [projectId, status, selection, history, executions, loadingStatus]);
+  useEffect(() => {
+    if (loadingStatus || !status) return;
+    let active = true;
+    setIndexReview(undefined);
+    void getProjectGitIndex(projectId)
+      .then((review) => {
+        if (active) {
+          setIndexReview(review);
+          setIndexUnavailable('');
+        }
+      })
+      .catch((cause) => {
+        if (active)
+          setIndexUnavailable(cause instanceof Error ? cause.message : '暂存能力暂不可用');
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, status, loadingStatus, revision]);
+  const changeIndex = async (action: 'stage' | 'unstage', paths: string[]) => {
+    if (!indexReview || loadingStatus || indexPending.current) return;
+    indexPending.current = true;
+    setIndexBusy(true);
+    setIndexError('');
+    setIndexNotice('');
+    try {
+      await updateProjectGitIndex(projectId, {
+        action,
+        paths,
+        expectedRevision: indexReview.revision
+      });
+      setIndexNotice(`${action === 'stage' ? '已暂存' : '已取消暂存'} ${paths.length} 个文件`);
+      window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
+    } catch (cause) {
+      setIndexError(cause instanceof Error ? cause.message : 'Git 操作失败');
+      setReload((value) => value + 1);
+    } finally {
+      setIndexReview(undefined);
+      indexPending.current = false;
+      setIndexBusy(false);
+    }
+  };
+  const entries =
+    status?.changes ?? (status?.entries ?? []).map(parseGitEntry).filter((entry) => entry !== null);
   return (
     <div
       className="workspace-git"
       data-ready={Boolean(status)}
-      data-tree={Boolean(status && entries.length && !history)}
+      data-tree={Boolean(status && entries.length && !history && !executions)}
     >
       <FileTabActions
         container={actionsContainer}
@@ -107,11 +210,49 @@ export function ProjectGitWorkspace({
             {status && (
               <Button
                 htmlType="button"
+                aria-label="切换分支"
+                className="workspace-git-branch-action"
+                title={status.branch ?? '切换分支'}
+                disabled={indexBusy || loadingStatus}
+                onClick={() => setBranchOpen(true)}
+              >
+                <GitBranch size={16} />
+                <span>{status.branch ?? '游离 HEAD'}</span>
+              </Button>
+            )}
+            {status && (
+              <Button
+                htmlType="button"
+                aria-label="提交"
+                title="提交"
+                disabled={indexBusy || loadingStatus}
+                onClick={() => setCommitOpen(true)}
+              >
+                <GitCommitHorizontal size={16} />
+              </Button>
+            )}
+            {status && (
+              <Button
+                htmlType="button"
                 aria-label={history ? '查看差异' : '提交历史'}
                 title={history ? '查看差异' : '提交历史'}
-                onClick={() => setHistory((value) => !value)}
+                onClick={() => {
+                  setExecutions(false);
+                  setHistory((value) => !value);
+                }}
               >
                 {history ? <FileDiff size={16} /> : <History size={16} />}
+              </Button>
+            )}
+            <Button htmlType="button" aria-label="在线代码仓库" title="在线代码仓库" onClick={() => setRepositoriesOpen(true)}><Cloud size={16} /></Button>
+            {status?.localFolder && (
+              <Button
+                htmlType="button"
+                aria-label={executions ? '返回差异' : '执行记录'}
+                title={executions ? '返回差异' : '执行记录'}
+                onClick={() => setExecutions((value) => !value)}
+              >
+                <Terminal size={16} />
               </Button>
             )}
             <Button
@@ -125,75 +266,80 @@ export function ProjectGitWorkspace({
           </>
         }
       />
-      {status && entries.length > 0 && !history && (
-        <nav className="workspace-git-tree workspace-tree" aria-label="Git 变更文件">
-          {status && <small>{status.branch ?? '未命名分支'}</small>}
-          {(['unstaged', 'staged'] as const)
-            .filter((group) => entries.some((entry) => entry[group]))
-            .map((group) => (
-              <div key={group}>
-                <ControlButton
-                  htmlType="button"
-                  aria-current={
-                    !history && !selection.path && selection.staged === (group === 'staged')
-                  }
-                  onClick={() => {
-                    setHistory(false);
-                    setSelection({ staged: group === 'staged' });
-                  }}
-                >
-                  {group === 'staged' ? '已暂存' : '未暂存'}
-                </ControlButton>
-                <ul>
-                  {entries
-                    .filter((entry) => entry[group])
-                    .map((entry) => (
-                      <li key={entry.path}>
-                        <ControlButton
-                          htmlType="button"
-                          title={entry.path}
-                          aria-current={
-                            !history &&
-                            selection.path === entry.path &&
-                            selection.staged === (group === 'staged')
-                          }
-                          onClick={() => {
-                            setHistory(false);
-                            setSelection({ path: entry.path, staged: group === 'staged' });
-                          }}
-                        >
-                          <FileDiff size={14} />
-                          {entry.path}
-                        </ControlButton>
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            ))}
-          {entries.some((entry) => entry.untracked) && (
-            <>
-              <small>未跟踪</small>
-              <ul>
-                {entries
-                  .filter((entry) => entry.untracked)
-                  .map((entry) => (
-                    <li key={entry.path}>
-                      <ControlButton
-                        htmlType="button"
-                        onClick={() => open?.openProjectFile(projectId, entry.path)}
-                      >
-                        {entry.path}
-                      </ControlButton>
-                    </li>
-                  ))}
-              </ul>
-            </>
-          )}
-          {status?.entriesTruncated && <small>变更文件列表已截断</small>}
+      <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} />
+      <ProjectGitBranchDialog
+        projectId={projectId}
+        open={branchOpen}
+        onClose={() => setBranchOpen(false)}
+        onComplete={(result) => {
+          setBranchOpen(false);
+          const incomplete =
+            result.sync &&
+            (result.sync.conflicts.length ||
+              result.sync.rejected.length ||
+              result.sync.skippedOversized.length ||
+              result.sync.skippedInvalid.length ||
+              result.sync.scanTruncated);
+          setIndexError(
+            incomplete ? '分支已切换，但部分文件未同步到项目。请检查工作区同步状态后再编辑。' : ''
+          );
+          setIndexNotice(`当前分支：${result.branch}`);
+        }}
+      />
+      <ProjectGitCommitDialog
+        projectId={projectId}
+        open={commitOpen}
+        onClose={() => setCommitOpen(false)}
+        onReview={(path) => {
+          setCommitOpen(false);
+          setSelection({ path, staged: true });
+          setHistory(false);
+          setExecutions(false);
+        }}
+        onComplete={(result) => {
+          setCommitOpen(false);
+          setIndexNotice(`已提交 ${result.commit.slice(0, 8)} 到 ${result.branch}`);
+          window.dispatchEvent(
+            new CustomEvent('keeco-project-files-changed', { detail: projectId })
+          );
+        }}
+      />
+      {status && entries.length > 0 && !history && !executions && (
+        <nav className="workspace-git-navigation" aria-label="Git 变更文件">
+          <div className="workspace-git-branch">{status.branch ?? '未命名分支'}</div>
+          <ProjectChangesTree
+            projectId={projectId}
+            changes={entries}
+            revision={revision}
+            selection={selection}
+            truncated={status.entriesTruncated}
+            indexReview={indexReview}
+            indexBusy={indexBusy || loadingStatus}
+            onIndexChange={(action, paths) => void changeIndex(action, paths)}
+            onSelect={setSelection}
+            onRefresh={() => setReload((value) => value + 1)}
+          />
         </nav>
       )}
       <div className="workspace-git-content">
-        {error ? (
+        {!!indexReview?.blockedPaths.length && (
+          <p className="workspace-file-notice">
+            部分文件无法在此暂存，请检查冲突、文件访问权限或文件大小。
+          </p>
+        )}
+        {(indexError || indexUnavailable) && (
+          <p role="alert" className="workspace-file-error">
+            {indexError || indexUnavailable}
+          </p>
+        )}
+        {indexBusy ? (
+          <p role="status">正在更新暂存区…</p>
+        ) : (
+          indexNotice && <p role="status">{indexNotice}</p>
+        )}
+        {executions ? (
+          <ProjectExecutionReview projectId={projectId} reload={reload} />
+        ) : error ? (
           <p role="alert" className="workspace-file-error">
             {error}
           </p>
@@ -213,20 +359,7 @@ export function ProjectGitWorkspace({
           <p role="status">读取差异…</p>
         ) : patch ? (
           <>
-            <Suspense fallback={<span role="status">正在载入差异…</span>}>
-              <CodeEditor
-                language="diff"
-                value={patch}
-                options={{
-                  readOnly: true,
-                  domReadOnly: true,
-                  ariaLabel: 'Git 差异',
-                  wordWrap: 'off',
-                  renderLineHighlight: 'none'
-                }}
-              />
-            </Suspense>
-            {truncated && <p className="workspace-file-notice">差异已截断</p>}
+            <ProjectDiffViewer patch={patch} truncated={truncated} />
           </>
         ) : (
           <p className="workspace-file-notice">

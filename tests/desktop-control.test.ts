@@ -103,6 +103,7 @@ function session(
     files?: ControlFileSelectionPort;
     log?: (event: string, detail?: string) => void;
     nonce?: string;
+    chooseProject?: () => Promise<string | null>;
   } = {}
 ): HostControlSession {
   return new HostControlSession({
@@ -110,6 +111,7 @@ function session(
     vault: options.vault ?? fakeVault().port,
     files: options.files ?? { resolve: () => null },
     hostInfo: HOST_INFO,
+    ...(options.chooseProject ? { chooseProject: options.chooseProject } : {}),
     ...(options.log === undefined ? {} : { log: options.log })
   });
 }
@@ -524,4 +526,16 @@ describe('host-control server lifetime', () => {
       }
     }
   );
+});
+
+it('keeps native project selection behind the authenticated host channel', async () => {
+  let calls = 0;
+  const chooseProject = async () => { calls++; return '/isolated/project'; };
+  const unauthenticated = session({ chooseProject });
+  expect(parse((await unauthenticated.handleLine(request('pick', 'project.choose'))).reply).ok).toBe(false);
+  expect(calls).toBe(0);
+  const authenticated = session({ chooseProject });
+  await handshake(authenticated);
+  expect(parse((await authenticated.handleLine(request('pick', 'project.choose', { path: '/ignored-client-path' }))).reply)).toMatchObject({ ok: true, result: { path: '/isolated/project' } });
+  expect(calls).toBe(1);
 });

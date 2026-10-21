@@ -26,15 +26,18 @@ import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search } from 'lucid
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { listSessions } from './sessionApi';
 import { ProjectNavigation, type ProjectDisplayMode } from './ProjectNavigation';
 import './session.css';
 import type { SessionSummary } from './types';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import { PinnedSessions } from './PinnedSessions';
 
 export interface SessionLayoutContext {
+  setProjectFilesOpener?: (open: ((id: string, name: string) => void) | undefined) => void;
+  openProjectFiles?: (id: string, name: string) => void;
   toggleHistory: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
@@ -63,13 +66,19 @@ export default function SessionLayout(props: SessionLayoutProps) {
 }
 
 function SessionLayoutHost({ children, navigation, historyAvailable = true }: SessionLayoutProps) {
+  const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
+  const setProjectFilesOpener = useCallback(
+    (open: ((id: string, name: string) => void) | undefined) => {
+      projectFilesOpener.current = open;
+    },
+    []
+  );
   const location = useLocation();
   const navigationGuard = useRef<(() => boolean) | undefined>(undefined);
   const setDraftNavigationGuard = useCallback((guard: (() => boolean) | undefined) => {
     navigationGuard.current = guard;
   }, []);
-  const { style, compact } = useDesktopStyle();
-  const mobile = compact || style === 'ios' || style === 'android';
+  const mobile = useCompactViewport();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -159,8 +168,29 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
-    return () => window.removeEventListener('keeco-projects-changed', changed);
-  }, []);
+    window.addEventListener('keeco-session-metadata-changed', changed);
+    const resumed = () => {
+      if (status === 'authenticated' && document.visibilityState !== 'hidden') changed();
+    };
+    window.addEventListener('focus', resumed);
+    document.addEventListener('visibilitychange', resumed);
+    return () => {
+      window.removeEventListener('keeco-projects-changed', changed);
+      window.removeEventListener('keeco-session-metadata-changed', changed);
+      window.removeEventListener('focus', resumed);
+      document.removeEventListener('visibilitychange', resumed);
+    };
+  }, [status]);
+  const awaitingTitle = sessions.some((entry) => entry.title === '新的会话');
+  useEffect(() => {
+    if (status !== 'authenticated' || !historyVisible || !awaitingTitle) return;
+    // A title can finish after its page released the event stream. Reconcile
+    // from the same authoritative list while placeholders remain visible.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') setReload((value) => value + 1);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [status, historyVisible, awaitingTitle, identity]);
   async function loadMore() {
     if (!cursor || loading) return;
     setLoading(true);
@@ -206,6 +236,11 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
 
   const context = useMemo<SessionLayoutContext>(
     () => ({
+      setProjectFilesOpener,
+      openProjectFiles: (id, name) => {
+        projectFilesOpener.current?.(id, name);
+        if (mobile) setHistoryOpen(false);
+      },
       refreshHistory: () => setReload((value) => value + 1),
       setDraftNavigationGuard,
       reportActiveSession,
@@ -217,7 +252,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
         return true;
       }
     }),
-    [historyVisible, setDraftNavigationGuard, mobile]
+    [historyVisible, setDraftNavigationGuard, mobile, setProjectFilesOpener]
   );
 
   return (
@@ -247,163 +282,166 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
           />
         )}
         <nav className="sess-history" aria-label="会话历史" hidden={!historyVisible}>
-          <div className="sess-history-tools">
+          <div className="sess-history-content">
+            <div className="sess-history-tools">
+              <SidebarLink
+                kind="shortcut"
+                to={navigation ? '/' : '/session'}
+                state={navigation ? { newConversation: true } : undefined}
+                className="sess-new-session"
+                onClick={() => {
+                  if (mobile) setHistoryOpen(false);
+                }}
+              >
+                <Plus size={15} />
+                新会话
+              </SidebarLink>
+              {!navigation && (
+                <SidebarIconButton
+                  htmlType="button"
+                  className="sess-icon-button"
+                  aria-label="搜索会话"
+                  aria-haspopup="dialog"
+                  aria-expanded={searchOpen}
+                  onClick={() => setSearchOpen(true)}
+                >
+                  <Search size={16} aria-hidden />
+                </SidebarIconButton>
+              )}
+              <SidebarIconButton
+                htmlType="button"
+                className="sess-icon-button"
+                aria-label="收起会话历史"
+                onClick={() => setHistoryOpen(false)}
+              >
+                <PanelLeft size={16} />
+              </SidebarIconButton>
+            </div>
             <SidebarLink
               kind="shortcut"
-              to={navigation ? '/' : '/session'}
-              state={navigation ? { newConversation: true } : undefined}
-              className="sess-new-session"
+              to="/session/heart-to-heart"
+              className="sess-new-session sess-companion-session"
+              aria-current={
+                activeId === 'heart-to-heart' ||
+                sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
+                  ? 'page'
+                  : undefined
+              }
               onClick={() => {
                 if (mobile) setHistoryOpen(false);
               }}
             >
-              <Plus size={15} />
-              新会话
+              <Heart size={15} aria-hidden />
+              交心
             </SidebarLink>
-            {!navigation && (
-              <SidebarIconButton
-                htmlType="button"
-                className="sess-icon-button"
-                aria-label="搜索会话"
-                aria-haspopup="dialog"
-                aria-expanded={searchOpen}
-                onClick={() => setSearchOpen(true)}
-              >
-                <Search size={16} aria-hidden />
-              </SidebarIconButton>
-            )}
-            <SidebarIconButton
-              htmlType="button"
-              className="sess-icon-button"
-              aria-label="收起会话历史"
-              onClick={() => setHistoryOpen(false)}
-            >
-              <PanelLeft size={16} />
-            </SidebarIconButton>
-          </div>
-          <SidebarLink
-            kind="shortcut"
-            to="/session/heart-to-heart"
-            className="sess-new-session sess-companion-session"
-            aria-current={
-              activeId === 'heart-to-heart' ||
-              sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
-                ? 'page'
-                : undefined
-            }
-            onClick={() => {
-              if (mobile) setHistoryOpen(false);
-            }}
-          >
-            <Heart size={15} aria-hidden />
-            交心
-          </SidebarLink>
-          <div className="sess-history-scroll">
-            {status === 'authenticated' ? (
-              <PinnedSessions
-                key={`pins:${identity}`}
-                activeId={activeId}
-                reload={reload}
-                search=""
-                onOpen={() => {
-                  if (mobile) setHistoryOpen(false);
-                }}
-              />
-            ) : null}
-            {status === 'authenticated' ? (
-              <ProjectNavigation
-                key={identity}
-                compactEmpty={Boolean(navigation)}
-                activeId={activeId}
-                activeProjectId={
-                  activeSession?.id === activeId
-                    ? activeSession.projectId
-                    : sessions.find((session) => session.id === activeId)?.projectId
-                }
-                knownSessions={sessions}
-                reload={reload}
-                onModeChange={setDisplayMode}
-                beforeNavigate={() => navigationGuard.current?.() ?? true}
-                onOpen={() => {
-                  if (mobile) setHistoryOpen(false);
-                }}
-              />
-            ) : null}
-            {loading && !sessions.length ? (
-              <p className="sess-muted" role="status">
-                读取中…
-              </p>
-            ) : null}
-            {error ? (
-              <p className="sess-muted" role="alert">
-                {error}
-                <ControlButton
-                  htmlType="button"
-                  className="sess-text-button"
-                  onClick={() => setReload((value) => value + 1)}
-                >
-                  重试
-                </ControlButton>
-              </p>
-            ) : null}
-            {(!navigation || visible.length > 0) && (
-              <div className="sess-project-heading">
-                <h2>
-                  <SidebarSectionButton
-                    htmlType="button"
-                    className="sess-section-toggle"
-                    aria-expanded={!historyCollapsed}
-                    aria-controls="session-history-list"
-                    onClick={() => setHistoryCollapsed((value) => !value)}
-                  >
-                    {displayMode === 'recent' ? '最近会话' : '未归入项目'}
-                    {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                  </SidebarSectionButton>
-                </h2>
-              </div>
-            )}
-            <div id="session-history-list" hidden={historyCollapsed}>
-              {groups.map(([label, entries]) => (
-                <section className="sess-history-group" key={label}>
-                  <h2>{label}</h2>
-                  <ul>
-                    {entries.map((entry) => (
-                      <li key={entry.id}>
-                        <SessionProjectMenu session={entry}>
-                          <SidebarLink
-                            draggable={false}
-                            to={`/session/${encodeURIComponent(entry.id)}`}
-                            className="sess-history-entry"
-                            aria-current={entry.id === activeId ? 'page' : undefined}
-                            title={entry.title || '未命名会话'}
-                            onClick={() => {
-                              if (mobile) setHistoryOpen(false);
-                            }}
-                          >
-                            <span>{entry.title || '未命名会话'}</span>
-                            {entry.lifecycle === 'archived' ? <small>归档</small> : null}
-                          </SidebarLink>
-                        </SessionProjectMenu>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-              {cursor ? (
-                <ControlButton
-                  htmlType="button"
-                  className="sess-text-button"
-                  disabled={loading}
-                  onClick={() => void loadMore()}
-                >
-                  {loading ? '读取中…' : '显示更多会话'}
-                </ControlButton>
+            <div className="sess-history-scroll">
+              {status === 'authenticated' ? (
+                <PinnedSessions
+                  key={`pins:${identity}`}
+                  activeId={activeId}
+                  reload={reload}
+                  search=""
+                  onOpen={() => {
+                    if (mobile) setHistoryOpen(false);
+                  }}
+                />
               ) : null}
-              {!navigation && !loading && !error && !visible.length ? (
-                <p className="sess-muted">
-                  {displayMode === 'recent' ? '暂无会话' : '暂无未归入项目的会话'}
+              {status === 'authenticated' ? (
+                <ProjectNavigation
+                  key={identity}
+                  compactEmpty={Boolean(navigation)}
+                  activeId={activeId}
+                  activeProjectId={
+                    activeSession?.id === activeId
+                      ? activeSession.projectId
+                      : sessions.find((session) => session.id === activeId)?.projectId
+                  }
+                  knownSessions={sessions}
+                  reload={reload}
+                  onModeChange={setDisplayMode}
+                  beforeNavigate={() => navigationGuard.current?.() ?? true}
+                  onOpen={() => {
+                    if (mobile) setHistoryOpen(false);
+                  }}
+                />
+              ) : null}
+              {loading && !sessions.length ? (
+                <p className="sess-muted" role="status">
+                  读取中…
                 </p>
               ) : null}
+              {error ? (
+                <p className="sess-muted" role="alert">
+                  {error}
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    onClick={() => setReload((value) => value + 1)}
+                  >
+                    重试
+                  </ControlButton>
+                </p>
+              ) : null}
+              {(!navigation || visible.length > 0) && (
+                <div className="sess-project-heading">
+                  <h2>
+                    <SidebarSectionButton
+                      htmlType="button"
+                      className="sess-section-toggle"
+                      aria-expanded={!historyCollapsed}
+                      aria-controls="session-history-list"
+                      onClick={() => setHistoryCollapsed((value) => !value)}
+                    >
+                      {displayMode === 'recent' ? '最近会话' : '未归入项目'}
+                      {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                    </SidebarSectionButton>
+                  </h2>
+                </div>
+              )}
+              <div id="session-history-list" hidden={historyCollapsed}>
+                {groups.map(([label, entries]) => (
+                  <section className="sess-history-group" key={label}>
+                    <h2>{label}</h2>
+                    <ul>
+                      {entries.map((entry) => (
+                        <li key={entry.id}>
+                          <SessionProjectMenu session={entry}>
+                            <SidebarLink
+                              draggable={false}
+                              to={`/session/${encodeURIComponent(entry.id)}`}
+                              className="sess-history-entry"
+                              aria-current={entry.id === activeId ? 'page' : undefined}
+                              title={entry.title || '未命名会话'}
+                              onClick={() => {
+                                if (mobile) setHistoryOpen(false);
+                              }}
+                            >
+                              <span>{entry.title || '未命名会话'}</span>
+                              <NativeAgentBadge source={entry.externalAgent} />
+                              {entry.lifecycle === 'archived' ? <small>归档</small> : null}
+                            </SidebarLink>
+                          </SessionProjectMenu>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+                {cursor ? (
+                  <ControlButton
+                    htmlType="button"
+                    className="sess-text-button"
+                    disabled={loading}
+                    onClick={() => void loadMore()}
+                  >
+                    {loading ? '读取中…' : '显示更多会话'}
+                  </ControlButton>
+                ) : null}
+                {!navigation && !loading && !error && !visible.length ? (
+                  <p className="sess-muted">
+                    {displayMode === 'recent' ? '暂无会话' : '暂无未归入项目的会话'}
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
         </nav>

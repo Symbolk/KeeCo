@@ -11,11 +11,11 @@ import {
   parallelDelegations
 } from './callPresentation';
 import { callFile, callOutputText } from './callFilePresentation';
-import ToolSummaryRow from './zcode/ToolSummaryRow';
-import ToolResult from './zcode/ToolResult';
-import ToolFileLink from './zcode/ToolFileLink';
+import ToolSummaryRow from './tool-presentation/ToolSummaryRow';
+import ToolResult from './tool-presentation/ToolResult';
+import ToolFileLink from './tool-presentation/ToolFileLink';
 import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
-import './zcode/tool.css';
+import './tool-presentation/tool.css';
 
 interface RunTreeProps {
   item: SessionItemView;
@@ -57,9 +57,10 @@ export default function RunTree({
         : view.status === 'running'
           ? '正在读取技能'
           : `读取技能：${view.statusLabel}`;
-    if (view.role === 'skill-context' && view.activity?.description)
+    const snapshot = view.activity?.skillSnapshot;
+    if (view.role === 'skill-context')
       return (
-        <div className="sess-zcode-call" aria-label="本轮技能">
+        <div className="sess-tool-call" aria-label="本轮技能">
           <ToolSummaryRow
             enterpriseProvided={enterpriseProvided}
             label={`${status}${typeof name === 'string' ? `：${name}` : ''}`}
@@ -72,8 +73,32 @@ export default function RunTree({
             {typeof name === 'string' ? `：${name}` : ''}
           </ToolSummaryRow>
           {expanded ? (
-            <div className="sess-zcode-content">
-              <p className="sess-notice-item">相关流程：{view.activity.description}</p>
+            <div className="sess-tool-content">
+              {view.activity?.description ? (
+                <p className="sess-notice-item">相关流程：{view.activity.description}</p>
+              ) : null}
+              {snapshot ? (
+                <dl aria-label="技能生效快照">
+                  <dt>生效范围</dt>
+                  <dd>本次运行固定版本</dd>
+                  <dt>版本</dt>
+                  <dd>{snapshot.revisionId}</dd>
+                  <dt>载入位置</dt>
+                  <dd>
+                    {snapshot.placement === 'reference' ? '参考资料（不授予权限）' : '运行指令'}
+                  </dd>
+                  <dt>核验阶段</dt>
+                  <dd>
+                    {snapshot.stage === 'model-input' ? '已进入模型输入' : '已载入运行上下文'}
+                  </dd>
+                  <dt>内容字符数</dt>
+                  <dd>{snapshot.characters}</dd>
+                  <dt>内容摘要</dt>
+                  <dd style={{ overflowWrap: 'anywhere' }}>{snapshot.digest}</dd>
+                </dl>
+              ) : (
+                <p className="sess-notice-item">此历史记录未保存内容快照，无法核验加载内容。</p>
+              )}
             </div>
           ) : null}
         </div>
@@ -113,7 +138,7 @@ export default function RunTree({
     typeof command === 'string' ? command : hasInput ? formatCallValue(view.input) : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
   return (
-    <div className="sess-zcode-call" data-status={view.status}>
+    <div className="sess-tool-call" data-status={view.status}>
       <ToolSummaryRow
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
         label={`${view.label}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}${approvalState ? ` · ${approvalState}` : ''}`}
@@ -135,7 +160,7 @@ export default function RunTree({
         ) : null}
       </ToolSummaryRow>
       {expanded ? (
-        <div className="sess-zcode-content">
+        <div className="sess-tool-content">
           <div className="sess-tool-card">
             <section className="sess-tool-card-input" aria-label="输入">
               <pre>{inputText ?? view.activity?.description ?? view.label}</pre>
@@ -154,7 +179,7 @@ export default function RunTree({
               {view.surfaceActions?.length ? (
                 <section aria-label="界面操作">
                   {view.surfaceActions.map((action, index) => (
-                    <p key={index} className="sess-zcode-empty">
+                    <p key={index} className="sess-tool-empty">
                       {action.label}
                       {action.ttlMs === undefined ? '' : ` · 有效期 ${action.ttlMs / 1000} 秒`}
                     </p>
@@ -172,7 +197,7 @@ export default function RunTree({
               errorText === undefined &&
               !view.documentFacts &&
               !view.surfaceStreams?.length ? (
-                <p className="sess-zcode-empty">
+                <p className="sess-tool-empty">
                   {pending
                     ? '等待你在输入框上方确认'
                     : view.status === 'succeeded'
@@ -181,7 +206,7 @@ export default function RunTree({
                 </p>
               ) : null}
               {view.truncated ? (
-                <p className="sess-zcode-empty">部分调用内容已截断，已保存记录可能不完整。</p>
+                <p className="sess-tool-empty">部分调用内容已截断，已保存记录可能不完整。</p>
               ) : null}
             </div>
           </div>
@@ -189,7 +214,7 @@ export default function RunTree({
       ) : null}
       {children.length > 0 ? (
         <div
-          className="sess-zcode-children"
+          className="sess-tool-children"
           data-branch={parallel?.has(item.itemId) || undefined}
           aria-label="子任务调用"
         >
@@ -222,7 +247,7 @@ export function CallActivity({
 }): JSX.Element {
   const parallel = parallelDelegations(descendants);
   return (
-    <section className="sess-zcode-activity" aria-label="执行过程">
+    <section className="sess-tool-activity" aria-label="执行过程">
       {items.map((item) => (
         <RunTree
           key={item.itemId}

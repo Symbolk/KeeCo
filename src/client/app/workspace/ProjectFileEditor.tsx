@@ -14,7 +14,7 @@ import { FileTextPreview, filePreviewKind } from './FileVisualPreview';
 import '../../shared/agent/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
 
-export type RegisterFileGuard = (key: string, guard?: () => boolean | Promise<boolean>) => void;
+export type RegisterFileGuard = (key: string, guard?: () => boolean | Promise<boolean>, canReplacePreview?: () => boolean) => void;
 const OfficeCodeEditor = lazy(() =>
   import('../../shared/agent/OfficeCodeEditor').then((module) => ({
     default: module.OfficeCodeEditor
@@ -42,6 +42,7 @@ export function ProjectFileEditor({
   }>();
   const resource = `project-file:${projectId}:${path}`;
   const recoveryReady = useRef(false);
+  const visit = useRef(0);
   const recoveryOwner = useRef({ store, resource });
   const [recovered, setRecovered] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -53,6 +54,10 @@ export function ProjectFileEditor({
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [preview, setPreview] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [remoteText, setRemoteText] = useState<string>();
+  const [updateNotice, setUpdateNotice] = useState('');
   const editor = useRef<Parameters<OnMount>[0] | null>(null);
   const dirty = Boolean(file) && text !== saved;
   useFileEditingState(dirty || busy);
@@ -92,7 +97,10 @@ export function ProjectFileEditor({
     );
   }, [modal, path, store, persist]);
   useEffect(() => {
-    registerGuard(tabKey, canLeave);
+    registerGuard(tabKey, canLeave, () =>
+      recoveryReady.current && Boolean(current.current.file) &&
+      current.current.text === current.current.saved && !current.current.busy
+    );
     const beforeUnload = (event: BeforeUnloadEvent) => {
       persist();
       if (current.current.dirty || current.current.busy) {
@@ -108,7 +116,13 @@ export function ProjectFileEditor({
   }, [tabKey, registerGuard, canLeave, persist]);
   useEffect(() => {
     let active = true;
+    visit.current += 1;
     recoveryReady.current = false;
+    setSyncError('');
+    setUpdateNotice('');
+    setRemoteText(undefined);
+    setBusy(false);
+    current.current.busy = false;
     setRecovered(false);
     setConflict(false);
     setFile(undefined);
@@ -131,11 +145,12 @@ export function ProjectFileEditor({
         )
           throw new Error('本地草稿无法读取，恢复记录已保留。');
         if (draft && draft.text !== result.text) {
-          setFile(draft.file);
+          const sameContent = draft.file.digest === result.file.digest && draft.saved === result.text;
+          setFile(sameContent ? result.file : draft.file);
           setText(draft.text);
           setSaved(draft.saved);
           setRecovered(true);
-          if (result.file.version !== draft.file.version || result.text !== draft.saved) {
+          if (!sameContent && (result.file.version !== draft.file.version || result.text !== draft.saved)) {
             setConflict(true);
             setError(
               '已恢复未保存草稿，但服务器内容已有更新。草稿和原始版本均已保留，请核对后继续。'
@@ -155,9 +170,128 @@ export function ProjectFileEditor({
       });
     return () => {
       active = false;
+      visit.current += 1;
     };
-  }, [projectId, path, reload, resource, store]);
+  }, [projectId, path, resource, store]);
+
+  // Read-only reconciliation also catches agent writes and edits from other windows.
+  // Recheck the baseline after I/O: a save or a new local edit may have won the race.
+  useEffect(() => {
+    let active = true;
+    let checking = false;
+    const check = async () => {
+      const baseline = current.current.file;
+      if (!active || checking || !baseline || current.current.busy) return;
+      checking = true;
+      setSyncing(true);
+      try {
+        const latest = await readProjectFileContent(projectId, path, baseline);
+        if (!active || current.current.busy || current.current.file !== baseline) return;
+        setSyncError('');
+        if (!latest) return;
+        if (latest.file.version === baseline.version && latest.file.digest === baseline.digest)
+          return;
+        if (latest.file.version < baseline.version) return;
+        if (latest.formatClass === 'binary') {
+          setConflict(true);
+          setUpdateNotice('文件已变为二进制，当前内容仍保留，请重新打开文件。');
+          return;
+        }
+        if (current.current.text !== current.current.saved) {
+          setConflict(true);
+          setRemoteText(latest.text);
+          setUpdateNotice('文件已有更新，未保存的修改已保留。请对照最新内容后继续。');
+        } else {
+          current.current = {
+            ...current.current,
+            file: latest.file,
+            saved: latest.text,
+            text: latest.text,
+            dirty: false
+          };
+          setFile(latest.file);
+          setSaved(latest.text);
+          setText(latest.text);
+          setConflict(false);
+          setRemoteText(undefined);
+          setUpdateNotice('已载入文件的最新内容');
+        }
+      } catch {
+        if (active) setSyncError('暂时无法检查文件更新，当前内容和草稿仍保留。');
+      } finally {
+        checking = false;
+        if (active) setSyncing(false);
+      }
+    };
+    const visibleCheck = () => {
+      if (document.visibilityState !== 'hidden') void check();
+    };
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === projectId) void check();
+    };
+    const timer = window.setInterval(visibleCheck, 10000);
+    window.addEventListener('focus', visibleCheck);
+    document.addEventListener('visibilitychange', visibleCheck);
+    window.addEventListener('keeco-project-files-changed', changed);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', visibleCheck);
+      document.removeEventListener('visibilitychange', visibleCheck);
+      window.removeEventListener('keeco-project-files-changed', changed);
+    };
+  }, [projectId, path]);
+
+  async function reloadFile() {
+    const startedVisit = visit.current;
+    if (current.current.busy) return;
+    if (
+      current.current.text !== current.current.saved &&
+      !(await modal.confirm({
+        title: '放弃未保存的修改并重新读取文件？',
+        okText: '放弃修改',
+        cancelText: '继续编辑'
+      }))
+    )
+      return;
+    if (current.current.busy || startedVisit !== visit.current) return;
+    current.current.busy = true;
+    setBusy(true);
+    try {
+      const latest = await readProjectFileContent(projectId, path);
+      if (startedVisit !== visit.current) return;
+      if (latest.formatClass === 'binary') throw new Error('文件已变为二进制，当前草稿仍保留。');
+      // Discard only after a successful read; failed reloads must remain recoverable.
+      if (store.enabled && !store.write(resource))
+        throw new Error('无法更新草稿恢复记录，当前修改仍保留。');
+      current.current = {
+        ...current.current,
+        file: latest.file,
+        saved: latest.text,
+        text: latest.text,
+        dirty: false
+      };
+      setFile(latest.file);
+      setSaved(latest.text);
+      setText(latest.text);
+      setConflict(false);
+      setRemoteText(undefined);
+      setError('');
+      setSyncError('');
+      setUpdateNotice('已载入文件的最新内容');
+      setReload((value) => value + 1);
+    } catch (cause) {
+      if (startedVisit !== visit.current) return;
+      setSyncError(cause instanceof Error ? cause.message : '读取失败，当前修改仍保留。');
+    } finally {
+      if (startedVisit === visit.current) {
+        current.current.busy = false;
+        setBusy(false);
+      }
+    }
+  }
   async function save() {
+    const startedVisit = visit.current;
     if (!file || !current.current.dirty || current.current.busy || conflict) return;
     const submitted = text;
     current.current.busy = true;
@@ -165,18 +299,22 @@ export function ProjectFileEditor({
     setError('');
     try {
       const result = await writeProjectFile(projectId, path, submitted, file.version);
+      if (startedVisit !== visit.current) return;
       setFile(result.file);
       setSaved(submitted);
       current.current = { ...current.current, file: result.file, saved: submitted };
       persist();
       window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
     } catch (cause) {
+      if (startedVisit !== visit.current) return;
       if (cause instanceof ApiError && cause.status === 409) setConflict(true);
       persist();
       setError(`${cause instanceof Error ? cause.message : '保存失败'}；本地草稿已保留。`);
     } finally {
-      current.current.busy = false;
-      setBusy(false);
+      if (startedVisit === visit.current) {
+        current.current.busy = false;
+        setBusy(false);
+      }
     }
   }
   const saveRef = useRef(save);
@@ -212,19 +350,7 @@ export function ProjectFileEditor({
               aria-label="重新读取文件"
               title="重新读取文件"
               disabled={busy}
-              onClick={async () => {
-                if (
-                  !dirty ||
-                  (await modal.confirm({
-                    title: '放弃未保存的修改并重新读取文件？',
-                    okText: '放弃修改',
-                    cancelText: '继续编辑'
-                  }))
-                ) {
-                  if (store.enabled && !store.write(resource)) return;
-                  setReload((value) => value + 1);
-                }
-              }}
+              onClick={() => void reloadFile()}
             >
               <RefreshCw size={16} />
             </Button>
@@ -276,11 +402,42 @@ export function ProjectFileEditor({
           {recoveryError || error}
         </p>
       )}
+      {syncError && (
+        <p role="alert" className="workspace-file-error">
+          {syncError}
+        </p>
+      )}
+      {updateNotice && (
+        <p role="status" className="workspace-file-notice">
+          {updateNotice}
+        </p>
+      )}
+      {conflict && remoteText !== undefined && (
+        <details className="workspace-file-notice">
+          <summary>对照最新文件内容</summary>
+          <pre
+            style={{
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              maxHeight: 240,
+              overflow: 'auto'
+            }}
+          >
+            {remoteText}
+          </pre>
+        </details>
+      )}
       {conflict && (
         <Button
+          disabled={busy}
           onClick={async () => {
+            const startedVisit = visit.current;
+            if (current.current.busy) return;
+            current.current.busy = true;
+            setBusy(true);
             try {
               const latest = await readProjectFileContent(projectId, path);
+              if (startedVisit !== visit.current) return;
               if (latest.formatClass === 'binary')
                 throw new Error('服务器文件已变为二进制，草稿已保留。');
               if (
@@ -292,12 +449,21 @@ export function ProjectFileEditor({
                 }))
               )
                 return;
+              if (startedVisit !== visit.current) return;
               setFile(latest.file);
               setSaved(latest.text);
               setConflict(false);
+              setRemoteText(undefined);
+              setUpdateNotice('');
               setError('已保留草稿，请核对内容后保存。');
             } catch (cause) {
-              setError(cause instanceof Error ? cause.message : '读取失败，草稿已保留。');
+              if (startedVisit === visit.current)
+                setError(cause instanceof Error ? cause.message : '读取失败，草稿已保留。');
+            } finally {
+              if (startedVisit === visit.current) {
+                current.current.busy = false;
+                setBusy(false);
+              }
             }
           }}
         >
@@ -337,7 +503,7 @@ export function ProjectFileEditor({
         !error && <p role="status">正在读取文件…</p>
       )}
       <span className="office-source-save-status" role="status">
-        {busy ? '正在保存' : dirty ? '未保存' : file ? '已保存' : ''}
+        {busy ? '正在处理文件' : syncing ? '正在检查更新' : dirty ? '未保存' : file ? '已保存' : ''}
       </span>
     </div>
   );

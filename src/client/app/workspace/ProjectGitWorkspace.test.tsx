@@ -1,19 +1,33 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectGitWorkspace } from './ProjectGitWorkspace';
 import {
   getProjectWorkspace,
   getProjectWorkspaceDiff,
-  getProjectWorkspaceLog
+  getProjectWorkspaceLog,
+  getProjectGitIndex,
+  updateProjectGitIndex
 } from '../session/projectApi';
 vi.mock('../session/projectApi', () => ({
   getProjectWorkspace: vi.fn(),
   getProjectWorkspaceDiff: vi.fn(),
-  getProjectWorkspaceLog: vi.fn()
+  getProjectWorkspaceLog: vi.fn(),
+  getProjectGitIndex: vi.fn(),
+  updateProjectGitIndex: vi.fn(),
+  getProjectCommitPreview: vi.fn(),
+  commitProjectStaged: vi.fn()
 }));
-vi.mock('@keeco/components/advanced/CodeEditor', () => ({
-  default: ({ value }: { value: string }) => <pre aria-label="Git 差异">{value}</pre>
+vi.mock('./ProjectDiffRuntime', () => ({
+  default: ({ patch }: { patch: string }) => <pre>{patch}</pre>
 }));
+beforeEach(() => {
+  vi.mocked(getProjectGitIndex).mockResolvedValue({
+    revision: 'a'.repeat(64),
+    stagePaths: ['a.ts', 'src/a.ts'],
+    unstagePaths: ['src/a.ts'],
+    blockedPaths: []
+  });
+});
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -24,7 +38,7 @@ it('reads staged and unstaged changes separately with the selected canonical pat
     status: {
       branch: 'main',
       dirtyFiles: 1,
-      entries: ['MM src/a.ts'],
+      entries: ['AM src/a.ts'],
       entriesTruncated: false,
       exitCode: 0
     }
@@ -37,15 +51,34 @@ it('reads staged and unstaged changes separately with the selected canonical pat
   });
   render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
   await screen.findByLabelText('Git 差异');
-  const files = screen.getAllByRole('button', { name: 'src/a.ts' });
-  fireEvent.click(files[1]!);
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '已暂存: src' })).getByText('src')
+  );
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '已暂存: src/a.ts' })).getByText('a.ts')
+  );
+  expect(
+    within(screen.getByRole('treeitem', { name: '已暂存: src/a.ts' })).getByText('A')
+  ).toBeTruthy();
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', true)
   );
-  fireEvent.click(files[0]!);
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '未暂存: src' })).getByText('src')
+  );
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '未暂存: src/a.ts' })).getByText('a.ts')
+  );
+  expect(
+    within(screen.getByRole('treeitem', { name: '未暂存: src/a.ts' })).getByText('M')
+  ).toBeTruthy();
   await waitFor(() =>
     expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'src/a.ts', false)
   );
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+  await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('treeitem', { name: '已暂存: src/a.ts' })).toBeTruthy();
+  expect(screen.getByRole('treeitem', { name: '未暂存: src/a.ts' })).toBeTruthy();
 });
 it('reports unavailable Git without claiming a clean repository', async () => {
   vi.mocked(getProjectWorkspace).mockRejectedValue(new Error('Git 未开启'));
@@ -103,7 +136,7 @@ it('omits empty groups and gives history the whole content area', async () => {
   document.body.append(actions);
   const view = render(<ProjectGitWorkspace projectId="p" actionsContainer={actions} />);
   await screen.findByText('file change');
-  expect(screen.queryByRole('button', { name: '已暂存' })).toBeNull();
+  expect(screen.queryByRole('treeitem', { name: '已暂存' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '提交历史' }));
   await screen.findByText('abc123 saved file');
   expect(screen.queryByRole('navigation', { name: 'Git 变更文件' })).toBeNull();
@@ -112,4 +145,42 @@ it('omits empty groups and gives history the whole content area', async () => {
   expect(screen.getByRole('navigation', { name: 'Git 变更文件' })).toBeTruthy();
   view.unmount();
   actions.remove();
+});
+
+it('stages the selected file against the displayed revision and keeps failed operations visible', async () => {
+  vi.mocked(getProjectWorkspace).mockResolvedValue({
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 1,
+      entries: [' M a.ts'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  });
+  vi.mocked(getProjectWorkspaceDiff).mockResolvedValue({
+    exitCode: 0,
+    patch: 'working change',
+    truncated: false,
+    totalBytes: 1
+  });
+  vi.mocked(updateProjectGitIndex).mockRejectedValueOnce(new Error('文件已变化，请刷新后重试。'));
+  render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
+  const stage = await screen.findByRole('button', { name: '暂存文件：a.ts' });
+  await waitFor(() => expect(stage.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(stage);
+  await screen.findByText('文件已变化，请刷新后重试。');
+  expect(updateProjectGitIndex).toHaveBeenCalledWith('p', {
+    action: 'stage',
+    paths: ['a.ts'],
+    expectedRevision: 'a'.repeat(64)
+  });
+  await waitFor(() => expect(getProjectWorkspace).toHaveBeenCalledTimes(2));
+  expect(screen.getByText('文件已变化，请刷新后重试。')).toBeTruthy();
+  vi.mocked(updateProjectGitIndex).mockResolvedValue({ action: 'stage', paths: ['a.ts'] });
+  const retry = await screen.findByRole('button', { name: '暂存此组变更：未暂存' });
+  await waitFor(() => expect(retry.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(retry);
+  await screen.findByText('已暂存 1 个文件');
+  expect(screen.queryByText('文件已变化，请刷新后重试。')).toBeNull();
 });

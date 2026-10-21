@@ -1,9 +1,9 @@
 import { App } from '@keeco/components/basic';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
 
-beforeEach(() => vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone'));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({ useCompactViewport: () => true }));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

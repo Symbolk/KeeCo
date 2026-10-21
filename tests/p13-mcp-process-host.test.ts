@@ -216,3 +216,16 @@ describe('createNodeProcessHost: operator-approved stdio children (B06/V89)', ()
     expect((observed as McpBoundaryError).code).toBe('executable_not_approved');
   });
 });
+
+it('refuses a relative approved entry without relying on ambient executable search', async () => {
+  const handle = createNodeProcessHost({ executables: { relative: { entry: 'node' } } });
+  await expect(
+    handle.open({
+      invocation,
+      connection: stdioConnection('relative'),
+      environment: {},
+      signal: new AbortController().signal
+    })
+  ).rejects.toMatchObject({ code: 'executable_not_approved' });
+  expect(handle.stats()).toEqual({ spawned: 0, exited: 0 });
+});

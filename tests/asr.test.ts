@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   ASR_DEFAULT_MODE,
   AsrService,
@@ -29,8 +30,7 @@ import {
  * P15 batch 4 contract: ASR domain validation, credential masking, service
  * merge/preference semantics, both store adapters (memory + PostgreSQL), and
  * the three upstream message parsers. Runs identically against the in-memory
- * and PostgreSQL adapters; each run uses fresh tenant/user ids so shared test
- * databases never collide.
+ * and PostgreSQL adapters; each PostgreSQL case owns a disposable TEST schema.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -278,9 +278,16 @@ describePg('asr store (PostgreSQL)', () => {
   async function makePg(): Promise<{ store: AsrStore }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `asr_test_${randomBytes(8).toString('hex')}`;
+    const pool = createPool(boundedTestDatabase(fileConfig.database, schema), () => {});
+    cleanup.push(async () => {
+      try {
+        await dropTestSchema(pool, schema);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     return { store: new PgAsrStore(pool, cipher) };
   }
 

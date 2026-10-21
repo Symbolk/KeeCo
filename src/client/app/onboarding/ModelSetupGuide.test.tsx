@@ -6,6 +6,13 @@ import { ModelSetupWizard, SetupGate } from './ModelSetupGuide';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import { saveModelSetup } from './modelSetup';
 
+const nativeAgents = vi.hoisted(() => ({ ready: false }));
+vi.mock('../../shared/hooks/useExternalAgents', () => ({
+  useExternalAgents: () => ({
+    settled: true,
+    data: { agents: nativeAgents.ready ? [{ installed: true, authentication: 'signed-in' }] : [] }
+  })
+}));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: vi.fn() }));
 vi.mock('@keeco/shared/hooks/useCommunityModelHub', () => ({
   useCommunityModelHub: () => ({
@@ -43,6 +50,7 @@ vi.mock('./modelSetup', async (importOriginal) => ({
 }));
 
 beforeEach(() => {
+  nativeAgents.ready = false;
   localStorage.clear();
   vi.stubGlobal(
     'matchMedia',
@@ -253,4 +261,12 @@ it('does not reopen first-use setup after an existing model authorization is rev
   vi.mocked(selfModelsApi.listExecution).mockResolvedValue({ data: [] } as never);
   mount();
   expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+});
+
+it('does not require model onboarding when an installed agent already has native login', async () => {
+  nativeAgents.ready = true;
+  const qc = mount();
+  await waitFor(() => expect(qc.isFetching()).toBe(0));
+  expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+  await waitFor(() => expect(localStorage.getItem('test-user')).toBe('completed'));
 });

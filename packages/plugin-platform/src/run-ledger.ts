@@ -1534,6 +1534,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
     fallback: {
       readonly output: string | null;
       readonly failureCode?: string;
+      readonly failureMessage?: string;
       readonly writerFence?: string;
     }
   ): Promise<BridgeRunSettlement> {
@@ -1611,7 +1612,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
         [runId]
       );
       const receipt = last.rows[0]?.receipt as
-        { outcome?: string; result?: { text?: unknown } | null } | undefined;
+        { outcome?: string; reason?: string; result?: { text?: unknown } | null } | undefined;
       // No durable receipts at all → the loop never produced a settled
       // external result; idle quiescence is NOT success (R01.4, R04.8).
       const failed = !receipt || receipt.outcome !== 'succeeded';
@@ -1624,7 +1625,16 @@ export class PgRunLedgerPort implements RunLedgerPort {
           ? `UPDATE agent_runs SET status='failed', failure=$2::jsonb, updated_at=now() WHERE id=$1`
           : `UPDATE agent_runs SET status='succeeded', output=$2, updated_at=now() WHERE id=$1`,
         failed
-          ? [runId, JSON.stringify({ code: fallback.failureCode ?? 'bridge_receipt_failed' })]
+          ? [
+              runId,
+              JSON.stringify({
+                code: fallback.failureCode ?? 'bridge_receipt_failed',
+                message:
+                  fallback.failureMessage ??
+                  receipt?.reason ??
+                  'Execution ended without a successful receipt'
+              })
+            ]
           : [runId, output]
       );
       await client.query(

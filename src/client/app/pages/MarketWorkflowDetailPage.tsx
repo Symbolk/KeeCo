@@ -21,6 +21,8 @@ export default function MarketWorkflowDetailPage() {
     <ProPageContainer className="market-skill-detail-page" scrollable>
       <div className="market-skill-detail-shell">
         <QueryState
+          layout="fill"
+          emptyActions={<a href="/market/workflows">返回工作流目录</a>}
           data={workflow}
           isLoading={signedIn && query.isLoading}
           error={query.error}

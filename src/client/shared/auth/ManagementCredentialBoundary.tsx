@@ -1,5 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Select } from '@keeco/components/basic';
+import { Button, ContentState, Select } from '@keeco/components/basic';
+import { ManagementScopeContext } from './ManagementScopeContext';
+import { Link } from 'react-router-dom';
 import { AuthContext, type AuthUser } from './AuthContext';
 import { apiRequest } from '../api/client';
 import {
@@ -7,8 +9,10 @@ import {
   beginManagementCredentialSelection
 } from '../api/credentialAudience';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import type { ManagementScope } from './useManagementScopes';
+import './ManagementCredentialBoundary.css';
 
-type Scope = { tenantId: string; userId: string; name: string; roles: string[] };
+type Scope = ManagementScope;
 type Status = { scopes: Scope[]; active: Scope | null };
 const endpoint = '/api/v1/auth/management-session';
 
@@ -49,7 +53,11 @@ export function ManagementCredentialBoundary({
                 : true
           );
           let active =
-            result.active && scopes.some((item) => item.userId === result.active?.userId)
+            result.active &&
+            scopes.some(
+              (item) =>
+                item.userId === result.active?.userId && item.tenantId === result.active.tenantId
+            )
               ? result.active
               : null;
           if (!active && scopes.length === 1 && autoEnter.current) {
@@ -64,7 +72,7 @@ export function ManagementCredentialBoundary({
           setSelected(active?.tenantId ?? scopes[0]?.tenantId);
         })
         .catch(() => {
-          if (live) setError('暂时无法读取管理授权，请刷新重试。');
+          if (live && current === generation) setError('暂时无法读取管理授权，请重试。');
         });
     };
     load();
@@ -117,50 +125,87 @@ export function ManagementCredentialBoundary({
     };
     return (
       <AuthContext.Provider value={{ ...auth, user }}>
-        <div aria-label="当前管理范围">
-          <span>{active.name}</span>
-          <Button type="text" loading={busy} onClick={() => void leaveManagement()}>
-            退出管理 / 切换范围
-          </Button>
-          {error && <p role="alert">{error}</p>}
+        <div className="management-credential-content">
+          <div className="management-credential-toolbar" aria-label="当前管理范围">
+            <span>{active.name}</span>
+            <Button type="text" loading={busy} onClick={() => void leaveManagement()}>
+              退出管理 / 切换范围
+            </Button>
+            {error && <p role="alert">{error}</p>}
+          </div>
+          <ManagementScopeContext.Provider value={{ tenantId: active.tenantId }}>
+            <div className="management-credential-body">{children}</div>
+          </ManagementScopeContext.Provider>
         </div>
-        {children}
       </AuthContext.Provider>
     );
   }
+  const scopeName = scope === 'platform' ? '平台管理' : scope === 'tenant' ? '企业管理' : '管理';
+  const returnLink = <Link to="/">返回首页</Link>;
   return (
-    <section aria-label="管理授权">
-      <h2>进入管理</h2>
-      <p>使用当前登录账号的管理授权，选择要管理的企业。</p>
-      {error && (
-        <div>
-          <p role="alert">{error}</p>
-          <Button type="text" onClick={() => setRetry((value) => value + 1)}>
-            重新读取授权
-          </Button>
-        </div>
-      )}
-      {!status ? (
-        <p role="status">正在读取授权…</p>
+    <section className="management-credential-gate" aria-label="管理授权">
+      {error ? (
+        <ContentState
+          title="暂时无法进入管理"
+          description={error}
+          tone="error"
+          actions={
+            <>
+              <Button type="text" onClick={() => setRetry((value) => value + 1)}>
+                重新读取授权
+              </Button>
+              {returnLink}
+            </>
+          }
+        />
+      ) : !status ? (
+        <ContentState title={`正在读取${scopeName}授权`} busy actions={returnLink} />
       ) : !status.scopes.length ? (
-        <p>当前账号没有此范围的管理授权。</p>
+        <ContentState
+          title={`暂无${scopeName}权限`}
+          description={
+            scope === 'platform'
+              ? '当前账号没有平台管理授权。如需使用此功能，请联系平台管理员。'
+              : '当前账号没有此范围的管理授权。如需使用此功能，请联系管理员。'
+          }
+          actions={
+            <>
+              {returnLink}
+              <Button type="text" onClick={() => setRetry((value) => value + 1)}>
+                重新读取授权
+              </Button>
+            </>
+          }
+        />
       ) : (
+        <ContentState
+          title={`进入${scopeName}`}
+          description={
+            scope === 'platform'
+              ? '使用当前账号已有的平台管理授权。'
+              : '选择已获管理授权的范围，个人账号与资源保持不变。'
+          }
+          actions={returnLink}
+        />
+      )}
+      {!error && status && status.scopes.length > 0 && (
         <form
+          className="management-credential-form"
           onSubmit={(event) => {
             event.preventDefault();
             void unlock();
           }}
         >
-          <label>
-            管理范围
+          <div className="management-credential-field">
+            <span>管理范围</span>
             <Select
               aria-label="管理范围"
               value={selected}
               onChange={setSelected}
               options={status.scopes.map((item) => ({ value: item.tenantId, label: item.name }))}
             />
-          </label>
-          <Button htmlType="submit" loading={busy} disabled={selected === undefined}>
+          </div>
+          <Button type="text" htmlType="submit" loading={busy} disabled={selected === undefined}>
             进入管理
           </Button>
         </form>

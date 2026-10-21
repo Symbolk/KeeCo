@@ -14,9 +14,11 @@ import { SplitHandle } from '@keeco/components/basic';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   AppWindow,
+  NotebookPen,
   Globe,
   Monitor,
   FileDiff,
+  FolderTree,
   FileText,
   FileSpreadsheet,
   FileType,
@@ -51,6 +53,7 @@ export function WorkspaceTabs({
   full,
   resize,
   onSelect,
+  onPin,
   onClose,
   onCloseMany,
   onOpen,
@@ -62,6 +65,7 @@ export function WorkspaceTabs({
   onToggleFull,
   renderTab,
   documentPane,
+  navigationPane,
   documentTabKey,
   hideLabel = '收起标签页'
 }: {
@@ -71,6 +75,7 @@ export function WorkspaceTabs({
   full: boolean;
   resize?: OfficePreviewResize;
   onSelect: (key: string) => void | boolean | Promise<void | boolean>;
+  onPin?: (key: string) => void;
   onClose: (key: string) => void | boolean | Promise<void | boolean>;
   onCloseMany?: (keys: string[]) => void | boolean | Promise<void | boolean>;
   onOpen?: () => void;
@@ -81,6 +86,7 @@ export function WorkspaceTabs({
   onNewResource?: (kind: 'browser' | 'computer') => void;
   onToggleFull?: () => void;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
+  navigationPane?: ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
   documentTabKey?: string;
   hideLabel?: string;
@@ -88,6 +94,10 @@ export function WorkspaceTabs({
   const id = useId();
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
+  useEffect(() => {
+    for (const tab of tabs)
+      if (tab.kind === 'project-file' && tab.preview && dirtyTabs.has(tab.key)) onPin?.(tab.key);
+  }, [tabs, dirtyTabs, onPin]);
   const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active));
   const [overflow, setOverflow] = useState(false);
   const closing = useRef<{ scopeToken?: object } | null>(null);
@@ -259,19 +269,23 @@ export function WorkspaceTabs({
             const Icon =
               tab.kind in toolIcons
                 ? toolIcons[tab.kind as SessionTool]
-                : tab.kind === 'interaction-resource'
-                  ? tab.resourceKind === 'browser'
-                    ? Globe
-                    : Monitor
-                  : tab.kind === 'start'
-                    ? Plus
-                    : fileType === 'sheet'
-                      ? FileSpreadsheet
-                      : fileType === 'slides'
-                        ? Presentation
-                        : fileType === 'pdf'
-                          ? FileType
-                          : FileText;
+                : tab.kind === 'meeting' || tab.kind === 'whiteboard'
+                  ? NotebookPen
+                  : tab.kind === 'interaction-resource'
+                    ? tab.resourceKind === 'browser'
+                      ? Globe
+                      : Monitor
+                    : tab.kind === 'project-files'
+                      ? FolderTree
+                      : tab.kind === 'start'
+                        ? Plus
+                        : fileType === 'sheet'
+                          ? FileSpreadsheet
+                          : fileType === 'slides'
+                            ? Presentation
+                            : fileType === 'pdf'
+                              ? FileType
+                              : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
@@ -281,6 +295,9 @@ export function WorkspaceTabs({
                     ...(onNew ? [{ key: 'new', label: '新建标签页' }] : []),
                     ...(onOpen ? [{ key: 'open', label: '打开文件…' }] : []),
                     ...(onReopen ? [{ key: 'reopen', label: '重新打开已关闭的标签页' }] : []),
+                    ...(onPin && tab.kind === 'project-file' && tab.preview
+                      ? [{ key: 'pin-preview', label: '保留此标签页' }]
+                      : []),
                     ...tabCloseMenu(tabs, tab.key)
                   ],
                   onClick: ({ key }) =>
@@ -288,15 +305,18 @@ export function WorkspaceTabs({
                       ? onNew?.()
                       : key === 'reopen'
                         ? onReopen?.()
-                        : key === 'open'
-                          ? onOpen?.()
-                          : void close(tab.key, key as TabCloseAction)
+                        : key === 'pin-preview'
+                          ? onPin?.(tab.key)
+                          : key === 'open'
+                            ? onOpen?.()
+                            : void close(tab.key, key as TabCloseAction)
                 }}
               >
                 <EditorTab
                   title={tab.title}
                   dirty={dirtyTabs.has(tab.key)}
                   data-tab-key={tab.key}
+                  data-preview={(tab.kind === 'project-file' && tab.preview) || undefined}
                   data-dragging={sorting.draggingKey === tab.key || undefined}
                   data-file-type={fileType}
                   data-drop={
@@ -323,6 +343,7 @@ export function WorkspaceTabs({
                     onClick: () => {
                       void onSelect(tab.key);
                     },
+                    onDoubleClick: () => onPin?.(tab.key),
                     onKeyDown: async (event) => {
                       if (
                         event.altKey &&
@@ -414,75 +435,80 @@ export function WorkspaceTabs({
           <PanelRightClose size={17} />
         </EditorTabAction>
       </EditorTabHeader>
-      <EditorActionBar
-        ref={setDocumentActions}
-        role="toolbar"
-        aria-label="文档操作"
-        hidden={
-          active !== documentTabKey ||
-          !tabs.some((tab) => tab.key === active && tab.kind === 'document')
-        }
-      />
-      {tabs
-        .filter(
-          (tab) =>
-            tab.kind === 'file' ||
-            tab.kind === 'artifact' ||
-            tab.kind === 'project-file' ||
-            tab.kind === 'git'
-        )
-        .map((tab) => {
-          if (!actionRefs.current.has(tab.key))
-            actionRefs.current.set(tab.key, (node) => {
-              setFileActions((current) =>
-                current[tab.key] === node ? current : { ...current, [tab.key]: node }
+      <div className="sess-tab-workspace">
+        {navigationPane}
+        <div className="sess-tab-workspace-content">
+          <EditorActionBar
+            ref={setDocumentActions}
+            role="toolbar"
+            aria-label="文档操作"
+            hidden={
+              active !== documentTabKey ||
+              !tabs.some((tab) => tab.key === active && tab.kind === 'document')
+            }
+          />
+          {tabs
+            .filter(
+              (tab) =>
+                tab.kind === 'file' ||
+                tab.kind === 'artifact' ||
+                tab.kind === 'project-file' ||
+                tab.kind === 'git'
+            )
+            .map((tab) => {
+              if (!actionRefs.current.has(tab.key))
+                actionRefs.current.set(tab.key, (node) => {
+                  setFileActions((current) =>
+                    current[tab.key] === node ? current : { ...current, [tab.key]: node }
+                  );
+                });
+              return (
+                <EditorActionBar
+                  key={tab.key}
+                  ref={actionRefs.current.get(tab.key)}
+                  role="toolbar"
+                  aria-label="文件操作"
+                  hidden={active !== tab.key}
+                />
               );
-            });
-          return (
-            <EditorActionBar
-              key={tab.key}
-              ref={actionRefs.current.get(tab.key)}
-              role="toolbar"
-              aria-label="文件操作"
-              hidden={active !== tab.key}
-            />
-          );
-        })}
-      {tabs.map((tab, index) =>
-        tab.kind !== 'document' ? (
+            })}
+          {tabs.map((tab, index) =>
+            tab.kind !== 'document' ? (
+              <div
+                className="sess-tab-panel"
+                role="tabpanel"
+                id={`${id}-panel-${index}`}
+                aria-labelledby={`${id}-tab-${index}`}
+                hidden={active !== tab.key}
+                key={tab.key}
+              >
+                <FileEditingTab tabKey={tab.key}>
+                  {renderTab(tab, fileActions[tab.key] ?? null)}
+                </FileEditingTab>
+              </div>
+            ) : null
+          )}
           <div
-            className="sess-tab-panel"
-            role="tabpanel"
-            id={`${id}-panel-${index}`}
-            aria-labelledby={`${id}-tab-${index}`}
-            hidden={active !== tab.key}
-            key={tab.key}
+            className="sess-tab-panel sess-tab-document"
+            hidden={
+              active !== documentTabKey ||
+              !tabs.some((tab) => tab.key === documentTabKey && tab.kind === 'document')
+            }
+            role={tabs.some((tab) => tab.key === documentTabKey) ? 'tabpanel' : undefined}
+            id={`${id}-panel-${tabs.findIndex((tab) => tab.key === documentTabKey)}`}
+            aria-labelledby={
+              tabs.some((tab) => tab.key === documentTabKey)
+                ? `${id}-tab-${tabs.findIndex((tab) => tab.key === documentTabKey)}`
+                : undefined
+            }
           >
-            <FileEditingTab tabKey={tab.key}>
-              {renderTab(tab, fileActions[tab.key] ?? null)}
-            </FileEditingTab>
+            <OfficeViewActive.Provider value={documentActive}>
+              <OfficeViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
+                {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
+              </OfficeViewRestoreFocus.Provider>
+            </OfficeViewActive.Provider>
           </div>
-        ) : null
-      )}
-      <div
-        className="sess-tab-panel sess-tab-document"
-        hidden={
-          active !== documentTabKey ||
-          !tabs.some((tab) => tab.key === documentTabKey && tab.kind === 'document')
-        }
-        role={tabs.some((tab) => tab.key === documentTabKey) ? 'tabpanel' : undefined}
-        id={`${id}-panel-${tabs.findIndex((tab) => tab.key === documentTabKey)}`}
-        aria-labelledby={
-          tabs.some((tab) => tab.key === documentTabKey)
-            ? `${id}-tab-${tabs.findIndex((tab) => tab.key === documentTabKey)}`
-            : undefined
-        }
-      >
-        <OfficeViewActive.Provider value={documentActive}>
-          <OfficeViewRestoreFocus.Provider value={keyboardTarget !== documentTabKey}>
-            {typeof documentPane === 'function' ? documentPane(documentActions) : documentPane}
-          </OfficeViewRestoreFocus.Provider>
-        </OfficeViewActive.Provider>
+        </div>
       </div>
     </aside>
   );

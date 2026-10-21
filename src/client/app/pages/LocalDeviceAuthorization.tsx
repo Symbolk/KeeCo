@@ -63,6 +63,13 @@ export function LocalDeviceAuthorization({
       setError('');
       onClose();
     });
+  const start = () =>
+    void run(async () => {
+      // The existing host start action cancels any previous challenge before
+      // issuing a new one. Keep the old state visible if the request fails.
+      setPending(await request<Pending>('start', { origin: origin.trim() }));
+      setCopied(false);
+    });
   const expired = ['expired', 'canceled', 'idle'].includes(status.data?.state ?? '');
   return (
     <Modal
@@ -81,10 +88,24 @@ export function LocalDeviceAuthorization({
           <strong>KeeCo</strong>
           <span>设备连接</span>
         </div>
-        {error && <Alert type="error" title={error} />}
+        {error && (
+          <Alert
+            type="error"
+            title={error}
+            description={
+              !pending ? '请核对企业提供的地址，并确认已连接企业网络或 VPN，再重试。' : undefined
+            }
+          />
+        )}
         {!pending ? (
           <>
-            <p>打开企业提供的 KeeCo Web，在浏览器中确认授权。本机的数据和个人配置保留不变。</p>
+            <p>
+              输入企业提供的 KeeCo
+              地址，在浏览器中核对账号并确认设备连接。资源权限由企业管理员分配，本机资料不会自动上传。
+            </p>
+            <p className="device-authorization-note">
+              企业私有部署请使用管理员提供的地址，并先连接企业网络或 VPN。
+            </p>
             <label htmlFor="device-authorization-origin">KeeCo Web 地址</label>
             <Input
               id="device-authorization-origin"
@@ -95,84 +116,97 @@ export function LocalDeviceAuthorization({
               onChange={(event) => setOrigin(event.target.value)}
             />
             <div className="local-device-actions">
-              <Button
-                type="primary"
-                loading={busy}
-                disabled={!origin.trim()}
-                onClick={() =>
-                  void run(async () => {
-                    setPending(await request<Pending>('start', { origin: origin.trim() }));
-                    setCopied(false);
-                  })
-                }
-              >
+              <Button type="primary" loading={busy} disabled={!origin.trim()} onClick={start}>
                 生成设备授权码
               </Button>
             </div>
           </>
         ) : (
           <>
-            <p>在 KeeCo Web 输入下方授权码，登录并确认后，这台应用会自动完成连接。</p>
-            <div className="local-device-code" aria-label="设备授权码">
-              {pending.userCode.split('-').map((group, index) => (
-                <span key={index}>{group}</span>
-              ))}
-            </div>
             <p>
-              有效至{' '}
-              {new Date(pending.expiresAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit'
-              })}{' '}
-              · 仅限本次连接
+              {expired
+                ? '这次设备连接已结束。重新生成授权码后，再到 Web 核对账号和设备。'
+                : '在 KeeCo Web 输入下方授权码，登录并确认后，这台应用会自动完成连接。'}
             </p>
-            <div className="local-device-actions">
-              <Button
-                type="primary"
-                href={pending.verificationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                icon={<ExternalLink size={16} />}
-              >
-                打开 KeeCo Web 授权
-              </Button>
-              <Button
-                type="text"
-                icon={<Copy size={16} />}
-                onClick={() =>
-                  void run(async () => {
-                    if (!(await copyTextToClipboard(pending.userCode)))
-                      throw Error('复制失败，请手动选择授权码。');
-                    setCopied(true);
-                  })
-                }
-              >
-                {copied ? '已复制' : '复制授权码'}
-              </Button>
-            </div>
-            {status.isError ? (
+            {!expired && (
+              <>
+                <div className="local-device-code" aria-label="设备授权码">
+                  {pending.userCode.split('-').map((group, index) => (
+                    <span key={index}>{group}</span>
+                  ))}
+                </div>
+                <p>
+                  有效至{' '}
+                  {new Date(pending.expiresAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}{' '}
+                  · 仅限本次连接
+                </p>
+                <div className="local-device-actions">
+                  <Button
+                    type="primary"
+                    href={pending.verificationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    icon={<ExternalLink size={16} />}
+                  >
+                    打开 KeeCo Web 授权
+                  </Button>
+                  <Button
+                    type="text"
+                    icon={<Copy size={16} />}
+                    onClick={() =>
+                      void run(async () => {
+                        if (!(await copyTextToClipboard(pending.userCode)))
+                          throw Error('复制失败，请手动选择授权码。');
+                        setCopied(true);
+                      })
+                    }
+                  >
+                    {copied ? '已复制' : '复制授权码'}
+                  </Button>
+                </div>
+              </>
+            )}
+            {expired ? (
               <Alert
                 type="warning"
-                title={status.error.message}
+                title={status.data?.state === 'expired' ? '设备授权码已过期' : '本次设备连接已结束'}
+              />
+            ) : status.isError ? (
+              <Alert
+                type="warning"
+                title="暂时无法确认连接状态"
+                description={
+                  <>
+                    <p>{status.error.message}</p>
+                    <p>请检查企业网络或 VPN，恢复后重新核验。无需重复生成授权码。</p>
+                  </>
+                }
                 action={
-                  <Button type="text" onClick={() => void status.refetch()}>
+                  <Button
+                    type="text"
+                    loading={status.isFetching}
+                    onClick={() => void status.refetch()}
+                  >
                     重新核验
                   </Button>
                 }
               />
             ) : (
-              <p role="status">
-                {expired ? '这次授权已结束，请重新生成授权码。' : '等待你在 Web 确认授权…'}
-              </p>
+              <p role="status">等待你在 Web 确认授权…</p>
             )}
             <Button
-              type="text"
+              type={expired ? 'primary' : 'text'}
               loading={busy}
               onClick={() =>
-                void run(async () => {
-                  await request('cancel');
-                  setPending(null);
-                })
+                expired
+                  ? start()
+                  : void run(async () => {
+                      await request('cancel');
+                      setPending(null);
+                    })
               }
             >
               {expired ? '重新生成授权码' : '取消本次授权'}

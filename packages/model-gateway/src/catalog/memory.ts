@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
   GrantRecord,
   ModelPreferenceRecord,
@@ -17,6 +18,9 @@ const clone = <T>(value: T): T => structuredClone(value);
  * authority.
  */
 export class InMemoryModelCatalogStore implements ModelCatalogStore {
+  async getSecurityPolicy(_tenantId: string) {
+    return gatewaySecurityPolicySchema.parse({});
+  }
   private providers = new Map<string, ProviderRecord>();
   private models = new Map<string, ModelRecord>();
   private routes = new Map<string, RouteRecord>();

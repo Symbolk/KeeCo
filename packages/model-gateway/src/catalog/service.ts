@@ -117,6 +117,7 @@ export interface ProviderView {
 }
 
 export interface ModelView {
+  readonly tenantId: string;
   readonly enterpriseProvided?: boolean;
   /** Configured gateway protocols; no route or credential details are exposed. */
   readonly nativeProtocols?: readonly string[];
@@ -159,6 +160,7 @@ export interface RouteView {
 }
 
 export interface GrantView {
+  readonly tenantId: string;
   readonly id: string;
   readonly modelCatalogId: string;
   readonly scope: string;
@@ -807,6 +809,7 @@ export class ModelCatalogService {
   modelView(model: ModelRecord): ModelView {
     return {
       id: model.id,
+      tenantId: model.tenantId,
       providerId: model.providerId,
       ownerUserId: model.ownerUserId,
       modelId: model.modelId,
@@ -901,6 +904,7 @@ function routeView(route: RouteRecord): RouteView {
 function grantView(grant: GrantRecord): GrantView {
   return {
     id: grant.id,
+    tenantId: grant.tenantId,
     modelCatalogId: grant.modelCatalogId,
     scope: grant.scope,
     subjectId: grant.subjectId,

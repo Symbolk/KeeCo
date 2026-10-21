@@ -14,7 +14,10 @@ export class SqliteBudgetReservations
 {
   constructor(private readonly database: SqliteDatabase) {}
   async initialize(): Promise<void> {
-    await this.database.migrate('resource-budgets', 1, [
+    const version = Number((await this.database.query(
+      'SELECT version FROM keeco_schema_versions WHERE domain=?', ['resource-budgets']
+    )).rows[0]?.['version'] ?? 0);
+    if (version <= 1) await this.database.migrate('resource-budgets', 1, [
       {
         sql: `CREATE TABLE IF NOT EXISTS resource_budget_reservations (
         id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
@@ -29,6 +32,18 @@ export class SqliteBudgetReservations
         sql: 'CREATE INDEX IF NOT EXISTS resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)'
       }
     ]);
+    await this.database.migrate('resource-budgets', 2, [
+      { sql: `CREATE TABLE resource_budget_reservations_lifetime (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, bucket TEXT NOT NULL, request_id TEXT,
+        amount INTEGER NOT NULL CHECK(amount>0), actual INTEGER CHECK(actual>=0),
+        window_ms INTEGER CHECK(window_ms>0), settled INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER)` },
+      { sql: `INSERT INTO resource_budget_reservations_lifetime SELECT * FROM resource_budget_reservations` },
+      { sql: `DROP TABLE resource_budget_reservations` },
+      { sql: `ALTER TABLE resource_budget_reservations_lifetime RENAME TO resource_budget_reservations` },
+      { sql: `CREATE INDEX resource_budget_reservations_expiry ON resource_budget_reservations(expires_at) WHERE settled=1` },
+      { sql: `CREATE INDEX resource_budget_reservations_active ON resource_budget_reservations(tenant_id,bucket,expires_at)` }
+    ]);
   }
   async reserve(input: BudgetReservation): Promise<boolean> {
     validateReservation(input);
@@ -38,7 +53,7 @@ export class SqliteBudgetReservations
       (id,tenant_id,bucket,amount,window_ms,expires_at,request_id)
       SELECT ?,?,?,?,?,unixepoch('subsec')*1000+?+900000,?
       WHERE ? + COALESCE((SELECT sum(COALESCE(actual,amount)) FROM resource_budget_reservations
-        WHERE tenant_id=? AND bucket=? AND (settled=0 OR expires_at>unixepoch('subsec')*1000)),0) <= ? ON CONFLICT(id) DO NOTHING RETURNING id`,
+        WHERE tenant_id=? AND bucket=? AND (settled=0 OR expires_at IS NULL OR expires_at>unixepoch('subsec')*1000)),0) <= ? ON CONFLICT(id) DO NOTHING RETURNING id`,
       [
         input.id,
         input.tenantId,
@@ -65,7 +80,7 @@ export class SqliteBudgetReservations
       row['tenant_id'] !== input.tenantId ||
       row['bucket'] !== input.bucket ||
       Number(row['amount']) !== input.amount ||
-      Number(row['window_ms']) !== input.windowMs ||
+      (row['window_ms'] === null ? null : Number(row['window_ms'])) !== input.windowMs ||
       row['request_id'] !== (input.requestId ?? null)
     )
       throw new Error('budget_reservation_conflict');

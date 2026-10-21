@@ -314,6 +314,5 @@ Office/搜索等领域继续返回并持久化完整结果。执行/Context 适�
 - [Claude Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)：前缀精确匹配及缓存用量拆分。缓存优化不等于减少全部逻辑输入；其字段语义不能直接套到其他供应商。
 - [MemGPT](https://arxiv.org/abs/2310.08560)：参考有限上下文与外部记忆的分层管理；不因此增加独立操作系统或照搬代理循环。
 - [MemOS](https://arxiv.org/abs/2507.03724)：参考把记忆作为带来源与版本的可管理资源；本方案首先处理显式持久数据，不把权重或激活态当通用可迁移资产。
-- [OpenViking 官方介绍](https://github.com/volcengine/OpenViking/blob/main/docs/en/getting-started/01-introduction.md)：仅作为资源/记忆/技能组织、分层读取与异步抽取的设计参考；不代表接入决定，旧 `tl-memory` 桥接路线已取消。
 - [LongMemEval](https://arxiv.org/abs/2410.10813)：参考信息提取、多会话/时间推理、知识更新和拒绝猜测等评价维度。
 - [LongMemEval-V2](https://arxiv.org/abs/2605.12493)：补充环境动态、工作流程和失败经验等评价维度；其网页任务结论不能代替 KeeCo 的 Office 和协作场景验收。

@@ -80,6 +80,7 @@ export function nativeCurrentRunContext(
         iteration: 0,
         transcript: [...sealed.media, ...request.transcript],
         tools: request.tools,
+        ...(request.instructions ? { instructions: request.instructions } : {}),
         ...(capacity ? { capacity } : {}),
         ...(request.signal ? { signal: request.signal } : {})
       });

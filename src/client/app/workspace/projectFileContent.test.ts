@@ -12,6 +12,18 @@ const file = {
   updatedAt: '',
   lifecycle: 'alive' as const
 };
+it('does not fetch subsequent pages of an unchanged file during update checks', async () => {
+  vi.mocked(readProjectFile).mockResolvedValue({
+    file,
+    formatClass: 'text',
+    text: 'abc',
+    offset: 0,
+    nextOffset: 3,
+    totalCharacters: 10000
+  });
+  expect(await readProjectFileContent('project', 'src/a.ts', file)).toBeNull();
+  expect(readProjectFile).toHaveBeenCalledTimes(1);
+});
 it('assembles a complete editable file while pinning later reads to the initial version', async () => {
   vi.mocked(readProjectFile)
     .mockResolvedValueOnce({

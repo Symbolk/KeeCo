@@ -1,0 +1,207 @@
+import { Context } from '@keeco/cordis';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AgentContextService,
+  agentContextConfigSchema,
+  automaticContextPressure
+} from '@keeco/agent-context';
+import {
+  assertHistoryAdoption,
+  historyContentDigest,
+  workingRunIdentity,
+  type AgentContextAssemblyRequest,
+  type DriverTranscriptEntry,
+  type RunToolEvidence,
+  type RunWorkingSnapshot
+} from '@keeco/agent-runtime';
+import {
+  automaticCodingContextStrategy,
+  codingResultView,
+  NativeAgentTools
+} from '@keeco/execution-plane';
+import { evidenceFixture } from './fixtures/session-evidence.js';
+
+async function fixture(strategy = 'auto') {
+  const f = await evidenceFixture();
+  f.run.status = 'running';
+  const entries = new Map<string, RunToolEvidence>();
+  const transcript: DriverTranscriptEntry[] = [
+    { role: 'user', content: 'Keep the exported names; diagnose the failed test before editing.' }
+  ];
+  for (let i = 0; i < 4; i++) {
+    const callId = `read-${i}`;
+    const args = JSON.stringify({ path: `src/file-${i}.ts` });
+    const value = {
+      file: { path: `src/file-${i}.ts`, version: 3, contentDigest: 'a'.repeat(64) },
+      text: '测试😀'.repeat(3000),
+      totalCharacters: 12000,
+      nextOffset: null
+    };
+    const content = JSON.stringify(value);
+    const source: RunToolEvidence = {
+      callId: `ledger-${i}`,
+      tool: 'project.files.read',
+      arguments: { content: args, encoding: 'stored-json' },
+      result: { content, encoding: 'stored-json' }
+    };
+    entries.set(callId, source);
+    entries.set(source.callId, source);
+    transcript.push(
+      {
+        role: 'assistant',
+        content: 'Inspect the source',
+        toolCalls: [{ id: callId, name: source.tool, arguments: args }]
+      },
+      { role: 'tool', toolCallId: callId, content }
+    );
+  }
+  const runs = {
+    getRun: vi.fn(async () => structuredClone(f.run)),
+    getWorkingSnapshot: vi.fn(async (): Promise<RunWorkingSnapshot> => ({
+      run: workingRunIdentity(f.run),
+      prompt: 'task',
+      inputAdoption: { coverage: 'unavailable', adopted: [], pending: [] },
+      calls: []
+    })),
+    readToolEvidence: vi.fn(async (_run: string, id: string) =>
+      structuredClone(entries.get(id) ?? null)
+    ),
+    revalidateSessionRun: vi.fn(async () => ({ ok: true as const }))
+  };
+  const native = new NativeAgentTools({ store: runs as never });
+  const tool = native.toolSpecs().find((tool) => tool.id === 'agent.result')!;
+  await native.close();
+  const composer = new AgentContextService(
+    new Context(),
+    agentContextConfigSchema.parse({ strategy })
+  );
+  composer.addStrategy(automaticCodingContextStrategy(runs));
+  const request: AgentContextAssemblyRequest = {
+    runId: f.run.id,
+    iteration: 4,
+    sessionId: 'session',
+    principal: f.run.input.principal!,
+    scope: { tenantId: f.run.tenantId, workspaceId: f.run.workspaceId },
+    transcript,
+    tools: [{ id: tool.id, description: tool.description, inputSchema: tool.schema }]
+  };
+  return { ...f, entries, transcript, runs, composer, request };
+}
+
+describe('automatic recoverable Coding context', () => {
+  it('shrinks only older output, preserving exact user instructions, calls and recent exchanges', async () => {
+    const f = await fixture();
+    const before = structuredClone(f.transcript);
+    const output = await f.composer.projectHistory(f.request);
+    expect(output.compactedEntryCount).toBe(2);
+    expect(Buffer.byteLength(JSON.stringify(output.transcript))).toBeLessThan(Buffer.byteLength(JSON.stringify(before)) * 0.6);
+    expect(f.transcript).toEqual(before);
+    expect(output.transcript[0]).toEqual(before[0]);
+    expect(output.transcript.slice(-4)).toEqual(before.slice(-4));
+    expect(output.transcript[1]).toEqual(before[1]);
+    const receipt = JSON.parse(output.transcript[2]!.content);
+    expect(receipt.file.version).toBe(3);
+    expect(receipt.text).toBeUndefined();
+    expect(receipt.historicalEvidence.read).toMatchObject({
+      tool: 'agent.result',
+      callId: 'ledger-0',
+      expectedDigest: historyContentDigest(before[2]!.content)
+    });
+    assertHistoryAdoption(f.request, output.historyAdoption!, output.transcript, f.request.tools);
+    await f.composer.validateHistory(f.request, output.historyAdoption!);
+    const restarted = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
+    restarted.addStrategy(automaticCodingContextStrategy(f.runs));
+    expect((await restarted.projectHistory(f.request)).transcript).toEqual(output.transcript);
+    expect(f.entries.get('ledger-0')!.result.content).toBe(before[2]!.content);
+  });
+
+  it('keeps explicit full mode and below-pressure requests untouched', async () => {
+    const f = await fixture('full');
+    expect((await f.composer.projectHistory(f.request)).transcript).toEqual(f.transcript);
+    const automatic = await fixture();
+    automatic.request.capacity = {
+      modelId: 'm',
+      routeId: 'r',
+      protocol: 'openai.chat',
+      upstreamModelId: 'm',
+      contextWindowTokens: 1_000_000,
+      maxOutputTokens: 1000
+    };
+    expect((await automatic.composer.projectHistory(automatic.request)).compactedEntryCount).toBe(
+      0
+    );
+  });
+
+  it('counts instruction/tool overhead and reserved output when planning pressure', () => {
+    const config = agentContextConfigSchema.parse({});
+    const request: AgentContextAssemblyRequest = {
+      runId: 'r',
+      iteration: 1,
+      transcript: [],
+      capacity: {
+        modelId: 'm',
+        routeId: 'r',
+        protocol: 'openai.chat',
+        upstreamModelId: 'm',
+        contextWindowTokens: 16000,
+        maxOutputTokens: 8000
+      }
+    };
+    expect(automaticContextPressure(request, config)).toBe(false);
+    expect(automaticContextPressure({ ...request, instructions: ['x'.repeat(6000)] }, config)).toBe(
+      true
+    );
+  });
+
+  it('does not offload without the readback schema or across an incomplete exchange', async () => {
+    const f = await fixture();
+    expect((await f.composer.projectHistory({ ...f.request, tools: [] })).compactedEntryCount).toBe(
+      0
+    );
+    f.transcript.push({
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'pending', name: 'project.files.read', arguments: '{}' }]
+    });
+    expect((await f.composer.projectHistory(f.request)).compactedEntryCount).toBe(0);
+  });
+
+  it('refuses changed sources and revoked authority at dispatch-time validation', async () => {
+    const f = await fixture();
+    const output = await f.composer.projectHistory(f.request);
+    const saved = f.entries.get('ledger-0')!;
+    f.entries.set('ledger-0', { ...saved, result: { ...saved.result, content: '{}' } });
+    await expect(f.composer.validateHistory(f.request, output.historyAdoption!)).rejects.toThrow(
+      'coding_context_evidence_changed'
+    );
+    f.entries.set('ledger-0', saved);
+    f.run.status = 'canceled';
+    await expect(f.composer.validateHistory(f.request, output.historyAdoption!)).rejects.toThrow(
+      'coding_context_unauthorized'
+    );
+  });
+
+  it('retains failing command status and output truncation without claiming execution succeeded', () => {
+    const value = {
+      exitCode: 1,
+      canceled: false,
+      timedOut: false,
+      stdout: { text: 'x'.repeat(6000), truncated: true, totalBytes: 12000 },
+      stderr: { text: 'test failed' },
+      workspace: { conflicts: ['src/a.ts'] }
+    };
+    const result = codingResultView({
+      callId: 'failed-command',
+      tool: 'project.process.run',
+      arguments: { content: '{"command":["npm","test"]}', encoding: 'stored-json' },
+      result: { content: JSON.stringify(value), encoding: 'stored-json' }
+    });
+    expect(JSON.parse(result!)).toMatchObject({
+      exitCode: 1,
+      stdout: { truncated: true, totalBytes: 12000 },
+      stderr: { text: 'test failed' },
+      workspace: { conflicts: ['src/a.ts'] }
+    });
+    expect(JSON.parse(result!).outcome).toBeUndefined();
+  });
+});

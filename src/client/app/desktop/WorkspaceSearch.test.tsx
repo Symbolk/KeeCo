@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@keeco/shared/api', () => ({ apiCommand: api.query }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: api.user }) }));
+vi.mock('../../shared/auth/useManagementScopes', () => ({
+  useManagementScopes: () => ({ scopes: [{ tenantId: 'enterprise', roles: api.user.roles }] })
+}));
 const first = {
   id: '01a12573-73a9-759e-8dfd-1510ea567fd3',
   kind: 'session',

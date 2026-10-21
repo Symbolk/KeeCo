@@ -823,7 +823,8 @@ function modelResponseValue(
 
 export interface WorkflowGraphPortOptions {
   readonly sessionComposition?: GraphSessionCompositionPort;
-  readonly pool: Pool;
+  readonly pool?: Pool;
+  readonly interactions?: Pick<WorkflowInteractions, 'poll'>;
   /** Release pins for the installed graph-AGENT lane (adapters' authority). */
   readonly agentPins: AgentPinAuthority | null;
   readonly agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority;
@@ -831,10 +832,19 @@ export interface WorkflowGraphPortOptions {
   readonly prepareAgentModel?: AgentRunService['prepareGraphAgentModel'];
 }
 
-export class WorkflowGraphExecutionPort implements GraphExecutionPort {
-  readonly interactions: WorkflowInteractions;
+export class NativeGraphExecutionPort implements GraphExecutionPort {
+  private readonly interactionPoll: Pick<WorkflowInteractions, 'poll'>;
   constructor(private readonly options: WorkflowGraphPortOptions) {
-    this.interactions = new WorkflowInteractions(options.pool, options.now);
+    this.interactionPoll = options.interactions ?? new WorkflowInteractions(this.pool, options.now);
+  }
+
+  private get pool(): Pool {
+    if (!this.options.pool)
+      throw new WorkflowAuthorityError(
+        'workflow_storage_unavailable',
+        'Workflow execution storage is not assembled.'
+      );
+    return this.options.pool;
   }
 
   async advance(
@@ -1036,7 +1046,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
     call?: import('@keeco/agent-runtime').CallRecord,
     context?: { deadlineAt: Date }
   ): Promise<GraphPortPollResult | null> {
-    const interaction = await this.interactions.poll(request, run, call, context);
+    const interaction = await this.interactionPoll.poll(request, run, call, context);
     if (interaction || call) return interaction;
     const node = request.node;
     if (
@@ -1156,7 +1166,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
   ): Promise<{ plan: GraphPlan; input: GraphValue } | null> {
     const executionId = run.idempotencyKey.slice(WORKFLOW_IDEMPOTENCY_PREFIX.length);
     const row = (
-      await this.options.pool.query<WorkflowExecutionRow>(
+      await this.pool.query<WorkflowExecutionRow>(
         `SELECT id, tenant_id, workflow_id, runtime_authority, runtime_revision_id, input
          FROM workflow_executions
          WHERE id = $1 AND tenant_id = $2 AND agent_run_id = $3`,
@@ -1233,7 +1243,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
   async sealedPlan(row: WorkflowExecutionRow): Promise<GraphPlan | null> {
     if (row.runtime_authority === 'debug') {
       const debug = (
-        await this.options.pool.query<{ snapshot_id: string }>(
+        await this.pool.query<{ snapshot_id: string }>(
           `SELECT snapshot_id FROM workflow_debug_runtime_revisions
            WHERE tenant_id = $1 AND id = $2`,
           [row.tenant_id, row.runtime_revision_id]
@@ -1241,7 +1251,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
       ).rows[0];
       if (!debug) return null;
       const snapshot = (
-        await this.options.pool.query<{ canonical_spec: unknown }>(
+        await this.pool.query<{ canonical_spec: unknown }>(
           `SELECT canonical_spec FROM workflow_authoring_snapshots
            WHERE tenant_id = $1 AND id = $2`,
           [row.tenant_id, debug.snapshot_id]
@@ -1251,7 +1261,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
       return compileSealedPlan(snapshot.canonical_spec);
     }
     const revision = (
-      await this.options.pool.query<{ canonical_spec: unknown }>(
+      await this.pool.query<{ canonical_spec: unknown }>(
         `SELECT canonical_spec FROM workflow_revisions
          WHERE tenant_id = $1 AND id = (
            SELECT revision_id FROM workflow_runtime_revisions
@@ -1272,7 +1282,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
     let resolutionDigest: string | undefined;
     if (binding && run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX)) {
       const pin = (
-        await this.options.pool.query<QueryResultRow>(
+        await this.pool.query<QueryResultRow>(
           `SELECT p.snapshot,p.resolution_digest
         FROM workflow_executions e
         JOIN workflow_runtime_revisions r ON r.id = e.runtime_revision_id AND r.tenant_id = e.tenant_id
@@ -1297,26 +1307,16 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
         agentId: run.binding.agent.agentId,
         workflowPins: run.binding.tools.flatMap((tool) => (tool.workflow ? [tool.workflow] : []))
       });
-      const pin = (
-        await this.options.pool.query<QueryResultRow>(
-          `SELECT resolution_digest FROM plugin_resolutions
-        WHERE tenant_id = $1 AND candidate_id = $2 AND binding_id = $3`,
-          [run.tenantId, view.candidate.id, binding.id]
-        )
-      ).rows[0];
-      if (
-        view.configuration?.plugins.some(
-          (item) => item.resolutionDigest === pin?.['resolution_digest']
-        )
-      )
-        resolutionDigest = pin?.['resolution_digest'];
+      resolutionDigest = view.configuration?.plugins.find(
+        (item) => item.dependencyId === binding.pluginDependencyId
+      )?.resolutionDigest;
     } else if (binding && run.binding?.agentDebug) {
       // Debug runs resolve node tools from the snapshot's sealed capability
       // evidence: the snapshot row is immutable, so the stored seal digest is
       // the resolution identity for this binding (T2 — the same matching
       // contract as the installed-agent lane above).
       const pin = (
-        await this.options.pool.query<QueryResultRow>(
+        await this.pool.query<QueryResultRow>(
           `SELECT seal->>'sealDigest' AS resolution_digest
         FROM agent_authoring_snapshots s
         CROSS JOIN LATERAL jsonb_array_elements(s.capability_resolutions) seal
@@ -1494,6 +1494,17 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
 // ---------------------------------------------------------------------------
 
 /** Port kinds this runtime executes; everything else fails closed at claim. */
+/** Workflow administration keeps its full domain service; native Session graphs
+ * need only the same driver's interaction polling port. */
+export class WorkflowGraphExecutionPort extends NativeGraphExecutionPort {
+  readonly interactions: WorkflowInteractions;
+  constructor(options: WorkflowGraphPortOptions & { pool: Pool }) {
+    const interactions = new WorkflowInteractions(options.pool, options.now);
+    super({ ...options, interactions });
+    this.interactions = interactions;
+  }
+}
+
 const SERVED_PORT_KINDS = new Set<NodeSpec['kind']>([
   'AgentStep',
   'ModelCall',

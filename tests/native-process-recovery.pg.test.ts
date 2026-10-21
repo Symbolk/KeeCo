@@ -593,7 +593,7 @@ describe.skipIf(!existsSync(configPath))(
         expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(
           base.hasTool && !stoppedTools ? 1 : 0
         );
-        expect(effects.filter((row) => row.kind === 'model')).toHaveLength(
+        expect(effects.filter((row) => row.kind === 'model'), JSON.stringify(result)).toHaveLength(
           unsafe
             ? mode === 'provider'
               ? 1

@@ -20,6 +20,7 @@ import {
 
 export interface AgentAttachmentRouteOptions {
   attachments: DocumentAttachments | null;
+  resolveActor?: (request: FastifyRequest) => DocumentActor | null;
   extractAttachmentText?: (
     actor: DocumentActor,
     id: string
@@ -130,6 +131,7 @@ export function registerAgentAttachmentRoutes(
   options: AgentAttachmentRouteOptions
 ): void {
   const { attachments } = options;
+  const resolveActor = options.resolveActor ?? actorOf;
   const viewOf = async (actor: DocumentActor, attachment: DocumentAttachment) => {
     if (
       isTextual(attachment.mediaType) ||
@@ -162,7 +164,7 @@ export function registerAgentAttachmentRoutes(
   };
 
   const upload: RouteHandlerMethod = async (request, reply) => {
-    const actor = actorOf(request);
+    const actor = resolveActor(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     if (attachments === null) {
       return fail(
@@ -214,7 +216,7 @@ export function registerAgentAttachmentRoutes(
   };
 
   const detail: RouteHandlerMethod = async (request, reply) => {
-    const actor = actorOf(request);
+    const actor = resolveActor(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
     if (!validId(attachmentId)) {
@@ -237,7 +239,7 @@ export function registerAgentAttachmentRoutes(
   };
 
   const textContent: RouteHandlerMethod = async (request, reply) => {
-    const actor = actorOf(request);
+    const actor = resolveActor(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const query = request.query as Record<string, string | undefined>;
     const attachmentId = String(query['attachmentId'] ?? '');
@@ -305,7 +307,7 @@ export function registerAgentAttachmentRoutes(
   };
 
   const retryParse: RouteHandlerMethod = async (request, reply) => {
-    const actor = actorOf(request);
+    const actor = resolveActor(request);
     if (actor === null) return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     const attachmentId = String((request.query as { attachmentId?: unknown }).attachmentId ?? '');
     if (!validId(attachmentId)) {
@@ -321,7 +323,7 @@ export function registerAgentAttachmentRoutes(
   };
 
   const download: RouteHandlerMethod = async (request, reply) => {
-    const actor = actorOf(request);
+    const actor = resolveActor(request);
     if (actor === null) {
       return fail(reply, request, 401, 'unauthorized', 'unauthorized');
     }

@@ -38,15 +38,14 @@ export const desktopApplications: DesktopApplication[] = (
     'automation',
     'conversion',
     'notifications',
-    'settings',
-    'applications'
+    'settings'
   ] as const
 ).map((id) => ({ id, ...applicationCatalog[id] }));
 
 /**
  * 统一权限菜单注册表（2026-09-30 设计方案 §8.1）投影成桌面应用：
- * 平台管理 / 控制台 / 个人中心的大菜单与工作应用并列出现在“更多”面板、
- * 搜索和窗口归属里；href 是大菜单入口（不含租户 tid，由打开方补全）。
+ * 平台管理 / 控制台 / 个人中心的大菜单参与全局搜索和窗口归属；
+ * href 是大菜单入口（不含租户 tid，由打开方补全）。
  */
 export const managementDesktopApplications: DesktopApplication[] = menuApplications.map(
   (application) => {
@@ -111,8 +110,7 @@ export function applicationForLocation(
     if (application) return application;
   }
   let id = 'session';
-  if (pathname === '/applications') id = 'applications';
-  else if (pathname === '/settings') id = 'settings';
+  if (pathname === '/settings') id = 'settings';
   else if (pathname === '/notifications') id = 'notifications';
   else if (pathname.startsWith('/files')) id = 'files';
   else if (pathname.startsWith('/knowledge')) id = 'knowledge';

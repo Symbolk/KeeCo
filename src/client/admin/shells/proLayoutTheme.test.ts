@@ -9,10 +9,6 @@ import {
   themePackagePalette
 } from '@keeco/shared/theme';
 import { createAdminProLayoutToken, PRO_LAYOUT_HEADER_HEIGHT } from './proLayoutTheme';
-import {
-  createSystemAppearanceTheme,
-  systemAppearanceTokens
-} from '@keeco/components/basic/systemAppearanceTheme';
 
 const layoutStyles = readStyles(resolve(__dirname, 'AdminProLayout.css'));
 const adminAppSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
@@ -63,13 +59,11 @@ describe('createAdminProLayoutToken', () => {
   );
 
   it('keeps sider menu item height independent of the 32px button controls', () => {
-    for (const style of Object.keys(systemAppearanceTokens) as Array<
-      keyof typeof systemAppearanceTokens
-    >) {
-      expect(
-        createSystemAppearanceTheme(style).components?.Menu?.itemHeight
-      ).toBeGreaterThanOrEqual(40);
-    }
+    const providerSource = readFileSync(
+      resolve(__dirname, '../../components/basic/ComponentsProvider.tsx'),
+      'utf8'
+    );
+    expect(providerSource).toContain('itemHeight: 40');
     expect(adminAppSource).toContain('ComponentsProvider');
   });
 

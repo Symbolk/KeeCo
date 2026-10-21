@@ -50,6 +50,7 @@ it('selects management credentials for authoring settings and plugin administrat
     '/api/v1/workflows/authorization-mode',
     '/api/v1/mcp/approvals',
     '/api/v1/mcp/input-requests/decide',
+    '/api/v1/mcp/endpoint-addresses',
     '/api/v1/imports/ecosystem',
     '/api/v1/plugin-packages'
   ];

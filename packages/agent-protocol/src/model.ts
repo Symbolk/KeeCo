@@ -13,6 +13,8 @@ export const MODEL_EXECUTION_TIMEOUT_MS = 15 * 60_000;
  */
 export interface ModelToolSpec {
   readonly id: string;
+  /** Host-only capability binding when the callable name is an operation alias. */
+  readonly capabilityId?: string;
   readonly description?: string;
   readonly inputSchema?: Record<string, unknown>;
 }

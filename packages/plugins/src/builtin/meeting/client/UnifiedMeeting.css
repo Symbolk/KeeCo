@@ -1,0 +1,563 @@
+/* Meeting styles own plugin surfaces only; the shared session owns its shell. */
+.sess-meeting-header-action {
+  gap: 10px;
+  font-weight: 500;
+}
+.sess-meeting-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--sess-surface);
+  border-left: 1px solid var(--sess-border);
+  color: var(--sess-text);
+}
+.sess-meeting-pane > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 24px 20px;
+}
+.sess-meeting-pane-symbol {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 8%, transparent);
+}
+.sess-meeting-pane-title {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.sess-meeting-pane-title strong {
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+.sess-meeting-pane-title > span {
+  color: var(--sess-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.sess-meeting-pane > header > button {
+  flex-shrink: 0;
+  color: var(--sess-muted);
+}
+.sess-meeting-tabs {
+  display: flex;
+  gap: 24px;
+  margin: 0 24px;
+  padding: 0;
+  border-bottom: 1px solid var(--sess-border);
+}
+.sess-meeting-tabs .keeco-button.ant-btn[role='tab'] {
+  position: relative;
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 7px;
+  min-height: 36px;
+  padding: 14px 0;
+  height: auto;
+  border-radius: 0;
+  color: var(--sess-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.sess-meeting-tabs .keeco-button.ant-btn[role='tab'][aria-selected='true'] {
+  color: var(--sess-accent);
+  background: transparent;
+  box-shadow: none;
+}
+.sess-meeting-tabs [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--sess-accent);
+}
+.sess-meeting-pane[data-embedded='true'] {
+  border: 0;
+}
+.sess-meeting-pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 24px 24px;
+  scrollbar-gutter: stable;
+}
+.sess-meeting-summary-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sess-muted);
+  font-size: 12px;
+  margin: 0 0 24px;
+}
+.sess-meeting-summary-state > span:nth-child(2) {
+  flex: 1;
+}
+.sess-meeting-draft {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sess-accent);
+  white-space: nowrap;
+}
+.sess-meeting-draft::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sess-meeting-summary-state button {
+  color: var(--sess-muted);
+  min-height: 28px;
+  padding: 4px 6px;
+}
+.sess-meeting-note-section {
+  padding: 0 0 22px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--sess-border);
+}
+.sess-meeting-note-section:last-of-type {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+.sess-meeting-note-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 14px;
+  font-weight: 650;
+}
+.sess-meeting-note-section h3 > svg {
+  color: var(--sess-muted);
+  flex-shrink: 0;
+}
+.sess-meeting-section-count {
+  margin-left: auto;
+  color: var(--sess-muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.sess-meeting-note-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sess-meeting-note-section li {
+  position: relative;
+  font-size: 15px;
+  line-height: 1.75;
+  padding: 0 0 0 26px;
+  overflow-wrap: anywhere;
+}
+.sess-meeting-note-section li + li {
+  margin-top: 14px;
+}
+.sess-meeting-note-section li::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sess-muted) 55%, transparent);
+}
+.sess-meeting-note-section li > span:first-child {
+  font-weight: 400;
+}
+.sess-meeting-note-section[data-kind='decisions'] li {
+  padding: 12px 14px;
+  border-radius: 0 8px 8px 0;
+  border-left: 2px solid color-mix(in srgb, var(--sess-accent) 38%, transparent);
+  background: color-mix(in srgb, var(--sess-accent) 4%, transparent);
+}
+.sess-meeting-note-section[data-kind='decisions'] li::before {
+  display: none;
+}
+.sess-meeting-action-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 7px;
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-meeting-action-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sess-meeting-action-meta svg {
+  flex-shrink: 0;
+}
+.sess-meeting-note-section > .sess-meeting-muted {
+  margin: 0;
+  padding: 0 0 0 26px;
+  line-height: 1.8;
+  font-size: 12px;
+}
+.sess-meeting-pane footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--sess-border);
+  font-size: 11px;
+  color: var(--sess-muted);
+}
+.sess-meeting-pane footer > span {
+  flex: 1;
+}
+.sess-meeting-pane footer button {
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.sess-meeting-strip {
+  padding: 8px 12px;
+  border-radius: 18px 18px 0 0;
+  background: color-mix(in srgb, var(--sess-text) 4%, var(--sess-surface));
+  color: var(--sess-text);
+  font-size: 12px;
+  container: meeting-controls / inline-size;
+}
+.sess-meeting-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-height: 32px;
+}
+.sess-meeting-strip-status,
+.sess-meeting-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.sess-meeting-strip-status strong {
+  font-size: 12px;
+  font-weight: 550;
+}
+.sess-meeting-strip-actions {
+  margin-left: auto;
+  gap: 2px;
+}
+.sess-meeting-strip-actions .keeco-button,
+.sess-meeting-strip-notice .keeco-button {
+  min-height: 30px;
+  height: auto;
+  font-weight: 400;
+  font-size: 12px;
+  padding-inline: 8px;
+  border-radius: 8px;
+}
+.sess-meeting-strip time {
+  font-variant-numeric: tabular-nums;
+  color: var(--sess-muted);
+  font-size: 11px;
+}
+.sess-meeting-strip-spacer {
+  flex: 1;
+}
+.sess-meeting-indicator {
+  display: inline-flex;
+  color: var(--sess-muted);
+}
+.sess-meeting-indicator[data-recording='true'] {
+  color: #ed526b;
+}
+.sess-meeting-strip > small {
+  display: block;
+  margin: 4px 4px 0;
+  color: var(--sess-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.sess-meeting-strip-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px;
+  color: var(--sess-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sess-meeting-strip-notice > span {
+  min-width: 0;
+}
+.sess-meeting-strip-notice > button {
+  flex-shrink: 0;
+}
+.sess-meeting-start {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 22px;
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.sess-meeting-start::before,
+.sess-meeting-start::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--sess-border);
+}
+.sess-meeting-timeline {
+  padding: 0;
+}
+.sess-meeting-timeline header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.sess-meeting-timeline header > svg {
+  color: var(--sess-accent);
+}
+.sess-meeting-timeline header button {
+  color: var(--sess-accent);
+  font-weight: 400;
+}
+.sess-meeting-timeline p {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 15px;
+  line-height: 1.8;
+  margin: 8px 0 8px 50px;
+  overflow-wrap: anywhere;
+}
+.sess-meeting-timeline time {
+  color: var(--sess-muted);
+  background: var(--sess-subtle);
+  border-radius: 5px;
+  padding: 0 5px;
+  font-size: 13px;
+  line-height: 1.5;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sess-meeting-timeline .sess-meeting-interim {
+  align-items: center;
+  color: var(--sess-muted);
+}
+.sess-meeting-interim svg {
+  color: var(--sess-accent);
+  flex-shrink: 0;
+}
+.sess-meeting-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.sess-meeting-sources button {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sess-accent);
+  padding: 2px 0;
+  min-height: 28px;
+  gap: 8px;
+}
+.sess-meeting-sources svg {
+  color: var(--sess-muted);
+}
+.sess-meeting-muted,
+.sess-meeting-interim {
+  color: var(--sess-muted);
+  font-size: 13px;
+}
+.sess-meeting-pane .sess-meeting-sources {
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+.sess-meeting-pane .sess-meeting-sources button {
+  gap: 5px;
+  min-height: 28px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sess-muted);
+}
+.sess-meeting-pane .sess-meeting-sources button:hover,
+.sess-meeting-pane .sess-meeting-sources button:focus-visible {
+  color: var(--sess-accent);
+}
+.sess-meeting-pane .sess-meeting-sources svg {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+.sess-meeting-original {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.sess-meeting-original li {
+  border-left: 2px solid var(--sess-border);
+  padding: 2px 12px 16px 16px;
+  scroll-margin-block: 12px;
+}
+.sess-meeting-original time {
+  color: var(--sess-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sess-meeting-original p {
+  margin: 5px 0 0;
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.sess-meeting-original [data-selected='true'] {
+  border-left-color: var(--sess-accent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--sess-accent) 6%, transparent);
+}
+.sess-meeting-audio {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sess-border);
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-meeting-audio audio {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin-top: 8px;
+}
+.sess-meeting-feedback {
+  padding: 0;
+}
+.sess-meeting-feedback header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 16px;
+}
+.sess-meeting-feedback header > span {
+  color: var(--sess-muted);
+  font-size: 12px;
+}
+.sess-meeting-feedback p {
+  font-size: 15px;
+  line-height: 1.8;
+  margin: 8px 0 8px 50px;
+}
+.sess-meeting-update {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--sess-border);
+  margin: 18px 0 0 50px;
+  padding: 10px 0;
+  font-size: 12px;
+  color: var(--sess-muted);
+}
+.sess-meeting-update button {
+  color: var(--sess-accent);
+  font-weight: 400;
+}
+@media (max-width: 950px) {
+  .sess-meeting-pane {
+    border-left: 0;
+    border-top: 1px solid var(--sess-border);
+  }
+  .sess-meeting-pane > header {
+    padding: 12px 20px;
+  }
+  .sess-meeting-pane-body {
+    padding: 14px 20px;
+  }
+  .sess-meeting-summary-state {
+    margin-bottom: 16px;
+  }
+  .sess-meeting-pane-title > span {
+    display: none;
+  }
+  .sess-meeting-tabs {
+    margin-inline: 20px;
+  }
+  .sess-meeting-header-action {
+    font-size: 12px;
+  }
+}
+.sess-meeting-model-choice {
+  flex: 1 1 160px;
+  max-width: 280px;
+  min-width: 0;
+}
+.sess-meeting-model-choice .ant-select {
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.sess-meeting-model-choice .ant-select:not(.ant-select-disabled):hover {
+  background: color-mix(in srgb, var(--sess-text) 5%, transparent);
+}
+.sess-meeting-model-choice .ant-select:focus-within {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
+.sess-meeting-model-option {
+  display: grid;
+  gap: 3px;
+  padding-block: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sess-meeting-model-option > span {
+  font-size: 13px;
+  font-weight: 500;
+}
+.sess-meeting-model-option > small {
+  font-size: 11px;
+  color: var(--tlaic-color-text-secondary, #788190);
+}
+.sess-meeting-model-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 6px;
+  font-size: 11px;
+  color: var(--tlaic-color-text-secondary, #788190);
+}
+@container meeting-controls (max-width: 580px) {
+  .sess-meeting-model-choice {
+    flex-basis: 140px;
+    max-width: none;
+    order: 3;
+    width: 100%;
+  }
+  .sess-meeting-strip-main {
+    column-gap: 6px;
+    row-gap: 2px;
+  }
+}
+@container meeting-controls (max-width: 360px) {
+  .sess-meeting-stop-label {
+    display: none;
+  }
+  .sess-meeting-strip-status {
+    gap: 5px;
+  }
+}

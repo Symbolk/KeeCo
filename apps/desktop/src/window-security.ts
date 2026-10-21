@@ -47,14 +47,34 @@ export function installSessionGuards(session: Session, trustedOrigin: TrustedOri
       callback(false);
       return;
     }
+    if (permission === 'media') {
+      // Only the trusted top-level UI may capture microphone audio. Camera,
+      // mixed/unspecified media and embedded documents remain denied. macOS
+      // still asks the user for OS-level consent when getUserMedia starts.
+      callback(
+        details.isMainFrame === true &&
+          sameOrigin(contents.getURL(), origin) &&
+          'mediaTypes' in details &&
+          details.mediaTypes?.length === 1 &&
+          details.mediaTypes[0] === 'audio'
+      );
+      return;
+    }
     callback(ALLOWED_PERMISSIONS.has(permission));
   });
 
-  session.setPermissionCheckHandler((contents, permission, requestingOrigin) => {
+  session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
     const origin = trustedOrigin();
     if (origin === null) return false;
     const requestingUrl = requestingOrigin || contents?.getURL() || '';
     if (!sameOrigin(requestingUrl, origin)) return false;
+    if (permission === 'media') {
+      return (
+        details.isMainFrame === true &&
+        sameOrigin(contents?.getURL() ?? '', origin) &&
+        details.mediaType === 'audio'
+      );
+    }
     return ALLOWED_PERMISSIONS.has(permission);
   });
 

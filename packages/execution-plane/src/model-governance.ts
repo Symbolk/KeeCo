@@ -1,3 +1,4 @@
+import { withGoalModelBudget, type GoalModelBudgetResolver } from './goal-model-budget.js';
 import { newEntityId } from '@keeco/ids';
 import { validateModelDispatch } from '@keeco/agent-protocol';
 import {
@@ -309,6 +310,7 @@ export function createTpmAccountingClient(
 /** Shared API/worker execution policy: authorize, limit, meter and trace each call. */
 export function createGovernedDispatchModelClient(
   options: Parameters<typeof createDispatchModelClient>[0] & {
+    goalBudget?: GoalModelBudgetResolver;
     quotaGuard: QuotaGuard;
     usageMeter: UsageMeter | null;
     traceSink: TraceSink | null;
@@ -352,7 +354,7 @@ export function createGovernedDispatchModelClient(
     ) => {
       const requestId = governedModelRequestId(request);
       let client: ModelClient = withMonthlyAdmission(
-        inner,
+        options.wrap ? options.wrap(inner, binding, principal, request) : inner,
         usageMeter,
         binding,
         principal,
@@ -400,6 +402,11 @@ export function createGovernedDispatchModelClient(
       }
       // Outermost: tpm accounting sees the settled response (or the
       // burned usage on a provider error) after meter/trace.
+      if (options.goalBudget) {
+        const reservations = quotaGuard.reservations;
+        if (!reservations) throw new Error('goal_budget_reservation_unavailable');
+        client = withGoalModelBudget(client, binding, { resolve: options.goalBudget, reservations });
+      }
       return createTpmAccountingClient(client, quotaGuard, binding, options.onError, requestId);
     }
   });
@@ -431,7 +438,7 @@ export function createGovernedAdHocModelCall(
     wrap: (inner, binding, principal, request) => {
       const requestId = governedModelRequestId(request);
       let client: ModelClient = withMonthlyAdmission(
-        inner,
+        options.wrap ? options.wrap(inner, binding, principal, request) : inner,
         options.usageMeter,
         binding,
         principal,

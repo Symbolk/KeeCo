@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileEntry } from '../workspace/FileEntries';
 import { useProjectOpen } from '../workspace/FileOpenContext';
+import { useSharedSessionLayout } from './SessionLayout';
 import { ProjectFileTree } from '../workspace/ProjectFileTree';
 import { HighlightsList } from './HighlightsList';
 import {
@@ -35,6 +36,7 @@ import {
   updateProject
 } from './projectApi';
 import { useProjectsCatalog } from './ProjectControls';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { ProjectHomeMaterials } from './ProjectHomeMaterials';
 import { ProjectMemory } from './ProjectMemory';
 import './projects.css';
@@ -264,6 +266,7 @@ export function ProjectOverview({
   onAvailability: (ready: boolean) => void;
 }) {
   const location = useLocation();
+  const layout = useSharedSessionLayout();
   const navigate = useNavigate();
   const requestedTab = new URLSearchParams(location.search).get('tab');
   const [tab, setTab] = useState('overview');
@@ -278,6 +281,10 @@ export function ProjectOverview({
     );
   }, [requestedTab, projectId]);
   function selectTab(next: string) {
+    if (next === 'files' && layout?.openProjectFiles && project) {
+      layout.openProjectFiles(project.id, project.name);
+      return;
+    }
     setTab(next);
     navigate(projectHref(projectId) + (next === 'overview' ? '' : '&tab=' + next));
   }
@@ -372,6 +379,10 @@ export function ProjectOverview({
             <div>
               <span className="sess-muted">项目</span>
               <h2>{project.name}</h2>
+              <NativeAgentBadge source={project.externalAgent} />
+              {project.externalAgent?.projectPath && (
+                <p className="sess-muted">{project.externalAgent.projectPath}</p>
+              )}
             </div>
             <div className="sess-project-actions">
               <TextButton
@@ -470,13 +481,20 @@ export function ProjectOverview({
             <ProjectMaterials projectId={project.id} active={project.lifecycle === 'active'} />
           ) : null}
           {tab === 'files' ? (
-            <>
-              <ProjectFiles projectId={project.id} />
-              <Disclosure className="sess-project-environment">
-                <Disclosure.Summary>代码工作区</Disclosure.Summary>
-                <ProjectWorkspacePanel projectId={project.id} />
-              </Disclosure>
-            </>
+            layout?.openProjectFiles ? (
+              <TextButton onClick={() => layout.openProjectFiles?.(project.id, project.name)}>
+                <Folder size={16} />
+                浏览项目文件
+              </TextButton>
+            ) : (
+              <>
+                <ProjectFiles projectId={project.id} />
+                <Disclosure className="sess-project-environment">
+                  <Disclosure.Summary>代码工作区</Disclosure.Summary>
+                  <ProjectWorkspacePanel projectId={project.id} />
+                </Disclosure>
+              </>
+            )
           ) : null}
           {tab === 'settings' ? (
             <div className="sess-project-settings">
@@ -538,6 +556,7 @@ export function ProjectOverview({
                       {item.title || '未命名会话'}
                       {item.lifecycle === 'archived' ? <small> · 已归档</small> : null}
                     </span>
+                    <NativeAgentBadge source={item.externalAgent} />
                     <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
                   </Link>
                 </SessionProjectMenu>

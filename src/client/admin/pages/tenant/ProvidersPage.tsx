@@ -566,7 +566,13 @@ export default function ProvidersPage() {
   );
 
   return (
-    <ProPageContainer surface="admin" className="tenant-endpoints-page">
+    <ProPageContainer
+      workspace={
+        providersQuery.isLoading || Boolean(providersQuery.error) || providerRows.length === 0
+      }
+      surface="admin"
+      className="tenant-endpoints-page"
+    >
       {highImpact.node}
 
       <div className="provider-page-toolbar">
@@ -576,6 +582,7 @@ export default function ProvidersPage() {
       </div>
 
       <QueryState
+        layout="fill"
         isLoading={providersQuery.isLoading}
         error={providersQuery.error}
         data={providerRows}

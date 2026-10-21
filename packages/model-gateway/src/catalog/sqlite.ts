@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
   GrantRecord,
   ModelPreferenceRecord,
@@ -254,6 +255,16 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
         )`
       }
     ]);
+    await this.database.migrate('model-security-policy', 1, [{
+      sql: 'CREATE TABLE IF NOT EXISTS gateway_security_policies (tenant_id TEXT PRIMARY KEY, policy TEXT NOT NULL)'
+    }]);
+  }
+
+  async getSecurityPolicy(tenantId: string) {
+    const row = (await this.database.query(
+      'SELECT policy FROM gateway_security_policies WHERE tenant_id=?', [tenantId]
+    )).rows[0];
+    return gatewaySecurityPolicySchema.parse(row ? JSON.parse(String(row.policy)) : {});
   }
 
   private async entry(

@@ -377,11 +377,16 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
   });
 
   it('keeps the migration SQL re-runnable (idempotent DDL + backfill)', async () => {
-    const pool = await freshSchema();
+    const pool = await freshSchema('0164');
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     // The migration already ran inside freshSchema; applying the same file
     // again must not fail (IF NOT EXISTS / ON CONFLICT DO NOTHING).
     await pool.query(sql);
+    // Later migrations retire the source tables used by this backfill.
+    // Verify its rerun at its own schema version, then upgrade normally.
+    const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
+      .rows[0]!.schema;
+    await migrate(pool, resolve('migrations'), schema);
     const store = new PgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({

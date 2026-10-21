@@ -35,7 +35,10 @@ describe('product surface boundary', () => {
       );
       expect(mounts).toBe(0);
       expect(screen.queryByText('管理内容')).toBeNull();
-      expect(screen.getByRole('status').textContent).toBe('当前入口不可用。');
+      expect(screen.getByRole('heading', { name: '当前入口不可用。' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: '返回首页' }).getAttribute('href')).toBe(
+        '/'
+      );
     }
   );
 

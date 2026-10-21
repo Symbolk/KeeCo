@@ -14,6 +14,7 @@ export interface StandardPluginRoutesOptions {
   service: StandardPluginService;
   /** Market projection is repaired on idempotent import replay and catalog reads. */
   marketPool?: Pool;
+  catalogAvailable?: boolean;
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
 }
 const bodySchema = z.strictObject({
@@ -46,7 +47,7 @@ const paramsSchema = z.strictObject({ id: z.string().min(1) });
 function error(reply: FastifyReply, code: string, status: number) {
   return reply.code(status).send({ error: { code } });
 }
-/** Root registers only after authenticated actor resolver + PG store + Artifact service composition. */
+/** Root registers only after authenticated actor resolver + durable store + Artifact service composition. */
 export function registerStandardPluginRoutes(
   app: FastifyInstance,
   options: StandardPluginRoutesOptions
@@ -56,7 +57,7 @@ export function registerStandardPluginRoutes(
       run: (actor: StandardActor, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>
     ) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
-      if (options.service.durability !== 'postgres')
+      if (options.service.durability === 'memory')
         return error(reply, 'persistent_platform_required', 503);
       const actor = await options.resolveActor(request);
       if (!actor) return error(reply, 'unauthenticated', 401);
@@ -80,6 +81,17 @@ export function registerStandardPluginRoutes(
         return error(reply, 'standard_operation_failed', 500);
       }
     };
+  app.get(
+    '/api/v1/standard-plugins/capabilities',
+    handler(async (actor) => {
+      await options.service.assertAction(actor, 'import');
+      return { import: true, catalog: options.catalogAvailable ?? Boolean(options.marketPool) };
+    })
+  );
+  app.get(
+    '/api/v1/standard-plugins/installations',
+    handler((actor) => options.service.listInstallations(actor))
+  );
   app.post(
     '/api/v1/standard-plugins/imports',
     { bodyLimit: 24 * 1024 * 1024 },
@@ -98,9 +110,18 @@ export function registerStandardPluginRoutes(
         ...(body.directories ? { directories: body.directories } : {})
       });
       if (!parsed.ok) return error(reply, 'invalid_package', 400);
+      let supply: ReturnType<typeof toStandardPackageSupply>;
+      try {
+        supply = toStandardPackageSupply(parsed.pkg);
+      } catch {
+        throw new StandardPluginError(
+          'invalid_package',
+          'Package extension or code inventory is invalid'
+        );
+      }
       const revision = await options.service.importPackage(
         actor,
-        toStandardPackageSupply(parsed.pkg),
+        supply,
         body.idempotencyKey,
         body.expectedHeadDigest ?? null
       );

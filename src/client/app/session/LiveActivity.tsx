@@ -7,7 +7,7 @@ import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
 import type { SessionItemView } from './types';
-import { toolIcon } from './zcode/ToolSummaryRow';
+import { toolIcon } from './tool-presentation/ToolSummaryRow';
 
 const TAIL_LINES = 12;
 const TAIL_LINE_WIDTH = 240;
@@ -149,16 +149,21 @@ export function TurnTokenUsage({
   inputTokens?: number;
   outputTokens?: number;
 }) {
-  const input = inputTokens?.toLocaleString('en-US') ?? '—';
-  const output = outputTokens?.toLocaleString('en-US') ?? '—';
+  if (inputTokens === undefined && outputTokens === undefined) return null;
+  const input = inputTokens?.toLocaleString('en-US');
+  const output = outputTokens?.toLocaleString('en-US');
   return (
     <span className="sess-live-tokens">
-      <span aria-label={`输入 ${input} tokens`} title={`输入 ${input} tokens`}>
-        ↑ {input}
-      </span>
-      <span aria-label={`输出 ${output} tokens`} title={`输出 ${output} tokens`}>
-        ↓ {output}
-      </span>
+      {input !== undefined ? (
+        <span aria-label={`输入 ${input} tokens`} title={`输入 ${input} tokens`}>
+          ↑ {input}
+        </span>
+      ) : null}
+      {output !== undefined ? (
+        <span aria-label={`输出 ${output} tokens`} title={`输出 ${output} tokens`}>
+          ↓ {output}
+        </span>
+      ) : null}
       <span>tokens</span>
     </span>
   );
@@ -202,7 +207,7 @@ export function TurnLiveStatus({
         {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
       </span>
       <EnterpriseResourceMark enterprise={enterpriseProvided} />
-      <span className="sess-live-model">{modelName ?? '—'}</span>
+      {modelName ? <span className="sess-live-model">{modelName}</span> : null}
       <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
     </div>
   );

@@ -26,6 +26,7 @@ export interface ApprovalRequest {
   mode?: ApprovalMode;
   reason: string;
   changes: string[];
+  fileChange?: { before: string | null; after: string };
   /** Changes beyond the ones listed. */
   more: number;
 }
@@ -148,6 +149,28 @@ export function describeApproval(
   )
     return null;
   const view = presentCall(item.payload);
+  const file = record(view.input);
+  if (
+    /^external\.(codex|zcode|workbuddy|deepseek-harness|hermes-agent|openclaw)\.file\.(write|edit)$/.test(String(payload.tool)) &&
+    typeof file?.path === 'string' &&
+    (file.before === null || typeof file.before === 'string') &&
+    typeof file.after === 'string'
+  ) {
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
+      requestDigest: approval.requestDigest,
+      action: `${file.provider === 'zcode' ? 'ZCode' : 'WorkBuddy'} · ${file.before === null ? '创建文件' : '修改文件'}`,
+      target: file.path,
+      category: 'edit',
+      reason:
+        '仅允许下面这一次修改，范围限于当前会话任务目录。批准前内容发生变化时，本次修改将被拒绝。',
+      changes: [],
+      fileChange: { before: file.before, after: file.after },
+      more: 0
+    };
+  }
   if (payload.tool === 'report.html') {
     const report = record(view.input);
     return {

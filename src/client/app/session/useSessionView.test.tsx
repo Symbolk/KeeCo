@@ -86,6 +86,42 @@ afterEach(() => {
 });
 
 describe('bounded Session history loading', () => {
+  it('reconciles accepted input after a restart even without SSE events, then stops polling', async () => {
+    vi.useFakeTimers();
+    const pending = {
+      ...detail(),
+      inputs: [
+        {
+          id: 'input',
+          inputSeq: 1,
+          kind: 'advance' as const,
+          status: 'accepted' as const,
+          targetRunId: null,
+          claim: null,
+          blockedReason: null,
+          createdAt: ''
+        }
+      ]
+    };
+    mocks.detail.mockResolvedValue(pending);
+    mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await act(async () => {});
+    expect(result.current.state.inputs[0]?.status).toBe('accepted');
+    mocks.detail.mockResolvedValue({
+      ...pending,
+      inputs: [{ ...pending.inputs[0]!, status: 'processed' }]
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(result.current.state.inputs[0]?.status).toBe('processed');
+    const reads = mocks.detail.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(mocks.detail).toHaveBeenCalledTimes(reads);
+  });
   it.each(['initial snapshot', 'item delta'])(
     'clears the live run when %s reaches settlement before its SSE notification',
     async (phase) => {

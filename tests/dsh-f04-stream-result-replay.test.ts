@@ -18,7 +18,7 @@
  * - A duplicated finish chunk records and yields exactly one terminal; a
  *   stream that ends without finish gets an explicit failed receipt.
  */
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest';
 import { SessionId } from '@keeco/harness/runtime/session';
 import { createUserMessage, createAssistantMessage } from '@keeco/harness/runtime/types';
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
@@ -183,6 +183,7 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     // fixtures register: later registrations compose closer to the adapter,
     // which is exactly where a violating provider would sit.
     await bridgeRun('warm');
+    await orchestrator.release('run-f04warm');
     const ctx = generation.internalContext();
     ctx.on(
       'llm/stream',
@@ -215,6 +216,12 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
         }
       }
     );
+  });
+
+  afterEach(async () => {
+    // Keep the recorded ledger for replay while disposing each case's live
+    // loop, as the production settlement owner does.
+    for (const runId of orchestrator.bridgedRunIds()) await orchestrator.release(runId);
   });
 
   afterAll(async () => {
@@ -321,7 +328,7 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     expect(textBlocksOf(result.chunks)).toBe('full answer');
   });
 
-  it('a divergent multi-block stream (reasoning + two text blocks + tool call) assembles per block with no cross-concatenation', async () => {
+  it('a divergent multi-block stream assembles and replays exact blocks, usage and finish without another provider call', async () => {
     client.script = {
       kind: 'stream',
       deltas: [
@@ -354,9 +361,6 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     });
     expect(row?.receipt?.usage?.totalTokens).toBe(18);
     expect(textBlocksOf(first.chunks)).toBe('parDIFFERENT');
-  });
-
-  it('replay reconstructs the exact recorded blocks, usage, and finish — no provider call', async () => {
     const callsBefore = client.calls.length;
     const replay = await collect(streamOptions('b'));
     expect(replay.error).toBeUndefined();

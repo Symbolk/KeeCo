@@ -13,6 +13,7 @@ export const PROTOCOL_ROUTE_PROTOCOLS = [
   'openai.images.variations',
   'openai.audio.speech',
   'openai.audio.transcriptions',
+  'dashscope.asr.realtime',
   'openai.audio.translations'
 ] as const;
 
@@ -290,6 +291,11 @@ export function changedOpenProtocolRoutePairs(
 /** Client-facing gateway path for an ingress protocol (relative). */
 export const MEDIA_INFERENCE_INTERFACES = [
   {
+    protocol: 'dashscope.asr.realtime',
+    label: '实时语音识别（Paraformer）',
+    path: '/api/self/v1/asr-stream'
+  },
+  {
     protocol: 'cohere.rerank',
     label: '重排',
     path: '/rerank'
@@ -330,6 +336,7 @@ export function protocolRouteIngressPath(protocol?: string | null): string | und
   const media = MEDIA_INFERENCE_INTERFACES.find(
     (item) => item.protocol === normalizeProtocolRouteProtocol(protocol)
   );
+  if (media?.protocol === 'dashscope.asr.realtime') return media.path;
   if (media) return '/api/gateway/v1' + media.path;
   switch (normalizeProtocolRouteProtocol(protocol)) {
     case 'openai.chat':

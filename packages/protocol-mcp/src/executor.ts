@@ -6,6 +6,7 @@ import {
   type PluginOperationExecutor,
   type PluginOperationExecutorResolver
 } from '@keeco/agent-runtime';
+import type { ToolCapability } from '@keeco/agent-runtime';
 import type { InstalledMcpOwner } from './installed.js';
 import type { InstalledMcpReadyComponent } from './installed-types.js';
 import type { McpCallOutcome } from './service.js';
@@ -71,6 +72,32 @@ const ARGUMENTS_SCHEMA: Record<string, unknown> = {
   },
   required: ['arguments']
 };
+
+/** Metadata for one durable component. No handler or local ownership is created. */
+export function describeMcpPluginCapability(component: InstalledMcpReadyComponent): ToolCapability {
+  const operations = [...new Set(component.tools.map((tool) => tool.name))].sort();
+  return {
+    id: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
+    version: '1.0.0',
+    sideEffect: 'external-unknown',
+    inputSchema: {
+      ...ARGUMENTS_SCHEMA,
+      properties: {
+        ...(ARGUMENTS_SCHEMA['properties'] as Record<string, unknown>),
+        operation: {
+          type: 'string',
+          enum: operations,
+          description: `Operation to perform; one of the plugin's allowed operations`
+        }
+      },
+      required: ['arguments', 'operation'],
+      additionalProperties: false
+    },
+    async run() {
+      throw new Error('mcp_admission_metadata_only');
+    }
+  };
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

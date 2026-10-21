@@ -66,8 +66,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   margin: 0 10px;
   font-size: 12px;
 }
-
-/* The OS preference styles the KeeCo application, never the host system chrome. */
 .app-site-shell.app-site-shell-os-desktop {
   height: 100dvh;
   min-height: 0;
@@ -93,7 +91,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   --os-sidebar: var(--tlaic-color-bg-fill);
   --os-selection: var(--tlaic-color-primary-soft);
   --os-divider: var(--tlaic-color-split);
-  --os-radius: var(--system-card-radius, 16px);
+  --os-radius: 16px;
   position: relative;
   isolation: isolate;
   min-height: 100%;
@@ -251,11 +249,9 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: var(--os-muted);
 }
 .os-card-tabs > * {
-  border-radius: 7px;
   padding: 5px 9px;
 }
 .os-card-tabs > span {
-  background: #e9e5ff;
   color: #654bfb;
   font-weight: 600;
 }
@@ -614,51 +610,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-launcher-chevron {
   flex-shrink: 0;
 }
-/* Windows: compact Fluent surfaces and crisp, softly outlined cards. */
-.os-windows {
-  font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-}
-.os-windows .os-files {
-  grid-area: files;
-}
-.os-windows .os-agents {
-  grid-area: agents;
-}
-.os-windows .os-clock {
-  grid-area: clock;
-}
-.os-windows .os-session-compose {
-  grid-area: compose;
-  margin-top: 0;
-  padding: 35px 28px 28px;
-  min-height: 365px;
-}
-.os-windows .os-tasks {
-  grid-area: tasks;
-}
-.os-windows .os-recent {
-  grid-area: recent;
-}
-.os-windows .os-market {
-  grid-area: market;
-}
-.os-windows .os-session-compose-heading {
-  justify-content: center;
-  text-align: center;
-  margin-bottom: 22px;
-}
-.os-windows .os-orb {
-  display: none;
-}
-.os-windows .os-desktop-shortcuts {
-  display: flex;
-  flex-direction: column;
-  position: absolute;
-  left: 15px;
-  width: 72px;
-  top: 20px;
-  gap: 24px;
-}
 .os-desktop-shortcuts a {
   display: flex;
   flex-direction: column;
@@ -672,143 +623,81 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   height: 40px;
   border-radius: 9px;
 }
-/* macOS: layered translucent cards, restrained shadows, rounded inset groups. */
-.os-macos {
-  --os-surface: var(--tlaic-color-bg-container);
-}
-.os-macos .os-files {
-  grid-area: files;
-}
-.os-macos .os-knowledge {
-  grid-area: knowledge;
-}
-.os-macos .os-session-compose {
-  grid-area: compose;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  overflow: visible;
-}
-.os-macos .os-agents {
-  grid-area: agents;
-}
-.os-macos .os-clock {
-  grid-area: clock;
-}
-.os-macos .os-tasks {
-  grid-area: tasks;
-}
-.os-macos .os-memory {
-  grid-area: memory;
-}
-.os-macos .os-market {
-  grid-area: market;
-  margin-top: 40px;
-}
-.os-macos .os-window .os-card-heading {
-  background: #e8ecf299;
-}
 /* Mobile uses application navigation only; no simulated device status or home indicator. */
-.os-ios,
-.os-android {
+.os-mobile {
   padding-bottom: 94px;
   min-height: 100dvh;
 }
-.os-ios::before,
-.os-android::before {
-  background:
-    linear-gradient(to bottom, #cbe0fc11 80px, #dfeaffb5 360px, #eaf2ff 900px),
-    url('/desktop/alpine-lake.png') center top / auto 620px no-repeat;
+.os-mobile::before {
+  background: var(--tlaic-color-bg-layout, #f4f6fa);
 }
-.os-ios .os-topbar,
-.os-android .os-topbar {
+.os-mobile .os-topbar {
   max-width: 880px;
   margin: auto;
   padding: 24px 22px 10px;
   gap: 12px;
 }
-.os-ios .os-app-navigation,
-.os-android .os-app-navigation {
+.os-mobile .os-app-navigation {
   display: none;
 }
-.os-ios .os-brand img,
-.os-android .os-brand img {
+.os-mobile .os-brand img {
   width: 148px;
 }
-.os-ios .os-topbar-actions,
-.os-android .os-topbar-actions {
+.os-mobile .os-topbar-actions {
   gap: 8px;
 }
-.os-ios .os-desktop-content,
-.os-android .os-desktop-content {
+.os-mobile .os-desktop-content {
   max-width: 880px;
   padding: 0 20px;
 }
-.os-ios .os-greeting,
-.os-android .os-greeting {
+.os-mobile .os-greeting {
   height: 165px;
   justify-content: space-between;
   padding: 15px 0 22px;
   gap: 12px;
 }
-.os-ios .os-greeting > div,
-.os-android .os-greeting > div {
+.os-mobile .os-greeting > div {
   display: flex;
   flex-direction: column;
   align-items: start;
   gap: 16px;
 }
-.os-ios .os-greeting p,
-.os-android .os-greeting p {
+.os-mobile .os-greeting p {
   font-size: 28px;
 }
-.os-ios .os-greeting .os-clock,
-.os-android .os-greeting .os-clock {
+.os-mobile .os-greeting .os-clock {
   padding: 17px 20px;
   width: 42%;
   flex-shrink: 0;
   background: #f4f7ffbd;
 }
-.os-ios .os-clock time,
-.os-android .os-clock time {
+.os-mobile .os-clock time {
   font-size: 35px;
 }
-.os-ios .os-clock span,
-.os-android .os-clock span {
+.os-mobile .os-clock span {
   font-size: 11px;
 }
-.os-ios .os-clock small,
-.os-android .os-clock small {
+.os-mobile .os-clock small {
   font-size: 10px;
 }
-.os-ios .os-desktop-grid,
-.os-android .os-desktop-grid {
+.os-mobile .os-desktop-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.os-ios .os-launcher,
-.os-android .os-launcher {
+.os-mobile .os-launcher {
   grid-column: 1 / -1;
 }
-.os-ios .os-session-compose,
-.os-android .os-session-compose {
+.os-mobile .os-session-compose {
   grid-column: 1 / -1;
   padding: 27px 22px;
 }
-.os-ios .os-knowledge,
-.os-android .os-knowledge {
+.os-mobile .os-knowledge {
   display: none;
 }
-.os-ios .os-market,
-.os-android .os-market {
+.os-mobile .os-market {
   grid-column: 1 / -1;
 }
-.os-ios .os-session-compose h1,
-.os-android .os-session-compose h1 {
+.os-mobile .os-session-compose h1 {
   font-size: 25px;
 }
 .os-mobile-banner {
@@ -856,105 +745,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: var(--os-accent);
   font-weight: 600;
 }
-/* iOS grouped tiles use continuous corners and airy inset surfaces. */
-.os-ios {
-  --os-surface: var(--tlaic-color-bg-container);
-}
-.os-ios .os-launcher {
-  border: 1px solid #ffffff9c;
-  border-radius: 26px;
-  background: #f4f7ffb0;
-  backdrop-filter: blur(18px);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-  padding: 9px;
-}
-.os-ios .os-launcher > a {
-  background: #ffffffca;
-  padding: 11px 6px;
-  gap: 5px;
-  border-radius: 16px;
-}
-.os-ios .os-market-list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-/* Android uses tonal Material surfaces and more pronounced corner geometry. */
-.os-android {
-  --os-surface: var(--tlaic-color-bg-container);
-  font-family: Roboto, 'Noto Sans', sans-serif;
-}
-.os-android .os-card {
-  backdrop-filter: blur(12px);
-}
-.os-android .os-session-compose {
-  grid-row: 1;
-  border-radius: 28px;
-  padding: 12px;
-  background: #f8faffed;
-}
-.os-android .os-session-compose-heading {
-  margin: 0 0 19px;
-  display: none;
-}
-.os-android .os-session-compose h1 {
-  font-size: 21px;
-}
-.os-android .os-orb {
-  width: 40px;
-  height: 40px;
-}
-.os-android .os-launcher {
-  grid-row: 2;
-  border-radius: 28px;
-  background: var(--os-surface);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 12px 8px;
-  gap: 8px;
-}
-.os-android .os-launcher > a {
-  background: transparent;
-  flex-direction: column;
-  text-align: center;
-  padding: 9px 5px;
-}
-.os-android .os-launcher-chevron {
-  display: none;
-}
-.os-android .os-app-icon {
-  box-shadow: none;
-  border: 0;
-  border-radius: 15px;
-}
-.os-android .os-launcher .os-app-icon {
-  border-radius: 17px;
-  width: 46px;
-  height: 40px;
-}
-.os-android .os-mobile-navigation {
-  border-radius: 25px 25px 0 0;
-  border: 0;
-  background: #f2f3fff5;
-}
-.os-android .os-mobile-navigation a[aria-current] {
-  background: #e5dffe;
-  border-radius: 28px;
-}
 @media (max-width: 1190px) and (min-width: 768px) {
-  .os-macos .os-desktop-grid,
-  .os-windows .os-desktop-grid {
-    grid-template-columns: minmax(260px, 1fr) minmax(340px, 1.3fr);
-    grid-template-areas: 'files compose' 'agents compose' 'tasks market' 'knowledge recent' 'overview memory' 'clock .';
-    grid-template-rows: none;
-  }
-  .os-macos .os-session-compose,
-  .os-macos .os-market {
-    margin-top: 0;
-  }
-  .os-windows .os-desktop-content {
-    padding-left: 24px;
-  }
   .os-desktop-shortcuts {
     display: none !important;
   }
@@ -966,12 +757,10 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
 }
 @media (max-width: 540px) {
-  .os-ios .os-topbar,
-  .os-android .os-topbar {
+  .os-mobile .os-topbar {
     padding: 20px 16px 8px;
   }
-  .os-ios .os-brand img,
-  .os-android .os-brand img {
+  .os-mobile .os-brand img {
     width: 115px;
   }
   .os-brand small {
@@ -981,25 +770,20 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   .os-topbar-actions > a[aria-label='通知中心'] {
     display: none;
   }
-  .os-ios .os-topbar-actions,
-  .os-android .os-topbar-actions {
+  .os-mobile .os-topbar-actions {
     gap: 6px;
   }
-  .os-ios .os-desktop-content,
-  .os-android .os-desktop-content {
+  .os-mobile .os-desktop-content {
     padding: 0 12px;
   }
-  .os-ios .os-greeting,
-  .os-android .os-greeting {
+  .os-mobile .os-greeting {
     height: 148px;
   }
-  .os-ios .os-greeting p,
-  .os-android .os-greeting p {
+  .os-mobile .os-greeting p {
     font-size: 21px;
     letter-spacing: 0;
   }
-  .os-ios .os-greeting .os-clock,
-  .os-android .os-greeting .os-clock {
+  .os-mobile .os-greeting .os-clock {
     width: 43%;
     padding: 14px;
     border-radius: 21px;
@@ -1007,31 +791,15 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   .os-clock small {
     display: none;
   }
-  .os-ios .os-clock time,
-  .os-android .os-clock time {
+  .os-mobile .os-clock time {
     font-size: 31px;
     margin-bottom: 0;
   }
   .os-greeting span {
     font-size: 9px;
   }
-  .os-ios .os-desktop-grid,
-  .os-android .os-desktop-grid {
+  .os-mobile .os-desktop-grid {
     gap: 11px;
-  }
-  .os-ios .os-launcher {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 9px;
-    gap: 8px;
-    border-radius: 23px;
-  }
-  .os-ios .os-launcher > a {
-    padding: 12px 9px;
-    gap: 8px;
-    border-radius: 17px;
-  }
-  .os-ios .os-launcher-chevron {
-    display: none;
   }
   .os-launcher strong {
     font-size: 11px;
@@ -1047,12 +815,10 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   .os-launcher .os-app-icon svg {
     width: 21px;
   }
-  .os-ios .os-session-compose,
-  .os-android .os-session-compose {
+  .os-mobile .os-session-compose {
     padding: 22px 15px 19px;
   }
-  .os-ios .os-session-compose h1,
-  .os-android .os-session-compose h1 {
+  .os-mobile .os-session-compose h1 {
     font-size: 21px;
   }
   .os-session-compose-heading {
@@ -1107,9 +873,6 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   .os-row-list strong {
     font-size: 11px;
   }
-  .os-ios .os-market-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .os-market-list small {
     font-size: 11px;
   }
@@ -1119,11 +882,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .os-ios .os-launcher {
-    background-color: #f6f8ff;
-  }
-  .os-card,
-  .os-ios .os-launcher {
+  .os-card {
     backdrop-filter: none;
   }
 }
@@ -1165,12 +924,8 @@ html.theme-dark .os-clock {
 html.theme-dark .os-clock small {
   color: var(--os-muted);
 }
-html.theme-dark .os-ios .os-launcher,
 html.theme-dark .os-mobile-navigation {
   background: #1e2b43f0;
-}
-html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
-  background: #41375e;
 }
 /* Reference composition: application windows and compact widgets share one desktop. */
 .os-folder-artwork {
@@ -1187,50 +942,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 }
 .os-desktop-column > * {
   flex-shrink: 0;
-}
-.os-macos .os-desktop-grid {
-  grid-template-columns: minmax(280px, 1.48fr) minmax(420px, 2.22fr) minmax(270px, 1.04fr);
-  grid-template-areas: none;
-  gap: 14px;
-  align-items: start;
-}
-.os-macos .os-topbar {
-  padding: 16px 28px 8px;
-}
-.os-macos .os-greeting {
-  height: 18px;
-  position: absolute;
-  right: 32px;
-  z-index: 1;
-  top: 20px;
-}
-.os-macos .os-greeting p {
-  font-size: 24px;
-}
-.os-macos .os-greeting span {
-  display: none;
-}
-.os-macos .os-desktop-content {
-  padding-top: 14px;
-}
-.os-macos .os-column-center {
-  padding-top: 68px;
-  gap: 62px;
-}
-.os-macos .os-column-right {
-  padding-top: 78px;
-}
-.os-macos .os-column-right .os-market {
-  margin-top: 0;
-}
-.os-macos .os-files-body {
-  min-height: 218px;
-}
-.os-macos .os-column-left .os-knowledge {
-  min-height: 190px;
-}
-.os-macos .os-workspace-preview {
-  min-height: 400px;
 }
 .os-workspace-tools {
   display: flex;
@@ -1269,82 +980,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   margin-top: auto;
   font-size: 13px;
   color: var(--os-accent) !important;
-}
-.os-macos .os-session-compose .os-home-composer {
-  margin-bottom: 0;
-}
-.os-macos .os-session-compose :is(.os-session-compose-heading, .os-capabilities, .os-suggestions) {
-  display: none;
-}
-.os-macos .os-session-compose .os-composer-settings {
-  padding-right: 10px;
-}
-.os-windows .os-topbar {
-  padding: 12px 28px 8px;
-}
-.os-windows .os-greeting {
-  position: absolute;
-  right: 28px;
-  top: -55px;
-  height: auto;
-  pointer-events: none;
-}
-.os-windows .os-greeting p {
-  font-size: 26px;
-}
-.os-windows .os-greeting span {
-  display: none;
-}
-.os-windows .os-topbar-actions {
-  margin-right: 250px;
-}
-.os-windows .os-desktop-content {
-  padding-top: 16px;
-  padding-left: 108px;
-}
-.os-windows .os-desktop-grid {
-  grid-template-columns: minmax(720px, 3.5fr) minmax(260px, 1fr);
-  grid-template-areas: none;
-  grid-template-rows: none;
-  gap: 16px;
-}
-.os-windows-main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.os-windows-upper {
-  display: grid;
-  grid-template-columns: 1fr 1.04fr;
-  gap: 20px;
-  align-items: start;
-}
-.os-windows-upper .os-files {
-  min-height: 264px;
-}
-.os-windows-upper .os-agents {
-  min-height: 220px;
-}
-.os-windows .os-agent-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.os-windows-lower {
-  display: grid;
-  grid-template-columns: 1fr 2.1fr;
-  gap: 12px;
-  align-items: start;
-}
-.os-windows .os-session-compose h1 {
-  font-size: 24px;
-  line-height: 1.5;
-}
-.os-windows .os-capabilities {
-  gap: 6px;
-  margin-top: 10px;
-}
-.os-windows .os-suggestions {
-  margin-top: 20px;
 }
 .os-pinned-apps {
   padding: 18px 12px 8px;
@@ -1388,230 +1023,7 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-pinned-apps .os-card-content {
   padding-inline: 4px;
 }
-.os-windows .os-column-right .os-tasks {
-  min-height: 185px;
-}
-.os-windows .os-column-right .os-market {
-  min-height: 260px;
-}
-.os-windows .os-files-body nav {
-  width: 106px;
-}
-.os-windows .os-folder-grid {
-  padding: 10px;
-  gap: 8px;
-}
 /* Compact mobile source compositions retain a light, single input surface. */
-.os-ios .os-launcher .os-app-icon {
-  width: 34px;
-  height: 38px;
-}
-.os-ios .os-launcher strong {
-  font-size: 11px;
-}
-.os-ios .os-launcher small {
-  font-size: 9px;
-  white-space: normal;
-  line-height: 1.4;
-}
-.os-ios .os-launcher-chevron {
-  display: none;
-}
-.os-ios .os-session-compose {
-  padding: 14px;
-}
-.os-ios .os-session-compose-heading {
-  gap: 12px;
-  margin: 0 0 10px;
-}
-.os-ios .os-session-compose h1 {
-  font-size: 17px;
-  line-height: 1.35;
-}
-.os-ios .os-orb {
-  width: 54px;
-  height: 54px;
-}
-.os-ios .os-suggestions {
-  margin-top: 10px;
-}
-.os-ios .os-suggestions > span {
-  margin-bottom: 6px;
-}
-.os-ios .os-suggestions > div {
-  display: grid;
-  grid-template-rows: repeat(2, auto);
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
-  overflow-x: auto;
-  padding-bottom: 3px;
-}
-.os-ios .os-home-composer {
-  margin-bottom: 10px;
-}
-.os-ios .os-greeting {
-  height: 110px;
-}
-.os-android .os-capabilities {
-  justify-content: space-between;
-  gap: 5px;
-  margin: 10px 0 0;
-}
-.os-android .os-suggestions {
-  margin-top: 16px;
-}
-.os-android .os-suggestions > div {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-.os-android .os-launcher > a,
-.os-android .os-launcher-more {
-  padding: 5px 2px;
-  gap: 5px;
-}
-.os-android .os-launcher-more {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.os-android .os-launcher strong {
-  font-size: 12px;
-}
-.os-android .os-launcher small {
-  font-size: 9px;
-  white-space: normal;
-  line-height: 1.4;
-  margin-top: 3px;
-}
-.os-android .os-greeting {
-  height: 105px;
-}
-.os-android .os-market {
-  grid-column: auto;
-}
-.os-android .os-market-list small {
-  font-size: 10px;
-  line-height: 1.4;
-}
-.os-android .os-market-list .os-app-icon {
-  width: 32px;
-  height: 36px;
-}
-@media (min-width: 768px) and (max-width: 1190px) {
-  .os-macos .os-desktop-grid {
-    grid-template-columns: minmax(240px, 1fr) minmax(360px, 1.5fr);
-  }
-  .os-macos .os-column-right {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    padding-top: 0;
-  }
-  .os-macos .os-column-right > * {
-    flex: 1;
-    min-width: 0;
-  }
-  .os-macos .os-column-center {
-    padding-top: 40px;
-    gap: 24px;
-  }
-  .os-windows .os-desktop-grid {
-    grid-template-columns: 1fr;
-  }
-  .os-windows .os-column-right {
-    flex-direction: row;
-  }
-  .os-windows .os-column-right > * {
-    flex: 1;
-    min-width: 0;
-  }
-  .os-windows .os-desktop-content {
-    padding-left: 24px;
-  }
-  .os-windows .os-topbar-actions {
-    margin-right: 0;
-  }
-  .os-windows .os-greeting {
-    display: none;
-  }
-}
-@media (max-width: 380px) {
-  .os-ios .os-launcher > a {
-    flex-direction: column;
-    text-align: center;
-  }
-  .os-ios .os-launcher small {
-    display: none;
-  }
-  .os-android .os-capabilities {
-    flex-wrap: wrap;
-  }
-}
-.os-windows-upper > .os-card,
-.os-windows-lower > .os-card {
-  grid-area: auto;
-}
-.os-macos .os-column-right .os-empty {
-  padding-block: 12px;
-  min-height: 60px;
-}
-.os-macos .os-column-right .os-card-content {
-  max-height: 350px;
-  overflow: auto;
-}
-.os-macos .os-column-right .os-tasks .os-row-list a {
-  min-height: 28px;
-  padding-block: 3px;
-}
-.os-macos .os-column-right .os-memory .os-row-list a {
-  min-height: 28px;
-}
-/* A narrow desktop window changes layout without changing its operating-system style. */
-@media (max-width: 767px) {
-  .os-macos .os-topbar,
-  .os-windows .os-topbar {
-    padding: 14px 16px;
-  }
-  .os-macos .os-app-navigation,
-  .os-windows .os-app-navigation,
-  .os-macos .os-greeting,
-  .os-windows .os-greeting,
-  .os-windows .os-desktop-shortcuts {
-    display: none;
-  }
-  .os-macos .os-desktop-content,
-  .os-windows .os-desktop-content {
-    padding: 8px 14px;
-  }
-  .os-macos .os-desktop-grid,
-  .os-windows .os-desktop-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-  .os-macos .os-column-center,
-  .os-macos .os-column-right {
-    padding-top: 0;
-    gap: 14px;
-  }
-  .os-macos .os-column-center {
-    grid-row: 1;
-  }
-  .os-macos .os-workspace-preview {
-    min-height: 300px;
-  }
-  .os-windows .os-topbar-actions {
-    margin-right: 0;
-  }
-  .os-windows-upper,
-  .os-windows-lower {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
 /* Desktop widget chrome shares the same controls as application windows. */
 .os-desktop .os-card.is-collapsed {
@@ -1628,55 +1040,8 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   min-height: 42px;
   padding: 7px 12px;
 }
-.os-windows .os-card-heading > .keeco-system-card-action {
-  margin-right: -10px;
-}
 .os-desktop-column:empty {
   display: none;
-}
-.os-macos .os-column-center:not(:has(.os-workspace-preview)) {
-  padding-top: clamp(50px, 16vh, 170px);
-}
-.os-macos .os-column-center:has(.os-workspace-preview.is-collapsed) {
-  gap: 24px;
-}
-.os-windows-upper > :only-child {
-  grid-column: 1 / -1;
-}
-@media (min-width: 1191px) {
-  .os-macos .os-desktop-grid:has(.os-column-left:empty) {
-    grid-template-columns: minmax(420px, 2.22fr) minmax(270px, 1.04fr);
-  }
-  .os-macos .os-desktop-grid:has(.os-column-right:empty) {
-    grid-template-columns: minmax(280px, 1.48fr) minmax(420px, 2.22fr);
-  }
-  .os-macos .os-desktop-grid:has(.os-column-left:empty):has(.os-column-right:empty) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 767px) {
-  .os-macos .os-column-center:not(:has(.os-workspace-preview)) {
-    padding-top: 0;
-  }
-}
-
-html.theme-dark .os-macos .os-session-compose {
-  background: transparent;
-  box-shadow: none;
-}
-
-.os-macos .os-greeting,
-.os-windows .os-greeting {
-  display: none;
-}
-.os-macos .os-column-center,
-.os-macos .os-column-right {
-  padding-top: 0;
-}
-@media (max-width: 767px) {
-  .os-windows .os-desktop-content {
-    padding-left: 74px;
-  }
 }
 
 /* Widget section switches stay within their card. */

@@ -2,21 +2,23 @@ import { z } from 'zod';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
-import { createSessionOfficeTarget, documentReviewScope } from '@keeco/execution-plane';
+import {
+  createSessionOfficeTarget,
+  documentReviewScope,
+  type authorizeSessionOffice
+} from '@keeco/execution-plane';
 import { reviewScopeValid } from '@keeco/plugins/builtin/office';
 
-/** SQLite reads the same sealed input and live Session membership as PG. */
-export function localSessionOfficeTool(
-  db: SqliteDatabase,
-  invoke: Parameters<typeof createSessionOfficeTarget>[0]['invoke']
-): BuiltinToolContribution {
-  const target = createSessionOfficeTarget({
-    invoke,
-    authorize: async (invocation) => {
-      const p = invocation.principal;
-      const row = (
-        await db.query(
-          `WITH RECURSIVE lineage AS (
+export function createSqliteSessionOfficeAuthorizer(
+  db: SqliteDatabase
+): (
+  input: Parameters<typeof authorizeSessionOffice>[1]
+) => ReturnType<typeof authorizeSessionOffice> {
+  return async (invocation) => {
+    const p = invocation.principal;
+    const row = (
+      await db.query(
+        `WITH RECURSIVE lineage AS (
       SELECT id,parent_run_id,tenant_id,session_id,0 AS depth FROM agent_runs WHERE id=? AND tenant_id=?
       UNION ALL SELECT p.id,p.parent_run_id,p.tenant_id,p.session_id,l.depth+1
       FROM agent_runs p JOIN lineage l ON p.id=l.parent_run_id WHERE p.tenant_id=? AND l.depth<32
@@ -29,29 +31,39 @@ export function localSessionOfficeTool(
       WHERE n.id=? AND n.tenant_id=? AND n.workspace_id=? AND n.session_id IS NOT NULL
        AND json_extract(n.binding,'$.principal.subject.kind')='user'
        AND json_extract(n.binding,'$.principal.subject.id')=?`,
-          [
-            invocation.runId,
-            p.tenantId,
-            p.tenantId,
-            p.subjectId,
-            invocation.runId,
-            p.tenantId,
-            p.workspaceId,
-            p.subjectId
-          ]
-        )
-      ).rows[0];
-      if (!row) return null;
-      if (row.refs === null) return [];
-      const refs: unknown = JSON.parse(String(row.refs));
-      if (!Array.isArray(refs) || refs.length > 16) throw new Error('office_review_scope_invalid');
-      return refs.map((ref) => {
-        const value = sessionDocumentReferenceSchema.parse(ref);
-        const scope = documentReviewScope(value.selection, value.annotations);
-        if (!reviewScopeValid(scope)) throw new Error('office_review_scope_invalid');
-        return { ...scope, intent: value.intent ?? 'suggest' };
-      });
-    }
+        [
+          invocation.runId,
+          p.tenantId,
+          p.tenantId,
+          p.subjectId,
+          invocation.runId,
+          p.tenantId,
+          p.workspaceId,
+          p.subjectId
+        ]
+      )
+    ).rows[0];
+    if (!row) return null;
+    if (row.refs === null) return [];
+    const refs: unknown = JSON.parse(String(row.refs));
+    if (!Array.isArray(refs) || refs.length > 16) throw new Error('office_review_scope_invalid');
+    return refs.map((ref) => {
+      const value = sessionDocumentReferenceSchema.parse(ref);
+      const scope = documentReviewScope(value.selection, value.annotations);
+      if (!reviewScopeValid(scope)) throw new Error('office_review_scope_invalid');
+      return { ...scope, intent: value.intent ?? 'suggest' };
+    });
+  };
+}
+
+/** SQLite reads the same sealed input and live Session membership as PG. */
+export function localSessionOfficeTool(
+  db: SqliteDatabase,
+  invoke: Parameters<typeof createSessionOfficeTarget>[0]['invoke']
+): BuiltinToolContribution {
+  const target = createSessionOfficeTarget({
+    invoke,
+    authorize: createSqliteSessionOfficeAuthorizer(db)
   });
   const capability = target.describeCapability!('session.office')!;
   return {

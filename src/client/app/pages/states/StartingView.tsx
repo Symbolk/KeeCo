@@ -13,6 +13,7 @@ export default function StartingView({ starting = true, errorMessage, onRetry }:
   const { t } = useTranslation();
   return (
     <ContentState
+      layout="fill"
       busy={starting && !errorMessage}
       tone={errorMessage ? 'error' : 'neutral'}
       title={t(

@@ -7,6 +7,26 @@ import { fixture, owner, scope } from './helpers/session-question-fixture.js';
 for (const pg of [false, true]) {
   const suite = pg && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
   suite(`title generation on send (${pg ? 'PostgreSQL' : 'memory'})`, () => {
+    it('preserves generated titles across concurrent run revision changes', async () => {
+      const h = await fixture(pg);
+      const titles = new SessionTitles({ store: h.store });
+      await titles.rename(scope, owner, h.sessionId, {
+        title: DEFAULT_SESSION_TITLE, source: 'manual', eventId: 'reset-for-send'
+      });
+      const generation = new SessionTitleGeneration({
+        store: h.store, admission: h.admission, titles,
+        complete: async () => {
+          await h.store.setMainRun(scope, h.sessionId, null);
+          return '季度复盘计划';
+        }
+      });
+      await expect(generation.generate(scope, h.sessionId, {
+        runId: 'title-revision', status: 'succeeded', runRole: 'root', output: null,
+        sourceInputSeq: 1, principalUserId: owner.id, modelIdentifier: 'title-model',
+        inputText: '整理季度复盘'
+      })).resolves.toMatchObject({ outcome: 'renamed', session: { title: '季度复盘计划' } });
+      await generation.close();
+    });
     it('accepts without waiting for the title or answer, persists once, and does not regenerate a named session', async () => {
       const h = await fixture(pg);
       let finish!: (title: string) => void;

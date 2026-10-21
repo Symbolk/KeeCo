@@ -14,6 +14,7 @@
 export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
 
 export interface SessionSummary {
+  externalAgent?: import('@keeco/contracts').NativeAgentSource;
   personalCompanion?: boolean;
   projectId?: string | null;
   id: string;
@@ -32,7 +33,7 @@ export interface SessionGoalView {
   objective: string;
   status: 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
   nextWake: string | null;
-  quota: { maxWakes?: number } | null;
+  quota: { maxWakes?: number; maxElapsedMs?: number } | null;
   authorization?: { principalId: string } | null;
 }
 
@@ -47,6 +48,9 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
+  lastTaskMode?: import('@keeco/contracts').SessionTaskMode;
+  nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
+  externalAgent?: import('@keeco/contracts').NativeAgentSource;
   personalCompanion?: boolean;
   projectId?: string | null;
   recovery?: SessionRecoveryView;
@@ -100,6 +104,7 @@ export type SessionInputStatus =
   | 'rejected';
 
 export interface SessionInputView {
+  taskMode?: import('@keeco/contracts').SessionTaskMode;
   id: string;
   inputSeq: number;
   kind: SessionInputKind;

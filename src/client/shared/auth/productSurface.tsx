@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ReactNode } from 'react';
 import { useContext } from 'react';
 import { AuthContext } from './AuthContext';
@@ -20,6 +21,13 @@ export function useManagementSurface(): boolean {
 export function ManagementSurfaceBoundary({ children }: { children: ReactNode }) {
   const auth = useContext(AuthContext);
   if (auth?.status === 'loading') return null;
-  if (!hasManagementSurface(auth?.user)) return <p role="status">当前入口不可用。</p>;
+  if (!hasManagementSurface(auth?.user))
+    return (
+      <ContentState
+        layout="fill"
+        title="当前入口不可用。"
+        actions={<a href="/">返回首页</a>}
+      />
+    );
   return children;
 }

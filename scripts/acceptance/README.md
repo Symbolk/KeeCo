@@ -1,5 +1,44 @@
 # 验收数据隔离
 
+- 本机协议能力：`node scripts/acceptance/native-agent-protocols.mjs` 实测 Codex/ZCode 目录和 WorkBuddy ACP 初始化能力，不发送模型请求；结果 `.local/external-agent-library/protocols.json`，仅关闭自有进程并清理临时目录。
+- 本机智能体项目／会话目录：构建当前工作区后执行 `node scripts/acceptance/external-agent-library.mjs`。独立 SQLite、附件、cookie、密钥和浏览器，读取本机真实协议/索引，验证现有项目与会话列表关联、重复加载幂等、来源标记、Codex 原生历史、目录授权阻断、桌面及窄屏展示；不调用模型、不恢复原会话、不授予目录权限。结果 `.local/external-agent-library/report.json` 须 `passed=true`、`cleaned=true`。实现范围见 [本机目录设计](../../docs/plans/2026-10-21-native-agent-library.md)。
+
+- WorkBuddy 本机认证与真实模型：构建当前工作区后执行 `node scripts/acceptance/workbuddy-native.mjs`。每个场景自动启动新的隔离宿主，复用原程序已有账号与默认模型，覆盖批准创建／修改、拒绝创建／修改、待审批取消／撤销目录、长提示词；不使用模型替身或 KeeCo 默认模型。会消耗原账号模型额度。结束清理临时数据并保留原生登录，核对 `.local/external-agent-setup-live/workbuddy-native.json` 中 `passed=true` 及各项 `cleaned=true`。版本与边界见[原生桥接](../../docs/reviews/2026-10-21-workbuddy-native-bridge.md)。
+
+- 本地文件夹项目与编程入口：构建当前工作区后执行 `node scripts/acceptance/local-project-folders.mjs`，使用工作区 5173 Vite、临时 SQLite、附件、cookie、内存密钥和真实临时 Git 仓库。目录选择使用显式宿主测试端口，覆盖创建后选中、真实差异、已有会话项目栏与窄屏；不计为 Electron 原生选择器或真实模型编程验收。报告 `.local/local-project-folders-acceptance/report.json` 须 `passed=true`、`cleaned=true`。后端权限、目录替换、重复创建、重启与卸载见 `tests/local-project-folders.test.ts`；阶段范围见 [原生编程设计](../../docs/plans/2026-10-20-native-coding-projects-design.md)。
+
+- SQLite 通用插件与 MCP：构建当前服务并保持工作区 Vite 运行，执行 `npx vitest run tests/local-standard-plugins.test.ts tests/mcp-input-decisions.test.ts tests/standard-mcp-session.test.ts tests/sqlite-mcp-stores.test.ts`。使用临时 SQLite、附件、cookie、浏览器及本机协议服务，覆盖上传/目录/安装、凭据与授权、真实会话调用及表单续调、重启、升级、回执和 stdio。独立在线 Worker 使用 `tests/execution-worker-mcp-recovery.pg.test.ts`，只写独立 TEST 临时 schema。退出清理；详见 [补验记录](../../docs/reviews/2026-10-20-sqlite-standard-plugins.md)。
+
+- 历史模型授权迁移修复：`node scripts/acceptance/model-tenant-grants.mjs`。只使用独立 TEST 数据库中的两组随机临时 schema，验证迁移源证据、计划指纹、冲突/撤销拒绝、审计、备份失败回滚及原行恢复；不读取日常本地库或真实供应商凭据。退出清理临时 schema。此入口不会修复真实数据；实际维护脚本默认 preview，应用须核对明确企业映射与计划指纹，见 [模型恢复记录](../../docs/reviews/2026-10-20-model-recovery.md)。
+
+- ZCode／WorkBuddy 文件审批：启动下述独立宿主后，顺序执行 `external-agent-installed-wire.mjs --zcode` 或 `--workbuddy`，并指定 `--file-scenario=approve`、`--file-scenario=reject-write`、`--file-scenario=reject-edit`、`--file-scenario=cancel-write`。真实已安装程序配合本地确定性模型服务，经共享会话和公开审批 API 验证实际磁盘结果，不能替代远端模型验收。结束清理宿主，详见 [文件审批验收记录](../../docs/reviews/2026-10-20-external-agent-file-approvals.md)。
+
+- 桌面外部智能体配置：构建后以 Node 24 启动 `node scripts/acceptance/external-agent-setup-live.mjs`，再执行 `node scripts/acceptance/external-agent-installed-wire.mjs`，使用本机 Codex 和明确的本地协议模拟服务完成配置／授权／会话委托。OpenCode 使用官方独立验收二进制，通过宿主参数 `--opencode-executable /absolute/test/opencode` 指定，再运行后者的 `--opencode` 模式；不作为日常安装启用。`external-agent-tasks-live.mjs` 的默认模式供用户在隔离页面自行配置真实连接；没有连接时不能计为通过。结束向宿主发送 SIGTERM，核对 `.local/external-agent-setup-live/report.json` 的 `cleaned=true`，并删除临时下载程序。详见 [配置验收记录](../../docs/reviews/2026-10-20-external-agent-setup-acceptance.md)。
+
+- 会话与会议的桌面／本机 Web 一致性：构建当前工作区后分别执行 `node scripts/acceptance/personal-local-asr.mjs --intelligence` 和 `node scripts/acceptance/personal-local-asr.mjs --intelligence --web`。两次使用各自临时 SQLite、附件、cookie/profile 和钥匙串身份；Web 模式使用无 preload 的独立 Chromium 访问隔离本地后端，复用同一组录音、同会话聊天、草稿、标签、恢复、导出及窄屏检查，并验证会议不改变共享导航宽度、不隐藏浏览器入口。报告分别位于 `.local/personal-local-meeting-live/` 和 `.local/web-personal-local-meeting-live/`，均须 `passed=true`、`cleaned=true`。
+- 在线 Web 会议：构建后执行 `npx vitest run tests/session-meetings.pg.test.ts`。依赖独立 `.local/test-database.yaml`，每次创建临时 schema、附件、cookie、浏览器配置和独立前端构建目录，使用真实在线 API 组合根、账号注册认证、共享会话页面与 Chromium 合成麦克风；语音及模型使用本机确定性协议服务。覆盖录音／暂停续录／尾句／音频、同会话模型问答与会议上下文、刷新、跨账号与附件权限、同源保护、模型审计及跨实例整理去重／过期恢复。结束清理全部临时数据，报告 `.local/session-meetings-online-web/report.json` 须 `passed=true`、`cleaned=true`。这验证在线后端代码，不代表已部署测试服务器或真实供应商质量通过。
+
+- 应用下载与桌面更新：构建当前工作区后执行 `node scripts/acceptance/desktop-updates.mjs`。使用独立 SQLite、附件、cookie/profile 与钥匙串身份，验证真实宿主/preload/界面的下载入口、发现新版、进度和重启按钮；更新传输是明确模拟，不运行安装器、不接入日常数据库。结束清理临时目录与钥匙串项，报告和截图在 `.local/desktop-updates-acceptance/`。不计作签名安装、真实增量节省或 Windows/macOS 安装升级验收。
+  发行验收增加 `--app /absolute/test/KeeCo.app --live-catalog --evidence /absolute/evidence`：使用已安装副本，在任何网络拦截前读取真实 HTTPS 目录，防止模拟路由掩盖 CSP/CORS 问题。更新传输仍为模拟。
+  只验证实际下载目录时增加 `--catalog-only --version <version>`：打开平台卡片并核对全部安装包链接指向指定版本，不启用模拟更新传输。
+
+- 实时 ASR 模型目录与企业授权：构建当前 API、客户端后，执行 `node scripts/acceptance/speech-model-catalog.mjs` 和 `npx vitest run tests/speech-model-enterprise.pg.test.ts`；个人语音回归执行 `node scripts/acceptance/personal-local-asr.mjs --intelligence`。分别使用独立 SQLite／TEST 临时 schema、附件、cookie 和模拟供应商，结束清理。真实供应商与金额结算不计入通过，详见 [验收记录](../../docs/reviews/2026-10-20-speech-model-catalog-acceptance.md)。
+
+- 执行观测：构建当前工作区服务端和前端后，用 Node 24 执行 `node scripts/acceptance/execution-observability.mjs`。独立 SQLite、附件目录、cookie、临时主密钥和浏览器，覆盖技能版本/摘要/核验阶段、真实委派存储投影、等待与失败、结果校验失败不计完成、重复同步及宿主重启。使用明确的预置执行事实，不调用模型。报告在 `.local/execution-observability/`，结束删除临时数据。ACP 配置使用 `npx vitest run tests/acp-configuration.test.ts tests/acp-configuration.pg.test.ts`，后者只读取专用 `.local/test-database.yaml` 并创建、清理临时 schema；未配置时跳过不能算通过。详见 [验收记录](../../docs/reviews/2026-10-20-execution-observability-acceptance.md)。
+
+- 有数据页面响应式：构建当前 API、保持 5173 Vite 运行后，用 Node 24 执行 `node scripts/acceptance/responsive-populated.mjs`。独立 TEST schema、附件目录、cookie 和端口，覆盖 25 个入口在三种尺寸下的长内容、多条记录、列表／网格和末行操作。工作流兼容目录使用明确标记的读取适配，不计作业务链路通过；不调用真实模型或外部服务。结束清理，报告和限制见 [复查记录](../../docs/reviews/2026-10-20-responsive-populated.md)。
+
+- 数据插件真实模型：先构建当前工作区 `packages/plugins`、`apps/api`，保持 5173 Vite 运行，再用 Node 24 运行 `node scripts/acceptance/data-plugin-live.mjs --model-config /path/to/existing-settings.json --model sophnet/DeepSeek-Flash --protocol openai.chat --base-url https://platform.tlaic.ac.cn/api/gateway --thinking disabled`。配置从已有设置的 `env.ANTHROPIC_AUTH_TOKEN/ANTHROPIC_BASE_URL/ANTHROPIC_MODEL` 读取，实际凭据仅存内存；只允许向同源网关转发。参数均须匹配实际供应商；`--thinking` 仅在供应商支持 `thinking.type` 时显式使用，不是插件的模型名特判。4348 启动独立 SQLite、附件、cookie、内存主密钥和临时模型目录，插件不预装、无预置文件、无固定回答或工具调用序列。通过浏览器安装「灵玑 • DataMind」、上传普通原始文件、自然提问并检查答案。最多 60 次真实供应商请求，可能计费；报告写入 `.local/data-plugin-real/report.json`。SIGINT/SIGTERM 保存报告并清理临时数据根。失败轮次必须另存，不能算成功；结果见[真实模型验证记录](../../docs/reviews/2026-10-20-data-plugin-real-model.md)。
+
+- 实时会议融合：`node scripts/acceptance/personal-local-asr.mjs --intelligence`，构建当前工作区后运行。独立数据根配置 ASR 和聊天模型协议模拟器，经真实模型目录、Session 和附件 API，验证录音中自动笔记/滚动纪要、原文定位、停止尾句及最终纪要、Markdown 内容、刷新恢复和不重复提交。报告在 `.local/personal-local-meeting-live/`；该模式不能与 `--real` 组合，不调用真实供应商。结束清理临时 SQLite、附件、cookie、profile 和钥匙串项。详见 [实时会议融合验收](../../docs/reviews/2026-10-19-live-meeting-fusion-acceptance.md)。
+
+- 个人本地语音输入：构建当前工作区后端、前端及桌面宿主，使用 Node 24 执行 `node scripts/acceptance/personal-local-asr.mjs`（macOS，需要 Tingting 系统语音）。默认加载工作区 `dist/client`；`--dev-ui` 可改为代理工作区 5173 Vite，不更改日常服务配置。独立 Electron 数据目录、SQLite、附件目录、cookie、浏览器 profile 与钥匙串项；通过真实设置界面配置本地协议模拟服务，以合成中文音频经过 getUserMedia、AudioWorklet、WebSocket 验证非静音 PCM、草稿保留及延迟最终结果。临时 Electron 进程关闭 AudioServiceSandbox 以读取临时 WAV，生产宿主和渲染器沙箱不变。`--real` 在独立“语音隔离验收”窗口等待用户填写真实供应商凭据；不发送聊天或调用聊天模型。报告分别在 `.local/personal-local-asr/` 和 `.local/personal-local-asr-real/`；结束清理临时目录和钥匙串项。模拟模式不得计作真实识别通过，两种模式均不计作物理麦克风、操作系统首次授权或 DMG/EXE 安装验收。
+- 会议录音：同一入口增加 `--meeting`，经首页麦克风的“会议模式”开始录音，验证非静音音频、延迟尾句、原有草稿、WebM/文字附件上传下载、录音回放、刷新后的草稿与附件引用一致，以及重新打开附件播放。报告位于 `.local/personal-local-meeting/`，可组合 `--real` 输出至 `.local/personal-local-meeting-real/`。用户本轮选择先完成无需真实凭据的验收；真实百炼仍待验证。详见 [会议验收记录](../../docs/reviews/2026-10-19-personal-local-meeting-acceptance.md)。
+
+- 真实产物闭环：先构建当前工作区服务端及前端，使用 Node 24 执行 `node scripts/acceptance/artifact-recovery-real.mjs --connected-test`。输出临时设备码后，在 testplatform 完成设备授权；仅委托模型调用，本地 SQLite、附件和浏览器 cookie 独立。默认选择 SophNet 的 DeepSeek Flash，可用 `KEECO_ACCEPTANCE_MODEL` 指定精确展示名或执行模型 ID。验证模型生成 Word、浏览器人工编辑保存、模型修改同一文档且保留人工修改、预览刷新、重开与下载原文件内容；正常完成或捕获失败后撤销本轮临时连接并清理数据。证据保留于 `.local/artifact-recovery-real/`，委托调用次数不可由本机直连计数推断。`--tools-only` 无模型调用，使用真实文档与项目文件 API 补测草稿恢复、刷新失败和版本冲突，证据在 `.local/artifact-recovery-engineering/`。不得把工程模式当作真实模型验收。
+- 连续崩溃与宿主重启（macOS arm64）：先构建当前工作区，再执行 `npx electron-builder --projectDir apps/desktop --config ../../scripts/acceptance/desktop-recovery-builder.json --mac --arm64 --dir --publish never`，然后运行 `node scripts/acceptance/desktop-recovery-full.mjs`。使用独立未签名测试宿主和当前工作区后端，真实触发两轮各四次界面崩溃。出现 `AWAITING_NATIVE_RESTART` 时在 60 秒内点击测试宿主原生弹窗的“重新启动”；验证冷却保护、自动和手动重启、存储保留及后端退出。证据在 `.local/desktop-recovery-full/full-report.json`；临时数据库、附件、profile 和钥匙串项在结束后清理。该测试不是 DMG/EXE 安装或跨平台验收。详细结果见 [产物与桌面恢复验收](../../docs/reviews/2026-10-19-artifact-desktop-acceptance.md)。
+- 桌面恢复：`node scripts/acceptance/desktop-recovery.mjs`（macOS，先构建当前工作区）。使用临时 SQLite/附件目录、独立 cookie、浏览器 profile 与钥匙串服务；真实终止界面进程并核对恢复后的工作台、存储和同一后端，另验缺失运行组件的安全提示。结束清理临时数据及本轮钥匙串项，证据写入 `.local/desktop-recovery/`。这是开发宿主烟测，不代表安装包或 Windows/Linux 验收。
+
 端云统一 160 项：使用 Node 24 执行 `node scripts/acceptance/central-edge-cloud.mjs --execute`。
 入口将当前工作区（含未提交改动）冻结到独立副本，不复制符号链接、日常配置、依赖、构建物或个人研究录音。
 每轮在 TEST PostgreSQL 55433 新建专用数据库，使用短路径私有 HOME、独立 SQLite/附件/cookie，重新安装依赖、构建前后端、迁移并执行完整矩阵。
@@ -301,3 +340,43 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 - `node scripts/acceptance/personal-experience.mjs`：临时 SQLite、附件、cookie、加密密钥下运行真实产品验收任务；使用当前环境已配置的 Anthropic 兼容模型。模型不可用会明确失败，不能把该失败算作验收通过。`--ui-only` 只检查布局和真实本机用量，企业卡片使用明确标注的视觉数据，不代替真实模型验收。证据在 `.local/personal-experience-20261019/`。
 - `node scripts/acceptance/desktop-performance.mjs`：独立 Electron user-data 和数据目录，验证受信 IPC 的桌面进程 CPU、内存与设置页面；没有模型也能进入性能设置。退出清理隔离目录。
 - `node scripts/acceptance/personal-experience.mjs --connected-test`：为隔离实例生成测试企业设备授权挑战，经正式授权后使用测试目录中的 SophNet / DeepSeek-V4-Flash，执行多轮任务、Word 创建回读与人工决策。无需 Anthropic 环境变量，不复制日常设备凭据；退出撤销临时连接、取消未完成挑战并清理临时目录。授权失败或模型任务失败均不能算验收通过。可用 `KEECO_EXPERIENCE_EVIDENCE` 指定独立证据目录。
+
+## 统一数据插件 G0 与现有聊天工程闭环
+
+使用 Node 24 运行 `node scripts/acceptance/data-plugin.mjs`。脚本构建当前工作区并执行安装/会话版本、原 owner 持久化/可靠修改、跨数据/证据与正式 personal-local 聊天四组测试，并运行现有插件组合器的组件测试。每个用例创建临时 SQLite、附件根及回环上游端口，使用合成主体/临时密钥；G0 安装 HTTP 使用 Fastify inject 的受信测试 actor；聊天验收启动真实 startPersonalLocal，通过独立本地账号、cookie 与 session-inputs 完成调用，不使用日常 cookie。结束清理测试根和临时 JSON 报告，结构化结果输出到 stdout。
+
+结果明确区分 `engineering: passed`、`semanticQuality: not_run` 和 `dailyHostInstalled: false`。没有调用真实模型，不读取日常 `~/.keeco-dev` 配置/凭据，也不连接共享 PostgreSQL。该入口覆盖 G0 与 W3/W12 的个人本地接线，不能替代完整 W13 发布验收。宿主接线范围见 [聊天闭环验证记录](../../docs/reviews/2026-10-19-unified-data-plugin-chat.md)。实现与限制见 [G0 研发验证记录](../../docs/reviews/2026-10-19-unified-data-plugin-g0.md)。
+
+### 数据插件应用界面联调
+
+构建当前工作区后运行 `node scripts/acceptance/data-plugin-browser.mjs`，在 `http://127.0.0.1:4348` 打开同一套 KeeCo 应用页面。后端为真正的 personal-local 组合根，前端代理工作区 5173；使用临时 SQLite、独立附件根、每次启动独立 cookie、内存密钥和四份合成原始文档，模型使用本机确定性协议替身。插件不会预装，须从界面安装、加入组合并发送消息。`SIGINT`/`SIGTERM` 会关闭端口、清理临时根并输出 `cleaned: true`。不读取日常库、日常凭据或云端资源。该脚本用于 UI/执行链路调试，不是自然语言模型质量评价。
+
+## 安装包企业 ASR
+
+构建并从 DMG 复制安装后，执行 `npx tsx scripts/acceptance/desktop-enterprise-asr.ts --app /absolute/installed/KeeCo.app --evidence /absolute/evidence`。使用独立 TEST 临时 schema、临时 SQLite、附件、Cookie、浏览器配置和钥匙串，启动真实安装版宿主，通过设备连接 API 接入隔离企业，再用真实渲染器与合成麦克风音频验证 ASR 模型目录、企业语音转发、转写尾句和录音保存、退出企业后不可用且个人配置保留。企业上游为明确的协议模拟器，不计为真实供应商、物理麦克风、系统首次授权或 Windows 安装验收。结束清理测试数据；保留报告和截图。真实供应商识别需另行验证。
+
+## 个人中心企业资源（2026-10-20）
+
+- `node scripts/acceptance/profile-resources.mjs`：Node 24、当前 API 构建与工作区 5173 Vite；独立临时 SQLite、附件、cookie、内存密钥和浏览器上下文。企业及资源目录使用明确的视觉替身，验证企业筛选、资源搜索、对应服务的 Token／费用链接、异常状态、旧地址回退及三种宽度／深色页面。退出清理临时数据，报告 `.local/profile-resources-acceptance/report.json` 须 `passed=true`、`cleaned=true`。不代表真实企业授权、费用结算、安装包或本地模型代理通过。范围见 [实现记录](../../docs/plans/2026-10-20-profile-enterprise-resources.md)。
+
+文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、复制/粘贴、拖放、未保存保护和窄屏导航。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
+
+仓库服务连接：运行 `node scripts/acceptance/repository-connections.mjs`，使用当前 Vite、独立 SQLite／附件／cookie 和宿主注入的提供方协议替身。覆盖 GitHub/Gitee 账号验证、仓库／分支读取、加密存储、同账号令牌更新、跨账号拒绝和撤销；报告在 `.local/repository-connections-acceptance/report.json`。不使用真实 PAT，不代表真实远端网络或克隆、推送验收。退出时关闭隔离宿主及浏览器并清理数据目录。
+
+文件浏览器入口现已覆盖项目空目录创建、移动／重命名、删除、Git 暂存与提交、分支切换，以及快速打开未展开的深层文件。快速打开检索遵循目录服务的权限及容量限制，超限明确显示不完整结果。
+
+文件树视觉与交互验收还覆盖行内菜单与 Esc 关闭、文件图标和名称对齐、200px 工具栏不重叠、系统深色主题，以及工作区标签页内的目录位置。Git 行内动作先将指针移到对应文件／目录，模拟真实可见操作，不通过透明按钮点击。
+
+仓库克隆：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-clone.mjs`。使用完整隔离 personal-local 宿主、独立 SQLite/附件/cookie/密钥、提供方协议及目录选择替身、真实临时 Git 源仓库，验证授权、克隆任务、关窗继续、项目树打开代码、取消退出确认和窄屏。报告在 `.local/repository-clone-acceptance/report.json`，结束清理数据与目录。不使用真实 PAT，不代表真实提供方私有仓库认证或 Windows 安装版验收。
+
+### 编程技能目录与会话选择
+
+`node scripts/acceptance/coding-skills.mjs` 使用当前 Vite 与独立 personal-local SQLite、附件目录、cookie 验证内置编程技能目录、说明、会话选择及刷新恢复；临时数据在 finally 清理，证据写到 `.local/coding-skills-acceptance/`。不连接真实模型；原生任务绑定及 Ask/Plan/执行边界另由 `tests/coding-skills-harness.test.ts` 使用 HTTP 协议替身和真实临时文件验证。
+
+### 方案审阅与执行
+
+Node 24 构建当前 API、保持工作区 Vite 后，运行 `node scripts/acceptance/session-plan-review.mjs`。独立 personal-local SQLite、附件、cookie 和内存密钥，HTTP 模型协议替身生成确定方案；验证刷新恢复、审阅完整内容、继续规划、窄屏弹窗和同一会话中的一次 Execute 提交，沿用审批设置。报告与截图在 `.local/session-plan-review-acceptance/`，结束清理临时宿主与数据。文件真实修改另由 `tests/coding-skills-harness.test.ts` 覆盖；此脚本不代表真实模型质量或完整 Goal 验收。
+
+## 白板标签页与图文笔记（2026-10-21）
+
+Node 24 下运行 `node scripts/acceptance/whiteboard-engine.mjs` 验证绘图底层；构建当前后端后运行 `node --import tsx scripts/acceptance/whiteboard.mjs` 验证真实白板编辑器、API、Cordis、工具贡献、HMR、笔记与导出。后者启动独立 Vite 与 API，使用临时 SQLite、账号／会话、Cookie 和文件目录，结束在 finally 清理；不读取日常凭据或写入日常库。报告与导出产物位于 `.local/whiteboard-acceptance/`。工具直接由测试驱动，不代表真实 LLM 或物理笔／IME 通过；范围见 [验收记录](../../docs/reviews/2026-10-21-whiteboard-plugin.md)。

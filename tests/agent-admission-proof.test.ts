@@ -1,3 +1,7 @@
+import { historicalAgentStore } from './helpers/historical-agent-store.js';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { SqliteDatabase } from '@keeco/storage';
+import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -239,7 +243,7 @@ async function database(directory = resolve('migrations')) {
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw new Error('test database required');
   const schema = `proof_${randomBytes(8).toString('hex')}`;
-  const pool = createPool({ ...loaded.database, schema }, () => {});
+  const pool = createPool(boundedTestDatabase(loaded.database, schema), () => {});
   cleanup.push(async () => {
     try {
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -270,7 +274,7 @@ pg('admission consumption (PostgreSQL)', () => {
       if (/^\d{4}_.*\.sql$/.test(name) && name < '0100')
         await cp(join('migrations', name), join(dir, name));
     const { pool, schema } = await database(dir);
-    const h = await seed(new PgAgentPlatformStore(pool));
+    const h = await seed(historicalAgentStore(pool));
     await legacyHistory(h);
     const tables = [
       'agent_admission_decisions',
@@ -281,7 +285,8 @@ pg('admission consumption (PostgreSQL)', () => {
     const before = await Promise.all(
       tables.map(async (table) => (await pool.query(`SELECT * FROM ${table} ORDER BY id`)).rows)
     );
-    await migrate(pool, resolve('migrations'), schema, {
+    await cp('migrations/0100_agent_evidence_evaluation.sql', join(dir, '0100_agent_evidence_evaluation.sql'));
+    await migrate(pool, dir, schema, {
       allowUuidV7DataRewrite: true,
       allowRuntimeIdentityRename: true
     });
@@ -298,5 +303,15 @@ pg('admission consumption (PostgreSQL)', () => {
         )
       ).rowCount
     ).toBe(1);
+  });
+});
+
+// Same publication/admission contract on a disposable SQLite owner.
+describe('SQLite native publication authority', () => {
+  contract(async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-agent-platform-contract-'));
+    const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+    cleanup.push(async () => { try { await db.close(); } finally { await rm(root, { recursive: true, force: true }); } });
+    return SqliteAgentPlatformStore.open(db);
   });
 });

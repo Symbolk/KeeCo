@@ -184,3 +184,32 @@ it('replaces the launch chooser with a resource tab, persists only its descripto
     /controllerToken|ticketRef|dataRef/
   );
 });
+
+it('keeps meeting tabs alongside documents across closing, reopening and session restoration', () => {
+  const meeting: SessionTab = { key: 'meeting', kind: 'meeting', title: '会议记录' };
+  const first = renderHook(() => useWorkspaceTabs('account:session:meeting', true));
+  act(() => {
+    first.result.current.open(doc);
+    first.result.current.open(meeting);
+  });
+  act(() => first.result.current.select(doc.key));
+  expect(first.result.current.tabs).toEqual([doc, meeting]);
+  act(() => first.result.current.close(meeting.key));
+  expect(first.result.current.active).toBe(doc.key);
+  act(() => first.result.current.restoreClosed(first.result.current.lastClosed!));
+  expect(first.result.current.active).toBe(meeting.key);
+  first.unmount();
+  const restored = renderHook(() => useWorkspaceTabs('account:session:meeting', true));
+  expect(restored.result.current.tabs).toEqual([doc, meeting]);
+  expect(restored.result.current.active).toBe(meeting.key);
+});
+
+it('restores a whiteboard resource descriptor alongside the shared document tabs', () => {
+  const whiteboard: SessionTab = { key: 'whiteboard:0199a8ee-1111-7000-8000-000000000002', kind: 'whiteboard', boardId: '0199a8ee-1111-7000-8000-000000000002', title: '想法白板' };
+  const first = renderHook(() => useWorkspaceTabs('account:session:whiteboard', true));
+  act(() => { first.result.current.open(doc); first.result.current.open(whiteboard); });
+  first.unmount();
+  const restored = renderHook(() => useWorkspaceTabs('account:session:whiteboard', true));
+  expect(restored.result.current.tabs).toEqual([doc, whiteboard]);
+  expect(restored.result.current.active).toBe(whiteboard.key);
+});

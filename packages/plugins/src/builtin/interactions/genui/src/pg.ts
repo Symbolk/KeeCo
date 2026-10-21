@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { newEntityId } from '@keeco/ids';
 import type { SessionSurface, SurfaceActionResult } from '@keeco/contracts';
 import type { SessionTenantScope } from '@keeco/session';
 import { type GenuiStore, type SurfaceActionClaim } from './surfaces.js';
@@ -56,6 +57,22 @@ const toActionIntent = (row: ActionIntentRow): SurfaceActionClaim => ({
 
 export class PgGenuiStore implements GenuiStore {
   constructor(private readonly pool: Pool) {}
+  async surfaceIdFor(
+    scope: SessionTenantScope,
+    sessionId: string,
+    sourceCallId: string
+  ): Promise<string> {
+    const existing = await this.pool.query<{ surface_id: string }>(
+      'SELECT surface_id FROM session_surfaces WHERE tenant_id=$1 AND session_id=$2 AND source_call_id=$3 ORDER BY created_at,surface_id LIMIT 1',
+      [scope.tenantId, sessionId, sourceCallId]
+    );
+    if (existing.rows[0]) return existing.rows[0].surface_id;
+    const result = await this.pool.query<{ surface_id: string }>(
+      'INSERT INTO genui_surface_identities(tenant_id,session_id,source_call_id,surface_id) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,session_id,source_call_id) DO UPDATE SET source_call_id=excluded.source_call_id RETURNING surface_id',
+      [scope.tenantId, sessionId, sourceCallId, newEntityId()]
+    );
+    return result.rows[0]!.surface_id;
+  }
   // ---- surfaces -------------------------------------------------------------------------
 
   async insertSurface(row: {

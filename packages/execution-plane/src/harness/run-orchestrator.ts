@@ -34,6 +34,8 @@ import type { RunLedgerPort } from '@keeco/harness';
 import { isRunInputAccepted, isRunInputProcessed, waitingHumanDecision } from '@keeco/harness';
 
 export interface RunOrchestratorOptions {
+  /** Verify explicit executor receipts before projecting successful completion. */
+  readonly completionGuard?: (runId: string) => Promise<string | undefined>;
   readonly decisionSetup?: (
     agent: import('@keeco/harness/runtime/agent').Agent,
     runId: string
@@ -181,13 +183,15 @@ export class AgentRunOrchestrator {
         reason: `the run pins publication ${input.ownership.publicationId} but this process runs ${generation.publicationId}`
       };
     const existing = this.bridged.get(input.ownership.runId);
-    if (existing)
+    if (existing) {
+      await this.observeSettlement(input.ownership.runId, existing, onSettled);
       return {
         path: 'bridge',
         run: existing,
         publicationId: generation.publicationId,
         generationId: generation.id
       };
+    }
     const runId = input.ownership.runId;
     let pending = this.starting.get(runId);
     if (!pending) {
@@ -211,8 +215,18 @@ export class AgentRunOrchestrator {
     const run = await pending;
     if (this.closing) throw new Error('run_orchestrator_closed');
     this.bridged.set(input.ownership.runId, run);
+    await this.observeSettlement(input.ownership.runId, run, onSettled);
+    return {
+      path: 'bridge',
+      run,
+      publicationId: generation.publicationId,
+      generationId: generation.id
+    };
+  }
+
+  private async observeSettlement(runId: string, run: BridgedAgentRun, onSettled?: RunSettlementCallback) {
     if (onSettled) {
-      this.settlementCallbacks.set(input.ownership.runId, onSettled);
+      this.settlementCallbacks.set(runId, onSettled);
       // F02.3 arming rule for resumed runs (P05 vocabulary; P06 loop path):
       // bridge.start already reconciled every deliverable input — the
       // unconfirmed ones are now ACCEPTED (their user/message event committed
@@ -223,16 +237,10 @@ export class AgentRunOrchestrator {
       // run whose session never received input must not settle on idle
       // alone (P06: Session 接收首输入前不得仅凭 idle 结算). A fresh run
       // with no such input stays unarmed until its first deliver.
-      const inputs = await this.options.ledger.loadRunInputs(input.ownership.runId);
+      const inputs = await this.options.ledger.loadRunInputs(runId);
       if (inputs.some((row) => isRunInputAccepted(row) || isRunInputProcessed(row)))
-        this.armSettlement(input.ownership.runId, run, onSettled);
+        this.armSettlement(runId, run, onSettled);
     }
-    return {
-      path: 'bridge',
-      run,
-      publicationId: generation.publicationId,
-      generationId: generation.id
-    };
   }
 
   /**
@@ -302,13 +310,16 @@ export class AgentRunOrchestrator {
             event.type === 'decision/settled' ||
             (event.type === 'turn/end' && ['completed', 'error'].includes(event.data.reason.kind))
         );
+      const completionFailure = await this.options.completionGuard?.(runId);
       await armed.callback(runId, {
         writerFence: armed.run.ownership.writerFence,
         ...(end?.type === 'turn/end' && end.data.reason.kind === 'error'
           ? { controlFailure: end.data.reason.error.message }
           : end?.type === 'decision/settled' && end.data.outcome === 'error'
             ? { controlFailure: end.data.reason ?? 'human_decision_failed' }
-            : {})
+            : completionFailure
+              ? { controlFailure: completionFailure }
+              : {})
       });
     } catch (error) {
       if (attempt + 1 >= MAX_SETTLEMENT_ATTEMPTS) {

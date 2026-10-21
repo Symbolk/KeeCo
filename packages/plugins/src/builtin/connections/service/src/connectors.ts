@@ -57,6 +57,15 @@ export type ConnectorRefreshResult =
 /** Context handed to invoke; `signal` carries §151 cancel propagation. */
 export interface ConnectorInvokeContext {
   readonly signal?: AbortSignal;
+  /** Set by the service, never derived from operation input or the calling client. */
+  readonly authority?: {
+    readonly tenantId: string;
+    readonly userId: string;
+    readonly accountId: string;
+    readonly connectionId: string;
+    readonly lifetime: AbortSignal;
+    readonly revalidate: () => Promise<void>;
+  };
 }
 
 /** First-party adapter for one external service (operator-composed). */
@@ -68,6 +77,10 @@ export interface ConnectorAdapter {
   /** Exchange account input (consent result / credential pair) for sealed
    *  adapter-owned credential material. Throws on refusal. */
   connect(input: Record<string, unknown>): Promise<unknown>;
+  /** Optional provider-verified display label; never returns credential material. */
+  accountLabel?(credential: unknown): string;
+  /** Replace a token only after verifying the same external account. */
+  updateCredential?(credential: unknown, input: Record<string, unknown>): Promise<unknown>;
   /** Refresh expiring material; 'expired' ends the authorization's usable life. */
   refresh(credential: unknown): Promise<ConnectorRefreshResult>;
   /** Invoke one catalog operation. A `tokenExpired` error marks a refreshable
@@ -422,7 +435,7 @@ export class ConnectionsService {
       accountLabel:
         typeof input.account['accountLabel'] === 'string' && input.account['accountLabel'].trim()
           ? input.account['accountLabel'].trim().slice(0, 200)
-          : `${adapter.title} account`,
+          : (adapter.accountLabel?.(credential) ?? `${adapter.title} account`),
       grantedOperations: [...new Set(granted as string[])],
       status: 'active',
       connectedAt: new Date().toISOString(),
@@ -517,6 +530,38 @@ export class ConnectionsService {
         return this.rotate(record);
       }
     );
+    return viewOf(parseRecord(updated, connectionId));
+  }
+
+  async updateCredential(tenantId: string, userId: string, connectionId: string, input: Record<string, unknown>): Promise<ConnectionView> {
+    const updated = await this.store.modifyRecord(tenantId, this.keyOf(connectionId), async (current) => {
+      if (current === undefined) throw new ConnectionError('connector_not_found', 'Connection was not found');
+      const record = parseRecord(current, connectionId);
+      if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '只有连接所有者可以更新凭据。');
+      if (record.status === 'revoked') throw new ConnectionError('connector_revoked', '连接已断开，请重新连接账号。');
+      const registration = this.registrations.get(record.connectorId);
+      const adapter = this.requireAdapter(record.connectorId);
+      if (!adapter.updateCredential) throw new ConnectionError('connector_unavailable', '此服务不支持直接更新凭据。');
+      const credential = await adapter.updateCredential(record.credential, input);
+      if (this.registrations.get(record.connectorId) !== registration) throw new ConnectionError('connector_unavailable', '连接插件已停用。');
+      if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
+      return { ...record, credential, credentialRevision: record.credentialRevision + 1, status: 'active', expiresAt: null };
+    });
+    return viewOf(parseRecord(updated, connectionId));
+  }
+
+  /** Explicit owner consent adds supported operations; token replacement never expands grants. */
+  async grantOperations(tenantId: string, userId: string, connectionId: string, operations: readonly string[]): Promise<ConnectionView> {
+    const updated = await this.store.modifyRecord(tenantId, this.keyOf(connectionId), async (current) => {
+      if (current === undefined) throw new ConnectionError('connector_not_found', 'Connection was not found');
+      const record = parseRecord(current, connectionId);
+      if (!(await this.isOwner(tenantId, userId, record))) throw new ConnectionError('connector_unauthorized', '只有连接所有者可以增加授权。');
+      if (effectiveConnectionStatus(record) !== 'active') throw new ConnectionError('connector_revoked', '连接当前不可用，请先更新凭据。');
+      const adapter = this.requireAdapter(record.connectorId);
+      if (!operations.length || operations.some((operation) => !adapter.operations.some((entry) => entry.id === operation)))
+        throw new ConnectionError('connector_scope_insufficient', '请求包含当前服务不支持的操作。');
+      return { ...record, grantedOperations: [...new Set([...record.grantedOperations, ...operations])] };
+    });
     return viewOf(parseRecord(updated, connectionId));
   }
 
@@ -668,7 +713,22 @@ export class ConnectionsService {
       let record = await this.read(tenantId, selection.connectionId);
       await this.validate(tenantId, userId, selectionForCall, record);
       ensureLive();
-      const call = () => adapter.invoke(operationId, record.credential, input, { signal });
+      const accountId = await this.accountId(tenantId, userId);
+      const authority = {
+        tenantId, userId, accountId, connectionId: selection.connectionId,
+        lifetime: registration.controller.signal,
+        revalidate: async () => {
+          if (registration.controller.signal.aborted || this.registrations.get(selection.connectorId) !== registration)
+            throw new ConnectionError('connector_unavailable', '连接插件已停用。');
+          if (await this.accountId(tenantId, userId) !== accountId)
+            throw new ConnectionError('connector_unauthorized', '当前账号已变化。');
+          const latest = await this.read(tenantId, selection.connectionId);
+          await this.validate(tenantId, userId, selectionForCall, latest);
+          if (latest.credentialRevision !== record.credentialRevision)
+            throw new ConnectionError('connector_expired', '凭据已更新，请重新开始操作。');
+        }
+      };
+      const call = () => adapter.invoke(operationId, record.credential, input, { signal, authority });
       try {
         return await call();
       } catch (error) {

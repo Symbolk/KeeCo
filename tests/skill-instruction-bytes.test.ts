@@ -22,7 +22,6 @@ import {
   ArtifactService,
   InMemoryArtifactMetaStore,
   InMemoryBlobStore,
-  blobKeyForDigest,
   type ArtifactByteReader
 } from '@keeco/artifacts';
 import {
@@ -356,8 +355,12 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
     const text = '# seal me\n';
     const revisionId = await plane.publishUploaded(TENANT_A, text);
     // Same length, different bytes: size checks pass, sha256 must refuse.
-    const digestHex = sha256Digest(encoder.encode(text)).slice('sha256:'.length);
-    plane.blobs.blobs.set(blobKeyForDigest(digestHex), encoder.encode('# seal NE\n'));
+    const artifact = await plane.artifacts.findLiveByDigest(
+      TENANT_A,
+      sha256Digest(encoder.encode(text))
+    );
+    expect(artifact?.blobKey).toBeTruthy();
+    plane.blobs.blobs.set(artifact!.blobKey!, encoder.encode('# seal NE\n'));
     await expect(plane.skills.readInstruction(TENANT_A, revisionId)).rejects.toMatchObject({
       code: 'skill_bytes_missing',
       message: expect.stringContaining('do not match the sealed digest')
@@ -399,8 +402,8 @@ describe('skill instruction bytes: artifact-plane resource authorization (round-
     // Blob grows AFTER publish (declared 40, stream holds 96): the read must
     // stop at the declared size — 5 chunk pulls of 8 bytes = 40, the 6th
     // crosses the bound and the byte source is released at once.
-    const digestHex = sha256Digest(bytes).slice('sha256:'.length);
-    blobs.blobs.set(blobKeyForDigest(digestHex), encoder.encode('x'.repeat(96)));
+    expect(record.blobKey).toBeTruthy();
+    blobs.blobs.set(record.blobKey!, encoder.encode('x'.repeat(96)));
     await expect(skills.readInstruction(TENANT_A, revision.id)).rejects.toMatchObject({
       code: 'skill_bytes_missing',
       message: expect.stringContaining('stream aborted at')

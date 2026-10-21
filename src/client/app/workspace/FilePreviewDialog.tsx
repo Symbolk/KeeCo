@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Modal } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic/Controls';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import type { FileEntry } from './FileEntries';
 import { FileDownloadButton } from './FileDownloadButton';
@@ -14,6 +15,7 @@ export function FilePreviewDialog({
   registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
   const [failure, setFailure] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const { kind, office } = filePreviewPresentation(entry);
   const unsupported = !office && kind === 'other';
   const failed = failure || (unsupported ? '此文件格式目前无法渲染。' : '');
@@ -33,12 +35,25 @@ export function FilePreviewDialog({
     >
       {!office ? <FileDownloadButton entry={entry} /> : null}
       {failed ? (
-        <p>
-          {entry.name}：{failed}
-        </p>
+        <div>
+          <p role="alert">
+            {entry.name}：{failed}
+          </p>
+          {!unsupported && (
+            <Button
+              onClick={() => {
+                setFailure('');
+                setAttempt((value) => value + 1);
+              }}
+            >
+              重试文件预览
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="file-preview-stage">
           <FilePreviewContent
+            key={attempt}
             entry={entry}
             onClose={onClose}
             registerCloseGuard={registerCloseGuard}

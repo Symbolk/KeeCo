@@ -3,7 +3,6 @@ import { useState } from 'react';
 import type { Location } from 'react-router-dom';
 import { SystemCard } from '@keeco/components/basic/SystemCard';
 import { WindowControls } from '@keeco/components/advanced/WindowControls';
-import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { menuApplicationById } from '../../shared/menu/registry';
 import { resolveManagementRoute } from '../../shared/menu/resolve';
 import { ApplicationGlyph, type DesktopApplication } from './applications';
@@ -33,7 +32,6 @@ export function MinimizedApplicationCard({
   onRestore: () => void;
   onClose: () => void;
 }) {
-  const { style } = useDesktopStyle();
   const [collapsed, setCollapsed] = useState(false);
   const resolution = resolveManagementRoute(location.pathname);
   const page =
@@ -48,7 +46,6 @@ export function MinimizedApplicationCard({
       : undefined;
   const controls = (
     <WindowControls
-      style={style}
       closeLabel={`关闭${application.name}卡片`}
       minimizeLabel={`${collapsed ? '展开' : '收起'}${application.name}卡片`}
       maximizeLabel={`恢复${application.name}窗口`}
@@ -65,9 +62,8 @@ export function MinimizedApplicationCard({
       aria-labelledby={undefined}
       className={`os-card os-window desktop-minimized-card${collapsed ? ' is-collapsed' : ''}`}
       data-application-id={application.id}
-      headerStart={style === 'macos' ? controls : undefined}
       icon={<ApplicationGlyph application={application} />}
-      action={style !== 'macos' ? controls : undefined}
+      action={controls}
       headingClassName="os-card-heading"
       bodyClassName="os-card-content"
     >

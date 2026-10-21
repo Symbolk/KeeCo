@@ -1,7 +1,9 @@
+import { ExternalAgentManager } from '../permissions/ExternalAgentManager';
+import { readHostBridge } from '../../shared/host/hostBridge';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import GenuiCatalogPage from './GenuiCatalogPage';
 import { MarketDetailBack, marketDetailOrigin } from './MarketDetailBack';
-import { Button, Card, Col, Flex, Row, Skeleton, Spin } from '@keeco/components/basic';
+import { Button, Card, Flex, Skeleton, Spin } from '@keeco/components/basic';
 import {
   BadgeCheck,
   Bot,
@@ -9,6 +11,7 @@ import {
   Flame,
   LayoutGrid,
   MessageSquareText,
+  Monitor,
   Pencil,
   Server,
   Sparkles,
@@ -49,6 +52,7 @@ import './MarketPage.css';
 import './PluginLibraryPage.css';
 import { useAccountConnection } from './ProfileUnifiedConnection';
 import { ConnectedResources } from './ConnectedResources';
+import { StandardPluginImportModal } from './StandardPluginImportModal';
 
 type AgentListTagId = 'all' | 'popular' | 'official' | 'selfBuilt';
 
@@ -106,10 +110,16 @@ function MarketPageContent() {
       ? 'explore'
       : marketplaceTabFromPath(location.pathname);
   const [skillImportOpen, setSkillImportOpen] = useState(false);
+  const [pluginImportOpen, setPluginImportOpen] = useState(false);
   const accountConnection = useAccountConnection();
   const localCatalog = accountConnection.data?.mode === 'local';
+  const localAgentsView = activeTab === 'agents' && searchParams.get('tab') === 'local' && (localCatalog || readHostBridge() !== null);
 
   const createActions: CreateAction[] = [
+    {
+      key: 'plugin-import', label: '导入插件', icon: <Download size={14} />,
+      onClick: () => setPluginImportOpen(true)
+    },
     {
       key: 'agent',
       label: '新建智能体',
@@ -166,11 +176,11 @@ function MarketPageContent() {
         expanded
         section={activeTab}
         onChange={(section) => navigate(marketPanelHref(section), { state: location.state })}
-        actions={
+        actions={!localAgentsView &&
           <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
         }
       >
-        {(activeTab === 'models' || activeTab === 'agents') && (
+        {!localAgentsView && (activeTab === 'models' || activeTab === 'agents') && (
           <ConnectedResources kind={activeTab} />
         )}
         {activeTab === 'genui' ? (
@@ -188,6 +198,11 @@ function MarketPageContent() {
         )}
       </MarketPanel>
       <OpenSkillImportDrawer open={skillImportOpen} onClose={() => setSkillImportOpen(false)} />
+      {pluginImportOpen && <StandardPluginImportModal onClose={() => setPluginImportOpen(false)}
+        onImported={(revision) => {
+          setPluginImportOpen(false);
+          navigate(marketPluginHref(revision.packageKey, 'agent-plugins', revision.packageId));
+        }} />}
       <WorkflowCreateModal
         open={activeTab === 'workflows' && searchParams.get('create') === 'workflow'}
         onCancel={() => {
@@ -254,7 +269,15 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
-  const [activeListTag, setActiveListTag] = useState<AgentListTagId>('all');
+  const localAvailable = localCatalog || readHostBridge() !== null;
+  const [catalogTag, setCatalogTag] = useState<AgentListTagId>('all');
+  const activeListTag = localAvailable && searchParams.get('tab') === 'local' ? 'local' : catalogTag;
+  const setActiveListTag = (value: AgentListTagId | 'local') => {
+    const next = new URLSearchParams(searchParams);
+    if (value === 'local') next.set('tab', 'local');
+    else { next.delete('tab'); setCatalogTag(value); }
+    setSearchParams(next, { replace: true });
+  };
   const [sort, setSort] = useState<'default' | 'popular' | 'name'>('default');
   const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const deferredSearch = useDeferredValue(searchParams.get('keyword')?.trim() ?? '');
@@ -266,7 +289,7 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
       agentFromView(view, view.listTags?.includes('mine') ?? false)
     );
     const filtered =
-      activeListTag === 'all'
+      activeListTag === 'all' || activeListTag === 'local'
         ? items
         : items.filter((agent) => agent.listTags.includes(activeListTag));
     return filtered.sort((left, right) =>
@@ -300,10 +323,10 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
           setSearchParams(next, { replace: true });
         }}
         filterLabel="智能体标签"
-        options={listTagOptions}
+        options={localAvailable ? [...listTagOptions, { label: '本地智能体', value: 'local', icon: Monitor }] : listTagOptions}
         value={activeListTag}
         onFilterChange={setActiveListTag}
-        searchActions={
+        searchActions={activeListTag !== 'local' &&
           <CatalogViewControls
             label="智能体目录"
             sort={sort}
@@ -319,8 +342,9 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
         }
       />
 
-      <Spin spinning={signedIn && agentsQuery.isFetching && !agentsQuery.isLoading}>
+      {activeListTag === 'local' ? <ExternalAgentManager keyword={deferredSearch} /> : <Spin spinning={signedIn && agentsQuery.isFetching && !agentsQuery.isLoading}>
         <QueryState
+          layout="fill"
           isLoading={signedIn && agentsQuery.isLoading}
           error={signedIn ? agentsQuery.error : null}
           data={signedIn ? catalogAgents : []}
@@ -336,7 +360,7 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
                 : '暂无可使用的智能体'
           }
           onRetry={() => void agentsQuery.refetch()}
-          skeleton={<AgentGridSkeleton count={4} />}
+          skeleton={<AgentGridSkeleton count={4} layout={layout} />}
         >
           {(data) => (
             <section className="market-section" aria-label="智能体目录">
@@ -349,7 +373,7 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
             </section>
           )}
         </QueryState>
-      </Spin>
+      </Spin>}
     </Flex>
   );
 }
@@ -367,13 +391,11 @@ function AgentCardGrid({
 }) {
   return (
     <CatalogLayout layout={layout} surface="plain">
-      <Row gutter={[16, 16]} className="market-agent-grid" data-layout={layout}>
+      <div className="market-agent-grid" data-layout={layout}>
         {agents.map((agent) => (
-          <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
-            <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
-          </Col>
+          <AgentCard key={agent.id} agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
         ))}
-      </Row>
+      </div>
     </CatalogLayout>
   );
 }
@@ -454,6 +476,7 @@ function WorkflowMarketplacePanel() {
         }
       />
       <QueryState
+        layout="fill"
         isLoading={signedIn && workflowsQuery.isLoading}
         error={signedIn ? workflowsQuery.error : null}
         data={signedIn ? workflows : []}
@@ -558,31 +581,30 @@ function workflowReleaseStatusView(status: Workflow['releaseStatus']): {
   return { label: '未发布', tone: 'pending' };
 }
 
-function AgentGridSkeleton({ count }: { count: number }) {
+function AgentGridSkeleton({ count, layout }: { count: number; layout: 'list' | 'grid' }) {
   return (
-    <Row gutter={[16, 16]} className="market-agent-grid" aria-busy="true" role="status">
+    <div className="market-agent-grid" data-layout={layout} aria-busy="true" role="status">
       {Array.from({ length: count }, (_, index) => (
-        <Col key={`skeleton-${index}`} xs={24} sm={12} lg={8} xl={6} xxl={6}>
-          <Card
-            className="market-agent-card market-agent-card-skeleton"
-            variant="outlined"
-            bodySpacing="compact"
-          >
-            <Flex gap={12} align="center">
-              <Skeleton.Avatar active shape="square" size={48} />
-              <Skeleton active title={{ width: '68%' }} paragraph={{ rows: 1, width: ['42%'] }} />
-            </Flex>
-            <Skeleton
-              className="market-agent-skeleton-body"
-              active
-              title={false}
-              paragraph={{ rows: 3, width: ['100%', '92%', '76%'] }}
-            />
-            <Skeleton active title={false} paragraph={{ rows: 1, width: ['48%'] }} />
-          </Card>
-        </Col>
+        <Card
+          key={`skeleton-${index}`}
+          className="market-agent-card market-agent-card-skeleton"
+          variant="outlined"
+          bodySpacing="compact"
+        >
+          <Flex gap={12} align="center">
+            <Skeleton.Avatar active shape="square" size={48} />
+            <Skeleton active title={{ width: '68%' }} paragraph={{ rows: 1, width: ['42%'] }} />
+          </Flex>
+          <Skeleton
+            className="market-agent-skeleton-body"
+            active
+            title={false}
+            paragraph={{ rows: 3, width: ['100%', '92%', '76%'] }}
+          />
+          <Skeleton active title={false} paragraph={{ rows: 1, width: ['48%'] }} />
+        </Card>
       ))}
-    </Row>
+    </div>
   );
 }
 

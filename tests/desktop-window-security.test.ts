@@ -18,7 +18,7 @@ import {
  *    browser, never by carrying the renderer there;
  * 2. webview attachment is always refused;
  * 3. permission requests and checks grant only clipboard-sanitized-write and
- *    fullscreen, only from the trusted origin;
+ *    fullscreen, plus top-level audio capture, only from the trusted origin;
  * 4. downloads from another origin are cancelled;
  * 5. IPC is accepted only from the main frame of the main window on the
  *    trusted origin.
@@ -175,12 +175,13 @@ describe('session guards', () => {
     request: (
       contents: { getURL(): string },
       permission: string,
-      details: { requestingUrl?: string }
+      details: { requestingUrl?: string; isMainFrame?: boolean; mediaTypes?: string[] | undefined }
     ) => boolean;
     check: (
       contents: { getURL(): string } | null,
       permission: string,
-      requestingOrigin: string
+      requestingOrigin: string,
+      details?: { isMainFrame?: boolean; mediaType?: string | undefined }
     ) => boolean;
     download: (url: string) => boolean;
   }
@@ -191,14 +192,19 @@ describe('session guards', () => {
           contents: { getURL(): string },
           permission: string,
           callback: (allowed: boolean) => void,
-          details: { requestingUrl?: string }
+          details: {
+            requestingUrl?: string;
+            isMainFrame?: boolean;
+            mediaTypes?: string[] | undefined;
+          }
         ) => void)
       | null = null;
     let checkHandler:
       | ((
           contents: { getURL(): string } | null,
           permission: string,
-          requestingOrigin: string
+          requestingOrigin: string,
+          details?: { isMainFrame?: boolean; mediaType?: string | undefined }
         ) => boolean)
       | null = null;
     let downloadHandler:
@@ -229,8 +235,8 @@ describe('session guards', () => {
         );
         return allowed;
       },
-      check: (contents, permission, requestingOrigin) => {
-        return checkHandler?.(contents, permission, requestingOrigin) ?? false;
+      check: (contents, permission, requestingOrigin, details = {}) => {
+        return checkHandler?.(contents, permission, requestingOrigin, details) ?? false;
       },
       download: (url) => {
         const target = event();
@@ -264,6 +270,39 @@ describe('session guards', () => {
     expect(surface.check(inside, 'notifications', ORIGIN)).toBe(false);
     expect(surface.check(inside, 'fullscreen', 'https://example.com')).toBe(false);
     expect(surface.check(null, 'fullscreen', '')).toBe(false);
+  });
+
+  it('permits only explicit audio capture from the trusted main frame', () => {
+    const surface = install();
+    const inside = { getURL: () => ORIGIN };
+    const details = { requestingUrl: ORIGIN, isMainFrame: true, mediaTypes: ['audio'] };
+    expect(surface.request(inside, 'media', details)).toBe(true);
+    for (const mediaTypes of [[], ['video'], ['audio', 'video'], undefined]) {
+      expect(surface.request(inside, 'media', { ...details, mediaTypes })).toBe(false);
+    }
+    expect(surface.request(inside, 'media', { ...details, isMainFrame: false })).toBe(false);
+    expect(
+      surface.request(inside, 'media', { ...details, requestingUrl: 'https://foreign.test' })
+    ).toBe(false);
+    expect(surface.request({ getURL: () => 'https://foreign.test' }, 'media', details)).toBe(false);
+    expect(install(null).request(inside, 'media', details)).toBe(false);
+  });
+
+  it('checks audio independently from camera and rejects embedded or missing contents', () => {
+    const surface = install();
+    const inside = { getURL: () => ORIGIN };
+    const details = { isMainFrame: true, mediaType: 'audio' };
+    expect(surface.check(inside, 'media', ORIGIN, details)).toBe(true);
+    for (const mediaType of ['video', 'unknown', undefined]) {
+      expect(surface.check(inside, 'media', ORIGIN, { ...details, mediaType })).toBe(false);
+    }
+    expect(surface.check(inside, 'media', ORIGIN, { ...details, isMainFrame: false })).toBe(false);
+    expect(surface.check(inside, 'media', 'https://foreign.test', details)).toBe(false);
+    expect(surface.check(null, 'media', ORIGIN, details)).toBe(false);
+    expect(surface.check({ getURL: () => 'https://foreign.test' }, 'media', ORIGIN, details)).toBe(
+      false
+    );
+    expect(install(null).check(inside, 'media', ORIGIN, details)).toBe(false);
   });
 
   it('cancels a download from another origin and allows a same-origin one', () => {

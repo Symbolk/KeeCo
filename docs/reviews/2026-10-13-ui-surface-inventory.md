@@ -334,7 +334,6 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | Modal | {remove ? '移出项目' : session.projectId ? '移动到其他项目' : '添加到项目'} | {!creating} | [src/client/app/session/SessionProjectMenu.tsx:173](../../src/client/app/session/SessionProjectMenu.tsx#L173) |
 | CreateProjectDialog | 由宿主传入 | {creating} | [src/client/app/session/SessionProjectMenu.tsx:263](../../src/client/app/session/SessionProjectMenu.tsx#L263) |
 | Modal | "重命名会话" | true | [src/client/app/session/SessionProjectMenu.tsx:308](../../src/client/app/session/SessionProjectMenu.tsx#L308) |
-| Modal | {file.name} | {open} | [src/client/app/session/zcode/ToolFileLink.tsx:55](../../src/client/app/session/zcode/ToolFileLink.tsx#L55) |
 | Popover | 由宿主传入 | {openDropdown === 'account'} | [src/client/app/shells/AppLayout.tsx:492](../../src/client/app/shells/AppLayout.tsx#L492) |
 | Popover | 由宿主传入 | {openDropdown === 'account'} | [src/client/app/shells/AppLayout.tsx:582](../../src/client/app/shells/AppLayout.tsx#L582) |
 | Drawer | "平台菜单" | {sandboxMenuOpen} | [src/client/app/shells/AppLayout.tsx:627](../../src/client/app/shells/AppLayout.tsx#L627) |

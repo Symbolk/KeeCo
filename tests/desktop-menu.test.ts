@@ -18,8 +18,20 @@ describe('desktop application menu', () => {
     (platform) => {
       const navigate = vi.fn();
       const quit = vi.fn();
-      const menu = applicationMenu({ platform, packaged: true, navigate, quit, show: vi.fn() });
+      const checkUpdate = vi.fn();
+      const menu = applicationMenu({
+        platform,
+        packaged: true,
+        navigate,
+        quit,
+        show: vi.fn(),
+        checkUpdate
+      });
       const items = flatten(menu);
+      items
+        .find((item) => item.id === 'check-update')!
+        .click?.({} as never, {} as never, {} as never);
+      expect(checkUpdate).toHaveBeenCalledOnce();
       expect(menu.map((item) => item.label)).toEqual(['KeeCo', '编辑', '前往', '视图', '窗口']);
       for (const { path } of MENU_DESTINATIONS) {
         const item = items.find((item) => item.id === `navigate:${path}`)!;
@@ -57,7 +69,8 @@ describe('desktop application menu', () => {
       packaged: false,
       navigate: vi.fn(),
       quit: vi.fn(),
-      show: vi.fn()
+      show: vi.fn(),
+      checkUpdate: vi.fn()
     });
     expect(flatten(menu).map((item) => item.role)).toContain('toggleDevTools');
   });

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectFileEntry, ProjectFileSearchHit } from '@keeco/contracts';
+import type { ProjectFileSearchHit } from '@keeco/contracts';
+import { migrateProjectFileTree } from './project-file-tree-migration.js';
+import { SqliteProjectFileTree } from './project-file-tree-sqlite.js';
 import { SqliteProjects } from './projects-sqlite.js';
 import { ProjectError, type ProjectActor } from './projects-pg.js';
 import {
@@ -33,15 +35,28 @@ export class SqliteProjectFiles implements Pick<
   'list' | 'read' | 'search' | 'write' | 'edit' | 'remove'
 > {
   private readonly projects: SqliteProjects;
+  private readonly tree: SqliteProjectFileTree;
   constructor(private readonly db: SessionSqliteDatabase) {
     this.projects = new SqliteProjects(db);
+    this.tree = new SqliteProjectFileTree(db, (actor, id, writable) =>
+      this.guard(actor, id, writable)
+    );
   }
   static async open(db: SessionSqliteDatabase) {
-    await db.migrate('project-files', 1, [
-      {
-        sql: `CREATE TABLE project_files(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,project_id TEXT NOT NULL REFERENCES projects(id),path TEXT NOT NULL,version INTEGER NOT NULL,content_digest TEXT NOT NULL,content BLOB NOT NULL,size_bytes INTEGER NOT NULL,is_text INTEGER NOT NULL,written_by TEXT NOT NULL,updated_at INTEGER NOT NULL,deleted_at INTEGER,UNIQUE(tenant_id,project_id,path))`
-      }
-    ]);
+    const version = Number(
+      (
+        await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
+          'project-files'
+        ])
+      ).rows[0]?.version ?? 0
+    );
+    if (version <= 1)
+      await db.migrate('project-files', 1, [
+        {
+          sql: `CREATE TABLE project_files(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,project_id TEXT NOT NULL REFERENCES projects(id),path TEXT NOT NULL,version INTEGER NOT NULL,content_digest TEXT NOT NULL,content BLOB NOT NULL,size_bytes INTEGER NOT NULL,is_text INTEGER NOT NULL,written_by TEXT NOT NULL,updated_at INTEGER NOT NULL,deleted_at INTEGER,UNIQUE(tenant_id,project_id,path))`
+        }
+      ]);
+    await migrateProjectFileTree(db);
     return new SqliteProjectFiles(db);
   }
   async target(actor: ProjectActor, sessionId: string) {
@@ -61,6 +76,11 @@ export class SqliteProjectFiles implements Pick<
     writable: boolean
   ): Promise<SessionSqlStatement> {
     const p = await this.projects.get(actor, projectId);
+    if (p.localFolder)
+      throw new ProjectError(
+        'project_unavailable',
+        '本地代码文件读写尚未启用；不会将操作转写到项目资料文件区。'
+      );
     if (writable && p.lifecycle !== 'active')
       throw new ProjectError('project_archived', '项目已归档，恢复后才能修改文件。');
     return this.projects.accessGuard(actor, projectId, p.revision, writable);
@@ -69,40 +89,29 @@ export class SqliteProjectFiles implements Pick<
     requirePath(path);
     return (
       await this.db.query(
-        'SELECT * FROM project_files WHERE tenant_id=? AND project_id=? AND path=?',
+        'SELECT * FROM project_files WHERE tenant_id=? AND project_id=? AND path=? ORDER BY (deleted_at IS NULL) DESC,version DESC LIMIT 1',
         [actor.tenantId, id, path]
       )
     ).rows[0];
   }
-  async list(actor: ProjectActor, id: string, prefixInput?: string) {
-    await this.projects.get(actor, id);
-    const prefix = normalizePrefix(prefixInput);
-    const rows = (
-      await this.db.query(
-        'SELECT path,version,size_bytes FROM project_files WHERE tenant_id=? AND project_id=? AND deleted_at IS NULL AND substr(path,1,?)=? ORDER BY path LIMIT 2001',
-        [actor.tenantId, id, prefix.length, prefix]
-      )
-    ).rows;
-    const entries: ProjectFileEntry[] = [];
-    const dirs = new Set<string>();
-    for (const r of rows.slice(0, 2000)) {
-      const relative = String(r.path).slice(prefix.length);
-      const at = relative.indexOf('/');
-      if (at >= 0) {
-        const name = relative.slice(0, at);
-        if (!dirs.has(name)) {
-          dirs.add(name);
-          entries.push({ name, kind: 'directory', version: null, sizeBytes: null });
-        }
-      } else
-        entries.push({
-          name: relative,
-          kind: 'file',
-          version: Number(r.version),
-          sizeBytes: Number(r.size_bytes)
-        });
-    }
-    return { prefix, entries, truncated: rows.length > 2000 };
+  list(actor: ProjectActor, id: string, prefix?: string) {
+    return this.tree.list(actor, id, prefix);
+  }
+  observeNode(actor: ProjectActor, id: string, path: string) {
+    return this.tree.observe(actor, id, path);
+  }
+  createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
+    return this.tree.createDirectory(actor, id, input);
+  }
+  move(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.tree.move(actor, id, input);
+  }
+  removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
+    return this.tree.removeNode(actor, id, input);
   }
   async read(
     actor: ProjectActor,
@@ -111,7 +120,7 @@ export class SqliteProjectFiles implements Pick<
     offset = 0,
     expectedVersion?: number
   ): ReturnType<PgProjectFiles['read']> {
-    await this.projects.get(actor, id);
+    await this.guard(actor, id, false);
     const r = await this.row(actor, id, path);
     if (!r || r.deleted_at !== null)
       throw new ProjectError('project_file_not_found', '文件不存在。');
@@ -138,7 +147,7 @@ export class SqliteProjectFiles implements Pick<
     };
   }
   async search(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['search']>[2]) {
-    await this.projects.get(actor, id);
+    await this.guard(actor, id, false);
     const prefix = normalizePrefix(input.prefix);
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
     const rows = (
@@ -201,19 +210,13 @@ export class SqliteProjectFiles implements Pick<
     return { file, replacements };
   }
   async remove(actor: ProjectActor, id: string, input: Parameters<PgProjectFiles['remove']>[2]) {
-    return this.mutate(
-      actor,
-      id,
-      input.path,
-      async (r) => {
-        if (!r) throw new ProjectError('project_file_not_found', '文件不存在。');
-        if (r.deleted_at !== null) return { unchanged: true };
-        if (Number(r.version) !== input.expectedVersion)
-          throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
-        return { remove: true };
-      },
-      false
-    );
+    return this.mutate(actor, id, input.path, async (r) => {
+      if (!r) throw new ProjectError('project_file_not_found', '文件不存在。');
+      if (r.deleted_at !== null) return { unchanged: true };
+      if (Number(r.version) !== input.expectedVersion)
+        throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
+      return { remove: true };
+    });
   }
   private async mutate(
     actor: ProjectActor,
@@ -230,11 +233,14 @@ export class SqliteProjectFiles implements Pick<
       const next = await plan(prior);
       if (next.unchanged) return view(prior!);
       const now = Date.now();
+      const parents = await this.tree.prepareWrite(actor, id, path);
+      const version =
+        Math.max(Number(prior?.version ?? 0), await this.tree.pathVersion(actor, id, path)) + 1;
       let statement: SessionSqlStatement;
       if (next.remove)
         statement = {
-          sql: 'UPDATE project_files SET deleted_at=?,updated_at=?,version=version+1 WHERE tenant_id=? AND project_id=? AND path=? AND version=? RETURNING *',
-          params: [now, now, actor.tenantId, id, path, Number(prior!.version)],
+          sql: 'UPDATE project_files SET deleted_at=?,updated_at=?,version=? WHERE tenant_id=? AND project_id=? AND id=? AND version=? RETURNING *',
+          params: [now, now, version, actor.tenantId, id, prior!.id!, Number(prior!.version)],
           expectRows: 1
         };
       else {
@@ -257,8 +263,9 @@ export class SqliteProjectFiles implements Pick<
         const digest = createHash('sha256').update(content).digest('hex');
         statement = prior
           ? {
-              sql: 'UPDATE project_files SET version=version+1,content_digest=?,content=?,size_bytes=?,is_text=?,written_by=?,updated_at=?,deleted_at=NULL WHERE tenant_id=? AND project_id=? AND path=? AND version=? RETURNING *',
+              sql: 'UPDATE project_files SET version=?,content_digest=?,content=?,size_bytes=?,is_text=?,written_by=?,updated_at=?,deleted_at=NULL WHERE tenant_id=? AND project_id=? AND id=? AND version=? RETURNING *',
               params: [
+                version,
                 digest,
                 content,
                 content.length,
@@ -267,18 +274,19 @@ export class SqliteProjectFiles implements Pick<
                 now,
                 actor.tenantId,
                 id,
-                path,
+                prior.id!,
                 Number(prior.version)
               ],
               expectRows: 1
             }
           : {
-              sql: 'INSERT INTO project_files VALUES(?,?,?,?,1,?,?,?,?,?,?,NULL) RETURNING *',
+              sql: 'INSERT INTO project_files VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL) RETURNING *',
               params: [
                 newEntityId(),
                 actor.tenantId,
                 id,
                 path,
+                version,
                 digest,
                 content,
                 content.length,
@@ -289,8 +297,13 @@ export class SqliteProjectFiles implements Pick<
               expectRows: 1
             };
       }
-      const result = await this.db.transaction([guard, statement]);
-      return view(result[1]!.rows[0]!);
+      const result = await this.db.transaction([
+        guard,
+        ...parents,
+        statement,
+        this.tree.recordVersion(actor, id, path, version)
+      ]);
+      return view(result[1 + parents.length]!.rows[0]!);
     });
   }
 }

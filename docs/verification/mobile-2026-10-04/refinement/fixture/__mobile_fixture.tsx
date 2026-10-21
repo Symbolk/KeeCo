@@ -9,7 +9,8 @@ import { ApplicationTitlebar } from './shared/ui/ApplicationTitlebar';
 import { AgentInputComposer } from './shared/ui/AgentInputComposer';
 import SessionTimeline from './app/session/SessionTimeline';
 import { initialSessionViewState, sessionViewReducer } from './app/session/sessionReducer';
-import { useSystemAppearance } from './shared/systemAppearance/useSystemAppearance';
+import { useCompactViewport } from './shared/hooks/useCompactViewport';
+import { useMobileViewport } from './shared/hooks/useMobileViewport';
 import './app/shells/AppFoundation.css';
 import './app/shells/AppWorkspace.css';
 import './app/shells/AppConsoleNavigation.css';
@@ -55,14 +56,13 @@ const state = sessionViewReducer(initialSessionViewState, {
   items
 });
 function Preview() {
-  const { style } = useSystemAppearance();
+  useMobileViewport(useCompactViewport());
   const [value, setValue] = useState('');
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   return (
-    <div className={`desktop-workspace workspace-${style} has-active-window`}>
+    <div className="desktop-workspace has-active-window">
       <section className="desktop-application-window" style={{ inset: 0 }}>
         <ApplicationTitlebar
-          osStyle={style}
           name="会话"
           navigation={
             <button aria-label="返回">

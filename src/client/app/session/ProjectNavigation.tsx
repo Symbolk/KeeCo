@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
+  FolderOpen,
   GripVertical,
   MoreHorizontal,
   Pin,
@@ -19,11 +20,13 @@ import {
 } from 'lucide-react';
 import type { ProjectView } from '@keeco/contracts';
 import { useAuth } from '@keeco/shared/auth';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { listProjectSessions, projectHref } from './projectApi';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import type { SessionSummary } from './types';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
 import { SessionProjectMenu } from './SessionProjectMenu';
+import { useSharedSessionLayout } from './SessionLayout';
 import { useSidebarDragSource, type SidebarDrag } from './sidebarDrag';
 import {
   moveSessionToProject,
@@ -223,6 +226,7 @@ export function ProjectNavigation({
                     >
                       <Pin size={14} />
                       <span>{project.name}</span>
+                      <NativeAgentBadge source={project.externalAgent} />
                     </SidebarLink>
                     <div className="sess-project-hover-actions">{menuTrigger}</div>
                   </div>
@@ -477,6 +481,7 @@ function ProjectTreeRow({
   const [sessions, setSessions] = useState<
     Awaited<ReturnType<typeof listProjectSessions>>['sessions']
   >([]);
+  const layout = useSharedSessionLayout();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -618,9 +623,20 @@ function ProjectTreeRow({
             >
               <Folder size={15} />
               <span>{project.name}</span>
+              <NativeAgentBadge source={project.externalAgent} />
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
             </SidebarLink>
             <div className="sess-project-hover-actions">
+              {layout?.openProjectFiles && (
+                <SidebarIconButton
+                  htmlType="button"
+                  className="sess-icon-button"
+                  aria-label={`浏览 ${project.name} 的文件`}
+                  onClick={() => layout.openProjectFiles?.(project.id, project.name)}
+                >
+                  <FolderOpen size={14} />
+                </SidebarIconButton>
+              )}
               <SidebarIconButton
                 htmlType="button"
                 className="sess-icon-button sess-project-drag"
@@ -690,6 +706,7 @@ function ProjectTreeRow({
                 title={session.title || '未命名会话'}
               >
                 <span>{session.title || '未命名会话'}</span>
+                <NativeAgentBadge source={session.externalAgent} />
               </SidebarLink>
             </SessionProjectMenu>
           ))}

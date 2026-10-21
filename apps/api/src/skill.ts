@@ -22,6 +22,7 @@ import type { SkillPublicationService } from '@keeco/plugins/builtin/skills';
  */
 
 export interface SkillRouteOptions {
+  prepareCatalog?: (tenantId: string) => Promise<void>;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: SkillService | null;
   publications?: SkillPublicationService | null;
@@ -154,6 +155,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
     try {
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      await options.prepareCatalog?.(actor.tenantId);
+      if (!(await authorize(actor, READ))) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const skills = await requireService().listSkills(actor.tenantId);
       const data = await Promise.all(
         skills.map(async (skill) => {

@@ -10,12 +10,34 @@ import type { SkillStore } from './store.js';
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-export class InMemorySkillStore implements SkillStore {
+/** Shared deterministic domain transitions; SQLite reloads this state per transaction. */
+export class SkillState implements SkillStore {
   private skills = new Map<string, SkillRecord>();
   private drafts = new Map<string, SkillDraftRecord>();
   private revisions = new Map<string, SkillRevisionRecord>();
   private revocations = new Map<string, SkillRevocationRecord>();
   private assets = new Map<string, SkillAssetMetaRecord>();
+
+  constructor(snapshot?: Record<string, [string, unknown][]>) {
+    if (snapshot)
+      for (const field of ['skills', 'drafts', 'revisions', 'revocations', 'assets'] as const) {
+        const entries = (snapshot[field] ?? []).map(([key, value]) => {
+          const record = { ...(value as Record<string, unknown>) };
+          for (const date of ['createdAt', 'updatedAt'])
+            if (typeof record[date] === 'string') record[date] = new Date(record[date]);
+          return [key, record] as const;
+        });
+        (this[field] as Map<string, unknown>) = new Map(entries);
+      }
+  }
+  snapshot(): Record<string, [string, unknown][]> {
+    return Object.fromEntries(
+      ['skills', 'drafts', 'revisions', 'revocations', 'assets'].map((field) => [
+        field,
+        [...(this[field as 'skills'] as Map<string, unknown>).entries()]
+      ])
+    );
+  }
 
   async createSkill(record: SkillRecord): Promise<'created' | 'conflict'> {
     for (const existing of this.skills.values()) {
@@ -227,3 +249,5 @@ export class InMemorySkillStore implements SkillStore {
     return meta ? clone(meta) : null;
   }
 }
+
+export class InMemorySkillStore extends SkillState {}

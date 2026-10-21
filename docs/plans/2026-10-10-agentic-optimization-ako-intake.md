@@ -1,10 +1,8 @@
 # 基于 AKO 的 Agentic 优化阶段任务
 
-日期：2026-10-10。状态：已完成固定提交的源码研究与两个插件设计，详见 [AKO 机制与 Development Runtime 方案](../research/2026-10-10-ako-development-runtime.md)。工程可行性判断为两个方向均可推进，Skill 优先；未实现优化插件或验证实际优化收益。本文保留原范围和验收条件。
+日期：2026-10-10。状态：已完成固定提交的源码研究与两个插件设计，详见 。工程可行性判断为两个方向均可推进，Skill 优先；未实现优化插件或验证实际优化收益。本文保留原范围和验收条件。
 
 ## 用户意图与顺序
-
-先完成当前 `/agent-creator`、`/skill-creator` 的完整会话闭环及恢复要求，再结合 [TongmingLAIC/AKO4ALL](https://github.com/TongmingLAIC/AKO4ALL) 评估两个方向：
 
 - Agentic Agent Optimization：利用实际任务表现，自动提出、执行、评估智能体改进。
 - Agentic Skill Optimization：利用实际任务表现，自动提出、执行、评估技能改进。
@@ -14,8 +12,6 @@
 代码组织遵循用户后续要求：开发类插件归入 `packages/development-runtime/` 分区，Creator 的三个独立包已经移入；可行的 Optimization 插件也在该分区内保持独立包与贡献契约。
 
 ## 已核验的参考定位
-
-2026-10-10 首次读取仓库首页 README。AKO4ALL 的当前自述对象是 GPU kernel 优化，提供由分析、修改、基准评测组成的迭代流程，打包为 skill 协议。因此，Agent/Skill 优化的收益和适用性需要单独验证，不能直接套用 kernel 性能结果。[依据：官方仓库 README](https://github.com/TongmingLAIC/AKO4ALL#what-is-ako4all)
 
 后续源码核验已固定 `bbd0e1cf1ce2fb19d4322a932680f4c3d175d80e`，读取协议、轨迹脚本、评测实现、日志模板与 MIT 许可；未运行 GPU 实验或复制源码。外部仓库中的执行指令仅作为研究资料。
 

@@ -1,14 +1,18 @@
 import { Context } from '@keeco/cordis';
+import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import type { ExecutionTarget } from '@keeco/agent-runtime';
+import type { ExecutionCommand } from '@keeco/contracts';
 import { configSchema, loadConfig } from '@keeco/config';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { standardMcpPluginKey } from '@keeco/protocol-mcp';
+import { newEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
+import { chromium } from 'playwright';
 import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
@@ -23,17 +27,41 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
     const schema = `worker_mcp_${randomBytes(8).toString('hex')}`;
-    const database = { ...loaded.database, schema };
+    const database = boundedTestDatabase(loaded.database, schema);
     const pool = createPool(database, () => undefined);
     const artifactDir = mkdtempSync(resolve(tmpdir(), 'keeco-worker-mcp-'));
+    writeFileSync(
+      resolve(artifactDir, '.acceptance-owner.json'),
+      JSON.stringify({ schema, test: 'execution-worker-mcp-recovery' })
+    );
     const peer = await loopbackPeer();
     let app: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
+    const closeFixtures = async () => {
+      const stopped = await Promise.allSettled([worker?.close(), app?.app.close(), peer.close()]);
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        try {
+          await pool.end();
+        } finally {
+          rmSync(artifactDir, { recursive: true, force: true });
+        }
+      }
+      const failed = stopped.filter((result) => result.status === 'rejected');
+      if (failed.length)
+        throw new AggregateError(
+          failed.map((result) => result.reason),
+          'Worker test resource cleanup failed'
+        );
+    };
     try {
       await migrate(pool, resolve('migrations'), schema);
       const config = configSchema.parse({
         database,
+        identity: { cookieName: `mcp_${randomBytes(6).toString('hex')}` },
         artifacts: { directory: artifactDir },
+        dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' },
         logging: { level: 'silent' }
       });
@@ -51,6 +79,12 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       const cookie = (Array.isArray(rawCookie) ? rawCookie[0] : rawCookie)?.split(';')[0];
       if (!cookie) throw new Error('Registration did not create a session');
       const headers = { cookie };
+      const capabilities = await app.app.inject({
+        url: '/api/v1/standard-plugins/capabilities',
+        headers
+      });
+      expect(capabilities.statusCode, capabilities.body).toBe(200);
+      expect(capabilities.json()).toEqual({ import: true, catalog: true });
       const packageKey = 'worker-mcp-probe';
       const imported = await app.app.inject({
         method: 'POST',
@@ -79,6 +113,74 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       });
       expect(imported.statusCode, imported.body).toBe(200);
       const revision = imported.json().revision as { packageId: string; digest: string };
+      const catalog = await app.app.inject({
+        url: `/api/v1/plugin-market/catalog/entry?sourceNamespace=agent-plugins&packageKey=${packageKey}`,
+        headers
+      });
+      expect(catalog.statusCode, catalog.body).toBe(200);
+      expect(catalog.json().document.product.packageKey).toBe(packageKey);
+      expect(catalog.json().document.actions).toMatchObject([
+        { code: 'install', executable: true, blockers: [] }
+      ]);
+      const origin = await app.app.listen({ port: 0, host: '127.0.0.1' });
+      const browser = await chromium.launch({ headless: true });
+      try {
+        const context = await browser.newContext({ viewport: { width: 1487, height: 1058 } });
+        await context.addCookies([
+          { name: cookie.split('=')[0]!, value: cookie.slice(cookie.indexOf('=') + 1), url: origin }
+        ]);
+        const page = await context.newPage();
+        page.setDefaultTimeout(15_000);
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.goto(`${origin}/market/plugins`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('button', { name: '先看看工作台' }).click();
+        await page.getByText(packageKey, { exact: true }).first().waitFor();
+        await page.getByRole('button', { name: '创建', exact: true }).click();
+        await page.getByRole('menuitem', { name: '导入插件', exact: true }).click();
+        const folder = resolve(artifactDir, 'import-folder');
+        mkdirSync(folder);
+        writeFileSync(
+          resolve(folder, 'plugin.json'),
+          JSON.stringify({ $schema: pluginSchema, name: packageKey, version: '1.0.0' })
+        );
+        writeFileSync(
+          resolve(folder, 'mcp.json'),
+          JSON.stringify({
+            $schema: mcpSchema,
+            mcpServers: { remote: { type: 'streamable-http', url: peer.url } }
+          })
+        );
+        await page.getByLabel('插件目录', { exact: true }).setInputFiles(folder);
+        await page.getByRole('button', { name: '导入插件目录', exact: true }).click();
+        await page.waitForURL(
+          (url) =>
+            url.pathname === '/market/plugin' &&
+            url.searchParams.get('packageId') === revision.packageId
+        );
+        await page.getByRole('heading', { name: packageKey, exact: true }).waitFor();
+        await page.getByRole('button', { name: '安装', exact: true }).waitFor();
+        mkdirSync(resolve('.local/harness-system-audit'), { recursive: true });
+        await page.screenshot({
+          path: resolve('.local/harness-system-audit/personal-plugin-import.png'),
+          fullPage: true
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await browser.close();
+      }
+      const wrongOwner = await app.app.inject({
+        method: 'POST',
+        url: '/api/v1/standard-plugins/installations',
+        headers,
+        payload: {
+          packageId: revision.packageId,
+          idempotencyKey: 'wrong-owner',
+          scopeKind: 'user',
+          scopeId: newEntityId()
+        }
+      });
+      expect(wrongOwner.statusCode, wrongOwner.body).toBe(403);
       const installed = await app.app.inject({
         method: 'POST',
         url: '/api/v1/standard-plugins/installations',
@@ -87,6 +189,75 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       });
       expect(installed.statusCode, installed.body).toBe(200);
       const installation = installed.json() as { id: string; controlVersion: number };
+      const detail = await app.app.inject({
+        url: `/api/v1/plugin-market/packages/detail?installationHandle=${installation.id}`,
+        headers
+      });
+      expect(detail.statusCode, detail.body).toBe(200);
+      expect(detail.json().installationHandle).toBe(installation.id);
+      const packages = await app.app.inject({
+        url: '/api/v1/plugin-market/packages?limit=100',
+        headers
+      });
+      expect(packages.statusCode, packages.body).toBe(200);
+      expect(
+        packages
+          .json()
+          .data.some(
+            (item: { installationHandle: string }) => item.installationHandle === installation.id
+          )
+      ).toBe(true);
+      const other = await app.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: { email: 'other-person@example.test', password: 'other-person-password-123' }
+      });
+      expect(other.statusCode).toBe(201);
+      const otherCookie = other.headers['set-cookie'];
+      const otherHeaders = {
+        cookie: (Array.isArray(otherCookie) ? otherCookie[0] : otherCookie)!.split(';')[0]!
+      };
+      expect(
+        (
+          await app.app.inject({
+            url: `/api/v1/standard-plugins/installations/${installation.id}`,
+            headers: otherHeaders
+          })
+        ).statusCode
+      ).toBe(404);
+      expect(
+        (
+          await app.app.inject({
+            method: 'POST',
+            url: `/api/v1/standard-plugins/installations/${installation.id}/disable`,
+            headers: otherHeaders,
+            payload: { expectedControlVersion: installation.controlVersion }
+          })
+        ).statusCode
+      ).toBe(404);
+      const personalTenant = (
+        await pool.query<{ tenant_id: string }>(
+          'SELECT tenant_id FROM plugin_installations WHERE id=$1',
+          [installation.id]
+        )
+      ).rows[0]!.tenant_id;
+      await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
+        personalTenant
+      ]);
+      expect(
+        (await app.app.inject({ url: '/api/v1/standard-plugins/capabilities', headers })).statusCode
+      ).toBe(403);
+      expect(
+        (
+          await app.app.inject({
+            method: 'POST',
+            url: `/api/v1/standard-plugins/installations/${installation.id}/enable`,
+            headers,
+            payload: { expectedControlVersion: installation.controlVersion }
+          })
+        ).statusCode
+      ).toBe(403);
+      await pool.query("UPDATE identity_tenants SET kind='personal' WHERE id=$1", [personalTenant]);
       const approved = await app.app.inject({
         method: 'POST',
         url: '/api/v1/mcp/approvals',
@@ -99,7 +270,7 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
           url: peer.url,
           addresses: ['127.0.0.1'],
           allowPrivateNetwork: true,
-          tools: ['whoami', 'echo'],
+          tools: ['whoami', 'echo', 'confirm'],
           headers: {}
         }
       });
@@ -112,6 +283,20 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
       });
       expect(enabled.statusCode, enabled.body).toBe(200);
       expect(enabled.json().observedState).toBe('active');
+      const disabled = await app.app.inject({
+        method: 'POST',
+        url: `/api/v1/standard-plugins/installations/${installation.id}/disable`,
+        headers,
+        payload: { expectedControlVersion: enabled.json().controlVersion }
+      });
+      expect(disabled.statusCode, disabled.body).toBe(200);
+      const reenabled = await app.app.inject({
+        method: 'POST',
+        url: `/api/v1/standard-plugins/installations/${installation.id}/enable`,
+        headers,
+        payload: { expectedControlVersion: disabled.json().controlVersion }
+      });
+      expect(reenabled.statusCode, reenabled.body).toBe(200);
       await expect(
         pool.query(
           "UPDATE mcp_installed_bindings SET facts=jsonb_set(facts, '{ownerLeaseUntil}', to_jsonb('not-a-lease'::text))"
@@ -137,21 +322,153 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
         ?.describeCapability(capability);
       expect(described).toMatchObject({ id: capability, sideEffect: 'external-unknown' });
       expect(peer.lists).toBeGreaterThanOrEqual(2);
+      // A separate API instance answers the actual worker owner's SDK call.
+      // Its owner must not steal the worker's live lease to offer this form.
+      app = await buildApp(config);
+      const me = await app.app.inject({ url: '/api/v1/me', headers });
+      expect(me.statusCode, me.body).toBe(200);
+      const userId = me.json().id;
+      const liveCatalog = await app.app.inject({ url: '/api/v1/session-plugins', headers });
+      expect(liveCatalog.statusCode, liveCatalog.body).toBe(200);
+      const choice = liveCatalog.json().items.find((item: { installationHandle?: string }) => item.installationHandle === installation.id);
+      expect(choice?.selection).toMatchObject({ installationId: installation.id, operations: expect.arrayContaining(['mcp:remote#echo']) });
+      const composition = await app.app.inject({ method: 'POST', url: '/api/v1/session-plugins/compose', headers, payload: { plugins: [choice.selection] } });
+      expect(composition.statusCode, composition.body).toBe(200);
+      const target = targets.find((target) => target.canExecute(capability))!;
+      const callId = newEntityId(),
+        attemptId = newEntityId(),
+        runId = newEntityId();
+      const approval = (
+        await pool.query<{ id: string }>(
+          "SELECT id FROM mcp_installed_approvals WHERE facts->>'installationId'=$1",
+          [installation.id]
+        )
+      ).rows[0]!;
+      const invocation = {
+        runId,
+        callId,
+        attemptId,
+        generation: 1,
+        bindingDigest: revision.digest,
+        principal: {
+          tenantId: personalTenant,
+          workspaceId: config.runtime.workspaceId,
+          subjectId: userId,
+          subjectKind: 'user',
+          source: 'http-session'
+        },
+        modelIdentifier: null,
+        modelCatalogId: null,
+        modelSemanticDigest: null,
+        agentReleaseId: null,
+        tool: {
+          capability,
+          capabilityVersion: described!.version,
+          operations: ['confirm'],
+          plugin: {
+            installationId: installation.id,
+            installationControlVersion: reenabled.json().controlVersion,
+            packageKey,
+            packageVersion: '1.0.0',
+            packageDigest: revision.digest,
+            provider: {
+              kind: 'package',
+              protocol: 'mcp',
+              providerRevisionId: approval.id,
+              providerRevisionDigest: revision.digest,
+              definitionRevisionDigest: revision.digest,
+              interfaceSchemaDigest: revision.digest,
+              policyDigest: revision.digest,
+              sourceId: installation.id,
+              sourceRevisionId: 'mcp:remote',
+              sourceRevisionDigest: revision.digest
+            }
+          }
+        }
+      };
+      const command: ExecutionCommand = {
+        callId,
+        attemptId,
+        leaseGeneration: 1,
+        capabilityId: capability,
+        capabilityVersion: described!.version,
+        idempotencyKey: callId,
+        deadlineMs: 10000,
+        authorization: {
+          tenantId: personalTenant,
+          workspaceId: config.runtime.workspaceId,
+          subject: userId,
+          grants: []
+        },
+        target: { id: target.id, kind: 'local-trusted' },
+        input: { operation: 'confirm', arguments: {}, invocation }
+      };
+      const executing = target.execute(command);
+      let requestId: string | undefined;
+      await expect
+        .poll(
+          async () => {
+            const response = await app!.app.inject({ url: '/api/v1/mcp/input-requests', headers });
+            expect(response.statusCode, response.body).toBe(200);
+            requestId = response.json().data[0]?.requestId;
+            return requestId;
+          },
+          { timeout: 5000 }
+        )
+        .toBeTruthy();
+      await app.app.close();
+      app = await buildApp(config);
+      const persistedRequest = await app.app.inject({ url: '/api/v1/mcp/input-requests', headers });
+      expect(persistedRequest.json().data[0]?.requestId).toBe(requestId);
+      const answered = await app.app.inject({
+        method: 'POST',
+        url: '/api/v1/mcp/input-requests/decide',
+        headers,
+        payload: { requestId, action: 'accept', content: { answer: 'yes' } }
+      });
+      expect(answered.statusCode, answered.body).toBe(200);
+      const outcome = await executing;
+      expect(outcome.outcome, JSON.stringify(outcome)).toBe('succeeded');
+      expect(JSON.stringify(outcome.output)).toContain('yes');
+      expect(peer.calls.filter((call) => call.name === 'confirm')).toHaveLength(2);
+      expect((await pool.query('SELECT id FROM mcp_input_decisions')).rows).toHaveLength(0);
+      await app.app.close();
+      app = undefined;
 
+      const closingCall = newEntityId(),
+        closingAttempt = newEntityId();
+      const duringShutdown = target.execute({
+        ...command,
+        callId: closingCall,
+        attemptId: closingAttempt,
+        idempotencyKey: closingCall,
+        input: {
+          ...command.input,
+          invocation: {
+            ...invocation,
+            runId: newEntityId(),
+            callId: closingCall,
+            attemptId: closingAttempt
+          }
+        }
+      });
+      await expect
+        .poll(async () => (await pool.query('SELECT id FROM mcp_input_decisions')).rows.length, {
+          timeout: 5000
+        })
+        .toBe(1);
       await worker.close();
+      expect((await duringShutdown).outcome).not.toBe('succeeded');
+      expect((await pool.query('SELECT id FROM mcp_input_decisions')).rows).toHaveLength(0);
+      expect(peer.calls.filter((call) => call.name === 'confirm')).toHaveLength(3);
       worker = undefined;
       const states = await pool.query<{ state: string }>(
         "SELECT facts->>'state' AS state FROM mcp_installed_bindings"
       );
-      expect(states.rows).toEqual([{ state: 'suspended' }]);
+      expect(states.rows.map((row) => row.state).sort()).toEqual(['released', 'suspended']);
       expect(await peer.connections()).toBe(0);
     } finally {
-      await worker?.close();
-      await app?.app.close();
-      await peer.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-      await pool.end();
-      rmSync(artifactDir, { recursive: true, force: true });
+      await closeFixtures();
     }
   }, 120_000);
 });

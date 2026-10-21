@@ -260,7 +260,7 @@
   }
 }
 
-.sess-tabs > .sess-tab-panel[hidden] {
+.sess-tabs .sess-tab-panel[hidden] {
   display: none;
 }
 /* Resizing temporarily suspends editor hit testing. */
@@ -281,4 +281,30 @@
   flex: 0 1 auto;
   min-width: 112px;
   max-width: 220px;
+}
+.sess-tabs [data-preview='true'] [role='tab'] {
+  font-style: italic;
+}
+
+.sess-tab-workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.sess-tab-workspace-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.sess-project-files-start {
+  display: grid;
+  place-content: center;
+  min-height: 100%;
+  padding: 24px;
+  box-sizing: border-box;
+  color: var(--sess-muted);
+  text-align: center;
 }

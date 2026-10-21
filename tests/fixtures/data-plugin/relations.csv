@@ -1,0 +1,4 @@
+subject,relation,object
+project-a,status,accepted
+project-b,status,pending
+project-c,status,accepted

@@ -112,6 +112,7 @@ export function ModelSetupWizard({
       onConnected?.();
       // Both the model picker and personal model management need the new catalog.
       void qc.invalidateQueries({ queryKey: ['self'] });
+      void qc.invalidateQueries({ queryKey: ['account'] });
       void qc.invalidateQueries({ queryKey: ['modelSetup', storageKey] });
     } catch (cause) {
       if (!mounted.current) return;

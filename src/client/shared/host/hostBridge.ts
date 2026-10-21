@@ -39,6 +39,11 @@ export interface HostStatusSnapshot {
 }
 
 export interface HostBridge {
+  getUpdate?(): Promise<DesktopUpdateState>;
+  checkUpdate?(): Promise<DesktopUpdateState>;
+  downloadUpdate?(): Promise<DesktopUpdateState>;
+  installUpdate?(): Promise<DesktopUpdateState>;
+  onUpdate?(listener: (state: DesktopUpdateState) => void): () => void;
   readonly version: 1;
   revealDataRoot?(): Promise<{ opened: boolean }>;
   getPerformance?(): Promise<{
@@ -51,6 +56,24 @@ export interface HostBridge {
   onStatus(listener: (status: HostStatusSnapshot) => void): () => void;
   /** Optional for compatibility with older installed desktop hosts. */
   onNavigate?(listener: (path: string) => void): () => void;
+}
+
+export interface DesktopUpdateState {
+  mode?: 'automatic' | 'manual';
+  phase:
+    | 'disabled'
+    | 'idle'
+    | 'checking'
+    | 'available'
+    | 'downloading'
+    | 'downloaded'
+    | 'installing'
+    | 'error';
+  currentVersion: string;
+  version: string | null;
+  percent: number;
+  error: string | null;
+  retry: 'check' | 'download' | 'install' | null;
 }
 
 type HostCarrier = { keecoHost?: unknown };

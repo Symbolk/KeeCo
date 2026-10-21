@@ -44,6 +44,104 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it('permits preview replacement only after loading and while clean', async () => {
+  let canReplace: (() => boolean) | undefined;
+  render(
+    <App>
+      <ProjectFileEditor projectId="p" path="a.ts" tabKey="p:a.ts" actionsContainer={null}
+        registerGuard={(_key, _guard, previewGuard) => { canReplace = previewGuard; }} />
+    </App>
+  );
+  expect(canReplace?.()).toBe(false);
+  const input = await screen.findByLabelText<HTMLTextAreaElement>('项目原文');
+  expect(canReplace?.()).toBe(true);
+  fireEvent.change(input, { target: { value: 'unsaved edits' } });
+  expect(canReplace?.()).toBe(false);
+});
+
+it('refreshes an agent-written file, but keeps concurrent typing and its baseline for review', async () => {
+  render(
+    <App>
+      <ProjectFileEditor
+        projectId="p"
+        path="a.ts"
+        tabKey="p:a.ts"
+        actionsContainer={null}
+        registerGuard={() => {}}
+      />
+    </App>
+  );
+  const input = await screen.findByLabelText<HTMLTextAreaElement>('项目原文');
+  const newer = {
+    file: { ...file, version: 5, digest: 'e' },
+    formatClass: 'text' as const,
+    text: 'agent update',
+    offset: 0,
+    totalCharacters: 12,
+    nextOffset: null
+  };
+  vi.mocked(readProjectFileContent).mockResolvedValue(newer);
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'other' }));
+  expect(readProjectFileContent).toHaveBeenCalledTimes(1);
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+  await waitFor(() => expect(input.value).toBe('agent update'));
+
+  let finish!: (value: typeof newer) => void;
+  vi.mocked(readProjectFileContent).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  fireEvent.focus(window);
+  fireEvent.change(input, { target: { value: 'my changes' } });
+  await act(async () => {
+    finish({ ...newer, file: { ...file, version: 6, digest: 'f' }, text: 'remote revision' });
+  });
+  await screen.findByText('对照最新文件内容');
+  expect(input.value).toBe('my changes');
+  fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+  expect(writeProjectFile).not.toHaveBeenCalled();
+  expect(screen.getByText('remote revision')).toBeTruthy();
+});
+
+it('preserves a durable draft when a confirmed reload fails', async () => {
+  const { EditorDraftScope, editorDraftKey } =
+    await import('../../shared/agent/editorDraftStorage');
+  localStorage.clear();
+  const actions = document.createElement('div');
+  document.body.append(actions);
+  try {
+    render(
+      <App>
+        <EditorDraftScope.Provider value="reload-test">
+          <ProjectFileEditor
+            projectId="p"
+            path="a.ts"
+            tabKey="p:a.ts"
+            actionsContainer={actions}
+            registerGuard={() => {}}
+          />
+        </EditorDraftScope.Provider>
+      </App>
+    );
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('项目原文');
+    fireEvent.change(input, { target: { value: 'important draft' } });
+    vi.mocked(readProjectFileContent).mockRejectedValue(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: '重新读取文件' }));
+    fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
+    await screen.findByText('offline');
+    expect(input.value).toBe('important draft');
+    expect(
+      JSON.parse(localStorage.getItem(editorDraftKey('reload-test', 'project-file:p:a.ts'))!).data
+        .text
+    ).toBe('important draft');
+  } finally {
+    actions.remove();
+  }
+});
+
 it('preserves a conflicting draft and guards closing until the user decides to discard', async () => {
   const register = vi.fn();
   const actions = document.createElement('div');

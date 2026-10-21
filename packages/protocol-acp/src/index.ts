@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './configuration.js';
 export * from './authz.js';
 export * from './admission.js';
 export * from './permissions.js';

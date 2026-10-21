@@ -48,7 +48,7 @@ runtime:
   workspaceId: default
   # Full context remains the default; no implicit character/token truncation.
   # context:
-  #   strategy: full # working-set-v1 selects recoverable old views; original-first-v1 preserves all originals
+  #   strategy: auto # pressure-based recoverable tool views; full preserves all originals
   #   contributorTimeoutMs: 10000
 # Enable explicitly to use the isolated development PostgreSQL service.
 # Tables live inside the configured schema only — safe even when the database

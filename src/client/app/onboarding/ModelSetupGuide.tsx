@@ -1,3 +1,4 @@
+import { useExternalAgents } from '../../shared/hooks/useExternalAgents';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useMatches, useSearchParams } from 'react-router-dom';
@@ -70,6 +71,10 @@ export function SetupGate({
   // Once opened, keep the guide mounted even while a successful write refreshes queries.
   const [started, setStarted] = useState(false);
   const enabled = !dismissed && !explicit;
+  const external = useExternalAgents(enabled);
+  const externalReady = external.data?.agents.some(
+    (agent) => agent.installed && ['signed-in', 'configured'].includes(agent.authentication)
+  );
   const models = useQuery({
     queryKey: ['modelSetup', storageKey, 'models'],
     queryFn: selfModelsApi.listExecution,
@@ -77,8 +82,8 @@ export function SetupGate({
     retry: false
   });
   useEffect(() => {
-    if (!enabled || !models.isSuccess || started) return;
-    if (models.data.data.length === 0) {
+    if (!enabled || !models.isSuccess || !external.settled || started) return;
+    if (models.data.data.length === 0 && !externalReady) {
       setStarted(true);
     } else {
       // An existing authorized model completes first-use setup. Losing that
@@ -90,7 +95,15 @@ export function SetupGate({
       }
       setDismissed(true);
     }
-  }, [enabled, models.isSuccess, models.data, started, storageKey]);
+  }, [
+    enabled,
+    models.isSuccess,
+    models.data,
+    started,
+    storageKey,
+    external.settled,
+    externalReady
+  ]);
   const close = () => {
     try {
       localStorage.setItem(storageKey, 'dismissed');

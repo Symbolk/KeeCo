@@ -1,4 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useSessionAttachments } from './useSessionAttachments';
 import {
@@ -23,6 +24,31 @@ const view = {
   sizeBytes: 12,
   status: 'ready'
 };
+it('does not autosave an empty guest list over account attachments while authentication restores', async () => {
+  const refs = [{ fileId: 'server-file', name: '保留.txt', mimeType: 'text/plain', sizeBytes: 12 }];
+  saveSessionAttachmentRefs('owner', 'new', refs);
+  api.get.mockResolvedValue(view);
+  const { result, rerender } = renderHook(
+    ({ userId }: { userId: string | undefined }) => {
+      const attachments = useSessionAttachments({
+        userId,
+        scope: 'new',
+        scopeKey: userId ?? 'guest',
+        restoreRefs: () => loadSessionAttachmentRefs(userId, 'new')
+      });
+      useEffect(() => {
+        if (attachments.restoreSettled)
+          saveSessionAttachmentRefs(userId, 'new', attachments.uploadedRefs);
+      }, [userId, attachments.restoreSettled, attachments.uploadedRefs]);
+      return attachments;
+    },
+    { initialProps: { userId: undefined as string | undefined } }
+  );
+  await waitFor(() => expect(result.current.restoreSettled).toBe(true));
+  rerender({ userId: 'owner' });
+  await waitFor(() => expect(result.current.attachments[0]?.state).toBe('ready'));
+  expect(loadSessionAttachmentRefs('owner', 'new')).toEqual(refs);
+});
 it('does not restore a signed-out owner’s draft from a late upload', async () => {
   let complete!: (value: unknown) => void;
   api.upload.mockImplementation(

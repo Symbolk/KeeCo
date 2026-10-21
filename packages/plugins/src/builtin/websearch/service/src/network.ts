@@ -223,7 +223,7 @@ export class SafeWebTransport {
     address: string | undefined,
     proxyUrl?: string
   ): Promise<Omit<NetworkResponse, 'revalidate'> & { location: string | null }> {
-    // Standard proxy-agent adapter, as used by ZCode's proxy-fetch.ts.
+    // Standard proxy-agent adapter.
     // Keep the CONNECT tunnel alive until its response is fully consumed. Some
     // proxies close a `Connection: close` tunnel before forwarding its last chunks.
     // This agent is still destroyed below and never reused across requests.

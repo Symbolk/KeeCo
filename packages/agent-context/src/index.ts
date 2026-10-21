@@ -93,6 +93,17 @@ export function estimateContextTokens(request: {
   return Buffer.byteLength(JSON.stringify(request), 'utf8') + request.transcript.length * 8 + 32;
 }
 
+/** Conservative pressure trigger, not a provider tokenizer or a dispatch admission decision. */
+export function automaticContextPressure(request: AgentContextAssemblyRequest, config: AgentContextConfig): boolean {
+  const window = request.capacity?.contextWindowTokens;
+  const reserve = Math.max(config.reservedOutputTokens, request.capacity?.maxOutputTokens ?? 0);
+  const ceiling = window === null || window === undefined
+    ? config.maxInputTokens ?? config.maxCharacters
+    : Math.min(window, config.maxInputTokens ?? window);
+  const budget = Math.max(1, Math.floor((ceiling - reserve) * 0.65));
+  return estimateContextTokens({ transcript: request.transcript, ...(request.instructions ? { instructions: request.instructions } : {}), tools: request.tools }) >= budget;
+}
+
 function cloneEntry(entry: DriverTranscriptEntry): DriverTranscriptEntry {
   return {
     ...entry,
@@ -396,9 +407,13 @@ export class AgentContextService
     timer.unref();
     try {
       const result = compactAgentContext(request, this.config);
-      if (this.config.strategy !== 'full') {
-        const strategy = this.strategies.get(this.config.strategy);
-        if (!strategy) throw new Error(`Context strategy unavailable: ${this.config.strategy}`);
+      const selectedStrategy = this.config.strategy === 'auto'
+        ? automaticContextPressure(request, this.config) && this.strategies.has('automatic-history-v1')
+          ? 'automatic-history-v1' : 'full'
+        : this.config.strategy;
+      if (selectedStrategy !== 'full') {
+        const strategy = this.strategies.get(selectedStrategy);
+        if (!strategy) throw new Error(`Context strategy unavailable: ${selectedStrategy}`);
         const facts = { ...request };
         delete facts.signal;
         const replacements = await this.withAbort(controller.signal, () =>
@@ -551,7 +566,7 @@ export class AgentContextService
     if (
       !this.active ||
       !strategy.id ||
-      strategy.id === 'full' ||
+      ['full', 'auto'].includes(strategy.id) ||
       !strategy.version ||
       this.strategies.has(strategy.id)
     )

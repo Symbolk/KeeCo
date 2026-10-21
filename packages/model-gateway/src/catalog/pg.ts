@@ -1,5 +1,6 @@
 import { CatalogError } from './types.js';
 import { newEntityId } from '@keeco/ids';
+import { GatewaySecurityPolicyService } from '../security-policy.js';
 import type { Pool, QueryResultRow } from 'pg';
 import type {
   GrantRecord,
@@ -51,6 +52,10 @@ class Fragments {
  */
 export class PgModelCatalogStore implements ModelCatalogStore {
   constructor(private readonly pool: Pool) {}
+
+  getSecurityPolicy(tenantId: string) {
+    return new GatewaySecurityPolicyService(this.pool).get(tenantId);
+  }
 
   async createProvider(
     input: Omit<ProviderRecord, 'createdAt' | 'updatedAt'>

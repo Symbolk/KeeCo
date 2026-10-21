@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Space, Table, Tag, Typography } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -65,6 +66,24 @@ export default function TenantInteractionOpsPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  if (error || (!status && loading))
+    return (
+      <ContentState
+        layout="fill"
+        busy={loading}
+        tone={error ? 'error' : 'neutral'}
+        title={error ? '无法加载交互运维状态' : '正在加载交互运维状态'}
+        description={error ? '当前无法读取运行状态，请稍后重试。' : undefined}
+        actions={
+          error ? (
+            <Button type="text" onClick={() => void refresh()}>
+              重试
+            </Button>
+          ) : undefined
+        }
+      />
+    );
 
   return (
     <ProPageContainer surface="admin" className="tenant-interaction-ops-page">

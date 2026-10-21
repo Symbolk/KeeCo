@@ -1,0 +1,166 @@
+import { lstat, realpath } from 'node:fs/promises';
+import { isAbsolute, relative, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { newEntityId } from '@keeco/ids';
+import type { SqliteDatabase } from '@keeco/storage/local';
+import type { DesktopProvider } from './desktop-protocols.js';
+
+export type ProjectGrantView = {
+  id: string;
+  provider: DesktopProvider | 'codex';
+  path: string;
+  state: 'pending' | 'active' | 'revoked';
+  sessionId: string | null;
+};
+export interface ProjectAccess {
+  id: string;
+  path: string;
+  validate(): Promise<void>;
+}
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const within = (parent: string, child: string) => {
+  const path = relative(parent, child);
+  return !path || (!isAbsolute(path) && path !== '..' && !path.startsWith(`..${sep}`));
+};
+
+/** User-selected directory authority. Paths never come from model/HTTP arguments. */
+export class ExternalProjectGrants {
+  constructor(
+    private readonly db: SqliteDatabase,
+    private readonly dataRoot: string
+  ) {}
+  async initialize() {
+    await this.db.migrate('external-project-grants', 1, [
+      {
+        sql: `CREATE TABLE external_project_grants (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, provider TEXT NOT NULL,
+      path TEXT NOT NULL, device TEXT NOT NULL, inode TEXT NOT NULL,
+      state TEXT NOT NULL, session_id TEXT, created_at TEXT NOT NULL, decided_at TEXT
+    )`
+      }
+    ]);
+  }
+  private async identity(selected: string) {
+    if (!isAbsolute(selected)) throw new Error('project_directory_denied');
+    const path = await realpath(selected);
+    const home = await realpath(homedir());
+    const data = await realpath(this.dataRoot);
+    const forbidden = [
+      '/Applications',
+      '/System',
+      '/Library',
+      '/usr',
+      '/bin',
+      '/sbin',
+      '/dev',
+      '/private/etc',
+      '/private/var/db',
+      '/private/var/root'
+    ];
+    if (
+      within(path, home) ||
+      within(path, data) ||
+      within(data, path) ||
+      forbidden.some((root) => within(root, path)) ||
+      path.split(sep).some((part) => part.startsWith('.') || part.endsWith('.app'))
+    )
+      throw new Error('project_directory_denied');
+    const stat = await lstat(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('project_directory_denied');
+    return { path, device: String(stat.dev), inode: String(stat.ino) };
+  }
+  async propose(accountId: string, provider: DesktopProvider | 'codex', hostSelectedPath: string) {
+    if (!uuid.test(accountId)) throw new Error('project_grant_owner_required');
+    const selected = await this.identity(hostSelectedPath);
+    const id = newEntityId();
+    await this.db.query(
+      `INSERT INTO external_project_grants
+      (id,account_id,provider,path,device,inode,state,created_at)
+      VALUES (?,?,?,?,?,?,'pending',?)`,
+      [
+        id,
+        accountId,
+        provider,
+        selected.path,
+        selected.device,
+        selected.inode,
+        new Date().toISOString()
+      ]
+    );
+    return this.view(accountId, provider, id);
+  }
+  private async row(accountId: string, provider: DesktopProvider | 'codex', id: string) {
+    const row = (
+      await this.db.query(
+        'SELECT * FROM external_project_grants WHERE id=? AND account_id=? AND provider=?',
+        [id, accountId, provider]
+      )
+    ).rows[0];
+    if (!row) throw new Error('project_grant_unavailable');
+    return row;
+  }
+  async view(
+    accountId: string,
+    provider: DesktopProvider | 'codex',
+    id: string
+  ): Promise<ProjectGrantView> {
+    const row = await this.row(accountId, provider, id);
+    return {
+      id,
+      provider,
+      path: String(row.path),
+      state: row.state as ProjectGrantView['state'],
+      sessionId: row.session_id as string | null
+    };
+  }
+  async decide(
+    accountId: string,
+    provider: DesktopProvider | 'codex',
+    id: string,
+    activate: boolean
+  ) {
+    const row = await this.row(accountId, provider, id);
+    if (activate) {
+      if (row.state !== 'pending' || Date.now() - Date.parse(String(row.created_at)) > 300_000)
+        throw new Error('project_grant_expired');
+      const current = await this.identity(String(row.path));
+      if (current.device !== row.device || current.inode !== row.inode)
+        throw new Error('project_directory_changed');
+    }
+    await this.db.query(
+      `UPDATE external_project_grants SET state=?,decided_at=?
+      WHERE id=? AND account_id=? AND provider=? AND state ${activate ? "= 'pending'" : "!= 'revoked'"}`,
+      [activate ? 'active' : 'revoked', new Date().toISOString(), id, accountId, provider]
+    );
+    return this.view(accountId, provider, id);
+  }
+  async resolve(
+    accountId: string,
+    provider: DesktopProvider | 'codex',
+    id: string,
+    sessionId: string
+  ): Promise<ProjectAccess> {
+    if (!uuid.test(sessionId)) throw new Error('project_grant_session_required');
+    await this.db.query(
+      `UPDATE external_project_grants SET session_id=?
+      WHERE id=? AND account_id=? AND provider=? AND state='active' AND session_id IS NULL`,
+      [sessionId, id, accountId, provider]
+    );
+    const validate = async () => {
+      const row = await this.row(accountId, provider, id);
+      if (row.state !== 'active' || row.session_id !== sessionId)
+        throw new Error('project_grant_revoked');
+      const current = await this.identity(String(row.path));
+      if (current.path !== row.path || current.device !== row.device || current.inode !== row.inode)
+        throw new Error('project_directory_changed');
+      return current.path;
+    };
+    return {
+      id,
+      path: await validate(),
+      validate: async () => {
+        await validate();
+      }
+    };
+  }
+}

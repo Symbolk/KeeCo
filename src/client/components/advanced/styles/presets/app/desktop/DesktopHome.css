@@ -71,22 +71,7 @@
   align-items: center;
   gap: 6px;
 }
-.os-ios .os-topbar-actions > button[aria-label='搜索工作空间'],
-.os-android .os-topbar-actions > button[aria-label='搜索工作空间'] {
-  display: none;
-}
-.os-ios .os-market-list > :is(a) {
-  border: 0;
-  padding: 13px;
-  background: #ffffff96;
-  border-radius: 15px;
-}
-.os-ios .os-market-list > :is(a, button) {
-  flex-direction: column;
-  align-items: start;
-  gap: 10px;
-}
-.os-ios .os-market-list > :is(a, button) > svg {
+.os-mobile .os-topbar-actions > button[aria-label='搜索工作空间'] {
   display: none;
 }
 @media (max-width: 540px) {
@@ -103,12 +88,7 @@ html.theme-dark .os-topbar-actions > :is(a) {
   border-color: #ffffff22;
 }
 html.theme-dark .os-card-tabs > span {
-  background: #423762;
   color: #d0c3ff;
-}
-html.theme-dark .os-ios .os-launcher > a,
-html.theme-dark .os-ios .os-market-list > :is(a) {
-  background: var(--os-inner);
 }
 .os-workspace-tools :is(a) {
   color: var(--os-muted);
@@ -118,15 +98,6 @@ html.theme-dark .os-ios .os-market-list > :is(a) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.os-ios .os-suggestions button {
-  white-space: nowrap;
-}
-.os-android .os-suggestions button {
-  white-space: nowrap;
-}
-.os-macos .os-market-list > :is(a) {
-  padding-block: 8px;
 }
 .os-card-tabs > button,
 .os-workspace-tools > button,

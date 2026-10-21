@@ -59,7 +59,7 @@ export interface InstalledMcpOptions {
   platform: Pick<StandardPluginService, 'inspect' | 'authorizeComponent'>;
   artifacts: InstalledMcpArtifactPort;
   policy: InstalledMcpPolicy;
-  secrets: SecretsBox;
+  secrets: Pick<SecretsBox, 'encrypt' | 'decrypt'>;
   intents: McpIntentStore;
   /**
    * B06/V89: the process owner for stdio components. Without it a stdio
@@ -123,6 +123,8 @@ export interface ApproveInstalledMcp {
   tools: string[];
   /** Outbound secret supplied by an authorized operator; never gateway_api_keys hash material. */
   headers: Readonly<Record<string, string>>;
+  /** Explicit configuration update that retains sealed material at the same source binding. */
+  preserveCredentials?: boolean;
   /**
    * B06/V89 (stdio only): the operator-approved environment map for the
    * spawned child. Sealed like headers; the child inherits NOTHING else.

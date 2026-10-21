@@ -1,0 +1,386 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
+import { newEntityId } from '@keeco/ids';
+import { SqliteDocumentStore } from '@keeco/document';
+import { createSqliteSessionApprovalPolicy } from '../apps/api/src/local-session-approval.js';
+import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+
+type Version = { documentId: string; version: number; digest: string };
+function versionOf(value: unknown): Version | undefined {
+  if (typeof value === 'string') {
+    try {
+      return versionOf(JSON.parse(value));
+    } catch {
+      return;
+    }
+  }
+  if (!value || typeof value !== 'object') return;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.documentId === 'string' &&
+    typeof row.version === 'number' &&
+    typeof row.digest === 'string'
+  )
+    return row as Version;
+  for (const child of Object.values(row)) {
+    const found = versionOf(child);
+    if (found) return found;
+  }
+}
+it('creates and edits Office through SQLite native Harness, keeps same-session provenance and refuses foreign or missing document waivers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-local-office-harness-'));
+  let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
+  const requests: unknown[] = [];
+  let completeOnly = false;
+  const wire = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    requests.push(body);
+    if (!body.stream) {
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: '隔离文档' }, finish_reason: 'stop' }]
+        })
+      );
+      return;
+    }
+    const schemas = body.tools ?? [];
+    const office = schemas.find(
+      (t: { function: { name: string } }) => t.function.name === 'session_office'
+    );
+    const discovery = schemas.find(
+      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+    );
+    const saved = (body.messages ?? [])
+      .filter((m: { role: string }) => m.role === 'tool')
+      .map((m: { content: unknown }) => versionOf(m.content))
+      .filter(Boolean)
+      .at(-1) as Version | undefined;
+    let fn: { name: string; arguments: string } | null = null;
+    if (!completeOnly && !office && discovery)
+      fn = {
+        name: discovery.function.name,
+        arguments: JSON.stringify({ names: ['session.office'] })
+      };
+    else if (!completeOnly && office && (!saved || saved.version === 1))
+      fn = {
+        name: office.function.name,
+        arguments: JSON.stringify(
+          saved
+            ? {
+                operation: 'transact',
+                arguments: {
+                  documentId: saved.documentId,
+                  baseVersion: saved.version,
+                  baseDigest: saved.digest,
+                  commands: [
+                    {
+                      type: 'patchSourceRange',
+                      startCharacter: 0,
+                      endCharacter: 1,
+                      expectedText: '\n',
+                      replacement: 'SQLite Office durable content.\n'
+                    }
+                  ]
+                }
+              }
+            : { operation: 'create', arguments: { title: 'Isolated Office.txt', format: 'text' } }
+        )
+      };
+    if (requests.length > 16) {
+      res.writeHead(400);
+      res.end('fixture tool sequence did not settle');
+      return;
+    }
+    const delta = fn
+      ? {
+          tool_calls: [
+            {
+              index: 0,
+              id: `office-${saved?.version ?? 0}-${office ? 'execute' : 'discover'}`,
+              type: 'function',
+              function: fn
+            }
+          ]
+        }
+      : { content: '文档已完成' };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: fn ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 } })}\n\ndata: [DONE]\n\n`
+    );
+  });
+  await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
+  const config = configSchema.parse({
+    personal: {
+      dataRoot: root,
+      externalAgents: {
+        codex: null,
+        claudeCode: null,
+        opencode: null,
+        zcode: null,
+        workbuddy: null
+      }
+    },
+    identity: {
+      mode: 'local-default',
+      localOrigin: 'http://127.0.0.1',
+      cookieName: 'isolated_office_harness'
+    },
+    logging: { level: 'silent' }
+  });
+  const key = randomBytes(32);
+  const options = {
+    admissionRuns: true,
+    hostKey: {
+      id: 'isolated',
+      state: async () => 'available' as const,
+      current: async () => ({ keyId: 'isolated', key }),
+      historical: async () => null,
+      close: async () => {}
+    }
+  };
+  try {
+    host = await startPersonalLocal(config, options);
+    const boot = await host.accounts.localDefault({ ip: '127.0.0.1', userAgent: 'isolated' });
+    const headers = {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+      cookie: `${config.identity.cookieName}=${boot.login.token}`
+    };
+    const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
+      const r = await host!.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
+      expect(r.statusCode, r.body).toBe(status);
+      return r.json();
+    };
+    const me = await call('GET', '/api/v1/me');
+    const provider = await call(
+      'POST',
+      '/api/v1/model-providers?scope=own',
+      {
+        providerKey: 'office',
+        name: 'Office fixture',
+        baseUrl: `http://127.0.0.1:${(wire.address() as { port: number }).port}/v1`,
+        apiKey: 'fixture-only'
+      },
+      201
+    );
+    const model = await call(
+      'POST',
+      '/api/v1/models?scope=own',
+      {
+        providerId: provider.data.id,
+        modelId: 'fixture',
+        displayName: 'Fixture',
+        upstreamModelId: 'fixture',
+        protocol: 'openai.chat'
+      },
+      201
+    );
+    await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
+      .capabilities;
+    const selected = capabilities.filter((item: { id: string }) =>
+      ['agent.capabilities', 'session.office'].includes(item.id)
+    );
+    expect(selected).toHaveLength(2);
+    await call('POST', '/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: selected.map(
+        (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+          capability: capability.id,
+          revision: capability.settingsRevision,
+          definitionDigest: capability.definitionDigest
+        })
+      )
+    });
+    const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
+    const turn = await call(
+      'POST',
+      '/api/v1/session-inputs',
+      {
+        submissionToken: draft.submissionToken,
+        kind: 'advance',
+        text: 'Create and write an isolated text document.'
+      },
+      202
+    );
+    let run: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
+    for (let i = 0; i < 300; i++) {
+      const row = (
+        await host.runtime.context.sqliteDatabase.query(
+          'SELECT id FROM agent_runs WHERE session_id=? LIMIT 1',
+          [turn.sessionId]
+        )
+      ).rows[0];
+      run = row ? await host.runs!.store.getRun(String(row.id)) : null;
+      if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) break;
+      await new Promise((done) => setTimeout(done, 30));
+    }
+    expect(
+      run?.status,
+      JSON.stringify({ failure: run?.failure, last: requests.slice(-2) }).slice(0, 12000)
+    ).toBe('succeeded');
+    const calls = (
+      await host.runtime.context.sqliteDatabase.query(
+        "SELECT intent,receipt FROM agent_call_correlations WHERE run_id=? AND kind='tool'",
+        [run!.id]
+      )
+    ).rows;
+    const receipts = calls.map((row) => JSON.parse(String(row.receipt)));
+    const version = receipts.map(versionOf).filter(Boolean).at(-1)!;
+    expect(version?.version, JSON.stringify(calls).slice(0, 12000)).toBe(2);
+    expect(calls.filter((row) => JSON.stringify(row.intent).includes('transact'))).toHaveLength(1);
+    const documents = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
+    const latest = await documents.readDocument(
+      { tenantId: me.tenantId, userId: me.id },
+      version.documentId,
+      2
+    );
+    expect(Buffer.from(latest.content).toString()).toBe('SQLite Office durable content.\n');
+    const policy = createSqliteSessionApprovalPolicy(
+      host.runtime.context.sqliteDatabase,
+      host.runs!.store,
+      documents
+    );
+    const waiver = {
+      runId: run!.id,
+      tenantId: me.tenantId,
+      mode: 'on_demand' as const,
+      capabilityId: 'session.office',
+      arguments: {
+        operation: 'transact',
+        arguments: { documentId: version.documentId, baseVersion: 2, baseDigest: version.digest }
+      }
+    };
+    expect(await policy.waiver(waiver)).toBe('session-owned');
+    expect(await policy.waiver({ ...waiver, tenantId: newEntityId() })).toBeNull();
+    expect(
+      await policy.waiver({
+        ...waiver,
+        arguments: {
+          operation: 'transact',
+          arguments: { documentId: newEntityId(), baseVersion: 1, baseDigest: version.digest }
+        }
+      })
+    ).toBeNull();
+    completeOnly = true;
+    const resourceId = `document:${version.documentId}`;
+    await call(
+      'POST',
+      `/api/v1/sessions/${turn.sessionId}/resource-links`,
+      {
+        relation: 'working_set',
+        resourceId,
+        versionRef: 'v2',
+        sourceRef: `run:${run!.id}`,
+        audience: 'members'
+      },
+      201
+    );
+    const manifest = (
+      await call(
+        'POST',
+        `/api/v1/sessions/${turn.sessionId}/delivery-manifests`,
+        {
+          items: [
+            {
+              resourceId,
+              versionRef: 'v2',
+              digest: `sha256:${version.digest.replace(/^sha256:/, '')}`
+            }
+          ],
+          targets: [{ targetId: 'download', kind: 'export', destination: 'download' }]
+        },
+        201
+      )
+    ).manifest;
+    await call(
+      'POST',
+      `/api/v1/delivery-manifests/${manifest.manifestId}/execution`,
+      { targetId: 'download' },
+      409
+    );
+    await call('POST', `/api/v1/delivery-manifests/${manifest.manifestId}/approval`, {});
+    const delivered = (
+      await call('POST', `/api/v1/delivery-manifests/${manifest.manifestId}/execution`, {
+        targetId: 'download'
+      })
+    ).manifest;
+    expect(delivered.status).toBe('completed');
+    expect(delivered.receipts).toHaveLength(1);
+    const exportedId = delivered.receipts[0].externalKey;
+    const exported = await host.app.inject({
+      url: `/api/v1/agent-attachments/download?attachmentId=${exportedId}`,
+      headers
+    });
+    expect(exported.statusCode, exported.body).toBe(200);
+    expect(exported.rawPayload.toString()).toContain('SQLite Office durable content.');
+    const repeated = (
+      await call('POST', `/api/v1/delivery-manifests/${manifest.manifestId}/execution`, {
+        targetId: 'download'
+      })
+    ).manifest;
+    expect(repeated.receipts).toEqual(delivered.receipts);
+    const referenceDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+    await call(
+      'POST',
+      '/api/v1/session-inputs',
+      {
+        submissionToken: referenceDraft.submissionToken,
+        sessionId: turn.sessionId,
+        kind: 'advance',
+        text: 'Continue using the pinned document revision.',
+        resourceReferences: [{ resourceId, versionRef: 'v2' }]
+      },
+      202
+    );
+    let referenceRun: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
+    for (let i = 0; i < 240; i++) {
+      const row = (
+        await host.runtime.context.sqliteDatabase.query(
+          'SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at DESC LIMIT 1',
+          [turn.sessionId]
+        )
+      ).rows[0];
+      referenceRun = row ? await host.runs!.store.getRun(String(row.id)) : null;
+      if (
+        referenceRun &&
+        referenceRun.id !== run!.id &&
+        ['succeeded', 'failed', 'canceled'].includes(referenceRun.status)
+      )
+        break;
+      await new Promise((done) => setTimeout(done, 30));
+    }
+    expect(referenceRun?.status, JSON.stringify(referenceRun?.failure)).toBe('succeeded');
+    expect(referenceRun?.id).not.toBe(run!.id);
+    expect(JSON.stringify(referenceRun?.input)).toContain(resourceId);
+    await host.close();
+    host = await startPersonalLocal(config, options);
+    const reopened = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
+    expect(
+      Buffer.from(
+        (
+          await reopened.readDocument(
+            { tenantId: me.tenantId, userId: me.id },
+            version.documentId,
+            2
+          )
+        ).content
+      ).toString()
+    ).toBe('SQLite Office durable content.\n');
+    expect(JSON.stringify(await call('GET', `/api/v1/sessions/${turn.sessionId}/items`))).toContain(
+      version.documentId
+    );
+  } finally {
+    await host?.close();
+    await new Promise<void>((done) => wire.close(() => done()));
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from 'react';
+import { Input, Modal } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic/Controls';
+import { Check, GitBranch, Plus } from 'lucide-react';
+import {
+  projectGitBranchChangeSchema,
+  type ProjectGitBranchesReview,
+  type ProjectGitBranchResult
+} from '@keeco/contracts';
+import { changeProjectBranch, getProjectBranches } from '../session/projectApi';
+import { useProjectOpen } from './FileOpenContext';
+
+export function ProjectGitBranchDialog({
+  projectId,
+  open,
+  onClose,
+  onComplete
+}: {
+  projectId: string;
+  open: boolean;
+  onClose(): void;
+  onComplete(result: ProjectGitBranchResult): void;
+}) {
+  const project = useProjectOpen();
+  const [review, setReview] = useState<ProjectGitBranchesReview>();
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setReview(undefined);
+    setLoading(true);
+    setError('');
+    void getProjectBranches(projectId)
+      .then((value) => {
+        if (active) setReview(value);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : '无法读取分支');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, open, reload]);
+  const change = async (action: 'create' | 'switch', name: string) => {
+    if (!review || review.unavailableReason || loading || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    let requested = false;
+    try {
+      if (project?.beforeFileChange && !(await project.beforeFileChange(projectId, ''))) {
+        setError('请先完成正在进行的文件操作，或保存编辑器草稿后再切换。');
+        return;
+      }
+      requested = true;
+      const result = await changeProjectBranch(projectId, {
+        action,
+        name,
+        expectedRevision: review.revision
+      });
+      setQuery('');
+      onComplete(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '分支切换未完成，请刷新检查实际状态。');
+      setReview(undefined);
+    } finally {
+      if (requested)
+        window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  const name = query.trim();
+  const canCreate =
+    review &&
+    !review.branches.some((branch) => branch.name === name) &&
+    projectGitBranchChangeSchema.safeParse({
+      action: 'create',
+      name,
+      expectedRevision: review.revision
+    }).success;
+  const disabled = busy || loading || !!review?.unavailableReason;
+  return (
+    <Modal
+      open={open}
+      overlaySize="standard"
+      title="切换分支"
+      footer={null}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <Input
+        autoFocus
+        aria-label="搜索或创建分支"
+        placeholder="搜索分支，或输入新分支名称"
+        value={query}
+        disabled={busy}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {review && (
+        <p className="workspace-file-notice">
+          当前：{review.current ?? `游离 HEAD · ${review.head?.slice(0, 8) ?? '无提交'}`}
+        </p>
+      )}
+      {loading && <p role="status">正在读取分支…</p>}
+      {busy && <p role="status">正在切换分支…</p>}
+      <div
+        className="workspace-git-branches"
+        aria-label="本地分支"
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+          const buttons = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+          );
+          if (!buttons.length) return;
+          event.preventDefault();
+          const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          buttons[
+            (at + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length
+          ]?.focus();
+        }}
+      >
+        {canCreate && (
+          <Button disabled={disabled} onClick={() => void change('create', name)}>
+            <Plus size={16} />
+            <span>
+              创建并切换到“{name}”<small>基于当前 {review.current ?? '提交'}</small>
+            </span>
+          </Button>
+        )}
+        {review?.branches
+          .filter((branch) => branch.name.toLocaleLowerCase().includes(name.toLocaleLowerCase()))
+          .map((branch) => (
+            <Button
+              key={branch.name}
+              disabled={disabled || branch.checkedOutElsewhere}
+              aria-current={branch.name === review.current ? true : undefined}
+              aria-label={`切换到 ${branch.name}`}
+              onClick={() => {
+                if (branch.name === review.current) onClose();
+                else void change('switch', branch.name);
+              }}
+            >
+              {branch.name === review.current ? <Check size={16} /> : <GitBranch size={16} />}
+              <span>
+                {branch.name}
+                <small>
+                  {branch.checkedOutElsewhere
+                    ? '已在其他工作树中打开'
+                    : branch.name === review.current
+                      ? '当前分支'
+                      : branch.commit?.slice(0, 8)}
+                </small>
+              </span>
+            </Button>
+          ))}
+      </div>
+      {review?.truncated && (
+        <p className="workspace-file-notice">仅显示最近更新的 500 个本地分支。</p>
+      )}
+      {review?.unavailableReason && <p role="alert">{review.unavailableReason}</p>}
+      {error && <p role="alert">{error}</p>}
+      <Button disabled={loading || busy} onClick={() => setReload((value) => value + 1)}>
+        刷新分支
+      </Button>
+    </Modal>
+  );
+}

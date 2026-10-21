@@ -76,8 +76,6 @@
 
 .self-theme :where(.market-category-tab-active, .core-module-filter-active) {
   color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: rgba(124, 58, 237, 0.22);
 }
 
 .self-theme.theme-dark

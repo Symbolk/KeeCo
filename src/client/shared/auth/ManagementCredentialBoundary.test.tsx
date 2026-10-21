@@ -1,5 +1,6 @@
 import { useContext } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from './AuthContext';
 import { ManagementCredentialBoundary } from './ManagementCredentialBoundary';
@@ -37,16 +38,18 @@ function Content() {
     </div>
   );
 }
-function mount(value = auth) {
+function mount(value = auth, managementScope: 'tenant' | 'platform' = 'tenant') {
   return render(
-    <AuthContext.Provider value={value}>
-      <ManagementSurfaceBoundary>
-        <ManagementCredentialBoundary scope="tenant">
-          <Content />
-        </ManagementCredentialBoundary>
-      </ManagementSurfaceBoundary>
-      <Content />
-    </AuthContext.Provider>
+    <MemoryRouter>
+      <AuthContext.Provider value={value}>
+        <ManagementSurfaceBoundary>
+          <ManagementCredentialBoundary scope={managementScope}>
+            <Content />
+          </ManagementCredentialBoundary>
+        </ManagementSurfaceBoundary>
+        <Content />
+      </AuthContext.Provider>
+    </MemoryRouter>
   );
 }
 afterEach(() => {
@@ -56,6 +59,25 @@ afterEach(() => {
 });
 
 describe('independent Web management credential boundary', () => {
+  it('explains platform denial without an enterprise selector and provides recovery', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [scope], active: null });
+    mount(auth, 'platform');
+    await screen.findByRole('heading', { name: '暂无平台管理权限' });
+    expect(screen.getByRole('link', { name: '返回首页' }).getAttribute('href')).toBe(
+      '/'
+    );
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByText('进入管理')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重新读取授权' }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledTimes(2));
+  });
+  it('shows a recoverable error without a perpetual loading message', async () => {
+    vi.mocked(apiRequest).mockRejectedValueOnce(new Error('offline'));
+    mount();
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('link', { name: '返回首页' })).toBeTruthy();
+  });
   it('never requests or mounts management in the application, even for an administrator', () => {
     mount({
       ...auth,
@@ -98,7 +120,7 @@ describe('independent Web management credential boundary', () => {
     act(() => {
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
     });
-    await screen.findByText('当前账号没有此范围的管理授权。');
+    await screen.findByRole('heading', { name: '暂无企业管理权限' });
     expect(screen.getAllByTestId('managed')).toHaveLength(1);
     expect(apiRequest).toHaveBeenCalledTimes(2);
     expect(credentialAudienceFor('/api/v1/users')).toBe('use');

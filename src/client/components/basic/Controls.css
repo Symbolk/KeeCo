@@ -30,9 +30,6 @@
 .keeco-button.ant-btn[aria-current]:not([aria-current='false']) {
   color: var(--ant-color-primary);
 }
-.keeco-button.ant-btn[role='tab'][aria-selected='true'] {
-  box-shadow: inset 0 -2px 0 var(--ant-color-primary);
-}
 .keeco-button.ant-btn-color-primary:is(.ant-btn-variant-text, .ant-btn-variant-link):not(
     :disabled
   ):not(.ant-btn-disabled) {

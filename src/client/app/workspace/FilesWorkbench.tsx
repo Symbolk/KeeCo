@@ -2,8 +2,10 @@ import { useAuth } from '@keeco/shared/auth';
 import { EditorTabMenu } from '@keeco/components/advanced';
 import { approvedTabCloses } from './workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useCallback, type ReactNode } from 'react';
-import { FileOpenProvider, fileEntryKey } from './FileOpenContext';
+import { useCallback, useEffect, type ReactNode } from 'react';
+import { FileBrowserNavigation, FileOpenProvider, fileEntryKey } from './FileOpenContext';
+import { apiQuery } from '@keeco/shared/api';
+import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewTab } from './FilePreviewTab';
@@ -18,7 +20,13 @@ import {
 import './WorkspaceFiles.css';
 
 /** The Files application and conversation share the same tab host and file surfaces. */
-export function FilesWorkbench({ children }: { children: ReactNode }) {
+export function FilesWorkbench({
+  children,
+  navigation
+}: {
+  children: ReactNode;
+  navigation?: ReactNode;
+}) {
   const { user } = useAuth();
   const tabs = useWorkspaceTabs(`${user?.tenantId}:${user?.id}:files`, Boolean(user));
   const { open, closeMany } = tabs;
@@ -45,72 +53,133 @@ export function FilesWorkbench({ children }: { children: ReactNode }) {
   const reopen = () => {
     if (tabs.lastClosed) tabs.restoreClosed(tabs.lastClosed);
   };
+  const activeTab = tabs.tabs.find((tab) => tab.key === tabs.active);
+  const activeEntry = activeTab?.kind === 'file' ? activeTab.entry : undefined;
+  const { updateFileEntry, isCurrent } = tabs;
+  useEffect(() => {
+    if (!activeEntry || activeEntry.kind === 'folder') return;
+    const controller = new AbortController();
+    void apiQuery<FileEntry>('/api/v1/files/entry', {
+      query: { kind: activeEntry.kind, id: activeEntry.id },
+      signal: controller.signal
+    })
+      .then((entry) => {
+        if (!controller.signal.aborted && isCurrent()) updateFileEntry(entry);
+      })
+      .catch(() => {
+        /* File surface retains its own load/retry state. */
+      });
+    return () => controller.abort();
+  }, [activeEntry?.id, activeEntry?.kind, updateFileEntry, isCurrent]);
   return (
     <FileEditingProvider draftScope={user ? `${user.tenantId}:${user.id}:files` : undefined}>
       <FileOpenProvider openFile={openFile}>
-        <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
-        <div
-          className="files-workbench"
-          onKeyDown={(event) => {
-            if (
-              (event.ctrlKey || event.metaKey) &&
-              event.shiftKey &&
-              event.key.toLowerCase() === 't' &&
-              tabs.lastClosed
-            ) {
-              event.preventDefault();
-              reopen();
+        <FileBrowserNavigation.Provider
+          value={{
+            showDirectory: tabs.hide,
+            activeFile: activeTab?.kind === 'file' ? activeTab.entry : undefined,
+            beforeMutation: async (entry) =>
+              entry?.kind === 'folder'
+                ? guards.canLeave()
+                : entry
+                  ? guards.canClose(fileEntryKey(entry))
+                  : true,
+            afterMutation: async () => {
+              await Promise.all(
+                tabs.tabs.map(async (tab) => {
+                  if (tab.kind !== 'file' || tab.entry.kind === 'folder') return;
+                  try {
+                    const entry = await apiQuery<FileEntry>('/api/v1/files/entry', {
+                      query: { kind: tab.entry.kind, id: tab.entry.id }
+                    });
+                    if (tabs.isCurrent()) tabs.updateFileEntry(entry);
+                  } catch (reason) {
+                    // Only an authoritative disappearance closes a tab; network errors retain it.
+                    if (
+                      tabs.isCurrent() &&
+                      reason &&
+                      typeof reason === 'object' &&
+                      'status' in reason &&
+                      reason.status === 404
+                    )
+                      tabs.closeMany([tab.key]);
+                  }
+                })
+              );
             }
           }}
         >
-          <EditorTabMenu
-            trigger={['contextMenu']}
-            menu={{
-              items: tabs.lastClosed
-                ? [{ key: 'reopen', label: '重新打开已关闭的标签页', onClick: reopen }]
-                : []
+          <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
+          <div
+            className={`files-workbench${navigation ? ' files-workbench-with-navigation' : ''}`}
+            onKeyDown={(event) => {
+              if (
+                (event.ctrlKey || event.metaKey) &&
+                event.shiftKey &&
+                event.key.toLowerCase() === 't' &&
+                tabs.lastClosed
+              ) {
+                event.preventDefault();
+                reopen();
+              }
             }}
           >
-            <div className="files-workbench-browser" hidden={Boolean(tabs.active)}>
-              <DesktopWindowContext.Provider
-                value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
+            {navigation && (
+              <FileNavigationRail key={`${user?.tenantId}:${user?.id}`}>
+                {navigation}
+              </FileNavigationRail>
+            )}
+            <div className="files-workbench-content" key={`${user?.tenantId}:${user?.id}`}>
+              <EditorTabMenu
+                trigger={['contextMenu']}
+                menu={{
+                  items: tabs.lastClosed
+                    ? [{ key: 'reopen', label: '重新打开已关闭的标签页', onClick: reopen }]
+                    : []
+                }}
               >
-                {children}
-              </DesktopWindowContext.Provider>
+                <div className="files-workbench-browser" hidden={Boolean(tabs.active)}>
+                  <DesktopWindowContext.Provider
+                    value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
+                  >
+                    {children}
+                  </DesktopWindowContext.Provider>
+                </div>
+              </EditorTabMenu>
+              <WorkspaceTabs
+                {...tabs}
+                onSelect={tabs.select}
+                onReorder={tabs.reorder}
+                onReopen={tabs.lastClosed ? reopen : undefined}
+                onClose={closeFile}
+                onCloseMany={closeFiles}
+                onOpen={tabs.hide}
+                onHide={tabs.hide}
+                hideLabel="返回文件列表"
+                documentPane={null}
+                renderTab={(tab, actionsContainer) =>
+                  tab.kind === 'file' ? (
+                    <FilePreviewTab
+                      entry={tab.entry}
+                      actionsContainer={actionsContainer}
+                      registerGuard={guards.register}
+                      onClose={() => closeFile(tab.key)}
+                    />
+                  ) : null
+                }
+              />
+              {!tabs.active && tabs.tabs.length > 0 && (
+                <ControlButton
+                  className="files-return-editor"
+                  htmlType="button"
+                  onClick={() => tabs.select(tabs.tabs.at(-1)!.key)}
+                >
+                  返回已打开的文件
+                </ControlButton>
+              )}
             </div>
-          </EditorTabMenu>
-          <WorkspaceTabs
-            {...tabs}
-            onSelect={tabs.select}
-            onReorder={tabs.reorder}
-            onReopen={tabs.lastClosed ? reopen : undefined}
-            onClose={closeFile}
-            onCloseMany={closeFiles}
-            onOpen={tabs.hide}
-            onHide={tabs.hide}
-            hideLabel="返回文件列表"
-            documentPane={null}
-            renderTab={(tab, actionsContainer) =>
-              tab.kind === 'file' ? (
-                <FilePreviewTab
-                  entry={tab.entry}
-                  actionsContainer={actionsContainer}
-                  registerGuard={guards.register}
-                  onClose={() => closeFile(tab.key)}
-                />
-              ) : null
-            }
-          />
-          {!tabs.active && tabs.tabs.length > 0 && (
-            <ControlButton
-              className="files-return-editor"
-              htmlType="button"
-              onClick={() => tabs.select(tabs.tabs.at(-1)!.key)}
-            >
-              返回已打开的文件
-            </ControlButton>
-          )}
-        </div>
+          </div>
+        </FileBrowserNavigation.Provider>
       </FileOpenProvider>
     </FileEditingProvider>
   );

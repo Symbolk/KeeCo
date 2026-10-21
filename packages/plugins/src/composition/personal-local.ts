@@ -6,8 +6,11 @@ import {
   type ExecutionTarget,
   type ExecutionPrincipal,
   type RunScope,
-  type SubmissionResolver
+  type SubmissionResolver,
+  type DispatchRevalidator,
+  type ExecutionInstructionProvider
 } from '@keeco/agent-runtime';
+import type { GraphExecutionPort } from '@keeco/agent-runtime/graph';
 import type { RunSubmit } from '@keeco/contracts';
 import {
   SqliteModelCatalogStore,
@@ -206,6 +209,9 @@ export interface PersonalLocalPluginOptions {
    * shape.
    */
   readonly modelTarget?: () => Promise<ExecutionTarget | null>;
+  /** Same host-owned tool instances used by the submission authority. */
+  readonly toolTargets?: () => readonly ExecutionTarget[];
+  readonly graph?: () => GraphExecutionPort | null;
   /**
    * A04 request 15a (A2 session execution lane, 2026-10-18): LAZY factory for
    * the ledger AgentRunService's `resolver` — a real ExecutionBindingAuthority
@@ -223,7 +229,9 @@ export interface PersonalLocalPluginOptions {
   readonly submissionResolver?: (deps: {
     readonly target: ExecutionTarget;
     readonly scope: RunScope;
-  }) => Promise<SubmissionResolver | null>;
+  }) => Promise<
+    (SubmissionResolver & Partial<DispatchRevalidator & ExecutionInstructionProvider>) | null
+  >;
   /**
    * A04 request 18 wake seam (2026-10-18): fired by the delegation execution
    * after every durable submit (created AND duplicate), best-effort. The
@@ -256,7 +264,7 @@ export function personalLocalRegistrations(
             name: '@keeco/personal-local-runs',
             plugin: {
               name: 'keeco-personal-local-runs',
-              inject: ['sqliteDatabase'],
+              inject: ['sqliteDatabase', 'agentContext'],
               provide: ['personalLocalRuns'],
               async apply(ctx: Context) {
                 // The agent-runtime domain (agent_runs + the v1 one-live-root
@@ -295,12 +303,42 @@ export function personalLocalRegistrations(
                     target !== null && options.submissionResolver !== undefined
                       ? await options.submissionResolver({ target, scope })
                       : null;
+                  const graph = options.graph?.();
                   agent = new AgentRunService({
+                    ...(graph ? { graph } : {}),
+                    context: ctx.agentContext,
                     store,
-                    targets: target === null ? [] : [target],
+                    targets: [
+                      ...(target === null ? [] : [target]),
+                      ...(options.toolTargets?.() ?? [])
+                    ],
                     ...(resolver === null ? {} : { resolver }),
+                    ...(resolver?.revalidateForDispatch
+                      ? {
+                          revalidator: {
+                            revalidateForDispatch: (claim) => resolver.revalidateForDispatch!(claim)
+                          }
+                        }
+                      : {}),
+                    ...(resolver?.instructionsFor
+                      ? {
+                          instructions: {
+                            instructionsFor: (binding, context) =>
+                              resolver.instructionsFor!(binding, context),
+                            ...(resolver.referenceFor
+                              ? {
+                                  referenceFor: (
+                                    ...args: Parameters<
+                                      NonNullable<ExecutionInstructionProvider['referenceFor']>
+                                    >
+                                  ) => resolver.referenceFor!(...args)
+                                }
+                              : {})
+                          }
+                        }
+                      : {}),
                     ...(options.harnessExecution
-                      ? { defaultExecutionKind: () => 'harness' as const }
+                      ? { defaultExecutionKind: ({ binding }) => binding?.graph ? 'legacy' as const : 'harness' as const }
                       : {}),
                     authority: 'personal-local',
                     scope

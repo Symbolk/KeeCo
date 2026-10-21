@@ -1,11 +1,22 @@
 import type {
+  ProjectGitCommit,
+  ProjectGitCommitReview,
+  ProjectGitCommitResult
+} from '@keeco/contracts';
+import type {
   ProjectCatalogView,
   ProjectFileEntry,
+  ProjectFilePathIndex,
   ProjectFileView,
   ProjectFileRead,
   ProjectMaterialView,
   ProjectView,
   ProjectWorkspaceStateView
+} from '@keeco/contracts';
+import type {
+  ProjectGitChange,
+  ProjectGitIndexReview,
+  ProjectGitIndexUpdate
 } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
@@ -14,6 +25,22 @@ export const getProject = (id: string) =>
   apiGet<{ project: ProjectView }>('/api/v1/projects/' + encodeURIComponent(id));
 export const createProject = (body: { name: string; description: string; commandKey: string }) =>
   apiCommand<{ project: ProjectView }>('/api/v1/projects', body);
+export interface LocalFolderSelection {
+  token: string;
+  path: string;
+  name: string;
+}
+export const chooseProjectFolder = () =>
+  apiCommand<{ selection: LocalFolderSelection | null }>(
+    '/api/v1/projects/local-folder/choose',
+    {}
+  );
+export const createFolderProject = (body: {
+  name: string;
+  description: string;
+  commandKey: string;
+  selectionToken: string;
+}) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
 export const updateProject = (
   project: ProjectView,
   changes: Partial<Pick<ProjectView, 'name' | 'description' | 'lifecycle'>>
@@ -31,6 +58,7 @@ export const updateProject = (
 export const listProjectSessions = (id: string) =>
   apiGet<{
     sessions: {
+      externalAgent?: import('@keeco/contracts').NativeAgentSource;
       id: string;
       title: string;
       lifecycle: string;
@@ -80,6 +108,8 @@ export const listProjectFiles = (id: string, prefix?: string) =>
     '/api/v1/projects/' + encodeURIComponent(id) + '/files',
     { query: { prefix: prefix || undefined } }
   );
+export const listProjectFilePaths = (id: string, signal: AbortSignal) =>
+  apiGet<ProjectFilePathIndex>(`/api/v1/projects/${encodeURIComponent(id)}/files/paths`, { signal });
 export const readProjectFile = (id: string, path: string, offset = 0, expectedVersion?: number) =>
   apiGet<ProjectFileRead>('/api/v1/projects/' + encodeURIComponent(id) + '/files/entry', {
     query: { path, offset, expectedVersion: expectedVersion }
@@ -95,17 +125,31 @@ export const writeProjectFile = (
     content,
     expectedVersion
   });
+export const removeProjectFile = (id: string, path: string, expectedVersion: number) =>
+  apiCommand<{ file: ProjectFileView }>(`/api/v1/projects/${encodeURIComponent(id)}/files/remove`, {
+    path,
+    expectedVersion
+  });
 /** Execution workspace panel: recorded state, live diff, history readback. */
 export type ProjectWorkspaceStatus = {
+  localFolder?: boolean;
   branch: string | null;
   dirtyFiles: number;
   entries: string[];
+  changes?: ProjectGitChange[];
   entriesTruncated: boolean;
   exitCode: number | null;
 };
 export const getProjectWorkspace = (id: string) =>
   apiGet<{ state: ProjectWorkspaceStateView | null; status: ProjectWorkspaceStatus }>(
     '/api/v1/projects/' + encodeURIComponent(id) + '/workspace'
+  );
+export const getProjectGitIndex = (id: string) =>
+  apiGet<ProjectGitIndexReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/index`);
+export const updateProjectGitIndex = (id: string, input: ProjectGitIndexUpdate) =>
+  apiCommand<{ action: 'stage' | 'unstage'; paths: string[] }>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/index`,
+    input
   );
 export const getProjectWorkspaceDiff = (id: string, path?: string, staged = false) =>
   apiGet<{ exitCode: number | null; patch: string; truncated: boolean; totalBytes: number }>(
@@ -116,4 +160,88 @@ export const getProjectWorkspaceLog = (id: string, limit = 20) =>
   apiGet<{ exitCode: number | null; entries: string[] }>(
     '/api/v1/projects/' + encodeURIComponent(id) + '/workspace/log',
     { query: { limit } }
+  );
+
+export interface ProjectExecutionReview {
+  sourceDigest: string;
+  executionPolicy: string;
+  executions: {
+    id: string;
+    command: string[];
+    cwd: string;
+    sourceDigest: string;
+    sourceCurrent: boolean;
+    excluded: string[];
+    status: 'running' | 'completed' | 'failed' | 'interrupted';
+    startedAt: string;
+    completedAt: string | null;
+    error?: string;
+    result: null | {
+      exitCode: number | null;
+      signal: string | null;
+      timedOut: boolean;
+      canceled: boolean;
+      durationMs: number;
+      image: string;
+      stdout: { text: string; totalBytes: number; truncated: boolean };
+      stderr: { text: string; totalBytes: number; truncated: boolean };
+    };
+  }[];
+}
+export const getProjectExecutions = (id: string) =>
+  apiGet<ProjectExecutionReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/executions`);
+
+export const observeProjectFileNode = (id: string, path: string) =>
+  apiGet<import('@keeco/contracts').ProjectFileNodeObservation>(
+    `/api/v1/projects/${encodeURIComponent(id)}/files/node`,
+    { query: { path } }
+  );
+export const createProjectDirectory = (id: string, path: string) =>
+  apiCommand<import('@keeco/contracts').ProjectFileNodeObservation>(
+    `/api/v1/projects/${encodeURIComponent(id)}/files/directories`,
+    { path }
+  );
+export const moveProjectFileNode = (
+  id: string,
+  path: string,
+  destination: string,
+  expectedRevision: string
+) =>
+  apiCommand<import('@keeco/contracts').ProjectFileMoveResult>(
+    `/api/v1/projects/${encodeURIComponent(id)}/files/move`,
+    { path, destination, expectedRevision }
+  );
+export const removeProjectFileNode = (id: string, path: string, expectedRevision: string) =>
+  apiCommand(`/api/v1/projects/${encodeURIComponent(id)}/files/remove-node`, {
+    path,
+    expectedRevision
+  });
+
+export const getProjectCommitPreview = (id: string) =>
+  apiGet<ProjectGitCommitReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/commit-preview`
+  );
+export const commitProjectStaged = (id: string, input: ProjectGitCommit) =>
+  apiCommand<ProjectGitCommitResult>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/commit-staged`,
+    input
+  );
+
+export const getProjectBranches = (id: string) =>
+  apiGet<import('@keeco/contracts').ProjectGitBranchesReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/branches`
+  );
+export const changeProjectBranch = (
+  id: string,
+  input: import('@keeco/contracts').ProjectGitBranchChange
+) =>
+  apiCommand<import('@keeco/contracts').ProjectGitBranchResult>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/branches`,
+    input
+  );
+
+/** A change hint only; consumers still read versioned, authorized file/Git APIs. */
+export const observeProjectFiles = (id: string, signal: AbortSignal) =>
+  apiGet<{ state: 'starting' | 'watching' | 'unavailable' | 'periodic'; revision: string | null }>(
+    `/api/v1/projects/${encodeURIComponent(id)}/files/changes`, { signal }
   );

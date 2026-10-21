@@ -27,7 +27,7 @@
  * - adoptPersistedEvent contract — seed semantics: contiguous-next-seq only,
  *   gap/duplicate/envelope refusals, and NO session/event publication.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SessionId } from '@keeco/harness/runtime/session';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
@@ -105,6 +105,12 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
     });
   });
 
+  afterEach(async () => {
+    // This fixture owns runs without the production settlement callback.
+    // Keep durable receipts, but release live loops and capacity per case.
+    for (const runId of orchestrator.bridgedRunIds()) await orchestrator.release(runId);
+  });
+
   afterAll(async () => {
     await orchestrator.dispose().then(
       () => undefined,
@@ -160,6 +166,30 @@ describe('P06 — input handoff on the single loop path (reconcile, residue, ste
     expect(userEventsFor('immediate', 'immediate')).toHaveLength(1);
     unregister();
     vi.restoreAllMocks();
+  });
+
+  it('serializes duplicate concurrent deliveries before adopting the durable event and wakes once', async () => {
+    ledger.seedRun('run-p06concurrent');
+    const baseline = client.calls.length;
+    const selected = await orchestrator.selectOrCreate({
+      ownership: ownershipFor('concurrent'),
+      agentOptions: AGENT_OPTIONS,
+      resume: false
+    });
+    expect(selected.path).toBe('bridge');
+    if (selected.path !== 'bridge') throw new Error('Expected bridge');
+    expect(
+      await Promise.all(
+        Array.from({ length: 8 }, () =>
+          orchestrator.deliver('run-p06concurrent', 'initial', 'same durable input')
+        )
+      )
+    ).toEqual(Array(8).fill(true));
+    await until(() => client.inFlight);
+    client.release();
+    await selected.run.whenIdle();
+    expect(userEventsFor('concurrent', 'initial')).toHaveLength(1);
+    expect(client.calls).toHaveLength(baseline + 1);
   });
 
   it('does not create a model step or context entry when no later tool starts', async () => {

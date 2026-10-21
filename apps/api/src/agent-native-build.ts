@@ -1,13 +1,19 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AgentPlatformError, type NativeAgentBuildService } from '@keeco/plugins/builtin/agents';
 
 export function registerAgentNativeBuildRoutes(
   app: FastifyInstance,
-  service: NativeAgentBuildService
+  service: NativeAgentBuildService,
+  resolveActor?: (request: FastifyRequest) => Promise<{ tenantId: string; userId: string }>
 ): void {
   app.post('/api/v1/agents/candidates/build', async (request, reply) => {
     const principal = request.sessionPrincipal;
-    if (!principal) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const actor = resolveActor
+      ? await resolveActor(request)
+      : principal
+        ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+        : null;
+    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
     const query = request.query as Record<string, string | undefined>;
     const body = request.body as { expectedDraftVersion?: unknown } | null;
     if (!query['agentId']?.trim() || typeof body?.expectedDraftVersion !== 'number')
@@ -15,10 +21,10 @@ export function registerAgentNativeBuildRoutes(
         error: { code: 'agent_invalid', message: 'agentId and expectedDraftVersion are required' }
       });
     try {
-      const result = await service.build(
-        { tenantId: principal.user.tenantId, userId: principal.user.id },
-        { agentId: query['agentId'].trim(), expectedDraftVersion: body.expectedDraftVersion }
-      );
+      const result = await service.build(actor, {
+        agentId: query['agentId'].trim(),
+        expectedDraftVersion: body.expectedDraftVersion
+      });
       const { candidate, artifact } = result;
       return reply.code(result.replayed ? 200 : 201).send({
         candidate: {

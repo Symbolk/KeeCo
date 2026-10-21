@@ -4,8 +4,7 @@ import {
   type ExecutionTarget,
   type ExecutionBindingAuthorityDeps,
   type ModelAuthority,
-  type RunScope,
-  type SubmissionResolver
+  type RunScope
 } from '@keeco/agent-runtime';
 import {
   TenantScopeModelAccessPolicy,
@@ -27,6 +26,7 @@ import {
 } from './personal-local-execution.js';
 import { SessionAdvance, type RunFactsPort } from './session-advance.js';
 import { SessionScheduler } from './session-scheduler.js';
+import type { SessionTitleGeneration } from './session-title-generation.js';
 
 /**
  * Personal-local admission and scheduling reuse ExecutionBindingAuthority,
@@ -40,6 +40,9 @@ export interface PersonalLocalSubmissionResolverOptions {
   readonly sessionComposition?: ExecutionBindingAuthorityDeps['sessionComposition'];
   /** Host-composed authority for local and explicitly connected resources. */
   readonly modelAuthority?: ModelAuthority;
+  readonly skills?: ExecutionBindingAuthorityDeps['skills'];
+  readonly agents?: ExecutionBindingAuthorityDeps['agents'];
+  readonly agentDebug?: ExecutionBindingAuthorityDeps['agentDebug'];
   /** The host's own catalog (personal-local: SqliteModelCatalogStore). */
   readonly catalog: ModelCatalogStore;
   /**
@@ -87,7 +90,7 @@ export interface PersonalLocalSubmissionResolverOptions {
  */
 export function createPersonalLocalSubmissionResolver(
   options: PersonalLocalSubmissionResolverOptions
-): SubmissionResolver {
+): ExecutionBindingAuthority {
   const policy =
     options.policy ??
     new TenantScopeModelAccessPolicy(
@@ -95,13 +98,15 @@ export function createPersonalLocalSubmissionResolver(
       options.subjects ?? (async (principal) => [principal])
     );
   return new ExecutionBindingAuthority({
+    directExternalDelegation: true,
     account: {
       userById: (userId) => options.identity.getUser(userId)
     },
     services: null,
-    agents: null,
+    agents: options.agents ?? null,
+    ...(options.agentDebug ? { agentDebug: options.agentDebug } : {}),
     model: options.modelAuthority ?? modelAuthorityOf(options.catalog, policy, options.credentials),
-    skills: null,
+    skills: options.skills ?? null,
     plugins: null,
     ...(options.sessionComposition
       ? {
@@ -116,6 +121,10 @@ export function createPersonalLocalSubmissionResolver(
 }
 
 export interface PersonalLocalSessionLoopOptions {
+  readonly recoverCapabilities?: () => Promise<void>;
+  readonly artifacts?: import('./session-advance.js').SessionAdvanceOptions['artifacts'];
+  readonly steer?: import('./session-advance.js').SessionAdvanceOptions['steer'];
+  readonly steerAttachments?: import('./session-advance.js').SessionAdvanceOptions['steerAttachments'];
   /** The run service (or the composition's lazy facade over it). */
   readonly runs: Pick<AgentRunService, 'recover' | 'dispatchReady'>;
   /** The SessionService mounted with the real execution port and kick. */
@@ -130,6 +139,7 @@ export interface PersonalLocalSessionLoopOptions {
    * honest no-op this composition — the durable rows stay untouched.
    */
   readonly delegations?: Pick<SessionDelegationStore, 'listDelegations'>;
+  readonly titles?: Pick<SessionTitleGeneration, 'afterTurn'>;
   /** Upper bound on sessions advanced per pass (SessionScheduler default 50). */
   readonly schedulerLimit?: number;
   /** Per-session fault isolation hook (durable facts stay queued on error). */
@@ -147,10 +157,8 @@ export interface PersonalLocalSessionLoopOptions {
  * as the schedule phase of the single-flight pump. One pass owns the whole
  * lane — claim queued input → submit run (model-call intent lands in the
  * outbox) → recover crashed attempts → claim and execute the intents. The
- * SessionAdvance here is the minimal honest composition: no steer port
- * (steer inputs keep their deferred evidence), no title generation, no
- * artifact reconcile — each is a wiring question for its own slice, never a
- * silent behavior change here.
+ * Title recovery uses the same optional SessionTitleGeneration authority as
+ * the other composition roots. Steer and artifact ports remain optional.
  */
 export function createPersonalLocalSessionLoop(
   options: PersonalLocalSessionLoopOptions
@@ -160,6 +168,13 @@ export function createPersonalLocalSessionLoop(
     admission: options.admission,
     store: options.store,
     runs: options.runFacts,
+    ...(options.artifacts ? { artifacts: options.artifacts } : {}),
+    ...(options.steer ? { steer: options.steer } : {}),
+    ...(options.steerAttachments ? { steerAttachments: options.steerAttachments } : {}),
+    ...(options.titles ? { titles: options.titles } : {}),
+    // This loop belongs to the exclusive SQLite owner. Prior-process
+    // admissions cannot still be delivering; new admissions retain grace.
+    interruptedBefore: new Date(),
     ...(options.delegations ? { delegations: options.delegations } : {})
   });
   const scheduler = new SessionScheduler({
@@ -170,7 +185,10 @@ export function createPersonalLocalSessionLoop(
   });
   return createPersonalLocalExecutionPump({
     service: options.runs,
-    schedule: () => scheduler.pump(),
+    schedule: async () => {
+      await options.recoverCapabilities?.();
+      return scheduler.pump();
+    },
     ...(options.intervalMs !== undefined ? { intervalMs: options.intervalMs } : {}),
     ...(options.unref !== false ? {} : { unref: false }),
     ...(options.onError ? { onError: options.onError } : {})

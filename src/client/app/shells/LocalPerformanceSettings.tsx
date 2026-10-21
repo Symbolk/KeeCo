@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button } from '@keeco/components/basic';
 import { apiGet } from '@keeco/shared/api';
@@ -38,14 +39,14 @@ export function LocalPerformanceSettings() {
     refetchInterval: 10_000,
     refetchIntervalInBackground: false
   });
-  if (query.isPending) return <p role="status">正在读取本机用量…</p>;
+  if (query.isPending) return <ContentState layout="fill" busy title="正在读取本机用量…" />;
   if (query.isError)
     return (
-      <Alert
-        type="info"
+      <ContentState
+        layout="fill"
         title="本机用量暂不可用"
         description="请在运行本地服务的 KeeCo 应用中查看。"
-        action={
+        actions={
           <Button type="text" onClick={() => void query.refetch()}>
             重新读取
           </Button>

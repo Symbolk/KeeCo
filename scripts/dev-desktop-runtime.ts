@@ -23,5 +23,11 @@ export function prepareDevDesktopRuntime(binary: string): string {
     if (value !== 'KeeCo')
       execFileSync('/usr/bin/plutil', ['-replace', key, '-string', 'KeeCo', plist]);
   }
+  // Dock reads the Launch Services record, which can still contain Electron
+  // even when Info.plist already says KeeCo. Refresh only this bundle.
+  execFileSync(
+    '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister',
+    ['-f', bundle]
+  );
   return binary;
 }

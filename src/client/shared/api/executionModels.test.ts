@@ -84,3 +84,15 @@ describe('execution model directory rollout', () => {
     expect(apiQuery).toHaveBeenCalledTimes(1);
   });
 });
+
+it('uses all capabilities only in the model catalogue and preserves the language execution query', async () => {
+  vi.mocked(apiQuery).mockResolvedValue({ data: [] });
+  await selfModelsApi.listCatalog();
+  await selfModelsApi.listExecution();
+  expect(apiQuery).toHaveBeenNthCalledWith(1, '/api/self/v1/models', {
+    query: { operation: 'all' }
+  });
+  expect(apiQuery).toHaveBeenNthCalledWith(2, '/api/self/v1/models', {
+    query: { view: 'execution' }
+  });
+});

@@ -21,7 +21,6 @@
 - Docusaurus 完整构建及站内链接检查通过。
 - 文档、开发代理和 SPA 边界相关 10 项测试通过；新路由和验收脚本的 ESLint 通过。
 - 独立测试 PostgreSQL：临时数据库/schema、独立附件目录和 cookie，真实个人账号注册后检查 92 个页面及全部 115 个静态资源；匿名、无效 cookie、注销、HEAD、缺失路径验证通过。数据库和附件已清理。证据 `.local/documentation-result.json`。
-- 浏览器确认 Coding Agent 索引、Codex 教程跳转、全站搜索、平台地址替换；未见控制台错误。截图 `assets/2026-10-12-documentation-codex.png`。
 - 本地 4310 进程工作目录为当前 KeeCo 工作区；8080 页面含 Vite React Refresh 源码，`/health/ready` 返回 ready；匿名文档请求返回 401。
 - 工作区存在并行修改；初次全 API 编译出现插件目录类型签名错误，广泛 foundation 测试中现有 readiness 精确对象断言未包含 release 字段。本次没有改写这些无关实现/断言。发布包基于线上版本单独叠加文档改动，必须以其完整镜像构建和隔离验收作为上线依据。
 

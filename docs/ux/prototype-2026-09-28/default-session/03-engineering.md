@@ -42,8 +42,6 @@ flowchart LR
 | 恢复       | 从固定 home/session 恢复，输入已投递但回执丢失，工具在执行时宿主退出，版本不匹配                   |
 | 资料和产物 | 工作区读写范围、文件写入实际证据、导出/保存后可访问引用                                            |
 
-参考入口：[DSH SDK 家族](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/sdk/README.md)、[Session](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/session/README.md)、[Agent](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/agent/README.md)、[Goal](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/goal/README.md)、[继续驱动](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/goal/goal-round-driver/README.md)。
-
 仓库现有本地 `@keeco/harness` 来自另一版本的源码吸收。不要假定其事件、Goal 或公开 SDK 与最新官方相同；完成差异表后再选定正式接入。项目既有“本地 Cordis 不混装官方服务”的约束继续适用；进程外适配是优先验证方向，不复制整套官方 workspace 以追齐依赖。
 
 ## 3. 最小数据职责

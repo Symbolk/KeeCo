@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { Cloud, Copy, Link2 } from 'lucide-react';
@@ -8,28 +8,15 @@ import './ProfileConnectionsSection.css';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
 
-export const accountConnectionQueryKey = ['account-connection'];
-export interface AccountConnectionView {
-  mode: 'local' | 'cloud';
-  connections: {
-    id: string;
-    accountId: string;
-    deviceId: string | null;
-    name?: string;
-    baseUrl: string;
-    state: string;
-    availability: string;
-    enterprises?: { id: string; name: string }[];
-  }[];
-}
-export function useAccountConnection() {
-  return useQuery({
-    queryKey: accountConnectionQueryKey,
-    queryFn: () => apiRequest<AccountConnectionView>('/api/v1/account/connection'),
-    retry: false,
-    refetchInterval: 15_000
-  });
-}
+export {
+  useAccountConnection,
+  type AccountConnectionView
+} from '../../shared/hooks/useAccountConnection';
+import {
+  accountConnectionQueryKey,
+  useAccountConnection,
+  type AccountConnectionView
+} from '../../shared/hooks/useAccountConnection';
 
 export function ProfileUnifiedConnection({ compact = false }: { compact?: boolean }) {
   const query = useAccountConnection();
@@ -110,16 +97,6 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
         </div>
       )}
       {!cloud && <ConnectedEnterpriseCards connection={connection} />}
-      {connection.state === 'connected' && (
-        <Button
-          type="text"
-          href={`${connection.baseUrl}/enterprise/authorizations${connection.deviceId ? `?deviceId=${encodeURIComponent(connection.deviceId)}` : ''}`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          查看与管理企业授权
-        </Button>
-      )}
       {!compact && (
         <div className="account-connection-footer">
           <p role="status">
@@ -177,13 +154,8 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
   );
   return (
     <section className="account-connection" aria-label="统一账号连接">
-      {cloud && (
-        <Button type="text" href="/enterprise/authorizations">
-          我的企业授权
-        </Button>
-      )}
       <header className="account-connection-heading">
-        <h3>{cloud ? '授权本地设备' : compact ? '企业授权' : '连接的账号'}</h3>
+        <h3>{cloud ? '授权本地设备' : compact ? '企业连接' : '连接的账号'}</h3>
         {compact && current.length > 0 && (
           <Link className="profile-link" to="/profile/connections">
             管理连接
@@ -234,7 +206,7 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
         }}
       >
         <p>
-          将停止所选设备使用该账号的远端资源，并撤销云端设备授权。本机资料、历史额度和用量保留；企业成员关系和其他设备不受影响。
+          将停止所选设备使用该账号的远端资源，并撤销云端设备授权。本机资料、历史额度和用量保留；企业成员关系、管理员分配的权限和其他设备不受影响。
         </p>
         <Button
           type="text"

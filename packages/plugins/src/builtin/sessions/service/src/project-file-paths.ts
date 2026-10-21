@@ -1,0 +1,44 @@
+import { projectFilePathSchema, type ProjectFilePathIndex } from '@keeco/contracts';
+import type { PgProjectFiles } from './project-files.js';
+import type { ProjectActor } from './projects-pg.js';
+
+/** Enumerate names through the same authorized directory port as the tree, without reading bodies. */
+export async function listProjectFilePaths(
+  files: Pick<PgProjectFiles, 'list'>,
+  actor: ProjectActor,
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ProjectFilePathIndex> {
+  const pending = [''];
+  const visited = new Set<string>();
+  const paths = new Set<string>();
+  const deadline = performance.now() + 5000;
+  let truncated = false;
+  for (let cursor = 0; cursor < pending.length; cursor++) {
+    signal?.throwIfAborted();
+    if (visited.size >= 2000 || paths.size >= 20000 || performance.now() >= deadline) {
+      truncated = true;
+      break;
+    }
+    const prefix = pending[cursor]!;
+    if (visited.has(prefix)) continue;
+    visited.add(prefix);
+    const directory = await files.list(actor, projectId, prefix);
+    signal?.throwIfAborted();
+    truncated ||= directory.truncated;
+    for (const entry of directory.entries) {
+      if (entry.name.includes('/') || entry.name.includes('\\')) continue;
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!projectFilePathSchema.safeParse(path).success) continue;
+      if (entry.kind === 'directory') {
+        if (pending.length < 2000) pending.push(path);
+        else truncated = true;
+      } else if (paths.size < 20000) paths.add(path);
+      else truncated = true;
+    }
+  }
+  // Ownership/liveness may change while scanning. Recheck before publishing names.
+  await files.list(actor, projectId, '');
+  signal?.throwIfAborted();
+  return { paths: [...paths].sort((a, b) => a.localeCompare(b)), truncated };
+}

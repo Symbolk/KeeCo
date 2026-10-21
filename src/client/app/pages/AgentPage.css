@@ -243,14 +243,6 @@
   color: var(--app-primary);
 }
 
-.agent-home-collaboration-header-tab.is-active::after {
-  position: absolute;
-  right: 1px;
-  bottom: 0;
-  left: 1px;
-  height: 2px;
-  content: '';
-}
 
 .agent-home-collaboration-header-end {
   flex: 0 0 auto;

@@ -21,6 +21,8 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-coding-skills', name: '@keeco/plugins/builtin/coding' },
+  { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
   { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
   { id: 'keeco-evaluation', name: '@keeco/evaluation' },
   { id: 'keeco-bench-skillsbench', name: '@keeco/bench-skillsbench' },
@@ -40,6 +42,8 @@ export const apiProfile = [
   { id: 'keeco-connections', name: '@keeco/plugins/builtin/connections' },
   { id: 'keeco-connector-devices', name: '@keeco/plugins/builtin/connections/devices' },
   { id: 'keeco-connector-http-request', name: '@keeco/plugins/builtin/connections/http-request' },
+  { id: 'keeco-connector-github', name: '@keeco/plugins/builtin/connections/github' },
+  { id: 'keeco-connector-gitee', name: '@keeco/plugins/builtin/connections/gitee' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
   { id: 'keeco-channels', name: '@keeco/channels' },
   ...['feishu', 'wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({
@@ -98,6 +102,8 @@ export const workerCapabilityProfile = [
       'keeco-credentials',
       'keeco-connections',
       'keeco-connector-http-request',
+      'keeco-connector-github',
+      'keeco-connector-gitee',
       'keeco-native-agent-tools',
       'keeco-knowledge',
       'keeco-directory',
@@ -167,10 +173,17 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard' },
+  { id: 'keeco-coding-skills', name: '@keeco/plugins/builtin/coding' },
+  { id: 'KeeCoMem', name: '@keeco/plugins/builtin/memory' },
+  { id: 'keeco-speech', name: '@keeco/plugins/builtin/speech' },
+  { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
   { id: 'keeco-credentials', name: '@keeco/plugins/builtin/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/builtin/connections' },
   { id: 'keeco-connector-devices', name: '@keeco/plugins/builtin/connections/devices' },
   { id: 'keeco-connector-http-request', name: '@keeco/plugins/builtin/connections/http-request' },
+  { id: 'keeco-connector-github', name: '@keeco/plugins/builtin/connections/github' },
+  { id: 'keeco-connector-gitee', name: '@keeco/plugins/builtin/connections/gitee' },
   { id: 'personal-local-storage', name: '@keeco/storage-sqlite' },
   { id: 'personal-local-sessions', name: '@keeco/personal-local-sessions' },
   { id: 'personal-local-model-catalog', name: '@keeco/personal-local-model-catalog' }

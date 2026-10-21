@@ -1,0 +1,155 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { ModelCatalogStore } from '@keeco/model-gateway';
+import {
+  ModelPublicationRevisionService,
+  SqliteModelPublicationRevisionStore,
+  TenantScopeModelAccessPolicy
+} from '@keeco/model-gateway';
+import {
+  AgentAuthoringService,
+  AgentLifecycleService,
+  SqliteAgentPlatformStore,
+  NativeAgentBuildService,
+  AgentAdmissionService,
+  CandidateConfigurationService,
+  InstallationConfigurationService,
+  AgentPlatformError,
+  type AgentAuthoringAuthorization
+} from '@keeco/plugins/builtin/agents';
+import {
+  agentPinAuthorityOf,
+  modelPublicationResolver,
+  skillPublicationResolver,
+  AgentSessionDebugAuthority,
+  compileSealedPlan
+} from '@keeco/execution-plane';
+import type { openLocalSkills } from './local-skills.js';
+import { registerAgentPlatformRoutes } from './agent-platform.js';
+import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
+import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
+import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
+import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
+import { registerAgentCenterRoutes } from './agent-center.js';
+import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
+import { assertLocalGraphPlan } from './local-graph.js';
+
+/** Host adapters for the same authoring, server admission, publication and installed-release authority. */
+export async function openLocalAgents(options: {
+  app: FastifyInstance;
+  db: SqliteDatabase;
+  catalog: ModelCatalogStore;
+  sessions: SessionStore;
+  workspaceId: string;
+  skills: Awaited<ReturnType<typeof openLocalSkills>>;
+  actor(): Promise<{ tenantId: string; userId: string } | null>;
+}) {
+  const store = await SqliteAgentPlatformStore.open(options.db);
+  const authoring = new AgentAuthoringService(store);
+  const lifecycle = new AgentLifecycleService(store);
+  const modelStore = new SqliteModelPublicationRevisionStore(options.db);
+  await modelStore.initialize();
+  const models = new ModelPublicationRevisionService(
+    options.catalog,
+    new TenantScopeModelAccessPolicy(options.catalog, async (p) => [p]),
+    modelStore
+  );
+  const authorize: AgentAuthoringAuthorization = async (actor, agent) => {
+    const current = await options.actor();
+    return (
+      current?.tenantId === actor.tenantId &&
+      current.userId === actor.userId &&
+      agent.createdBy === actor.userId
+    );
+  };
+  const configurations = new CandidateConfigurationService(store, {
+    models: modelPublicationResolver(models),
+    dependencies: skillPublicationResolver(options.skills.publications, async (actor) => {
+      const current = await options.actor();
+      return current?.tenantId === actor.tenantId && current.userId === actor.userId;
+    })
+  });
+  const debug = new AgentSessionDebugAuthority({
+    store,
+    models,
+    skills: options.skills.publications,
+    checkGraph: assertLocalGraphPlan
+  });
+  const builder = new NativeAgentBuildService(store, authorize);
+  const admission = new AgentAdmissionService(
+    store,
+    configurations,
+    authorize,
+    undefined,
+    assertLocalGraphPlan
+  );
+  const resolveActor = async (request: FastifyRequest) => {
+    const actor = request.localActor;
+    const current = await options.actor();
+    if (!actor || actor.tenantId !== current?.tenantId || actor.userId !== current.userId)
+      throw Object.assign(new Error('authentication_required'), { statusCode: 401 });
+    return { tenantId: actor.tenantId, userId: actor.userId };
+  };
+  registerAgentSessionDebugRoutes(
+    options.app,
+    debug,
+    {
+      workspaceId: options.workspaceId,
+      list: async (actor, agentId, limit) =>
+        (
+          await options.sessions.listDebugSessions(
+            { tenantId: actor.tenantId, workspaceId: options.workspaceId },
+            { agentId, ownerId: actor.userId, limit }
+          )
+        ).map((session) => ({
+          sessionId: session.id,
+          title: session.title,
+          lifecycle: session.lifecycle,
+          updatedAt: session.updatedAt.toISOString()
+        }))
+    },
+    async (request) => {
+      const actor = await resolveActor(request);
+      return { tenantId: actor.tenantId, id: actor.userId };
+    }
+  );
+  registerAgentPlatformRoutes(options.app, { service: authoring, resolveActor });
+  registerAgentLifecycleRoutes(options.app, { lifecycle, admission, resolveActor });
+  registerAgentNativeBuildRoutes(options.app, builder, resolveActor);
+  registerAgentCandidateConfigurationRoutes(options.app, { configurations, resolveActor });
+  registerAgentInstallationConfigurationRoutes(options.app, {
+    configuration: new InstallationConfigurationService(store),
+    resolveActor
+  });
+  registerAgentCenterRoutes(options.app, {
+    service: authoring,
+    lifecycle,
+    checkGraph: (spec) => {
+      const plan = compileSealedPlan(spec);
+      if (!plan)
+        throw new AgentPlatformError('native_execution_unsupported', 'Graph plan unavailable');
+      assertLocalGraphPlan(plan);
+    },
+    resolveActor: (request) => request.localActor
+  });
+  return {
+    store,
+    authoring,
+    lifecycle,
+    builder,
+    admission,
+    configurations,
+    debug,
+    models,
+    pins: {
+      async resolveInstalledRelease(input) {
+        const view = await agentPinAuthorityOf(lifecycle, configurations).resolveInstalledRelease(
+          input
+        );
+        if (view.graph) assertLocalGraphPlan(view.graph.plan);
+        return view;
+      }
+    } as ReturnType<typeof agentPinAuthorityOf>
+  };
+}

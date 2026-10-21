@@ -34,6 +34,7 @@ import {
 } from './sessionApi';
 import {
   initialSessionViewState,
+  hasPendingSessionInput,
   isSessionFactEvent,
   sessionViewReducer,
   type SessionViewState
@@ -51,12 +52,15 @@ import { adoptSessionWorkspace } from '../workspace/workspaceScopeTransfer';
 const TIMELINE_PAGE_SIZE = 40;
 
 export interface SessionSubmitInput {
+  reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   text: string;
   attachments: SessionAttachmentRef[];
   /** 交互面板标记的目标（§12.3）：仅随 steer 发送；steer 可只带标注。 */
   annotations?: SessionTargetAnnotationMark[];
   plugins?: SessionPluginSelection[];
   modelId?: string;
+  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  externalProjectGrantId?: string;
   agentId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   knowledgeBaseIds?: string[];
@@ -497,6 +501,15 @@ export function useSessionView(
 
   // ---- SSE tail ------------------------------------------------------------------
 
+  // An accepted send can outlive the backend process before a run exists.
+  // Reconcile that waiting state even when the reconnect tail has no new event.
+  const awaitingExecution = !state.liveRun && hasPendingSessionInput(state);
+  useEffect(() => {
+    if (!visible || !sessionId || state.status !== 'ready' || !awaitingExecution) return;
+    const timer = window.setInterval(() => void loadDetail(), 3000);
+    return () => window.clearInterval(timer);
+  }, [visible, sessionId, state.status, awaitingExecution, loadDetail]);
+
   // Background tabs must release their HTTP stream slot. Reopening the tab
   // resumes from the last durable cursor; execution itself stays on the server.
   useEffect(() => {
@@ -635,6 +648,7 @@ export function useSessionView(
         const liveRun = state.liveRun as { runId?: string } | null;
         const result = await sendSessionInput(key, {
           text,
+          ...(input.reviewedPlan ? { reviewedPlan: input.reviewedPlan } : {}),
           // Steer content object rides only when annotations are attached;
           // display-only fields (targetName) never cross the wire — the
           // Session boundary strict-validates every annotation field.
@@ -661,6 +675,8 @@ export function useSessionView(
           ...(sessionId ? { sessionId } : {}),
           ...(projectId ? { projectId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(input.externalAgent ? { externalAgent: input.externalAgent } : {}),
+          ...(input.externalProjectGrantId ? { externalProjectGrantId: input.externalProjectGrantId } : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
           ...(input.agentDebug ? { agentDebug: input.agentDebug } : {}),
           ...(input.knowledgeBaseIds?.length ? { knowledgeBaseIds: input.knowledgeBaseIds } : {}),

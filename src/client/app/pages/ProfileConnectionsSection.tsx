@@ -1,3 +1,4 @@
+import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -68,6 +69,7 @@ export default function ProfileConnectionsSection() {
   const query = useConnections(true);
   const client = useQueryClient();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const catalog = useQuery({
     queryKey: ['connections-catalog'],
@@ -97,11 +99,12 @@ export default function ProfileConnectionsSection() {
       <header className="connection-sources-heading">
         <h1>连接来源</h1>
         <div className="connection-sources-actions">
-          {catalog.data?.connectors.some((item) => item.connectorId === 'http-request') && (
+          {catalog.data?.connectors.some((item) => ['http-request', 'github', 'gitee'].includes(item.connectorId)) && (
             <Button type="text" icon={<Link2 size={16} />} onClick={() => setConnectOpen(true)}>
               连接服务
             </Button>
           )}
+          {catalog.data?.connectors.some((item) => ['github', 'gitee'].includes(item.connectorId)) && <Button type="text" onClick={() => setRepositoriesOpen(true)}>代码仓库</Button>}
           <Button
             type="text"
             icon={<RefreshCw size={16} />}
@@ -112,6 +115,7 @@ export default function ProfileConnectionsSection() {
           </Button>
         </div>
       </header>
+      <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} />
       <Modal
         title="连接服务"
         open={connectOpen}

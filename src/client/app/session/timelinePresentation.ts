@@ -15,6 +15,7 @@ import {
 } from './sessionReducer';
 import type { SessionItemView } from './types';
 import { isOlderArtifactVersion } from './artifactPayload';
+import { decisionSummary } from '../genui/decisionPresentation';
 export type TimelineEntry = ReturnType<typeof timelineEntries>[number];
 export interface ProcessEntry {
   kind: 'process';
@@ -174,7 +175,23 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
           message?.callId === p.callId
         );
       });
-    return hasMessage || !['failed', 'unknown'].includes(presentCall(item.payload).status);
+    const hasFailureSettlement =
+      typeof p?.runId === 'string' &&
+      all.some((candidate) => {
+        const settlement = record(candidate.payload);
+        return (
+          settlement &&
+          settlement.runId === p.runId &&
+          settlement.lastEventType === 'run.settled' &&
+          settlement.status === 'failed' &&
+          !!settlement.failure
+        );
+      });
+    return (
+      hasMessage ||
+      hasFailureSettlement ||
+      !['failed', 'unknown'].includes(presentCall(item.payload).status)
+    );
   };
   const draftTool = (entry: TimelineEntry): string | undefined =>
     entry.kind === 'preview' && state.previews[entry.itemId]?.tool
@@ -187,6 +204,8 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     // Link and mirror receipts remain in the ledger. A visible file already
     // represents these updates; repeating them splits a single execution.
     const payload = record(entry.item.payload);
+    const decision = payload?.decision as Parameters<typeof decisionSummary>[0] | undefined;
+    if (decision && decisionSummary(decision) === null) return false;
     if (
       entry.item.kind === 'resource_notice' &&
       ['artifact_delivery', 'supersedes'].includes(String(payload?.relation)) &&

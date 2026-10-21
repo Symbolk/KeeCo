@@ -26,6 +26,42 @@ before replacing only the edge container (`compose up -d --no-deps edge`);
 keep the API, databases and local development processes running. Verify HTTPS
 downloads, byte-range responses, missing-file 404, and existing API health.
 
+The desktop release sequence, updated by the user on 2026-10-20, is:
+
+1. Build complete Windows EXE and macOS DMG installers for a recorded source
+   version and run isolated acceptance. Record the actual results, including
+   tester-owned or pending platform checks; never infer installation success
+   from a successful build.
+2. Publish the complete installers to the versioned test-server directory using
+   the staging and checksum procedure above. Verify full-file SHA-256, HTTPS
+   downloads, attachment headers and byte-range responses.
+3. Publish installation instructions, known issues, checksums and actual
+   acceptance status in the same test-server version directory. Atomically
+   update the client-facing download catalog and verify its links. Do not create
+   or update Gitee Releases, attachments or download links; existing Gitee
+   records stay unchanged. Testers must not need to merge split archives.
+4. After the new version passes acceptance and publication verification, delete
+   the superseded test-server public version directory.
+   Confirm the old installer URLs return 404 and the
+   new downloads still work. If acceptance or publication fails, retain the old
+   version. This cleanup does not delete Git tags, source history or business data.
+
+## Desktop update channel metadata
+
+`scripts/release/desktop-channel.mjs` prepares the public `downloads.json` and
+signed `<platform>-<arch>.json` under `desktop/channels/beta/` (or `stable/`).
+The Caddy download route permits credential-free public catalog reads and marks
+channel metadata `no-store`; business APIs keep their existing policy. Versioned
+EXE/DMG, update ZIP and blockmaps stay immutable under `desktop/v<version>/`.
+Upload every referenced artifact, verify full hashes and Range responses, and
+complete isolated native update acceptance **before** atomically promoting the
+JSON pointers. Never publish the generator's local `publication-plan.json` or
+private keys. Candidate channels live under `desktop/channels/acceptance/` and
+must never replace active metadata. When cleaning old releases as specified
+above, preserve the active channel pointers and understand that an old client's
+missing blockmap causes a verified full download. See the
+[desktop build/update instructions](../../apps/desktop/README.md#app-downloads-and-updates-2026-10-20).
+
 ## Operator configuration
 
 Keep a private Compose environment file outside Git with `KEECO_IMAGE` (an

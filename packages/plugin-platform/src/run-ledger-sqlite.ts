@@ -1667,6 +1667,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     fallback: {
       readonly output: string | null;
       readonly failureCode?: string;
+      readonly failureMessage?: string;
       readonly forceFailure?: boolean;
       readonly writerFence?: string;
     }
@@ -1747,6 +1748,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       const receipt = last?.receipt
         ? (JSON.parse(last.receipt) as {
             outcome?: string;
+            reason?: string;
             result?: { text?: unknown } | null;
           })
         : undefined;
@@ -1761,7 +1763,17 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         failed
           ? {
               sql: "UPDATE agent_runs SET status = 'failed', failure = ?, updated_at = ? WHERE id = ?",
-              params: [json({ code: fallback.failureCode ?? 'bridge_receipt_failed' }), now, runId]
+              params: [
+                json({
+                  code: fallback.failureCode ?? 'bridge_receipt_failed',
+                  message:
+                    fallback.failureMessage ??
+                    receipt?.reason ??
+                    'Execution ended without a successful receipt'
+                }),
+                now,
+                runId
+              ]
             }
           : {
               sql: "UPDATE agent_runs SET status = 'succeeded', output = ?, updated_at = ? WHERE id = ?",

@@ -6,9 +6,10 @@ import { PgSessionModelMessages } from '@keeco/execution-plane';
 
 function fixture() {
   let text = 'version one';
-  const query = vi.fn(async (sql: string, args: string[]) => {
-    if (sql.startsWith('SELECT 1'))
-      return { rowCount: args.join(':') === 'run:tenant:session' ? 1 : 0, rows: [] };
+  const query = vi.fn(async (sql: string, args: unknown[]) => {
+    if (sql.startsWith('SELECT id FROM agent_runs'))
+      return { rows: args[1] === 'tenant' && args[2] === 'session' &&
+        Array.isArray(args[0]) && args[0].includes('run') ? [{ id: 'run' }] : [] };
     return {
       rows: [
         ...Array.from({ length: 40 }, (_, i) => ({

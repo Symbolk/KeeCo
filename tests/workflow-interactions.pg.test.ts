@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
+import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { createPool, migrate } from '@keeco/storage';
 import {
   AgentRunService,
@@ -40,9 +41,9 @@ async function fixture(
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('PostgreSQL required');
   const schema = `wf_interactions_${randomBytes(8).toString('hex')}`;
-  const pool = createPool({ ...config.database, schema }, () => {});
+  const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   cleanup.push(async () => {
-    await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
   });
   await migrate(pool, resolve('migrations'), schema);
@@ -116,6 +117,8 @@ async function fixture(
     idempotencyKey: 'interaction',
     prompt: '"input"',
     tools: tool ? ['fixture.effect'] : [],
+    // This fixture tests effect reconciliation after explicit execution approval.
+    approvalMode: 'full_access',
     budget: { runDeadlineMs: 120000 }
   });
   if (submitted.outcome !== 'created') throw new Error('submission failed');

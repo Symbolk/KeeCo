@@ -1,8 +1,22 @@
 import { readProjectFile } from '../session/projectApi';
+import type { ProjectFileRead, ProjectFileView } from '@keeco/contracts';
 
 /** Full-file saves are allowed only after every page has been read at one version. */
-export async function readProjectFileContent(projectId: string, path: string) {
+export function readProjectFileContent(projectId: string, path: string): Promise<ProjectFileRead>;
+export function readProjectFileContent(
+  projectId: string,
+  path: string,
+  baseline: ProjectFileView
+): Promise<ProjectFileRead | null>;
+export async function readProjectFileContent(
+  projectId: string,
+  path: string,
+  baseline?: ProjectFileView
+): Promise<ProjectFileRead | null> {
   const first = await readProjectFile(projectId, path);
+  // Poll only the first page of an unchanged file; do not reread large files in full.
+  if (baseline && first.file.version === baseline.version && first.file.digest === baseline.digest)
+    return null;
   if (first.formatClass === 'binary') return first;
   let text = first.text;
   let offset = first.nextOffset;

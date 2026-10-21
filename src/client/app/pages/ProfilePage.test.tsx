@@ -101,6 +101,7 @@ describe('ProfilePage', () => {
   const submitFeedback = vi.fn();
 
   beforeEach(async () => {
+    vi.clearAllMocks();
     connectionMock.mockReturnValue({ data: { mode: 'cloud', connections: [] } });
     await setupI18n('zh-CN').changeLanguage('zh-CN');
     submitFeedback.mockReset();
@@ -717,25 +718,40 @@ describe('ProfilePage', () => {
     expect(writeText).not.toHaveBeenCalledWith('user-12345678');
   });
 
-  it('does not present the legacy local owner as a unified account', () => {
+  it('shows the local enterprise directory without requesting remote profile or billing', () => {
     connectionMock.mockReturnValue({ data: { mode: 'local', connections: [] } });
     renderProfile();
-    const copy = screen.getByRole('button', { name: '复制账号 ID' }) as HTMLButtonElement;
-    expect(copy.textContent).toBe('尚未连接统一账号');
-    expect(copy.disabled).toBe(true);
+    expect(screen.getByRole('heading', { name: '我的账号' })).toBeTruthy();
+    expect(sharedMock.useSelfProfile).not.toHaveBeenCalled();
+    expect(sharedMock.useSelfUsage).not.toHaveBeenCalled();
+    expect(sharedMock.useAccountQuotas).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Token 用量' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '费用账单' })).toBeNull();
   });
 
-  it('shows the verified linked account without rewriting local membership', () => {
-    connectionMock.mockReturnValue({
-      data: {
-        mode: 'local',
-        connections: [{ state: 'connected', accountId: '019f5aa1-1234-7000-8000-123456789abc' }]
-      }
-    });
+  it('removes the retired personal-center navigation', () => {
     renderProfile();
-    expect(screen.getByRole('button', { name: '复制账号 ID' }).textContent).toBe(
-      '019f5aa1-1234-7000-8000-123456789abc'
-    );
+    for (const name of ['任务委托', '委托与预算', '退出与迁移', '退出云端'])
+      expect(screen.queryByRole('link', { name })).toBeNull();
+  });
+
+  it('keeps the Web download entry available for local and connected accounts, and hides it in the desktop host', () => {
+    try {
+      vi.stubGlobal('keecoHost', undefined);
+      for (const mode of ['cloud', 'local']) {
+        connectionMock.mockReturnValue({ data: { mode, connections: [] } });
+        const view = renderProfile();
+        expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
+          '/profile/downloads'
+        );
+        view.unmount();
+      }
+      vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+      renderProfile();
+      expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

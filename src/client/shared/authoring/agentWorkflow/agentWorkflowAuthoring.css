@@ -3558,3 +3558,8 @@
     gap: 2px;
   }
 }
+
+.agent-studio-identity-avatar > .ant-btn {
+  white-space: nowrap;
+  padding-inline: 8px;
+}

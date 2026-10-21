@@ -75,14 +75,14 @@ export class DecisionBlockedError extends LlmDispatchBlockedError {
 }
 
 /** A bounded evidence view with explicit omission counts, never privileged model-authored facts. */
-export function loopDecisionEvidence(session: Session, turn: number): JsonValue {
+export function loopDecisionEvidence(session: Session, turn: number, beforeSeq = Infinity): JsonValue {
   const relevant = session
     .workingEvents()
     .filter(
       (event) =>
-        event.type === 'user/message' ||
+        event.seq < beforeSeq && (event.type === 'user/message' ||
         ((event.type === 'assistant/message' || event.type === 'tool/result') &&
-          event.data.turn === turn)
+          event.data.turn === turn))
     );
   const selected = relevant.slice(-16);
   let bytes = 0;
@@ -97,6 +97,15 @@ export function loopDecisionEvidence(session: Session, turn: number): JsonValue 
     }
   }
   return { evidence, omittedEvents: relevant.length - evidence.length };
+}
+
+/** Replaying a boundary uses its original evidence head. Later user inputs
+ * belong to subsequent work and cannot rewrite an already recorded decision. */
+function boundaryEvidence(session: Session, turn: number, point: string, occurrence: string) {
+  const requested = session.workingEvents().find((event) =>
+    event.type === 'decision/requested' && event.data.request.point === point &&
+    event.data.request.occurrence === occurrence);
+  return loopDecisionEvidence(session, turn, requested?.seq);
 }
 
 export async function decideLoopBoundary(
@@ -195,7 +204,7 @@ export async function reviewAgentCompletion(
       turn,
       step,
       occurrence: `turn:${turn}:step:${step}:complete`,
-      state: loopDecisionEvidence(agent.session, turn),
+      state: boundaryEvidence(agent.session, turn, AGENT_COMPLETION_DECISION, `turn:${turn}:step:${step}:complete`),
       candidates: ['complete', 'continue', 'block'],
       fallback: 'complete'
     },
@@ -247,7 +256,7 @@ export async function reviewAgentToolFailures(
       turn,
       step,
       occurrence: `turn:${turn}:step:${step}:tool-failure`,
-      state: loopDecisionEvidence(agent.session, turn),
+      state: boundaryEvidence(agent.session, turn, AGENT_RECOVERY_DECISION, `turn:${turn}:step:${step}:tool-failure`),
       candidates: ['replan', 'block'],
       fallback: 'replan'
     },

@@ -43,8 +43,7 @@
   font-weight: 500;
 }
 :host .a2ui-chip.active,
-:host .a2ui-chip.selected,
-:host .a2ui-tab-button.active {
+:host .a2ui-chip.selected {
   background: transparent;
   color: var(--sess-accent, #5e4bc8);
   font-weight: 500;
@@ -54,7 +53,6 @@
 }
 :host .a2ui-button:hover:not(:disabled),
 :host .a2ui-chip:hover:not(:disabled),
-:host .a2ui-tab-button:hover:not(:disabled),
 :host .a2ui-modal-close:hover:not(:disabled) {
   background: color-mix(in srgb, var(--sess-muted, #737981) 8%, transparent);
 }
@@ -85,6 +83,26 @@
 :host .a2ui-tab-bar {
   border-bottom: 1px solid var(--sess-border, #e5e7eb);
 }
-:host .a2ui-tab-button.active {
+:host .a2ui-tab-button {
+  position: relative;
+  background: transparent;
+  border-radius: 0;
   border: 0;
+}
+:host .a2ui-tab-button.active,
+:host .a2ui-tab-button:hover:not(:disabled) {
+  background: transparent;
+  border: 0;
+  color: var(--sess-accent, #5e4bc8);
+}
+:host .a2ui-tab-button.active::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  margin-inline: auto;
+  width: 24px;
+  max-width: calc(100% - 8px);
+  height: 2px;
+  background: currentColor;
+  pointer-events: none;
 }

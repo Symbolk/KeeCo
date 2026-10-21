@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ApplicationsWindow from './ApplicationsWindow';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), scopes: vi.fn() }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: mocks.auth }));
+vi.mock('../../shared/auth/useManagementScopes', () => ({ useManagementScopes: mocks.scopes }));
 
 function Destination() {
   const location = useLocation();
@@ -57,6 +58,19 @@ const anonymous = { status: 'anonymous', user: null };
 beforeEach(() => {
   localStorage.clear();
   mocks.auth.mockReturnValue(systemAdmin);
+  mocks.scopes.mockImplementation(() => {
+    const user = mocks.auth().user;
+    return {
+      scopes: user
+        ? [
+            { tenantId: user.tenantId, roles: user.roles },
+            ...(user.roles.includes('system_admin') ? [{ tenantId: '', roles: user.roles }] : [])
+          ]
+        : [],
+      loading: false,
+      error: false
+    };
+  });
 });
 afterEach(() => {
   cleanup();
@@ -64,6 +78,15 @@ afterEach(() => {
 });
 
 describe('ApplicationsWindow（“更多”窗口）', () => {
+  it('does not show platform apps from ordinary login roles when no platform grant exists', () => {
+    mocks.scopes.mockReturnValue({
+      scopes: [{ tenantId: 'enterprise', roles: ['system_admin'] }],
+      error: false
+    });
+    setup();
+    expect(screen.queryByRole('button', { name: /^AI 资源供给/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^模型与供应商/ })).toBeTruthy();
+  });
   it('keeps management out of application mode despite admin roles', () => {
     mocks.auth.mockReturnValue({
       ...systemAdmin,
@@ -117,9 +140,7 @@ describe('ApplicationsWindow（“更多”窗口）', () => {
   it('opens a management application at its first accessible page with tenant scope', () => {
     setup();
     fireEvent.click(screen.getByRole('button', { name: /^工作区总览/ }));
-    expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe(
-      '/tenant?tid=tenant-1'
-    );
+    expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe('/tenant');
   });
 
   it('marks fully pending applications as 待接通', () => {
@@ -140,7 +161,7 @@ describe('ApplicationsWindow（“更多”窗口）', () => {
     expect(option.textContent).toContain('AI 与应用管理 → 模型与供应商 → 语音识别');
     fireEvent.click(option);
     expect(screen.getByRole('status', { name: '导航落点' }).textContent).toBe(
-      '/tenant/speech-recognition?tid=tenant-1'
+      '/tenant/speech-recognition'
     );
   });
 

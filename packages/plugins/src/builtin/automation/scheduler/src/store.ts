@@ -91,6 +91,9 @@ const boundedLimit = (value: number) =>
   Number.isFinite(value) ? Math.min(200, Math.max(1, Math.floor(value))) : 50;
 const id = (_prefix: string) => newEntityId();
 
+/** Storage-neutral authority consumed by the shared dispatcher and service. */
+export type AutomationStore = Pick<PgAutomationStore, keyof PgAutomationStore>;
+
 /** PostgreSQL is the only work authority. No in-memory timers or queues own occurrences. */
 export class PgAutomationStore {
   constructor(

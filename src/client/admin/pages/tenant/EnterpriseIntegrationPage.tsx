@@ -9,7 +9,8 @@ import {
   Space,
   Tag,
   Tabs,
-  Typography
+  Typography,
+  copyTextToClipboard
 } from '@keeco/components/basic';
 import { ProFormText, ProFormTextArea } from '@keeco/components/advanced/ProControls';
 import { useState } from 'react';
@@ -42,6 +43,7 @@ export default function EnterpriseIntegrationPage() {
   const { tid: tenantId } = useAdminRouteQuery();
   const tenantEnabled = Boolean(tenantId);
   const canManage = useCan('user.create');
+  const canGrant = useCan('model.grant');
   const query = useEnterpriseAuthSettings({ enabled: tenantEnabled });
   const update = useUpdateEnterpriseAuthSettings();
   const [editingProvider, setEditingProvider] = useState<EnterpriseAuthProvider | null>(null);
@@ -57,7 +59,7 @@ export default function EnterpriseIntegrationPage() {
       <div className="enterprise-integration-page">
         <header className="enterprise-integration-page-header">
           <h1>企业集成</h1>
-          <p>管理成员如何接入企业资源，以及企业身份与登录方式。</p>
+          <p>在企业内分配资源权限，管理成员的登录与连接方式。</p>
         </header>
         {!tenantEnabled && <Alert type="info" showIcon title={t('settings.tenantScopeRequired')} />}
         <Tabs
@@ -65,14 +67,14 @@ export default function EnterpriseIntegrationPage() {
           items={[
             {
               key: 'access',
-              label: '应用接入',
+              label: '成员与权限',
               children: tenantId ? (
-                <EnterpriseAccessSettings tenantId={tenantId} canManage={canManage} />
+                <EnterpriseAccessSettings key={tenantId} tenantId={tenantId} canManage={canGrant} />
               ) : null
             },
             {
               key: 'identity',
-              label: '身份与登录',
+              label: '登录与连接',
               children: (
                 <QueryState
                   isLoading={query.isLoading}
@@ -89,6 +91,30 @@ export default function EnterpriseIntegrationPage() {
 
                     return (
                       <div className="settings-stack">
+                        <Card title="企业连接地址">
+                          <p>
+                            成员在浏览器中登录此地址；桌面端使用同一地址生成设备码，再回到 Web
+                            确认连接。
+                          </p>
+                          <div className="enterprise-integration-actions">
+                            <code>{window.location.origin}</code>
+                            <Button
+                              type="text"
+                              onClick={() =>
+                                void copyTextToClipboard(window.location.origin).then((copied) => {
+                                  if (copied) void message.success('连接地址已复制');
+                                  else void message.error('复制失败，请手动复制地址');
+                                })
+                              }
+                            >
+                              复制地址
+                            </Button>
+                          </div>
+                          <p className="enterprise-integration-footnote">
+                            私有部署须使用成员可访问的企业地址，并满足企业网络或 VPN
+                            要求。登录与连接不会自动授予资源权限。
+                          </p>
+                        </Card>
                         <Card title={t('settings.enterprise.channelsTitle')}>
                           <List
                             dataSource={providerOrder}

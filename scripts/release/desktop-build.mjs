@@ -222,7 +222,10 @@ async function main() {
   const args = process.argv.slice(2);
   const value = (name, fallback) => {
     const index = args.indexOf(`--${name}`);
-    return index < 0 ? fallback : args[index + 1];
+    if (index < 0) return fallback;
+    const next = args[index + 1];
+    if (!next || next.startsWith('--')) throw new Error(`Missing value for --${name}`);
+    return next;
   };
   const platform = value('platform', process.platform);
   const arch = value('arch', process.arch);
@@ -230,9 +233,12 @@ async function main() {
   if (
     !['darwin', 'win32'].includes(platform) ||
     !['arm64', 'x64'].includes(arch) ||
-    !/^\d+\.\d+\.\d+-[a-zA-Z0-9.-]+$/.test(version)
+    !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version)
   )
-    throw new Error('Expected darwin/win32, arm64/x64 and prerelease version');
+    throw new Error('Expected darwin/win32, arm64/x64 and semantic version');
+  const signed = args.includes('--signed');
+  const updateConfigPath = value('update-config', null);
+  if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
   const target = `${platform}-${arch}`;
   const work = resolve(value('work', join(repo, '.local/desktop-release', version, target)));
   if (existsSync(work))
@@ -285,12 +291,56 @@ async function main() {
   config.artifactName = 'KeeCo-${version}-${os}-${arch}.${ext}';
   config.npmRebuild = false;
   config.afterPack = join(repo, 'scripts/release/desktop-after-pack.cjs');
-  config.mac.identity = '-'; // ad-hoc integrity only; NOT Developer ID or notarization
+  if (signed) {
+    config.forceCodeSigning = true;
+    config.mac.notarize = true;
+  } else {
+    config.mac.identity = '-'; // ad-hoc integrity only; NOT Developer ID or notarization
+    config.win.signExecutable = false;
+  }
   // A config's explicit arch array takes precedence over the CLI flags. One
   // staging tree must NEVER be reused under another architecture's Electron.
-  config.mac.target = [{ target: 'dmg', arch: [arch] }];
+  config.mac.target = [
+    { target: 'dmg', arch: [arch] },
+    ...(updateConfigPath ? [{ target: 'zip', arch: [arch] }] : [])
+  ];
   config.win.target = [{ target: 'nsis', arch: [arch] }];
-  config.win.signExecutable = false;
+  let updateChannel = null;
+  if (updateConfigPath) {
+    const { parseUpdateConfig } = await import('../../apps/desktop/dist/update-feed.js');
+    const updateConfig = parseUpdateConfig(
+      JSON.parse(await readFile(resolve(updateConfigPath), 'utf8')),
+      platform,
+      arch
+    );
+    if ((updateConfig.channel === 'stable') !== !version.includes('-'))
+      throw new Error('Version does not match update channel');
+    // Re-serialize only public fields, never copy an operator's file verbatim.
+    const publicConfig = {
+      schemaVersion: 1,
+      feedUrl: updateConfig.feedUrl,
+      channel: updateConfig.channel,
+      platform,
+      arch,
+      publicKey: updateConfig.publicKey
+    };
+    const publicConfigPath = join(work, 'desktop-update.json');
+    await json(publicConfigPath, publicConfig);
+    config.extraResources.push({ from: publicConfigPath, to: 'desktop-update.json' });
+    config.publish = {
+      provider: 'generic',
+      url: new URL('.', updateConfig.feedUrl).href,
+      channel: updateConfig.channel === 'stable' ? 'latest' : 'beta',
+      useMultipleRangeRequest: false
+    };
+    if (platform === 'win32') {
+      const publisherName = process.env.KEECO_WINDOWS_PUBLISHER?.trim();
+      if (!publisherName)
+        throw new Error('KEECO_WINDOWS_PUBLISHER is required for update signature verification');
+      config.win.signtoolOptions = { ...config.win.signtoolOptions, publisherName };
+    }
+    updateChannel = publicConfig.feedUrl;
+  }
   await json(join(work, 'builder.json'), config);
   await json(join(work, 'build-info.json'), {
     version,
@@ -320,8 +370,10 @@ async function main() {
         { cwd: repo, maxBuffer: 32 * 1024 * 1024 }
       ).stdout
     ),
-    signing: 'test-only; macOS ad-hoc, Windows unsigned; no notarization',
-    updateChannel: null
+    signing: signed
+      ? 'publisher signing required; validate installation separately'
+      : 'test-only; macOS ad-hoc, Windows unsigned; no notarization',
+    updateChannel
   });
   run(
     process.execPath,
@@ -337,7 +389,7 @@ async function main() {
       'never'
     ],
     repo,
-    { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+    signed ? process.env : { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
   );
   console.log(`Desktop build complete: ${join(work, 'release')}`);
 }

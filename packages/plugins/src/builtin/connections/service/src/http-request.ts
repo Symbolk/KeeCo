@@ -125,7 +125,7 @@ function parseTarget(rawUrl: string): ParsedTarget {
   };
 }
 
-async function resolvePublicAddress(
+export async function resolvePublicAddress(
   hostname: string,
   resolve: (hostname: string) => Promise<{ address: string }[]>
 ): Promise<string> {
@@ -154,6 +154,12 @@ async function resolvePublicAddress(
 }
 
 export interface HttpRequestConnectorOptions {
+  /** Host-composed protocol headers; callers cannot override routing or authorization. */
+  protocolHeaders?: Readonly<{
+    'user-agent'?: string;
+    accept?: string;
+    'x-github-api-version'?: string;
+  }>;
   /** Host resolver, injectable for deterministic network-boundary tests. */
   resolveAddresses?: (hostname: string) => Promise<{ address: string }[]>;
   /** Response body cap (default 2 MiB). */
@@ -298,6 +304,7 @@ export function createHttpRequestConnector(
             path: target.path,
             method: operation.toUpperCase(),
             headers: {
+              ...options.protocolHeaders,
               host: target.host,
               authorization: `Bearer ${credential.token}`,
               ...(body ? { 'content-type': 'application/json' } : {})

@@ -1,3 +1,5 @@
+import { ContentState } from '@keeco/components/basic';
+import { Link } from 'react-router-dom';
 import './EnterpriseCapabilityPendingPage.css';
 
 export const enterpriseCapabilities = {
@@ -42,10 +44,16 @@ export function PendingCapabilityContent({
   status: string;
 }) {
   return (
-    <section className="management-capability-pending" aria-label={name}>
-      <h2>{name} · 尚未接通</h2>
-      <p>{requirement}</p>
-      <p>{status}</p>
-    </section>
+    <ContentState
+      layout="fill"
+      title={`${name} · 尚未接通`}
+      description={
+        <>
+          <p>{requirement}</p>
+          <p>{status}</p>
+        </>
+      }
+      actions={<Link to="/">返回首页</Link>}
+    />
   );
 }

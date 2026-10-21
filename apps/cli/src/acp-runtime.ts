@@ -78,7 +78,8 @@ import { createAcpServeRole, type AcpServeRole } from './acp.js';
 
 export const ACP_CLI_USAGE =
   'Usage: acp serve [--config file]\n' +
-  '       acp connect --peer <peerId> [--config file]\n' +
+  '       acp connect --peer <peerId> [--config file] [--cwd <absolute path>] [--set-config <id> --value <value>]\n' +
+  '       acp connect --peer <peerId> --configuration-history <sessionId> [--config file]\n' +
   '  serve   Agent role over process stdio (stdout = protocol only)\n' +
   '  connect spawn one approved untrusted peer through the OS-isolated host';
 

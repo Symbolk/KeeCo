@@ -66,6 +66,7 @@ export default function SkillsPage() {
 
   return (
     <ProPageContainer
+      workspace={skillsQuery.isLoading || Boolean(skillsQuery.error) || skills.length === 0}
       surface="admin"
       className="tenant-agent-extension-page"
       extra={
@@ -108,8 +109,12 @@ export default function SkillsPage() {
         />
       </AdminMetricGrid>
 
-      <section aria-label="技能库">
+      <section
+        aria-label="技能库"
+        style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+      >
         <QueryState
+          layout="fill"
           isLoading={skillsQuery.isLoading}
           error={skillsQuery.error}
           data={skills}

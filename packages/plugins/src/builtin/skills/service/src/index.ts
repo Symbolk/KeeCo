@@ -46,3 +46,9 @@ export * from './optimization/store.js';
 export * from './optimization/service.js';
 export * from './optimization/plugin.js';
 export * from './optimization/admin.js';
+
+export { SqliteSkillStore } from './sqlite.js';
+export { PersonalSkillOwner } from './personal-owner.js';
+export * from './publication-sqlite.js';
+
+export { upsertInstructionSkill } from './builtin.js';

@@ -22,6 +22,7 @@ export default function SpanDetailPage() {
 
   return (
     <ProPageContainer
+      workspace={!requestTraceQuery.data?.requestId}
       surface="admin"
       className="gateway-trace-detail-page gateway-span-detail-page"
     >
@@ -32,6 +33,7 @@ export default function SpanDetailPage() {
       </Text>
 
       <DataProDetail
+        stateLayout="fill"
         isLoading={requestTraceQuery.isLoading}
         error={requestTraceQuery.error}
         data={requestTraceQuery.data}

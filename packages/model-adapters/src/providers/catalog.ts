@@ -28,6 +28,7 @@ export interface ProtocolIngress {
 
 export interface ProtocolDescriptor {
   readonly id: string;
+  readonly transport?: 'websocket';
   readonly role: ProtocolRole;
   /** Path relative to the versioned provider base. Gemini uses a model verb. */
   readonly path: string;
@@ -56,6 +57,22 @@ function languageIngress(path: string): ProtocolIngress[] {
 }
 
 export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
+  {
+    id: 'dashscope.asr.realtime',
+    role: 'audio',
+    transport: 'websocket',
+    path: '/api-ws/v1/inference',
+    encoding: 'json',
+    response: 'json',
+    streaming: true,
+    nonStreaming: false,
+    tools: false,
+    modalities: ['audio', 'text'],
+    modelClient: false,
+    ingress: [],
+    operations: [],
+    nativeClients: []
+  },
   {
     id: 'openai.chat',
     role: 'language',

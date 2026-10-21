@@ -20,8 +20,11 @@
  */
 
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
+import { snapshotLoadedSkills } from './skill-snapshot.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { nativePlanProgressRefusal } from './plan-progress.js';
+import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
+import { NativeToolVisibility } from './tool-visibility.js';
 import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
@@ -30,6 +33,7 @@ import {
   type StreamResult
 } from './native-model-receipt.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
@@ -180,7 +184,9 @@ export interface AgentRunStartInput {
           }
       )[]
     >;
-    readonly onApplied?: () => Promise<void>;
+    readonly onApplied?: (
+      snapshots: readonly import('@keeco/contracts').SkillActivationSnapshot[]
+    ) => Promise<void>;
   };
 }
 
@@ -349,6 +355,8 @@ const DEFAULT_APPROVAL_TIMEOUT_MS = 10 * 60_000;
  * or API entry that owns the run holds the resulting agents.
  */
 export class AgentRunBridge {
+  /** Accept/adopt/splice is one local critical section per durable Session. */
+  private readonly inputHandoffs = new Map<string, Promise<void>>();
   private readonly detachDispatch: () => void;
   private readonly detachToolDispatch: () => void;
   private readonly handles = new Set<AgentHandle>();
@@ -520,12 +528,30 @@ export class AgentRunBridge {
           input.executionBinding,
           this.generation.internalContext().tools.definitions()
         );
+        const visibility = input.sessionContext && input.executionBinding?.tools.some(
+          (tool) => tool.capability === 'agent.capabilities'
+        ) ? new NativeToolVisibility() : undefined;
+        if (visibility) {
+          if (input.resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
+          agentCtx.on('tools/commit', async (exec, result) => {
+            if (!result.isError) {
+              const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
+              visibility.observe(pin?.capability, pin?.operation, result.value);
+            }
+          });
+        }
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
         const projectTools = (schemas: ToolSchema[]): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
-          return schemas.map((schema) => {
+          const visible = visibility ? visibility.project(schemas) : schemas;
+          return visible.filter((schema) => {
+            const definition = scopedTools?.get(schema.name);
+            return taskModeAllowsTool(input.sessionContext?.executionOptions?.taskMode, definition
+              ? { sideEffect: definition.sideEffect ?? 'external-unknown', executionPin: definition.executionPin }
+              : undefined);
+          }).map((schema) => {
             const pin = scopedTools?.get(schema.name)?.executionPin;
             // Fixed-operation tools have no operation argument to constrain.
             if (!pin || pin.operation !== undefined) return schema;
@@ -537,6 +563,12 @@ export class AgentRunBridge {
           });
         };
         agentCtx.on('tools/pre-execute', async (exec, next) => {
+          const mode = input.sessionContext?.executionOptions?.taskMode;
+          if (!taskModeAllowsTool(mode, agentCtx.tools.dispatchFacts(exec))) {
+            throw new Error(mode === 'plan'
+              ? '当前为计划模式，此操作会修改资源。请先审阅方案，再通过新输入选择执行。'
+              : '当前为问答模式，此操作会修改资源。需要实际操作时，请通过新输入选择执行。');
+          }
           if (!exec.agent || hold.toolRecovery) return next();
           const pending = await this.ledger.loadRunInputs(ownership.runId);
           for (const entry of pending) {
@@ -558,7 +590,10 @@ export class AgentRunBridge {
               assembly.agent &&
               assembly.scope === assembly.agent &&
               String(assembly.agent.id) === ownership.runtimeSessionId
-                ? 'For work with agent.plan, keep one step in_progress at a time. After each work batch, review the actual receipts and include an explicit plan update alongside the next work batch. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
+                ? [
+                    taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
+                    'For work with agent.plan, keep one step in_progress at a time. After each work batch, review the actual receipts and include an explicit plan update alongside the next work batch. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
+                  ].filter(Boolean).join('\n\n')
                 : ''
           });
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
@@ -660,7 +695,7 @@ export class AgentRunBridge {
             text: '{{keeco_hub_skill_references}}'
           });
         }
-        await input.skills.onApplied?.();
+        await input.skills.onApplied?.(snapshotLoadedSkills(input.skills.pinned, loaded));
       };
       // Create-vs-resume from durable facts (C10.14; F01.4): the mapping row
       // alone proves the run was BRIDGED, not that a stored session log
@@ -1013,6 +1048,32 @@ export class AgentRunBridge {
    * durable side (replay verdict + stored event) at the next claim.
    */
   private async handPersistedInputToLoop(
+    hold: LiveHold,
+    agent: Agent,
+    input: {
+      readonly inputId: string;
+      readonly content: string;
+      readonly sessionEventSeq?: number;
+    },
+    mode: 'followup' | 'steer' = 'followup',
+    recovery: { deferWake: boolean; restoreClaim: boolean } = {
+      deferWake: false,
+      restoreClaim: false
+    }
+  ): Promise<void> {
+    const key = hold.ownership.runtimeSessionId;
+    const previous = this.inputHandoffs.get(key) ?? Promise.resolve();
+    const next = previous
+      .catch(() => {})
+      .then(() => this.adoptPersistedInput(hold, agent, input, mode, recovery));
+    this.inputHandoffs.set(key, next);
+    try {
+      await next;
+    } finally {
+      if (this.inputHandoffs.get(key) === next) this.inputHandoffs.delete(key);
+    }
+  }
+  private async adoptPersistedInput(
     hold: LiveHold,
     agent: Agent,
     input: {
@@ -1556,7 +1617,7 @@ function attachDurableToolDispatch(
   ledger: RunLedgerPort,
   holds: ReadonlyMap<string, LiveHold>
 ): () => void {
-  return ctx.on('tools/execute', async (exec, next) => {
+  const detachDispatch = ctx.on('tools/execute', async (exec, next) => {
     const sessionId = exec.agent?.id;
     if (!sessionId) return next(); // Non-agent callers retain their own authority.
     const hold = holds.get(sessionId);
@@ -1700,6 +1761,66 @@ function attachDurableToolDispatch(
       exec.signal = previousSignal;
     }
   });
+  const detachRefusal = ctx.on('tools/commit', async (exec, result, state) => {
+    if (state.dispatched || !exec.agent) return;
+    const hold = holds.get(exec.agent.id);
+    if (!hold || hold.lost) throw new Error('native_tool_writer_required');
+    // Only failures may bypass execution. Persist their exact model-facing
+    // representation without invoking the tool or treating refusal as a grant.
+    if (!result.isError) throw new Error('native_unexecuted_success_refused');
+    const facts = (ctx.get('tools') as ToolRuntime).dispatchFacts(exec);
+    const ownership = hold.ownership;
+    const callId = `tool:${exec.callId}`;
+    const attemptId = `tool:${ownership.runId}:${exec.callId}`;
+    const intent = {
+      arguments: exec.arguments as Record<string, unknown>,
+      notDispatched: true as const,
+      // An unknown-tool refusal has no executable definition. Record that
+      // absence explicitly; this receipt can never authorize a dispatch.
+      sideEffect: facts?.sideEffect ?? 'none',
+      schemaDigest: facts
+        ? `sha256:${createHash('sha256').update(JSON.stringify(facts.parameters)).digest('hex')}`
+        : 'unavailable:not-dispatched',
+      ...(facts?.executionPin ? { executionPin: facts.executionPin } : {})
+    };
+    const begin = await ledger.beginDispatch({
+      ownership,
+      callId,
+      attemptId,
+      providerOrTool: exec.name,
+      kind: 'tool',
+      intent
+    });
+    if (begin.state === 'completed') {
+      if (!isDeepStrictEqual(begin.receipt.result, result))
+        throw new Error('native_tool_refusal_receipt_mismatch');
+      return;
+    }
+    if (begin.state !== 'new')
+      throw new Error(begin.state === 'refused' ? begin.reason : `native_tool_${begin.state}`);
+    await ledger.recordReceipt(
+      {
+        runId: ownership.runId,
+        callId,
+        attemptId,
+        runtimeCallId: exec.callId,
+        providerOrTool: exec.name,
+        kind: 'tool',
+        writerFence: ownership.writerFence,
+        intent
+      },
+      {
+        outcome: 'failed',
+        toolResultVersion: 'native-tool-result-v1',
+        result,
+        reason: result.error.message
+      }
+    );
+  });
+  return () => {
+    detachRefusal();
+    detachDispatch();
+  };
 }
 
 function attachDurableDispatch(

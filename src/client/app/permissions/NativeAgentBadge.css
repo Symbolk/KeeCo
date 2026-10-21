@@ -1,0 +1,13 @@
+.native-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  font-size: 0.6875rem;
+  font-weight: 400;
+  color: var(--text-secondary, #64748b);
+  white-space: nowrap;
+}
+.native-agent-badge img {
+  object-fit: contain;
+}

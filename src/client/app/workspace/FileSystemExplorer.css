@@ -201,3 +201,20 @@
     display: none;
   }
 }
+
+.file-system-content:has(> .file-system-empty) {
+  display: flex;
+  flex-direction: column;
+}
+.file-system-content > .file-system-empty {
+  display: grid;
+  place-content: safe center;
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+
+.file-system-path .ant-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

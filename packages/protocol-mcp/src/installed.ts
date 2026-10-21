@@ -259,6 +259,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     );
     try {
       await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
+      await this.confirmFencedRelease(live.context.actor.tenantId, live.id);
       if (this.live.get(live.id) === live) this.live.delete(live.id);
     } catch (error) {
       try {
@@ -406,6 +407,34 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       assets: snapshot.revision.assets.filter((asset) => component.assetPaths.includes(asset.path))
     };
     const config = await this.configuration(context, signal);
+    if (copy.preserveCredentials) {
+      if (Object.keys(copy.headers).length || Object.keys(copy.environment ?? {}).length)
+        denied('credential_header_forbidden');
+      const previous = await this.options.store.transact(copy.principal.tenantId, (state) =>
+        state.approvals.find(
+          (row) =>
+            row.id ===
+            this.approvalId(
+              copy.principal,
+              copy.installationId,
+              copy.componentId,
+              copy.packageDigest
+            )
+        )
+      );
+      if (
+        !previous ||
+        previous.status !== 'approved' ||
+        previous.revision !== copy.expectedRevision ||
+        previous.configDigest !== config.digest
+      )
+        return denied('approval_conflict');
+      const material = JSON.parse(
+        this.options.secrets.decrypt(previous.sealedHeaders, approvalAad(previous))
+      ) as Record<string, string>;
+      if (config.kind === 'stdio') copy.environment = material;
+      else copy.headers = material;
+    }
     if (config.kind === 'stdio') {
       // stdio: there is no endpoint to pin — the approved identity IS the
       // executable declared by the verified bytes; the environment map is
@@ -474,7 +503,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       copy.packageDigest
     );
     await this.allowed(copy.principal, copy.installationId, copy.componentId, 'approve', signal);
-    return this.options.store.transact(copy.principal.tenantId, (state) => {
+    const view = await this.options.store.transact(copy.principal.tenantId, (state) => {
       const old = state.approvals.find((row) => row.id === id);
       if ((old?.revision ?? null) !== copy.expectedRevision) denied('approval_conflict');
       const view: InstalledMcpApprovalView = {
@@ -518,6 +547,11 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       else state.approvals.push(row);
       return publicView(row);
     });
+    // A changed approval cannot keep advertising the old live connection.
+    // Existing runs retain their binding and are fenced; new activation uses
+    // the freshly approved revision after the platform's stop/start lifecycle.
+    await this.withdrawApprovalBindings(copy.principal.tenantId, id);
+    return view;
   }
   /**
    * Revocation drops the sealed secret and bumps the revision so every bound session is
@@ -547,7 +581,11 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       row.updatedAt = now();
       return publicView(row);
     });
-    const bound = await this.options.store.transact(copy.principal.tenantId, (state) =>
+    await this.withdrawApprovalBindings(copy.principal.tenantId, id);
+    return view;
+  }
+  private async withdrawApprovalBindings(tenantId: string, id: string): Promise<void> {
+    const bound = await this.options.store.transact(tenantId, (state) =>
       structuredClone(
         state.bindings.filter(
           (row) => row.approvalId === id && (row.state === 'ready' || row.state === 'preparing')
@@ -571,7 +609,6 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       }
     }
     this.options.onCatalogChange?.();
-    return view;
   }
   private approvalId(
     principal: InstalledMcpPrincipal,
@@ -923,6 +960,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       });
       live.tools = tools;
       live.ready = true;
+      this.options.onCatalogChange?.();
       return { resourceId: id, acquisitionKey: context.acquisitionKey };
     } catch (error) {
       const failure = boundary(
@@ -1259,7 +1297,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       connectionId: live.id,
       toolName,
       arguments: args,
-      ...(signal ? { signal } : {}),
+      signal: AbortSignal.any([live.stop.signal, ...(signal ? [signal] : [])]),
       onCatalog: (tools) => this.observeCatalog(live, tools)
     });
     // B06: accepted calls are in-flight facts — the connection's quiesce
@@ -1357,6 +1395,62 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     return rows;
   }
 
+  /** Admission metadata across owners. This never acquires a transport or grants
+   * local dispatch: execution still requires this process's readyComponents. */
+  async availableComponents(
+    principal: InstalledMcpPrincipal
+  ): Promise<InstalledMcpReadyComponent[]> {
+    const state = await this.options.store.transact(principal.tenantId, (value) =>
+      structuredClone(value)
+    );
+    const components: InstalledMcpReadyComponent[] = [];
+    for (const binding of state.bindings) {
+      if (binding.state !== 'ready' || !this.leaseAdmits(binding) || !binding.packageKey) continue;
+      const approval = state.approvals.find(
+        (row) =>
+          row.id === binding.approvalId &&
+          row.revision === binding.approvalRevision &&
+          row.status === 'approved'
+      );
+      if (!approval || scopeKey(approval.principal).join('\0') !== scopeKey(principal).join('\0'))
+        continue;
+      const context = binding.context;
+      try {
+        await this.allowed(
+          principal,
+          context.installationId,
+          context.component.id,
+          'list',
+          AbortSignal.timeout(this.activationTimeoutMs)
+        );
+        const current = await this.options.platform.authorizeComponent(
+          actorOf(principal),
+          context.installationId,
+          context.component.id,
+          context.controlVersion,
+          context.revisionDigest
+        );
+        if (fingerprintOf(current) !== binding.fingerprint) continue;
+      } catch (error) {
+        if (error instanceof McpBoundaryError || (error instanceof Error && 'code' in error))
+          continue;
+        throw error;
+      }
+      components.push({
+        principal: structuredClone(approval.principal),
+        tenantId: binding.tenantId,
+        installationId: context.installationId,
+        controlVersion: context.controlVersion,
+        packageKey: binding.packageKey,
+        packageDigest: context.revisionDigest,
+        componentId: context.component.id,
+        componentName: context.component.name,
+        tools: structuredClone(binding.tools.filter((tool) => approval.tools.includes(tool.name)))
+      });
+    }
+    return components;
+  }
+
   // ------------------------------------------------------------- release
 
   async release(context: StandardResourceContext): Promise<void> {
@@ -1417,7 +1511,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       }
       await this.options.store.transact(tenantId, (state) => {
         const row = state.bindings.find((value) => value.id === id) ?? denied('binding_missing');
-        if (row.state !== 'releasing') denied('binding_changed');
+        if (row.state !== 'releasing' && row.state !== 'released') denied('binding_changed');
         row.state = 'released';
         row.ownerLeaseUntil = null;
         row.tools = [];
@@ -1432,6 +1526,22 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     }
   }
   private async remoteRelease(row: InstalledMcpBinding): Promise<void> {
+    // The live owner observes the durable release fence during renewal and
+    // acknowledges only after its transport has actually closed. Lease expiry
+    // alone is never a cleanup receipt.
+    if (!this.options.remoteRelease && this.options.store.durability !== 'memory') {
+      const deadline = Date.now() + this.closeTimeoutMs;
+      while (Date.now() < deadline) {
+        const closed = await this.options.store.transact(row.tenantId, (state) => {
+          const current = state.bindings.find((binding) => binding.id === row.id);
+          if (!current || current.ownerId !== row.ownerId) return denied('binding_changed');
+          return current.state === 'released';
+        });
+        if (closed) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      denied('owner_cleanup_unconfirmed');
+    }
     const router = this.options.remoteRelease ?? denied('owner_cleanup_unconfirmed');
     const receipt: InstalledMcpReleaseReceipt = await raceAbort(
       router({
@@ -1471,8 +1581,19 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       return { bindingId: binding.id, ownerId: this.ownerId, released: true };
     }
     await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
+    await this.confirmFencedRelease(input.tenantId, binding.id);
     this.live.delete(binding.id);
     return { bindingId: binding.id, ownerId: this.ownerId, released: true };
+  }
+  private async confirmFencedRelease(tenantId: string, bindingId: string): Promise<void> {
+    await this.options.store.transact(tenantId, (state) => {
+      const row = state.bindings.find((binding) => binding.id === bindingId);
+      if (!row || row.ownerId !== this.ownerId || row.state !== 'releasing') return;
+      row.state = 'released';
+      row.ownerLeaseUntil = null;
+      row.tools = [];
+      row.updatedAt = now();
+    });
   }
   /** Stop admission, wait the activation to settle, then confirm the runtime released its IO. */
   private async quiesce(live: LiveBinding): Promise<void> {
@@ -1529,6 +1650,10 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         row.state = 'failed';
         row.failure = 'owner_closed';
         row.ownerLeaseUntil = null;
+      } else if (row.state === 'releasing') {
+        row.state = 'released';
+        row.ownerLeaseUntil = null;
+        row.tools = [];
       }
       row.updatedAt = now();
     });

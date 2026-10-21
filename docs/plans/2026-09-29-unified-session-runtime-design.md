@@ -8,13 +8,13 @@
 
 日期：2026-09-29。状态：**设计交付，尚未实施**。用户已确认：普通会话与协作不保留两套逻辑；核心身份高于这两种现有形态；协作是该身份支持的能力；必要时允许破坏式更新。本文的具体数据结构、模块拆分和指标为本轮建议，不冒充已经通过的实现。
 
-配套：[执行计划](2026-09-29-unified-session-runtime-implementation.md)、[详细契约](../../runtime/UNIFIED-SESSION-CONTRACTS.md)、[完整交互设计](../../runtime/UNIFIED-SESSION-UX.md)、[四项目采用矩阵](../../runtime/FOUR-PROJECT-ADOPTION.md)、[统一验收](../../runtime/UNIFIED-SESSION-ACCEPTANCE.md)、[执行智能体提示词](../../runtime/UNIFIED-SESSION-AGENT-PROMPT.md)。
+配套：[执行计划](2026-09-29-unified-session-runtime-implementation.md)、[详细契约](../../runtime/UNIFIED-SESSION-CONTRACTS.md)、[完整交互设计](../../runtime/UNIFIED-SESSION-UX.md)、、[统一验收](../../runtime/UNIFIED-SESSION-ACCEPTANCE.md)、[执行智能体提示词](../../runtime/UNIFIED-SESSION-AGENT-PROMPT.md)。
 
 本轮补齐原草案的配套契约、UX、实施计划和验收。本文是架构概览，事务/身份/流式细节以详细契约为准。具体实施状态仍只维护 KEECO-RUNTIME-STATUS.md；本轮未修改业务实现或运行服务。
 
 定向源码阅读、文档冲突修正和未完成边界见 [设计复核](../../runtime/UNIFIED-SESSION-DESIGN-REVIEW.md)。
 
-后续 DSH/Codex 源码深读修订见 [DC01—DC09](../../runtime/DSH-CODEX-DEEP-REVIEW.md)：按 Step 固定请求、分清问题阻塞范围、稳定 Item 投影、提交与草稿解耦，并复用现有工具管线。本页相关定义已同步；这是设计改进，未实施。
+后续 DSH/Codex 源码深读修订见 ：按 Step 固定请求、分清问题阻塞范围、稳定 Item 投影、提交与草稿解耦，并复用现有工具管线。本页相关定义已同步；这是设计改进，未实施。
 
 ## 1. 最终身份：Session，而不是普通会话或协作模式
 
@@ -42,8 +42,6 @@
 | 项目             | 已核对的身份侧重点                                                | KeeCo 吸收与调整                                                                               |
 | ---------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Codex            | Thread 上的资源关系、明确指向 Thread/Turn 的控制                  | 稳定会话根、一次推进独立身份、定向 steer；不把登录或进程当会话                                 |
-| DeepSeek Harness | 模型事实的追加日志，持久后端可插拔，fork 取稳定前缀               | 保留事实/模型投影分离；KeeCo 额外提供产品根身份、ACL 与 PG 持久提交，不能照搬默认内存存储当 HA |
-| ZCode            | 会话 fork 对历史消息/工具/turn 作身份映射并保留来源               | 显式分支边界与产物关系；普通增加能力或成员不 fork，不照搬其 ID 生成方式                        |
 | OpenClaw         | Gateway 管会话，按 DM/群/渠道等来源路由，路由隔离影响上下文可见性 | 渠道只是 Session alias；默认按租户/主体隔离，不能采用共享私聊上下文作为多用户默认              |
 
 因此这里不是选择某一家的 Session 类型原样继承，而是将稳定产品身份、模型事实日志、一次推进和渠道路由分清。固定源码链接与具体差异见采用矩阵 §6。

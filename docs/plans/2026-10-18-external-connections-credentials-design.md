@@ -8,12 +8,6 @@
 
 ## 核对依据
 
-本地 DeepSeek Harness 固定提交 `d743267388641bc76f17c45ce8b4c231aed1d32c`，同时阅读官方线上文档；不宣称本地提交为最新版本。
-
-- [credentials 服务](https://github.com/deepseek-ai/deepseek-harness/blob/d743267388641bc76f17c45ce8b4c231aed1d32c/packages/credentials/credentials/src/index.ts)：`ctx.credentials` 将配置中的引用与秘密值分离；按操作解析；元信息与读取原文接口分离；`modifyRecord` 支持刷新时读、判断、替换。
-- [authorization 服务](https://github.com/deepseek-ai/deepseek-harness/blob/d743267388641bc76f17c45ce8b4c231aed1d32c/packages/credentials/authorization/src/index.ts)：`ctx.authorization.registerFlow` 注册供应商认证流程，`begin` 驱动交互，`notify/prompt` 定向到发起方，支持取消和插件卸载；每个 key 同时一个流程，提交凭据后才返回成功。所读源码包含 `session.commit` 的取消/提交协调。固定版本源码是精确语义依据，不能将不同版本 README 的说明混用。
-- [credentials-local](https://github.com/deepseek-ai/deepseek-harness/blob/d743267388641bc76f17c45ce8b4c231aed1d32c/packages/credentials/credentials-local/src/index.ts)：本地 YAML、原子写、文件锁及 0600/0700 权限；此路径不是 KeeCo 所需的加密凭据库。环境变量优先等单机约定也不能直接成为多用户凭据解析规则。
-
 KeeCo 已有：`packages/secrets` 中的 `SecretsBox`、`SecretsAccess`、`HostMasterKeyProvider`；`packages/model-gateway/src/credentials.ts` 的凭据加密适配；`packages/protocol-mcp/src/installed.ts` 的密文保存、撤销、调用时验证与凭据注入。它们证明已有可复用构件，不代表所有调用入口已完成统一。
 
 ## ADR-1：两个业务插件，沿用一个操作授权入口

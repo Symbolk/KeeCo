@@ -1,12 +1,10 @@
-# KeeCo 与 DeepSeek Harness 插件生态兼容审查及方案
+
 
 日期：2026-10-17（Asia/Shanghai）。状态：**审查完成；方案 Proposed，尚未实施**。
 
 范围仅为插件生态：发布包、依赖、模块解析、插件入口、服务契约、配置、生命周期及互通验收。不讨论企业产品定位或多智能体架构。本轮只新增本文与隔离复现证据，没有修改运行实现、数据库或本地服务配置。
 
 ## 1. 决策建议
-
-目标是：**在公开且已验证的兼容范围内，同一个已发布插件包、不改源码或 manifest、不重新构建，可以分别在 KeeCo 与 DeepSeek Harness 上使用。** 两边的安装锁文件、宿主提供者和用户配置可以不同；插件归档字节及完整性摘要必须相同。
 
 推荐在 KeeCo 宿主侧建立上游公共契约兼容面，先收敛包加载和可避免的公开接口分叉，再逐类验证服务。通用插件继续使用生态已有的包名和公共接口；KeeCo 专属能力显式声明额外依赖。不要求插件作者同时支持两套 SDK，也不以把插件包统一重打包为“原包兼容”。
 
@@ -123,16 +121,6 @@
 
 ## 5. 推荐架构：不改插件包，由宿主提供兼容环境
 
-```mermaid
-flowchart TD
-  A[同一个发布 tgz / 相同 integrity] --> D[DeepSeek Harness 原有安装与宿主]
-  A --> K[KeeCo 标准 manifest 解析与依赖锁]
-  K --> G[可重建的 Node 安装图]
-  G --> F[声明范围内的生态 API 兼容入口]
-  F --> S[单一 Cordis / Scope / 服务权威实现]
-  S --> R[KeeCo 现有存储与执行端口]
-```
-
 ### 5.1 版本和支持契约
 
 新增宿主内部兼容清单（拟定名称 `runtime/dsh-plugin-compatibility.json`），记录上游提交/发布包版本、公共入口及子路径、接口指纹、所提供服务、测试证据、本地实现版本和明确拒绝项。
@@ -228,10 +216,6 @@ flowchart TD
 
 ## 9. 参考与复现
 
-- [本轮上游固定提交](https://github.com/deepseek-ai/deepseek-harness/tree/1517a4dbca0a2789ff1d41ba439600f8547d23fa)
-- [todo 插件源码](https://github.com/deepseek-ai/deepseek-harness/blob/1517a4dbca0a2789ff1d41ba439600f8547d23fa/packages/todo/tool-todo/src/index.ts)
-- [上游工具 API](https://github.com/deepseek-ai/deepseek-harness/blob/1517a4dbca0a2789ff1d41ba439600f8547d23fa/packages/core/tools/src/index.ts)
-- [上游提示词位置](https://github.com/deepseek-ai/deepseek-harness/blob/1517a4dbca0a2789ff1d41ba439600f8547d23fa/packages/core/system-prompt/src/index.ts)
 - [npm 发布 manifest](https://registry.npmjs.org/@deepseek-ai%2Fdsh-tool-todo/0.2.1-alpha.5)
 - [原社区插件提案](2026-10-12-community-cordis-composition-architecture.md)、[原实现采纳记录](../../runtime/ADOPTION-MAP.md)
 

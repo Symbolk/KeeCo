@@ -16,7 +16,6 @@ import {
   Bot,
   ChevronRight,
   Clock3,
-  Compass,
   Folder,
   Server,
   Sparkles,
@@ -34,6 +33,7 @@ import { ApplicationIcon } from './applications';
 import { CompactFilesBrowser } from './CompactFilesBrowser';
 import { FileSystemExplorer } from './FileSystemExplorer';
 import { ResourceExplorer } from './ResourceExplorer';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import './WorkspaceAppPanels.css';
 import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
 
@@ -159,6 +159,7 @@ export function MarketPanel({
   children?: ReactNode;
   actions?: ReactNode;
 }) {
+  const navigationProvided = useDesktopWindow()?.navigationProvided === true;
   const { status, user } = useAuth();
   const signedIn = status === 'authenticated';
   const [filter, setFilter] = useState({ section, value: '' });
@@ -243,7 +244,6 @@ export function MarketPanel({
   const category = categories.find((item) => item.value === section);
   if (expanded) {
     const sections = [
-      { value: 'explore' as const, label: '探索能力', icon: Compass },
       { value: 'plugins' as const, label: '插件', icon: applicationCatalog.plugins.icon },
       { value: 'skills' as const, label: '技能', icon: Sparkles },
       { value: 'genui' as const, label: 'GenUI', icon: Sparkles },
@@ -255,6 +255,7 @@ export function MarketPanel({
       <ResourceExplorer
         title="应用商店"
         className="market-explorer"
+        showNavigation={!navigationProvided}
         section={section}
         sections={sections}
         onChange={onChange}

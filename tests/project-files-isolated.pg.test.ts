@@ -15,7 +15,9 @@ describePg('project file workspace: conditional writes, search and tool access',
     if (!config.database) throw Error('Dedicated test database required');
     const schema = 'pfiles_' + randomBytes(8).toString('hex');
     const directory = mkdtempSync(resolve(tmpdir(), 'keeco-pfiles-'));
-    const database = { ...config.database, schema };
+    const connection = new URL(config.database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    const database = { ...config.database, schema, connectionString: connection.toString() };
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
@@ -89,6 +91,26 @@ describePg('project file workspace: conditional writes, search and tool access',
       const listing = (query = '', headers = owner.headers) =>
         app.inject({ url: base + (query ? '?' + query : ''), headers });
 
+      const node = async (path: string) => {
+        const response = await app.inject({ url: base + '/node?path=' + encodeURIComponent(path), headers: owner.headers });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json().revision as string;
+      };
+      const treeCommand = (suffix: string, payload: object) => app.inject({ method: 'POST', url: base + suffix, headers: owner.headers, payload });
+      expect((await treeCommand('/directories', { path: 'empty/nested' })).statusCode).toBe(200);
+      expect((await listing('prefix=empty/nested')).json().entries).toEqual([]);
+      const before = await node('empty');
+      await treeCommand('/directories', { path: 'empty/new' });
+      expect((await treeCommand('/move', { path: 'empty', destination: 'renamed', expectedRevision: before })).statusCode).toBe(409);
+      expect((await treeCommand('/move', { path: 'empty', destination: 'renamed', expectedRevision: await node('empty') })).statusCode).toBe(200);
+      const initialPath = await write({ path: 'renamed/a.ts', content: 'identity', expectedVersion: 0 });
+      expect(initialPath.statusCode, initialPath.body).toBe(200);
+      const oldId = (await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [project.id, 'renamed/a.ts'])).rows[0]!.id;
+      expect((await treeCommand('/move', { path: 'renamed/a.ts', destination: 'renamed/b.ts', expectedRevision: await node('renamed/a.ts') })).statusCode).toBe(200);
+      expect((await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [project.id, 'renamed/b.ts'])).rows[0]!.id).toBe(oldId);
+      await write({ path: 'renamed/a.ts', content: 'new', expectedVersion: 0 });
+      expect((await write({ path: 'renamed/a.ts', content: 'stale', expectedVersion: initialPath.json().file.version })).statusCode).toBe(409);
+      expect((await treeCommand('/remove-node', { path: 'renamed', expectedRevision: await node('renamed') })).statusCode).toBe(200);
       // Unauthenticated reads never reach the store.
       expect((await app.inject({ url: base })).statusCode).toBe(401);
 

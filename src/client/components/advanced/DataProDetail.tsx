@@ -16,6 +16,7 @@ export type DataProDetailProps<T> = {
   emptyDescription?: string;
   errorMessage?: ReactNode;
   className?: string;
+  stateLayout?: 'section' | 'fill';
   children: (data: T) => ReactNode;
 };
 
@@ -32,10 +33,12 @@ export function DataProDetail<T>({
   emptyDescription,
   errorMessage,
   className,
+  stateLayout,
   children
 }: DataProDetailProps<T>) {
   return (
     <QueryState
+      layout={stateLayout}
       isLoading={isLoading}
       error={error}
       data={data}

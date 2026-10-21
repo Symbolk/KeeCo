@@ -1,4 +1,4 @@
-import type { PgAutomationStore } from './store.js';
+import type { AutomationStore } from './store.js';
 import type { AutomationRun, AutomationWork } from './types.js';
 
 /** A business refusal is terminal; transport/storage failures are recoverable. */
@@ -34,7 +34,7 @@ export class AutomationDispatcher {
   private pass: Promise<void> | null = null;
   private closed: Promise<void> | null = null;
   constructor(
-    private readonly store: PgAutomationStore,
+    private readonly store: AutomationStore,
     private readonly execution: AutomationExecutionPort,
     private readonly options: { batchSize?: number; retryMs?: number; pollMs?: number } = {}
   ) {

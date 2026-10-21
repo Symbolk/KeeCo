@@ -565,7 +565,8 @@ describe('current Run Office working window', () => {
               ...(combined ? ['session.evidence.read'] : [])
             ]
           },
-          { principal, ...(combined ? { sessionContext: f.run.input.sessionContext! } : {}) }
+          // This fixture authorizes its four in-memory writes; approval behavior has its own suite.
+          { principal, approvalMode: 'full_access', ...(combined ? { sessionContext: f.run.input.sessionContext! } : {}) }
         );
         if (submitted.outcome !== 'created') throw new Error('submit failed');
         await service.dispatchAll();

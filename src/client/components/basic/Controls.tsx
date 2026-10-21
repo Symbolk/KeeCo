@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useRef, useState, type CSSProperties, type React
 import { copyTextToClipboard } from './copyText';
 import { UnifiedSearchInput } from './UnifiedSearchInput';
 import './Controls.css';
+import './TabControls.css';
 
 /** Emphasis colors text and icons; filled surfaces require an explicit variant. */
 export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(

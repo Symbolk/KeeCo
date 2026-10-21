@@ -37,3 +37,22 @@
   font-weight: 400;
   letter-spacing: normal;
 }
+
+.scoped-memory:has(> .content-state--fill) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+}
+
+.scoped-memory:has(.sess-project-memory.is-standalone .content-state--fill),
+.scoped-memory .sess-project-memory.is-standalone:has(.content-state--fill) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+}

@@ -193,7 +193,7 @@ export const tenantPageRoutes: RouteObject[] = [
   { path: 'agent/source-studio', element: <AgentImportStudioPage kind="source" /> },
   {
     path: 'agent/sorcestudio',
-    element: <QueryPreservingNavigate to="../source-studio" />
+    element: <QueryPreservingNavigate to="/tenant/agent/source-studio" />
   },
   { path: 'workflow', element: <AgentWorkbenchPage /> },
   { path: 'workflows', element: <WorkflowListPage /> },

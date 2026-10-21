@@ -5,6 +5,7 @@ export * from './project-file-tools.js';
 export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
+export * from './local-code-sandbox.js';
 export * from './project-tools.js';
 export * from './session-continuation-tools.js';
 export * from './current-location-context.js';
@@ -14,6 +15,7 @@ export * from './task-working-context.js';
 export * from './task-continuation-context.js';
 export * from './agent-run-plugin.js';
 export * from './native-agent-tools.js';
+export { defineNativeTargetToolDefinitions } from './harness/native-tool-bridge.js';
 export * from './worker.js';
 export * from './model-governance.js';
 export * from './personal-local-execution.js';
@@ -35,6 +37,7 @@ export * from './harness/approval.js';
 export * from './document-attachments.js';
 export * from './candidate-resolution.js';
 export * from './automation.js';
+export * from './automation-sqlite.js';
 export { PgHistoricalRunContexts } from './historical-run-contexts.js';
 export * from './execution-plugin-scope.js';
 
@@ -111,3 +114,8 @@ export {
 } from './capability-plugins.js';
 
 export * from './capability-permissions-sqlite.js';
+export * from './session-steer.js';
+
+export * from './coding-current-run-context.js';
+
+export * from './goal-model-budget.js';

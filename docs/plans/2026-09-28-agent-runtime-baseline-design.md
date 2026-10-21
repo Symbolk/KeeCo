@@ -6,17 +6,13 @@
 
 > 最新产品决策：新增会话成为默认入口，协作保留为高级入口。完整研发交接已形成 [默认会话设计包](../ux/prototype-2026-09-28/default-session/README.md)，包括 14 个页面状态、可点击原型、流程、接口建议和 40 项验收。默认落点及旧链接分流以该设计包为准；本文继续作为运行时工作模型背景。
 
-状态：用户已确认采用 DSH 的 Session＋可选 Goal 作为基础工作模型，参考 OpenClaw 的助手配置、隔离和运行管理。具体接入版本与适配方式尚待验证；业务代码和运行时尚未切换。
-
 术语修正：用户提出 Session 是候选方案，并非指定名称或数据模型。本文推荐用户入口为“助手”、开始动作为“新建对话”；后文 Session 指持久会话的技术概念，不指现有短期 `RuntimeSession`，也不等同于用户目标或一次执行。具体定义见 ADR-04。
 
 ## 1. 本轮结论
 
 交付顺序固定为：**独立助手与会话闭环 → 长程任务处理 → 深化高级协作**。
 
-- 普通智能体以 DSH 的 Session、Agent、Turn/Step 和可选 Goal 为基础，先把单用户、单智能体的正常流程做完整。OpenClaw 用于对照助手配置、会话隔离和运行管理，不作为必须嵌套的外层执行循环。
 - 保留现有协作入口、功能和数据，新增独立“助手”入口并作为默认落点，以持久会话承载工作；不把现有协作页面改名后当作新入口，也不删除或改造协作主流程来迁就基础入口。
-- 首先使用 DSH 的工具与代码执行能力支撑资料批处理、数据计算、内容转换、结果校验和产物生成。ZCode 保留为后续能力评估，不作为首版前置依赖；不要求实现独立的编程产品或完整开发工作台。
 - 协作是未来继续深化的高级形态。参与者、分工、事项、调度和成果汇总不作为 Session 执行任务的前置条件。
 - “回到原始状态”落实为缩小产品主流程及运行时依赖，不执行 Git 回退，不删除历史工作和已有业务数据。
 
@@ -26,22 +22,9 @@
 
 | 对象                | 本项目中的角色                                                                 | 当前边界                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| OpenClaw 官方运行时 | 助手配置、工作区与会话隔离、队列及运行管理的对照依据                           | 不要求启动 OpenClaw Gateway，不负责再次驱动同一会话                                      |
-| DeepSeek Harness    | 完整 Agent 运行体系，包含会话日志、执行循环、Goal 与自动继续能力，以及代码工具 | 同时核对长程目标机制和代码能力，不将其简化为代码执行工具，不把本地改名实现称作官方运行时 |
-| ZCode               | 后续代码处理能力的评估对象                                                     | 第一阶段不接入第二个完整执行器；根据 DSH 闭环中的实际缺口再决定接入方式                  |
 | KeeCo               | 用户入口、账户与权限、资料引用、运行记录展示、产物管理                         | 不在 UI 或业务包装层另建一个模型执行循环                                                 |
 
-OpenClaw 官方文档用于核对运行管理机制，不把“OpenClaw 2.0”当成已经核实的版本标签，也不因参考其设计而自动引入第二个运行时。[官方架构](https://github.com/openclaw/openclaw/blob/main/docs/agent-runtime-architecture.md)、[执行生命周期](https://github.com/openclaw/openclaw/blob/main/docs/concepts/agent-loop.md)。
-
-DeepSeek Harness 已提供运行时进程与 SDK 分离的接入路径；本阶段不承诺所有 SDK 具备相同的审批、恢复语义，接入时逐项验证。[官方 SDK 说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk/README.md)、[包结构](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/README.md)。
-
-ZCode 官方仓库包含 Agent CLI 与运行时源码，入口在 `apps/zcode-cli`；其客户端和 RPC 代码可以进一步核对集成契约，不能仅凭目录存在就认定为稳定的外部 SDK。[官方仓库说明](https://github.com/zai-org/ZCode/blob/main/README.en.md)。
-
-本次查询得到的上游快照：DSH `4878cdabd87d4041bdaff61d04c966883b9fd07a`，OpenClaw `670415932ee7dc54d3d59c2e00870f55ed54004c`，ZCode `29628c9acdb81b703bbd4080c207a0e7ce5e276e`。这是调研定位，不是已安装或已验收的运行版本；发布前须锁定并验证选定版本及许可证说明。仓库已有吸收记录使用 DSH `477b4f420553e8a52c2fbccc464d7561b239c443`，不能直接假设与本次官方文档一致。
-
 ## 3. 目标架构与取舍
-
-上游术语核实后的补充：DSH 的 Session 是追加式事件日志，Agent 是可在该日志上恢复的活跃执行对象，Turn/Step 属于执行循环；SDK `Session.run()` 定义一次输入受理至整体空闲的活动区间。DSH 另有可选 Goal 机制，每个 Session 保存一个当前目标，自动继续由单独的 `goal-round-driver` 驱动，Goal 本身不负责调度。[Session](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/session/README.md)、[Agent](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/agent/README.md)、[Goal](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/goal/README.md)、[继续驱动](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/goal/goal-round-driver/README.md)。
 
 OpenClaw 的 Agent 则是工作区、身份配置和会话存储的范围，一个 Agent 可以拥有多个 Session；Session 承接路由后的连续上下文，Run 承接一次执行及生命周期。两者的 Agent、Run 不能只按同名字段直接互换。[Agent 边界](https://github.com/openclaw/openclaw/blob/main/docs/concepts/multi-agent.md)、[Session](https://github.com/openclaw/openclaw/blob/main/docs/concepts/session.md)、[Run](https://github.com/openclaw/openclaw/blob/main/docs/concepts/agent-loop.md)。
 
@@ -71,11 +54,7 @@ flowchart TB
 
 DSH 主循环负责模型与工具的执行；启用 Goal 时，官方目标状态与继续驱动决定后续轮次是否继续。KeeCo 负责身份、资源范围、控制入口和状态呈现，不再由另一循环决定下一次模型调用。代码工具接收输入资料、允许访问的工作目录和预算，返回结果、文件及验证证据，不依赖协作参与者或事项模型。
 
-DSH 主循环持久记录工具调用及返回事实；重连时查询已有执行，不重复启动。后续如引入 ZCode，必须另外确定其调用、取消和恢复边界，不能直接拼接两个内部循环。代码能力不可用时明确说明限制，不能把一次普通模型回答冒充代码执行结果。
-
 **架构决策 ADR-02：优先验证官方运行时的公开接入入口。**
-
-优先验证官方 DSH TypeScript SDK 的进程外接入：KeeCo 通过公开协议驱动固定版本、固定 Profile 的官方运行时。官方 SDK 家族已有客户端、协议和服务端分层，可打开会话、发送输入并订阅事件。[官方 SDK 结构](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/sdk/README.md)。
 
 这一方式增加子进程管理、授权映射与事件恢复工作，但可以保留官方执行语义，并避免把官方服务与本地 Cordis 内核混装。SDK 对 Goal 控制、审批、恢复的具体支持仍须逐项核对，不能编造未存在的 RPC。若公开协议存在缺口，再选择官方插件扩展或其他有据可查的集成方式。重新复制改名整套上游不是默认方案；本次认可模型不等于已完成接入选型验证。
 
@@ -84,8 +63,6 @@ DSH 主循环持久记录工具调用及返回事实；重连时查询已有执�
 KeeCo 保存用户提交、访问权限、引擎绑定、事件游标和产物索引；DSH 拥有该会话的原生执行与 Goal 事实。KeeCo 的状态投影不能同时推进另一套循环，现有 Run 账本是否复用须核对其驱动职责，不能仅增加一个分支就宣称权威统一。引擎结果未知时显示待恢复，不能用 UI 超时、流结束或空闲状态推断成功。
 
 **架构决策 ADR-04：会话、工作目标、执行生命周期分开，用户仍只面对一个入口。**
-
-Session 适合承担持续交互的上下文，但仅保存聊天记录不能保证长程任务完成。DSH 的官方 SDK 也区分可延续的会话与一次 `Session.run()` 的活动区间；后者有自己的结束原因。因此不能把 SDK 返回或会话空闲直接映射为用户目标完成。[官方 SDK 的结果与会话说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/python/sdk/README.md)。
 
 | 概念                                              | 职责与生命周期                                                                      | 用户是否需要创建或管理                                                    |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -155,8 +132,6 @@ Session 适合承担持续交互的上下文，但仅保存聊天记录不能保
 - 根据任务要求检查结果是否完整、有无证据或产物；程序退出成功不直接等于用户目标完成。
 - 最终交付真实回答、表格、文档或操作结果；代码仅在有助于复现或用户要求时作为交付内容。
 
-首先用 DSH 完成资料处理、数据计算、文件转换、失败修复的闭环，同时验证 Goal 的持续推进、暂停和恢复。ZCode 在出现明确能力缺口后再用相同任务评估，不作为初版前置依赖。不开发完整 IDE、Git 工作台或多人编程调度。
-
 ## 7. 现有代码与第一批改造位置
 
 以下是已阅读的代码事实，不代表其所有路径都完成了运行验证。
@@ -191,8 +166,6 @@ Session 适合承担持续交互的上下文，但仅保存聊天记录不能保
 验收双击发送、响应丢失、事件重复与乱序、刷新重连、待授权重入、取消、模型超时、工具失败和执行进程退出。断点恢复须区分可重入动作与执行结果未知的副作用动作；未知状态先核实，不承诺一般性的“恰好一次”。
 
 ### P3：用 Goal 与代码能力完成长程任务
-
-接入可选 Goal、官方继续驱动和代码工具。用批量资料处理、计算校验、报告生成及处理中断后恢复验收；包含程序出错后修正、刷新重连、进程中断和停止后不会自动再启动。区分本轮结束、目标完成、目标阻塞及预算耗尽，核对真实记录和产物。ZCode 不在本阶段的必要验收范围内。
 
 ### P4：后续高级协作
 

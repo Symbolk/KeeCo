@@ -19,6 +19,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('shows the pinned skill snapshot with an honest activation stage', () => {
+  render(
+    <RunTree
+      item={callItem({
+        title: '载入技能 文档核验',
+        status: 'succeeded',
+        activity: {
+          version: 1,
+          action: 'skillLoad',
+          identity: '载入技能 文档核验',
+          source: 'skill',
+          name: '文档核验',
+          skillSnapshot: {
+            skillId: 'skill',
+            revisionId: 'pinned-revision',
+            digest: 'a'.repeat(64),
+            characters: 18,
+            placement: 'reference',
+            stage: 'registered'
+          }
+        },
+        detail: JSON.stringify({ adoption: 'prompt_context', name: '文档核验' })
+      })}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '已加载技能：文档核验' }));
+  expect(screen.getByLabelText('技能生效快照')).toBeTruthy();
+  expect(screen.getByText('pinned-revision')).toBeTruthy();
+  expect(screen.getByText('已载入运行上下文')).toBeTruthy();
+  expect(screen.getByText('参考资料（不授予权限）')).toBeTruthy();
+  expect(screen.queryByText('已进入模型输入')).toBeNull();
+});
+
 const callItem = (payload: unknown): SessionItemView => ({
   itemId: 'call:c1',
   sessionId: 's1',
@@ -316,7 +349,7 @@ describe('RunTree approval affordance', () => {
     expect(screen.queryByRole('button', { name: '批准' })).toBeNull();
   });
 
-  it('expands ZCode records independently while a pending call stays marked', () => {
+  it('expands tool records independently while a pending call stays marked', () => {
     const first = {
       ...callItem({
         tool: 'first',

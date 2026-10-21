@@ -1,7 +1,0 @@
-/* Component-owned appearance for the shared/systemAppearance/SystemAppearancePreview.css host. Page CSS contains layout only. */
-
-@media (max-width: 600px) {
-  .system-appearance-preview-controls > input {
-    grid-column: 1 / -1;
-  }
-}

@@ -40,6 +40,18 @@ import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { initialSessionViewState } from './sessionReducer';
 import type { UseSessionViewResult } from './useSessionView';
 
+const externalCatalog = vi.hoisted(() => ({
+  agents: [] as import('@keeco/contracts').ExternalAgentAvailability[]
+}));
+vi.mock('../../shared/hooks/useExternalAgents', () => ({
+  useExternalAgents: () => ({
+    data: externalCatalog,
+    loading: false,
+    error: undefined,
+    refresh: async () => {}
+  })
+}));
+
 const documentSelection: OfficeSelection = {
   documentId: 'doc',
   version: 2,
@@ -100,9 +112,11 @@ vi.mock('@keeco/shared/hooks', () => ({
   }),
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
+const planApi = vi.hoisted(() => vi.fn());
 const permissionApi = vi.hoisted(() => ({ get: vi.fn(), change: vi.fn() }));
 vi.mock('./sessionApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./sessionApi')>()),
+  getSessionPlanReview: planApi,
   getRunApprovalMode: permissionApi.get,
   changeRunApprovalMode: permissionApi.change
 }));
@@ -142,12 +156,16 @@ vi.mock('@keeco/components/advanced', () => ({
     selectedParticipants = [],
     onSelectedParticipantsChange,
     permission,
+    taskMode,
     permissionPending,
-    onPermissionChange
+    onPermissionChange,
+    execution
   }: {
     permission?: string;
+    taskMode?: import('../../components/advanced/TaskModeControl').TaskModeSelection;
     permissionPending?: boolean;
     onPermissionChange?: (mode: 'full_access') => void;
+    execution?: { busy: boolean; stop?: { disabled?: boolean; onAction: () => void } };
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
@@ -178,6 +196,10 @@ vi.mock('@keeco/components/advanced', () => ({
   }) => (
     <>
       <output data-testid="permission-mode">{permission}</output>
+      <output data-testid="task-mode">{taskMode?.value}</output>
+      <button disabled={Boolean(taskMode?.disabledReason)} onClick={() => taskMode?.onChange('plan')}>
+        plan-task
+      </button>
       <button disabled={permissionPending} onClick={() => onPermissionChange?.('full_access')}>
         full-access
       </button>
@@ -193,6 +215,11 @@ vi.mock('@keeco/components/advanced', () => ({
         onChange={(e) => onValueChange(e.target.value)}
       />
       <button onClick={onSubmit}>send</button>
+      {execution?.busy ? (
+        <button disabled={execution.stop?.disabled} onClick={execution.stop?.onAction}>
+          stop
+        </button>
+      ) : null}
       {(agents ?? []).map((agent) => (
         <button
           key={agent.id}
@@ -268,6 +295,7 @@ vi.mock('@keeco/components/advanced', () => ({
   )
 }));
 beforeEach(() => {
+  externalCatalog.agents = [];
   permissionApi.get.mockReset().mockResolvedValue({ mode: 'on_demand', revision: 0 });
   permissionApi.change.mockReset().mockResolvedValue({ mode: 'full_access', revision: 1 });
   get.mockReset().mockResolvedValue({ items: [], recommendations: [] });
@@ -309,6 +337,30 @@ const hookWith = (
     archive: vi.fn(),
     refresh: vi.fn()
   }) as unknown as UseSessionViewResult;
+
+it.each(['accepted', 'attached', 'queued'])(
+  'can stop %s input before a run exists and keep typing',
+  async (status) => {
+    const submit = vi.fn().mockResolvedValue({ ok: true, disposition: 'queued' });
+    const session = hookWith(submit, {
+      inputs: [{ id: 'pending', inputSeq: 1, kind: 'advance', status }]
+    });
+    renderComposer(session);
+    fireEvent.click(screen.getByRole('button', { name: 'stop' }));
+    expect(session.stop).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '补充说明' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({ text: '补充说明', kind: 'advance' })
+      )
+    );
+    await waitFor(() =>
+      expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('')
+    );
+    expect(screen.queryByText(/已加入队列/)).toBeNull();
+  }
+);
 
 it('submits the catalog-selected agent and removes its binding after deselection', async () => {
   const submit = vi.fn().mockResolvedValue({ ok: true });
@@ -360,10 +412,51 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
   return client;
 }
 
+it('sends an external provider separately from published agent IDs and keeps unavailable drafts', async () => {
+  externalCatalog.agents = [
+    {
+      provider: 'codex',
+      name: 'Codex',
+      aliases: ['codex'],
+      installed: true,
+      available: true,
+      state: 'available',
+      message: '已检测到安装',
+      installationUrl: 'https://developers.openai.com/codex/cli/',
+      authentication: 'not-checked'
+    }
+  ];
+  const submit = vi.fn().mockResolvedValue({ ok: true });
+  const rendered = renderWithProps(hookWith(submit), { agentId: 'external:codex' });
+  expect(screen.queryByText(/DLP 未覆盖/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '@codex review this' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({
+    externalAgent: 'codex',
+    text: '@codex review this'
+  });
+  expect(submit.mock.calls[0]?.[0].agentId).toBeUndefined();
+  expect(submit.mock.calls[0]?.[0].modelId).toBeUndefined();
+  externalCatalog.agents[0] = {
+    ...externalCatalog.agents[0]!,
+    available: false,
+    state: 'not-installed',
+    message: '未检测到安装'
+  };
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留这个任务' } });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(screen.getAllByText('未检测到安装').length).toBeGreaterThan(0));
+  expect(submit).toHaveBeenCalledOnce();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留这个任务');
+  void rendered;
+});
+
 /** Props-exposing render for prefill / agentId transitions. */
 function renderWithProps(
   session: UseSessionViewResult,
   props: {
+    renderSurface?: import('react').ComponentProps<typeof SessionComposerAdapter>['renderSurface'];
     projectContext?: {
       projectId: string | null;
       onChange: (id: string | null) => void;
@@ -379,6 +472,7 @@ function renderWithProps(
       key: string | number;
       resourceReference?: { resourceId: string; versionRef: string };
       skillReference?: { skillId: string; revisionId: string; name: string };
+      files?: File[];
     };
   }
 ) {
@@ -389,6 +483,7 @@ function renderWithProps(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
           <SessionComposerAdapter
+            renderSurface={props.renderSurface}
             showStart={props.showStart}
             scope={scope}
             session={session}
@@ -410,6 +505,7 @@ function renderWithProps(
           <ConfigProvider theme={{ token: { motion: false } }}>
             <MemoryRouter>
               <SessionComposerAdapter
+                renderSurface={next.renderSurface}
                 showStart={next.showStart}
                 scope={next.scope ?? scope}
                 session={session}
@@ -1209,6 +1305,46 @@ describe('unified session composer', () => {
     });
   });
 
+  it('persists task intent in the shared home composer and submits it independently of model controls', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), {});
+    fireEvent.click(screen.getByRole('button', { name: 'plan-task' }));
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem('keeco.session.capabilities.user.new') ?? '{}')
+        .executionOptions.taskMode).toBe('plan');
+    });
+    view.unmount();
+    renderComposer(hookWith(submit));
+    expect(screen.getByTestId('task-mode').textContent).toBe('plan');
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '先整理实施方案' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0].executionOptions).toMatchObject({
+      taskMode: 'plan', approvalMode: 'on_demand'
+    });
+  });
+
+  it('executes the reviewed proposal through the shared composer with current approval settings', async () => {
+    get.mockResolvedValue({ items: [] });
+    const reference = { sourceInputId: 'input-plan', runId: 'run-plan', digest: 'a'.repeat(64), projectId: null,
+      nextInputSeq: 2, controlRevision: 0, policyRevision: 0 };
+    planApi.mockResolvedValue({ plan: { reference, objective: '修正答案', markdown: '读取文件，实施修正，验证结果。' } });
+    const submit = okSubmit();
+    const state = { session: { id: 's1', lifecycle: 'open', revision: 0, controlRevision: 0, policyRevision: 0 },
+      role: 'owner', inputs: [{ id: 'input-plan', inputSeq: 1, kind: 'advance', taskMode: 'plan', status: 'processed' }] };
+    renderWithProps(hookWith(submit, state), { scope: 'session:s1' });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '留给下一轮的笔记' } });
+    fireEvent.click(await screen.findByRole('button', { name: '审阅实施方案' }));
+    fireEvent.click(screen.getByRole('button', { name: '按此方案执行' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0]).toMatchObject({ reviewedPlan: reference, kind: 'advance',
+      executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } });
+    await waitFor(() => expect(screen.getByTestId('task-mode').textContent).toBe('execute'));
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('留给下一轮的笔记');
+    expect(submit.mock.calls[0]![0].text).not.toContain('留给下一轮的笔记');
+  });
+
   it('persists active-run permissions before updating the selector and does not submit a new message', async () => {
     let resolve!: (value: unknown) => void;
     permissionApi.change.mockReturnValueOnce(
@@ -1370,6 +1506,18 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[0]![0].attachments).toEqual([
       { fileId: 'att_pending01', name: 'pending.pdf', mimeType: 'application/pdf', sizeBytes: 12 }
     ]);
+  });
+
+  it('adds a whiteboard visual reference once through the existing attachment flow without sending', async () => {
+    attachmentsApi.upload.mockResolvedValue({ id: '0199a8ee-1111-7000-8000-000000000001', name: '选区.png', mediaType: 'image/png', sizeBytes: 4, status: 'ready' });
+    const submit = okSubmit();
+    const props = { prefill: { key: 'whiteboard-selection', text: '请参考所选白板', files: [new File(['test'], '选区.png', { type: 'image/png' })] } };
+    const view = renderWithProps(hookWith(submit), props);
+    await waitFor(() => expect(attachmentsApi.upload).toHaveBeenCalledTimes(1));
+    expect(submit).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toContain('请参考所选白板');
+    view.rerenderWith(props);
+    await waitFor(() => expect(attachmentsApi.upload).toHaveBeenCalledTimes(1));
   });
 
   it('marks unrestorable attachments as errors and blocks the send', async () => {
@@ -1548,6 +1696,24 @@ it.each(['new', 'project:target-project', 'session:target'] as const)(
     expect(submit).not.toHaveBeenCalled();
   }
 );
+
+it('keeps project selection above an existing session composer without a direct creation button', async () => {
+  renderWithProps(
+    hookWith(okSubmit(), {
+      session: { id: 'existing-session', title: '已有会话', projectId: null, lifecycle: 'active' }
+    }),
+    { scope: 'session:existing-session' }
+  );
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '选择项目' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的草稿' } });
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
+});
 
 it('switches a new draft with restored attachments and keeps the target draft recoverable', async () => {
   const draft = await import('./sessionDraft');
@@ -1786,3 +1952,36 @@ vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
     save: { mutate: vi.fn() }
   })
 }));
+
+it('home actions edit the shared draft and use the same submission path', async () => {
+  const submit = okSubmit();
+  renderWithProps(hookWith(submit), {
+    renderSurface: ({ composer, preparePrompt, ready, startFresh }) => (
+      <>
+        <button onClick={() => preparePrompt('理清一个想法', true)}>首页想法</button>
+        <button disabled={!ready} onClick={startFresh}>
+          首页新会话
+        </button>
+        {composer}
+      </>
+    )
+  });
+  await waitFor(() =>
+    expect((screen.getByText('首页新会话') as HTMLButtonElement).disabled).toBe(false)
+  );
+  fireEvent.click(screen.getByText('首页想法'));
+  const message = screen.getByLabelText('message') as HTMLTextAreaElement;
+  expect(message.value).toBe('理清一个想法');
+  fireEvent.change(message, { target: { value: '自己的草稿' } });
+  fireEvent.click(screen.getByText('首页想法'));
+  expect(message.value).toBe('自己的草稿');
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '自己的草稿' }))
+  );
+  fireEvent.change(message, { target: { value: '下一条草稿' } });
+  fireEvent.click(screen.getByText('首页新会话'));
+  expect(message.value).toBe('');
+  const { loadSessionDraft } = await import('./sessionDraft');
+  expect(loadSessionDraft('user', 'new')).toBe('');
+});

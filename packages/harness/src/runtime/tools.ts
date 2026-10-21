@@ -117,6 +117,18 @@ declare module '@keeco/cordis' {
       result: Readonly<ToolExecutionResult>
     ): undefined;
     /**
+     * Persist the finalized outcome before it can enter model history.
+     * Unlike result observers, a failed commit aborts consumption. The runtime,
+     * not a plugin, reports whether the around-dispatch boundary was entered.
+     * @mode parallel
+     */
+    'tools/commit'(
+      this: Scoped<ToolRuntime>,
+      exec: Readonly<ToolExecution>,
+      result: Readonly<ToolExecutionResult>,
+      state: Readonly<{ dispatched: boolean }>
+    ): Promise<void>;
+    /**
      * A tool was registered or unregistered, or a scoped restriction changed
      * (the available tool set changed — possibly for one scope only). An
      * UNFILTERED registry-subject notification, deliberately not scope-filtered
@@ -1664,7 +1676,7 @@ export interface ToolRuntimeScheduler {
   /** Run post-execute and definition-owned content finalization, then materialize and notify. */
   finalize(exec: ToolRunContext, result: ToolExecutionResult): Promise<ToolExecutionResult>;
   /** Run definition-owned content finalization, then materialize and notify without post-execute. */
-  finish(exec: ToolRunContext, result: ToolExecutionResult): ToolExecutionResult;
+  finish(exec: ToolRunContext, result: ToolExecutionResult): Promise<ToolExecutionResult>;
 }
 
 /**
@@ -2032,6 +2044,7 @@ export class ToolRuntime extends Service {
   private readonly concludingExecutions = new WeakSet<ToolRunContext>();
   private readonly approvalRevisions = new WeakMap<ToolRunContext, number>();
   private readonly approvedOnce = new WeakSet<ToolRunContext>();
+  private readonly dispatchedExecutions = new WeakSet<ToolRunContext>();
   /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
   private readonly cancellationStates = new WeakMap<
     ToolRunContext,
@@ -2727,6 +2740,7 @@ export class ToolRuntime extends Service {
       }
       const mutableExec = exec as ToolDispatchExecution;
       const carrier = scopeTarget(this, exec.agent);
+      this.dispatchedExecutions.add(exec);
       const result = await this.ctx.waterfall(carrier, 'tools/execute', mutableExec, () =>
         this.dispatchToolBody(exec)
       );
@@ -2784,10 +2798,10 @@ export class ToolRuntime extends Service {
    * @returns the materialized final result.
    * @internal
    */
-  private finishScheduledExecution(
+  private async finishScheduledExecution(
     exec: ToolRunContext,
     result: ToolExecutionResult
-  ): ToolExecutionResult {
+  ): Promise<ToolExecutionResult> {
     let materializedResult: ToolExecutionResult;
     try {
       materializedResult = this.materializeFinalResult(result);
@@ -2799,6 +2813,19 @@ export class ToolRuntime extends Service {
       finalResult = this.materializeFinalResult(this.applyFinalContent(exec, materializedResult));
     } catch (error) {
       finalResult = this.materializeFinalResult(toolErrorResult(error));
+    }
+    try {
+      await this.ctx.parallel(
+        scopeTarget(this, exec.agent),
+        'tools/commit',
+        Object.freeze(exec),
+        finalResult,
+        Object.freeze({ dispatched: this.dispatchedExecutions.has(exec) })
+      );
+    } catch (cause) {
+      // Cordis may aggregate failures without a message. Keep a stable terminal
+      // reason while retaining the storage failure for host diagnostics.
+      throw new Error('native_tool_result_commit_failed', { cause });
     }
     this.notifyResult(exec, finalResult);
     return finalResult;

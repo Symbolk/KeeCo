@@ -73,6 +73,10 @@ import {
 } from './window-security.js';
 
 import { applicationMenu } from './application-menu.js';
+import { RendererRecoveryPolicy, recoveryTimestamp } from './renderer-recovery.js';
+import { startupDiagnostic } from './startup-diagnostic.js';
+import { createDesktopUpdates } from './updates.js';
+import type { DesktopUpdateController } from './update-controller.js';
 
 const APP_NAME = 'KeeCo';
 const STARTUP_TIMEOUT_MS = 60_000;
@@ -134,6 +138,7 @@ class FileSelections implements ControlFileSelectionPort {
 }
 
 class DesktopHost {
+  private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
   private window: BrowserWindow | null = null;
   private tray: Tray | null = null;
@@ -166,7 +171,10 @@ class DesktopHost {
   private shutdownPromise: Promise<void> | null = null;
   private relaunchRequested = false;
   private exitCode = 0;
-  private rendererCrashes = 0;
+  private rendererRecovery = new RendererRecoveryPolicy(null);
+  private rendererRecoveryPath = '';
+  private rendererRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private recoveryDialogOpen = false;
 
   constructor(args: DesktopArgs) {
     this.args = args;
@@ -174,17 +182,57 @@ class DesktopHost {
 
   async start(): Promise<void> {
     await app.whenReady();
+    // Packaged apps use their bundle icon; the npm development host otherwise
+    // keeps Electron's default Dock icon. Leave its keychain identity untouched.
+    if (!app.isPackaged && app.dock) {
+      const artwork = nativeImage
+        .createFromPath(fileURLToPath(new URL('../../../public/keeco.png', import.meta.url)))
+        .resize({ width: 824, height: 824, quality: 'best' })
+        .toBitmap();
+      // Keep a 100px transparent inset on a 1024px canvas so the artwork has
+      // the same visual size as neighboring macOS application icons.
+      const canvas = Buffer.alloc(1024 * 1024 * 4);
+      for (let row = 0; row < 824; row++) {
+        artwork.copy(canvas, ((row + 100) * 1024 + 100) * 4, row * 824 * 4, (row + 1) * 824 * 4);
+      }
+      app.dock.setIcon(nativeImage.createFromBitmap(canvas, { width: 1024, height: 1024 }));
+    }
     this.installMenu();
     session.defaultSession.setSpellCheckerEnabled(false);
     installWebContentsGuards(app, () => this.origin);
     installSessionGuards(session.defaultSession, () => this.origin);
     this.registerIpc();
 
+    this.updates = await createDesktopUpdates({
+      currentVersion: app.getVersion(),
+      packaged: app.isPackaged,
+      acceptance: this.args.acceptance,
+      resources: process.resourcesPath,
+      openDownload: (url) => shell.openExternal(url),
+      changed: (state) => {
+        const contents = this.window?.webContents;
+        if (contents && !contents.isDestroyed()) contents.send(HOST_IPC.updateChanged, state);
+      },
+      prepareInstall: async () => {
+        if (this.quitting) throw new Error('update_host_stopping');
+        const report = await this.supervisor?.drain();
+        if (!report?.clean) throw new Error('update_backend_drain_failed');
+        this.quitting = true;
+      },
+      recoverInstall: async () => {
+        if (this.shutdownPromise) return;
+        this.quitting = false;
+        await this.startBackend();
+        await this.loadRenderer();
+      }
+    });
+
     try {
       await this.prepareHost();
       await this.startBackend();
       this.createWindow();
       await this.loadRenderer();
+      this.updates.start();
     } catch (error) {
       this.reportFatal(error);
     }
@@ -201,6 +249,16 @@ class DesktopHost {
     const userData = app.getPath('userData');
     await mkdir(userData, { recursive: true, mode: 0o700 }).catch(() => undefined);
     this.settingsPath = join(userData, 'desktop-settings.json');
+    this.rendererRecoveryPath = join(userData, 'renderer-recovery.json');
+    let lastRestart: number | null = null;
+    try {
+      lastRestart = recoveryTimestamp(
+        JSON.parse(await readFile(this.rendererRecoveryPath, 'utf8'))
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') lastRestart = 0;
+    }
+    this.rendererRecovery = new RendererRecoveryPolicy(lastRestart);
     const settings = await readDesktopSettings(this.settingsPath);
     this.defaultRoot = join(this.homeDir, '.keeco');
 
@@ -257,6 +315,15 @@ class DesktopHost {
       noncePath: this.layout.noncePath,
       vault: this.vault,
       files: this.files,
+      chooseProject: async () => {
+        if (!this.window) return null;
+        const result = await dialog.showOpenDialog(this.window, {
+          title: '选择本地项目文件夹',
+          buttonLabel: '选择项目',
+          properties: ['openDirectory']
+        });
+        return result.canceled ? null : result.filePaths[0] ?? null;
+      },
       hostInfo: {
         appVersion: app.getVersion(),
         platform,
@@ -423,33 +490,70 @@ class DesktopHost {
       this.window = null;
     });
     window.webContents.on('render-process-gone', (_event, details) => {
-      if (details.reason === 'clean-exit' || this.quitting) return;
-      this.rendererCrashes += 1;
-      this.log('renderer_gone', details.reason);
-      if (this.rendererCrashes <= 2 && !window.isDestroyed()) {
-        setTimeout(() => {
-          if (!window.isDestroyed()) window.reload();
-        }, 500);
-      } else {
-        void dialog.showMessageBox(window, {
-          type: 'error',
-          message: '界面进程反复崩溃',
-          detail: '请退出并重新打开 KeeCo。已保存的数据不会丢失。'
-        });
-      }
+      if (!this.quitting) void this.recoverRenderer(window, details.reason);
     });
     window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
-      if (!isMainFrame || this.quitting) return;
-      this.log('renderer_load_failed', `${code}:${description}`);
-      void dialog.showMessageBox(window, {
-        type: 'error',
-        message: '界面加载失败',
-        detail: `无法打开本地界面（${code}）。请退出后重新启动 KeeCo。`
-      });
+      if (!isMainFrame || this.quitting || code === -3) return;
+      this.log('renderer_load_failed', String(code));
+      void this.showRecoveryFailure(window, '界面加载失败');
+      void description;
       void url;
     });
 
     this.createTray(window);
+  }
+
+  private async recoverRenderer(window: BrowserWindow, reason: string): Promise<void> {
+    const action = this.rendererRecovery.onFailure(reason);
+    if (action.kind === 'ignore' || window.isDestroyed() || this.quitting) return;
+    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
+    this.log('renderer_recovery', action.kind);
+    if (action.kind === 'reload') {
+      this.rendererRecoveryTimer = setTimeout(() => {
+        this.rendererRecoveryTimer = null;
+        if (!this.quitting && !window.isDestroyed()) window.reload();
+      }, action.delayMs);
+      return;
+    }
+    if (action.kind === 'restart') {
+      try {
+        // Persist before relaunch so a new process cannot repeat the same loop.
+        await writeJsonAtomically(
+          this.rendererRecoveryPath,
+          { lastRestartAt: Date.now() },
+          process.platform
+        );
+        if (this.quitting) return;
+        this.relaunchRequested = true;
+        this.requestQuit('renderer-recovery');
+        return;
+      } catch {
+        this.log('renderer_recovery_state_unavailable');
+      }
+    }
+    await this.showRecoveryFailure(window, '界面无法自动恢复');
+  }
+
+  private async showRecoveryFailure(window: BrowserWindow, message: string): Promise<void> {
+    if (this.recoveryDialogOpen || this.quitting || window.isDestroyed()) return;
+    this.recoveryDialogOpen = true;
+    try {
+      const choice = await dialog.showMessageBox(window, {
+        type: 'error',
+        message,
+        detail:
+          '自动恢复已停止。可以重启应用，或退出后检查安装和本地日志。已保存的数据和可恢复草稿会保留。',
+        buttons: ['暂不处理', '重新启动', '退出'],
+        defaultId: 0,
+        cancelId: 0
+      });
+      if (choice.response === 1) {
+        this.relaunchRequested = true;
+        this.requestQuit('renderer-manual-restart');
+      } else if (choice.response === 2) this.requestQuit('renderer-failure-quit');
+    } finally {
+      this.recoveryDialogOpen = false;
+    }
   }
 
   private createTray(window: BrowserWindow): void {
@@ -493,10 +597,65 @@ class DesktopHost {
             window.webContents.send(HOST_IPC.navigate, path);
           },
           show: () => this.show(),
+          checkUpdate: () => void this.checkUpdateFromMenu(),
           quit: () => this.requestQuit('menu-quit')
         })
       )
     );
+  }
+
+  private checkingUpdateFromMenu = false;
+
+  private async checkUpdateFromMenu(): Promise<void> {
+    if (this.checkingUpdateFromMenu || this.quitting) return;
+    this.checkingUpdateFromMenu = true;
+    try {
+      const state = await this.updates?.check();
+      if (this.quitting) return;
+      const action =
+        state?.phase === 'available'
+          ? 'download'
+          : state?.phase === 'downloaded'
+            ? 'install'
+            : null;
+      const message =
+        state?.phase === 'available'
+          ? `发现新版本 ${state.version}`
+          : state?.phase === 'downloaded'
+            ? `新版本 ${state.version} 已下载`
+            : state?.phase === 'idle'
+              ? '当前已是最新版本'
+              : state?.phase === 'disabled'
+                ? '开发环境使用工作区代码'
+                : state?.phase === 'downloading'
+                  ? `正在下载 ${Math.floor(state.percent)}%`
+                  : state?.phase === 'checking'
+                    ? '正在检查更新，请稍后重试'
+                    : state?.phase === 'installing'
+                      ? '正在安装更新'
+                      : '检查更新失败，请稍后重试';
+      const result = await dialog.showMessageBox({
+        type: state?.phase === 'error' ? 'warning' : 'info',
+        title: 'KeeCo 更新',
+        message,
+        detail:
+          action === 'download' && state?.mode === 'manual'
+            ? '下载完成后，打开安装包完成更新。'
+            : action === 'install'
+              ? '请先保存当前工作。'
+              : `当前版本 ${app.getVersion()}`,
+        buttons: action ? [action === 'download' ? '下载更新' : '重启更新', '稍后'] : ['好'],
+        defaultId: 0,
+        cancelId: action ? 1 : 0
+      });
+      if (action && result.response === 0 && !this.quitting) {
+        const next = await this.updates?.[action]();
+        if (next?.phase === 'error')
+          await dialog.showMessageBox({ type: 'warning', message: '更新操作未完成，请重试。' });
+      }
+    } finally {
+      this.checkingUpdateFromMenu = false;
+    }
   }
 
   private setMenuReady(ready: boolean): void {
@@ -548,15 +707,13 @@ class DesktopHost {
         : error instanceof Error && /^[a-z0-9_]+$/u.test(error.message)
           ? error.message
           : 'desktop_start_failed';
-    const message =
-      error instanceof DesktopBootstrapError
-        ? error.message
-        : 'KeeCo could not start its local backend. Check the desktop log and try again.';
+    const diagnostic = startupDiagnostic(code);
+    const message = `${diagnostic.message}。${diagnostic.action}`;
     this.setMenuReady(false);
-    this.fatalError = { code, message };
-    this.log('host_fatal', code);
+    this.fatalError = { code: diagnostic.code, message };
+    this.log('host_fatal', diagnostic.code);
     this.publishStatus();
-    this.createFatalWindow(code, message);
+    this.createFatalWindow(diagnostic.code, message);
   }
 
   /** Bootstrap failure surface: opaque origin, no preload, no bridge. */
@@ -595,6 +752,18 @@ class DesktopHost {
       () => this.window,
       () => this.origin
     );
+
+    for (const [channel, action] of [
+      [HOST_IPC.getUpdate, 'snapshot'],
+      [HOST_IPC.checkUpdate, 'check'],
+      [HOST_IPC.downloadUpdate, 'download'],
+      [HOST_IPC.installUpdate, 'install']
+    ] as const) {
+      ipcMain.handle(channel, (event: IpcMainInvokeEvent) => {
+        this.assertSender(guard(event));
+        return this.updates?.[action]();
+      });
+    }
 
     ipcMain.on(HOST_IPC.menuReady, (event, ready: unknown) => {
       if (!guard(event)) return;
@@ -854,14 +1023,14 @@ class DesktopHost {
   onBeforeQuit(event: ElectronEvent): void {
     if (this.shutdownComplete) return;
     event.preventDefault();
-    if (!this.quitting) {
-      void this.shutdown('before-quit');
-    }
+    void this.shutdown('before-quit');
   }
 
   requestQuit(reason: string): void {
     if (this.quitting) return;
     this.quitting = true;
+    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
+    this.rendererRecoveryTimer = null;
     this.log('quit_requested', reason);
     const window = this.window;
     if (window !== null && !window.isDestroyed()) window.hide();
@@ -870,6 +1039,7 @@ class DesktopHost {
 
   private async shutdown(reason: string): Promise<void> {
     if (this.shutdownPromise !== null) return this.shutdownPromise;
+    this.updates?.stop();
     this.quitting = true;
     this.log('shutdown_begin', reason);
     this.shutdownPromise = (async () => {
@@ -898,7 +1068,9 @@ class DesktopHost {
       await this.statusWriteChain.catch(() => undefined);
       this.shutdownComplete = true;
       this.log('shutdown_complete', clean ? 'clean' : 'unclean');
-      if (this.relaunchRequested) app.relaunch();
+      // The workspace watcher owns development restarts; relaunching here would
+      // race it and leave an unmanaged desktop process outside hot reload.
+      if (this.relaunchRequested && app.isPackaged) app.relaunch();
       app.exit(this.exitCode);
     })();
     return this.shutdownPromise;

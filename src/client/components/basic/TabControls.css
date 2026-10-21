@@ -1,0 +1,71 @@
+/* Desktop and Web share this tab contract. The indicator is independent of
+   button borders/radii. Invariants override library variants and lazy styles. */
+html
+  :is(
+    button[role='tab'],
+    .agent-home-collaboration-header-tab,
+    .ant-tabs-tab,
+    .resource-document .tabs__item
+  ) {
+  position: relative;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-decoration: none;
+}
+html
+  :is(
+    button[role='tab'],
+    .agent-home-collaboration-header-tab,
+    .ant-tabs-tab,
+    .resource-document .tabs__item
+  )::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 !important;
+  margin-inline: auto;
+  width: 24px;
+  max-width: calc(100% - 8px);
+  height: 2px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ant-color-primary, var(--app-primary, #7c3aed));
+  opacity: 0;
+  pointer-events: none;
+}
+html
+  :is(
+    button[role='tab'][aria-selected='true'],
+    .agent-home-collaboration-header-tab.is-active,
+    .ant-tabs-tab-active,
+    .resource-document .tabs__item--active
+  )::after {
+  opacity: 1;
+}
+html
+  :is(button[role='tab'], .agent-home-collaboration-header-tab):not(:disabled):not(
+    [aria-disabled='true']
+  ):hover {
+  color: var(--ant-color-primary, var(--app-primary, #7c3aed));
+}
+html
+  :is(
+    button[role='tab'],
+    .agent-home-collaboration-header-tab,
+    .resource-document .tabs__item
+  ):focus-visible {
+  outline: 2px solid var(--ant-color-primary, var(--app-primary, #7c3aed));
+  outline-offset: -2px;
+}
+html button[role='tab']:is(:disabled, [aria-disabled='true']) {
+  color: var(--ant-color-text-disabled, #999);
+  cursor: not-allowed;
+}
+/* Ant tabs retain keyboard handling, scrolling and close controls. */
+html .ant-tabs-ink-bar {
+  display: none;
+}
+html .ant-tabs-tab-btn {
+  text-shadow: none !important;
+}

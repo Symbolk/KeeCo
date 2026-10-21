@@ -154,12 +154,11 @@ describe('ManagementAppShell（管理端窗口外壳）', () => {
     expect(screen.getByRole('status', { name: '当前路由' }).textContent).toBe('/login/continue');
   });
 
-  it('opens the 更多 window from the sidebar footer and collapses', () => {
+  it('returns home from the sidebar footer and collapses', () => {
     const { container } = setup('/tenant/users?tid=t1');
     fireEvent.click(screen.getByRole('button', { name: '收起侧栏' }));
     expect(container.querySelector('.management-shell')?.className).toContain('is-collapsed');
-    // “更多”按窗口语义导航：桌面宿主会打开/聚焦“更多”窗口。
-    fireEvent.click(screen.getByRole('button', { name: '全部应用' }));
-    expect(screen.getByRole('status', { name: '当前路由' }).textContent).toBe('/applications');
+    fireEvent.click(screen.getByRole('button', { name: '返回首页' }));
+    expect(screen.getByRole('status', { name: '当前路由' }).textContent).toBe('/');
   });
 });

@@ -1,3 +1,5 @@
+import { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
+import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { recoverConversationMemory } from './recovery/memory.js';
 import { inputInRecovery, type RecoverConversationCommand } from './recovery/model.js';
@@ -364,6 +366,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   }
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
+    if (isGoalContinuationActor(input.actor) && !input.sessionId) return { outcome: 'goal_state_changed' };
     // This store has no project authority; never accept an unchecked association.
     if (input.projectId) return { outcome: 'permission_denied' };
     return this.core.lock(
@@ -513,6 +516,31 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         });
       }
 
+      if (isGoalContinuationActor(input.actor)) {
+        const fence = goalAdmissionFence(input.actor);
+        const goal = fence ? this.core.goals.get(fence.goalId) : null;
+        const member = [...this.core.memberships.values()].find(
+          (m) =>
+            m.sessionId === sessionId &&
+            m.tenantId === input.tenantId &&
+            m.principalType === 'human' &&
+            m.principalId === goal?.authorization?.principalId &&
+            m.status === 'active' &&
+            ['owner', 'editor'].includes(m.role)
+        );
+        if (
+          !goalAdmissionMatches(input, goal, {
+            ...session,
+            dispatchPaused: session.dispatchPaused ?? false
+          }) ||
+          !member ||
+          (!member.historyGrant &&
+            (member.historyFromInputSeq ?? session.nextInputSeq) >
+              goal!.authorization!.sourceInputSeq)
+        )
+          return { outcome: 'goal_state_changed' } as const;
+      }
+
       // 4. Steer validation against the exact target run.
       if (input.kind === 'steer' && session.dispatchPaused)
         return { outcome: 'target_settled' } as const;
@@ -588,6 +616,11 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         status = 'accepted';
       }
 
+      // Decide under the admission lock, after receipt replay and before creating input.
+      if (isGoalContinuationActor(input.actor) && disposition !== 'scheduled') {
+        return { outcome: 'session_busy' } as const;
+      }
+
       // 6. Input + durable event under the same lock, seqs from the session.
       // A greeting is opportunistic: never enqueue it after a competing user input.
       if (
@@ -603,6 +636,8 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         return { outcome: 'session_not_writable' } as const;
       }
 
+      if (!planReviewMatches(input.reviewedPlan, session, null, disposition))
+        return { outcome: 'plan_review_stale' };
       const inputId = newEntityId();
       const inputSeq = session.nextInputSeq;
       const eventSeq = session.nextEventSeq;
@@ -613,7 +648,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         inputSeq,
         actorType: input.actor.type,
         actorId: input.actor.id,
-        authorityCeiling: input.actor.authorityCeiling ?? null,
+        authorityCeiling: planningCeiling(input.actor.authorityCeiling, null),
         kind: input.kind,
         targetRunId: input.targetRunId ?? null,
         expectedControlRevision: input.expectedControlRevision ?? null,

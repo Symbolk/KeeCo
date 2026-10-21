@@ -135,6 +135,22 @@ async function requestOf(w: ReturnType<typeof world>) {
     }
   };
 }
+
+it('uses the same live connected-resource authority for background title completion', async () => {
+  const w = world();
+  const identifier = (await w.service.list(w.principal))[0]!.identifier;
+  const input = { instruction: 'Name this conversation', prompt: '季度复盘', signal: new AbortController().signal };
+  expect(await w.service.completeText(w.principal, identifier, input)).toBe('blue');
+  expect(w.calls.find((call) => call.action === 'conversation')?.body).toMatchObject({
+    tenantId: 'enterprise', resourceId: 'model', tools: [], instructions: [input.instruction],
+    transcript: [{ role: 'user', content: input.prompt }]
+  });
+  expect(w.local.generate).not.toHaveBeenCalled();
+  const count = w.calls.filter((call) => call.action === 'conversation').length;
+  w.revoke();
+  await expect(w.service.completeText(w.principal, identifier, input)).rejects.toThrow();
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(count);
+});
 it.each(['organization', 'personal'] as const)(
   'uses the actual %s resource source for model and provider marks',
   async (kind) => {
@@ -259,6 +275,30 @@ it('negotiates streaming without changing conversation input and delivers previe
   expect(last[1]?.headers).toMatchObject({ accept: 'application/x-ndjson' });
   expect(w.calls.at(-1)!.body).not.toHaveProperty('stream');
 });
+
+it.each([false, true])(
+  'preserves provider authentication failures without revoking the device (stream=%s)',
+  async (stream) => {
+    const w = world();
+    const request = await requestOf(w);
+    w.respond(() =>
+      stream
+        ? new Response(
+            JSON.stringify({ type: 'error', code: 'provider_authentication_failed' }) + '\n',
+            {
+              headers: { 'content-type': 'application/x-ndjson' }
+            }
+          )
+        : Response.json({ error: { code: 'provider_authentication_failed' } }, { status: 502 })
+    );
+    await expect(w.service.client(w.local).generate({ ...request, stream })).rejects.toMatchObject({
+      code: 'provider_authentication_failed',
+      message: 'provider_authentication_failed'
+    });
+    expect(await w.service.list(w.principal)).toHaveLength(1);
+    expect(w.local.generate).not.toHaveBeenCalled();
+  }
+);
 
 it('keeps an actively progressing stream alive beyond the old absolute three-minute limit', async () => {
   vi.useFakeTimers();

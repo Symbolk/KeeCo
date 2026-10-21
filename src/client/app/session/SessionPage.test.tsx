@@ -98,11 +98,13 @@ vi.mock('./SessionComposerAdapter', () => ({
     agentId,
     showStart,
     onAgentChange,
-    prefill
+    prefill,
+    attachedTop
   }: {
     locked: boolean;
     agentId?: string;
     showStart?: boolean;
+    attachedTop?: ReactNode;
     onAgentChange: (agent: { id: string; name: string } | undefined) => void;
     prefill?: {
       text: string;
@@ -112,6 +114,8 @@ vi.mock('./SessionComposerAdapter', () => ({
     <>
       {showStart ? <p>新会话欢迎区</p> : null}
       <span>{locked ? '输入已锁定' : '可以输入'}</span>
+      <output aria-label="输入框上方面板">{attachedTop ? '已拼接' : '独立输入框'}</output>
+      {attachedTop}
       <output aria-label="下一轮智能体">{agentId}</output>
       <output aria-label="会话带入内容">{JSON.stringify(prefill)}</output>
       <button onClick={() => onAgentChange({ id: 'published-agent', name: '已发布智能体' })}>
@@ -191,6 +195,46 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
+
+it('attaches the composer only while a question is pending, restoring it after resolution', () => {
+  const view = open();
+  expect(screen.getByLabelText('输入框上方面板').textContent).toBe('独立输入框');
+  const question = {
+    itemId: 'q1',
+    sessionId: 'session-one',
+    kind: 'question' as const,
+    parentItemId: null,
+    revision: 1,
+    throughCursor: 'cur-1',
+    audience: 'members' as const,
+    payload: { question: '是否继续检查？', options: ['继续', '停止'], status: 'open' }
+  };
+  mocks.view.state = { ...mocks.view.state, items: { q1: question }, itemOrder: ['q1'] };
+  mocks.refreshEpoch += 1;
+  view.rerender(
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByLabelText('输入框上方面板').textContent).toBe('已拼接');
+  expect(screen.getByText('是否继续检查？')).toBeTruthy();
+  mocks.view.state = {
+    ...mocks.view.state,
+    items: { q1: { ...question, payload: { ...question.payload, status: 'resolved' } } }
+  };
+  mocks.refreshEpoch += 1;
+  view.rerender(
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByLabelText('输入框上方面板').textContent).toBe('独立输入框');
+  expect(screen.queryByText('是否继续检查？')).toBeNull();
+});
 
 it('does not reopen a legacy cached Office preview when loading a session', () => {
   localStorage.clear();

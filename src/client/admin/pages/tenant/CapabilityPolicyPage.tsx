@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Switch, Modal } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -77,6 +78,28 @@ export default function CapabilityPolicyPage() {
       setBusy(false);
     }
   };
+  if (!catalog)
+    return (
+      <ContentState
+        layout="fill"
+        busy={!error}
+        tone={error ? 'error' : 'neutral'}
+        title={error || '正在读取企业授权策略'}
+        actions={
+          error ? (
+            <Button
+              type="text"
+              onClick={() => {
+                setError('');
+                void load().catch(() => setError('无法读取企业授权策略。'));
+              }}
+            >
+              重试
+            </Button>
+          ) : undefined
+        }
+      />
+    );
   return (
     <ProPageContainer surface="admin" workspace title="智能体授权策略">
       <section className="cap-page cap-enterprise-page" aria-label="企业能力授权策略">

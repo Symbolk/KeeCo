@@ -1,9 +1,11 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
+import { StandardPluginManagement } from './StandardPluginManagement';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button } from '@keeco/components/basic';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { offerDetailToDisplay } from '@keeco/shared/pluginMarket';
 import type { PluginDisplayDocument } from '@keeco/shared/pluginMarket';
 import { useMemo, useState } from 'react';
@@ -154,6 +156,8 @@ function MarketPluginDetailContent() {
       <div className="market-skill-detail-shell">
         {offerId ? (
           <QueryState
+            layout="fill"
+            emptyActions={<a href="/market/plugins">返回插件目录</a>}
             isLoading={loading}
             error={error}
             data={offerQuery.data}
@@ -237,7 +241,11 @@ function MarketPluginDetailContent() {
             )}
           </QueryState>
         ) : (
-          <p className="market-plugin-file-empty">缺少插件编号</p>
+          <ContentState
+            layout="fill"
+            title="缺少插件编号"
+            actions={<a href="/market/plugins">返回插件目录</a>}
+          />
         )}
       </div>
     </ProPageContainer>
@@ -259,6 +267,7 @@ function CatalogInstallDetail({
 }) {
   const { message, modal } = App.useApp();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [localAcceptance, setLocalAcceptance] = useState<PluginInstallAcceptance | null>(
     acceptance ?? null
   );
@@ -266,6 +275,13 @@ function CatalogInstallDetail({
   function remember(value: PluginInstallAcceptance) {
     setLocalAcceptance(value);
     onAcceptance?.(value);
+    void queryClient.invalidateQueries({
+      queryKey: ['standard-plugin-management', user?.accountId, document.product.packageKey]
+    });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.pluginMarket.catalog(user?.tenantId ?? '')
+    });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
   }
   return (
     <div className="market-plugin-detail lk-plugin">
@@ -329,12 +345,25 @@ function CatalogInstallDetail({
           })();
         }}
         installationContent={
-          current ? (
-            <RemoteBindForm
-              acceptance={current}
-              onBound={(next) => remember({ ...current, ...next })}
-            />
-          ) : null
+          <>
+            {current ? (
+              <RemoteBindForm
+                acceptance={current}
+                onBound={(next) => remember({ ...current, ...next })}
+              />
+            ) : null}
+            {document.product.sourceNamespace === 'agent-plugins' && (
+              <StandardPluginManagement
+                key={current?.installationHandle ?? document.release?.releaseId}
+                packageKey={document.product.packageKey}
+                packageId={
+                  document.release?.releaseId?.startsWith('standard:')
+                    ? document.release.releaseId.slice(9)
+                    : undefined
+                }
+              />
+            )}
+          </>
         }
       />
     </div>

@@ -9,9 +9,17 @@ type Config = z.infer<typeof configSchema>;
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import { SqliteDocumentStore, createDocumentPlugin } from '@keeco/document';
-import { SqliteProjectFiles, SqliteProjectMaterials } from '@keeco/plugins/builtin/sessions';
-import { projectFileNativeTools } from '@keeco/plugins/builtin/project-files';
-import { projectContextTools } from '@keeco/plugins/builtin/projects';
+import {
+  SqliteProjectFiles,
+  SqliteProjectMaterials,
+  type PgProjectFiles
+} from '@keeco/plugins/builtin/sessions';
+import {
+  projectFileNativeTools,
+  projectProcessNativeTools,
+  createLocalCodingPlugin
+} from '@keeco/plugins/builtin/project-files';
+import { projectContextTools, projectGitTools } from '@keeco/plugins/builtin/projects';
 import {
   defineBrowserUsePlugin,
   createBrowserUseCordisPlugin,
@@ -21,6 +29,7 @@ import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import { openSqliteInteractionStore, RecoveryService } from '@keeco/interaction-runtime';
 import {
   createProjectFileToolsAccess,
+  createLocalCodeSandbox,
   createProjectToolsAccess,
   SqliteCapabilityPermissionStorage,
   type CapabilityPermissions
@@ -53,10 +62,117 @@ export async function mountLocalBuiltinTools(input: {
   await documentFiber;
   const files = await SqliteProjectFiles.open(db);
   const materials = await SqliteProjectMaterials.open(db, documents);
+  const localFolders = context.localProjectFolders;
+  const codingFiber = localFolders
+    ? context.plugin(
+        createLocalCodingPlugin({
+          db,
+          folders: localFolders,
+          directory: join(root, 'coding-snapshots'),
+          sandbox: createLocalCodeSandbox(config.projects?.sandboxImage)
+        })
+      )
+    : undefined;
+  if (codingFiber) await codingFiber;
+  const localCoding = context.localCoding;
+  type FileRepository = Pick<
+    PgProjectFiles,
+    'list' | 'read' | 'search' | 'write' | 'edit' | 'remove' | 'observeNode' | 'createDirectory' | 'move' | 'removeNode'
+  >;
+  const source = async (
+    actor: { tenantId: string; userId: string },
+    id: string
+  ): Promise<FileRepository> =>
+    localFolders && (await localFolders.has(actor, id)) ? localCoding.files : files;
+  const routedFiles: FileRepository = {
+    observeNode: async (actor, id, path) => (await source(actor, id)).observeNode(actor, id, path),
+    createDirectory: async (actor, id, input) => (await source(actor, id)).createDirectory(actor, id, input),
+    move: async (actor, id, input) => (await source(actor, id)).move(actor, id, input),
+    removeNode: async (actor, id, input) => (await source(actor, id)).removeNode(actor, id, input),
+    list: async (actor, id, prefix) => (await source(actor, id)).list(actor, id, prefix),
+    read: async (actor, id, path, offset, version) =>
+      (await source(actor, id)).read(actor, id, path, offset, version),
+    search: async (actor, id, input) => (await source(actor, id)).search(actor, id, input),
+    write: async (actor, id, input) => (await source(actor, id)).write(actor, id, input),
+    edit: async (actor, id, input) => (await source(actor, id)).edit(actor, id, input),
+    remove: async (actor, id, input) => (await source(actor, id)).remove(actor, id, input)
+  };
   const projectFiles = createProjectFileToolsAccess({
-    files,
+    files: routedFiles,
     target: (actor, id) => files.target(actor, id)
   });
+  const codeProcessTools = localCoding
+    ? projectProcessNativeTools(() => ({
+        projectProcess: {
+          async run(input) {
+            const target = await files.target(input.actor, input.sessionId);
+            if (!input.runId || !input.callId)
+              throw new Error('trusted_execution_identity_required');
+            const args = {
+              command: input.command,
+              ...(input.cwd ? { cwd: input.cwd } : {}),
+              ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {})
+            };
+            return localCoding.execution.run({
+              ...input,
+              runId: input.runId,
+              callId: input.callId,
+              projectId: target.projectId,
+              validate: async () => {
+                const run = await runs.getRun(input.runId!);
+                if (
+                  !run ||
+                  run.status !== 'running' ||
+                  !(await runs.revalidateSessionRun?.(run.id))?.ok ||
+                  !(await permissions.offer(run, 'project.process.run', args))
+                )
+                  throw new Error('project_execution_authorization_revoked');
+                const current = await files.target(input.actor, input.sessionId);
+                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                  throw new Error('project_execution_target_changed');
+                await localFolders.access(input.actor, target.projectId);
+              }
+            });
+          }
+        }
+      }))
+    : [];
+  const localGitTools = localFolders
+    ? projectGitTools(() => ({
+        projectProcess: {
+          async gitStatus(input) {
+            input.signal?.throwIfAborted();
+            const target = await files.target(input.actor, input.sessionId);
+            return (await localFolders.status(input.actor, target.projectId, input.signal)).status;
+          },
+          async gitDiff(input) {
+            input.signal?.throwIfAborted();
+            const target = await files.target(input.actor, input.sessionId);
+            return (localCoding?.git ?? localFolders).diff(
+              input.actor,
+              target.projectId,
+              input.path,
+              input.staged,
+              input.signal
+            );
+          },
+          async gitLog(input) {
+            input.signal?.throwIfAborted();
+            const target = await files.target(input.actor, input.sessionId);
+            return localFolders.log(
+              input.actor,
+              target.projectId,
+              input.limit ?? 20,
+              input.path,
+              input.signal
+            );
+          },
+          async gitCommit() {
+            throw new Error('local_project_git_commit_not_enabled');
+          }
+        }
+      })).filter((tool) => tool.id !== 'project.git.commit')
+    : [];
   const projects = createProjectToolsAccess(
     {
       materialForRead: (actor, sessionId, materialId) =>
@@ -246,18 +362,22 @@ export async function mountLocalBuiltinTools(input: {
     nodeId: String(hostRow.id),
     maxLive: config.browserUse?.maxLiveResourcesPerNode ?? 3,
     documents,
-    files,
+    files: routedFiles,
+    localCoding,
     materials,
     interactionStore,
     directory,
     tools: [
       ...projectFileNativeTools(() => ({ projectFiles })),
       ...projectContextTools(() => ({ projects })),
+      ...localGitTools,
+      ...codeProcessTools,
       ...browserTools
     ],
     async close() {
       await browser.close();
       await browserFiber.dispose();
+      await codingFiber?.dispose();
       await documentFiber.dispose();
     }
   };

@@ -347,8 +347,20 @@ const personalApplications: DesktopMenuApplication[] = [
     icon: { glyph: applicationCatalog.profile.icon },
     pages: [
       { id: 'overview', label: '概览', path: '/profile', aliases: ['个人概览', '账户'] },
-      { id: 'token', label: 'Token 用量', path: '/profile/token', aliases: ['Token', '令牌用量'] },
-      { id: 'billing', label: '费用账单', path: '/profile/billing', aliases: ['账单', '费用'] },
+      {
+        id: 'token',
+        label: 'Token 用量',
+        path: '/profile/token',
+        webOnly: true,
+        aliases: ['Token', '令牌用量']
+      },
+      {
+        id: 'billing',
+        label: '费用账单',
+        path: '/profile/billing',
+        webOnly: true,
+        aliases: ['账单', '费用']
+      },
       {
         id: 'model-access',
         label: '模型接入',
@@ -368,13 +380,12 @@ const personalApplications: DesktopMenuApplication[] = [
         aliases: ['设备管理', '主设备', '在线设备']
       },
       {
-        id: 'connections',
-        label: '连接来源',
-        path: '/profile/connections',
-        aliases: ['连接器', '设备配对', '外部服务']
-      },
-      { id: 'delegations', label: '任务委托', path: '/profile/delegations' },
-      { id: 'exit', label: '退出与迁移', path: '/profile/exit' }
+        id: 'downloads',
+        label: '下载应用',
+        path: '/profile/downloads',
+        webOnly: true,
+        aliases: ['客户端', '安装包', 'Windows', 'macOS']
+      }
     ]
   }
 ];

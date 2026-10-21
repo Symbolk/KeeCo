@@ -492,6 +492,7 @@ export * from './session-document.js';
 export * from './session-feedback.js';
 export * from './scoped-memory.js';
 export * from './projects.js';
+export * from './project-git.js';
 export * from './session-creations.js';
 export * from './evaluation.js';
 export * from './session-optimizations.js';
@@ -518,3 +519,7 @@ export * from './delegation-view.js';
 
 export * from './human-decisions.js';
 export * from './enterprise-access.js';
+
+export * from './meeting.js';
+export * from './external-agents.js';
+export * from './repository-connections.js';

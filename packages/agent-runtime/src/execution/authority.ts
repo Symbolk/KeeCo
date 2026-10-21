@@ -467,6 +467,8 @@ export interface PluginAuthority {
 }
 
 export interface ExecutionBindingAuthorityDeps {
+  /** Only the trusted local composition opts into model-free external delegation. */
+  readonly directExternalDelegation?: boolean;
   /** Account liveness; null = identity unavailable, every run refuses. */
   readonly account: AccountAuthority | null;
   /**
@@ -907,6 +909,19 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       } catch {
         return refuse('missing_service', 'Graph execution binding could not be constructed');
       }
+    }
+
+    if (this.deps.directExternalDelegation &&
+        !agent && !input.agentDebug && !selected && !Object.keys(requestedParameters ?? {}).length && !input.plugins?.length &&
+        !input.connectors?.length && !input.skills?.length &&
+        principal.subject.kind === 'user' && sealedTools.length === 1 &&
+        /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(sealedTools[0]!.capability)) {
+      return { ok: true, binding: buildExecutionBinding({
+        principal, agent: null, model: null, tools: sealedTools, skills: [],
+        ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
+        budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
+        targetRequirements, compilerVersion: BINDING_COMPILER_VERSION
+      }) };
     }
 
     if (

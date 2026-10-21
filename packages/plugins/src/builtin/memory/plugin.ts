@@ -1,6 +1,6 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
-import type { CoreMemory } from '@keeco/memory';
+import type { CoreMemoryPort } from '@keeco/memory';
 
 declare module '@keeco/cordis' {
   interface Context {
@@ -14,7 +14,7 @@ export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 
 export interface MemoryPluginDeps {
   /** Shared four-scope engine. Ownership authority is injected at the composition root. */
-  core: CoreMemory<unknown>;
+  core: CoreMemoryPort<unknown>;
 }
 
 /** Product name of the memory Cordis plugin, matching the 记忆（KeeCoMem） surface. */
@@ -22,7 +22,7 @@ export const KEECO_MEM_PLUGIN_NAME = 'KeeCoMem';
 
 /** Cordis owns the engine lifetime; close admission before draining writes. */
 export class CoreMemoryHost extends Service {
-  readonly core: CoreMemory<unknown>;
+  readonly core: CoreMemoryPort<unknown>;
 
   constructor(ctx: Context, deps: MemoryPluginDeps) {
     super(ctx, 'memory');

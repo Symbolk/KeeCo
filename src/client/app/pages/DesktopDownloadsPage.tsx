@@ -1,0 +1,169 @@
+import { useEffect, useId, useState } from 'react';
+import { AppleFilled, LinuxOutlined } from '@ant-design/icons';
+import { ArrowDown } from 'lucide-react';
+import { Button } from '@keeco/components/basic';
+import { Navigate } from 'react-router-dom';
+import { readHostBridge } from '../../shared/host/hostBridge';
+import {
+  desktopDownloadCatalogUrl,
+  desktopDownloadRoot,
+  parseDesktopDownloads,
+  type DesktopDownload
+} from '../../shared/host/desktopDownloads';
+import './DesktopDownloadsPage.css';
+
+export default function DesktopDownloadsPage() {
+  return readHostBridge() ? (
+    <Navigate to="/settings?section=about" replace />
+  ) : (
+    <WebDownloadsPage />
+  );
+}
+
+function WebDownloadsPage() {
+  const [downloads, setDownloads] = useState<DesktopDownload[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const abort = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    void fetch(desktopDownloadCatalogUrl, {
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)])
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('download_catalog_unavailable');
+        const raw = await response.text();
+        if (raw.length > 32 * 1024) throw new Error('download_catalog_invalid');
+        return parseDesktopDownloads(JSON.parse(raw));
+      })
+      .then((items) => {
+        if (!abort.signal.aborted) setDownloads(items);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setFailed(true);
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setLoading(false);
+      });
+    return () => abort.abort();
+  }, [attempt]);
+
+  return (
+    <section className="desktop-downloads" aria-label="下载应用">
+      <header>
+        <h1>下载应用</h1>
+      </header>
+      {loading ? (
+        <p role="status">正在获取可用版本…</p>
+      ) : failed ? (
+        <div role="alert">
+          <p>暂时无法获取下载链接。</p>
+          <Button type="text" onClick={() => setAttempt((value) => value + 1)}>
+            重试
+          </Button>
+          <a
+            className="desktop-downloads-link"
+            href={desktopDownloadRoot}
+            target="_blank"
+            rel="noreferrer"
+          >
+            下载目录
+          </a>
+        </div>
+      ) : downloads.length === 0 ? (
+        <p role="status">暂未发布安装包。</p>
+      ) : (
+        <div className="desktop-downloads-list">
+          {(['win32', 'darwin', 'linux'] as const).map((platform) => (
+            <PlatformDownloadCard
+              key={platform}
+              platform={platform}
+              downloads={downloads.filter((item) => item.platform === platform)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PlatformDownloadCard({
+  platform,
+  downloads
+}: {
+  platform: 'win32' | 'darwin' | 'linux';
+  downloads: DesktopDownload[];
+}) {
+  const [open, setOpen] = useState(false);
+  const optionsId = useId();
+  const title = platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : 'Linux';
+  return (
+    <div
+      className={`desktop-downloads-card${open ? ' is-open' : ''}`}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={(event) => {
+        if (!event.currentTarget.contains(document.activeElement)) setOpen(false);
+      }}
+      onFocusCapture={() => setOpen(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.currentTarget.querySelector('button')?.focus();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        className="desktop-downloads-face"
+        type="button"
+        aria-expanded={open}
+        aria-controls={optionsId}
+        onClick={() => setOpen(true)}
+      >
+        {platform === 'darwin' ? (
+          <AppleFilled className="desktop-downloads-icon" aria-hidden />
+        ) : platform === 'linux' ? (
+          <LinuxOutlined className="desktop-downloads-icon" aria-hidden />
+        ) : (
+          <svg className="desktop-downloads-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#f25022" d="M1 1h10v10H1z" />
+            <path fill="#7fba00" d="M13 1h10v10H13z" />
+            <path fill="#00a4ef" d="M1 13h10v10H1z" />
+            <path fill="#ffb900" d="M13 13h10v10H13z" />
+          </svg>
+        )}
+        <span>{title} 客户端</span>
+      </button>
+      <div className="desktop-downloads-options" id={optionsId} hidden={!open}>
+        <span className="desktop-downloads-platform">{title}</span>
+        {downloads.length ? (
+          downloads.map((item) => (
+            <a
+              key={item.arch}
+              className="desktop-downloads-link"
+              href={item.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {platform === 'darwin'
+                ? item.arch === 'arm64'
+                  ? 'Apple 芯片'
+                  : 'Intel 芯片'
+                : `${title} ${item.arch}`}
+              <ArrowDown size={14} aria-hidden />
+            </a>
+          ))
+        ) : (
+          <span className="desktop-downloads-unavailable">暂未提供</span>
+        )}
+      </div>
+    </div>
+  );
+}

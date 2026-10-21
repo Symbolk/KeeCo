@@ -13,6 +13,7 @@ import {
   validateModelDispatch,
   type ModelClient,
   type ModelGenerateRequest,
+  type ModelStreamDelta,
   type ModelResponse
 } from '@keeco/agent-protocol';
 import type { ModelCatalogStore } from './catalog/port.js';
@@ -21,6 +22,8 @@ import { CatalogError } from './catalog/types.js';
 import type { AuthorizedNativeBinding } from './native-binding.js';
 import { checkModelContextBudget, type ContextBudgetPolicy } from './context-budget.js';
 import type { ProviderCredentialResolver } from './credentials.js';
+import { checkModelContent, readModelContentPolicy, type ModelSecurityPolicies } from './model-content-policy.js';
+import { DEFAULT_GATEWAY_MAX_BODY_BYTES } from './security-policy.js';
 
 /** Who wants the model: a runtime principal is always a concrete tenant user. */
 export interface ModelPrincipal {
@@ -49,7 +52,7 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
       principal: ModelPrincipal
     ) => Promise<readonly ModelPrincipal[]>,
     private readonly enterpriseResource?: (model: ModelRecord) => Promise<boolean>,
-    private readonly consentAllowed?: (
+    private readonly resourceAllowed?: (
       principal: ModelPrincipal,
       model: ModelRecord
     ) => Promise<boolean>
@@ -68,7 +71,7 @@ export class TenantScopeModelAccessPolicy implements ModelAccessPolicy {
       (subject) => subject.tenantId === model.tenantId
     );
     if (!subjects.length) return false;
-    if (this.consentAllowed && !(await this.consentAllowed(principal, model))) return false;
+    if (this.resourceAllowed && !(await this.resourceAllowed(principal, model))) return false;
     if (model.ownerUserId === null) return true;
     if (subjects.some((subject) => subject.userId === model.ownerUserId)) return true;
     const grants = await this.store.listGrants(model.tenantId);
@@ -284,6 +287,7 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
         deps.identifier
       );
       return createBoundModelClient({
+        securityPolicies: deps.store,
         ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
         binding,
         credentials: deps.credentials,
@@ -299,6 +303,7 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
 }
 
 export interface BoundModelClientDeps {
+  readonly securityPolicies?: ModelSecurityPolicies;
   readonly resolveMedia?: ModelGenerateRequest['resolveMedia'];
   readonly persistOutput?: (
     response: ModelResponse,
@@ -440,6 +445,12 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
   return {
     id: `bound:${binding.model.modelId}`,
     async generate(request: ModelGenerateRequest): Promise<ModelResponse> {
+      const readPolicy = () => deps.securityPolicies
+        ? readModelContentPolicy(deps.securityPolicies, binding.model.tenantId)
+        : Promise.resolve(undefined);
+      let contentPolicy = await readPolicy();
+      const deltas: ModelStreamDelta[] = [];
+      let deltaBytes = 0;
       const profile = parameterProfileOf(
         binding.route.protocol,
         binding.model.protocolCapabilities
@@ -507,6 +518,13 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
               await validateModelDispatch(withoutValidator, signal);
             }
             assertInput(next);
+            contentPolicy = await readPolicy();
+            if (contentPolicy?.dlpEnabled && next.transcript.some((entry) =>
+              entry.contentParts?.some((part) => part.type !== 'text')))
+              throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output');
+            if (contentPolicy) checkModelContent(contentPolicy, {
+              transcript: next.transcript, tools: next.tools, instructions: next.instructions
+            }, 'input');
           }
         };
       };
@@ -529,7 +547,29 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       );
       const adapter = createProviderModelClient(await providerOptions());
       assertBudgetInput(request);
-      const response = await adapter.generate(guarded(request, assertBudgetInput));
+      const response = await adapter.generate(guarded({
+        ...request,
+        onDelta: (delta) => {
+          if (!contentPolicy?.dlpEnabled) { request.onDelta?.(delta); return; }
+          deltaBytes += Buffer.byteLength(JSON.stringify(delta));
+          if (deltaBytes > DEFAULT_GATEWAY_MAX_BODY_BYTES)
+            throw new ProviderHttpError('provider_response_too_large', 502, 'Model response exceeds content policy inspection limit');
+          deltas.push(structuredClone(delta));
+        }
+      }, assertBudgetInput));
+      const outputPolicy = deps.securityPolicies
+        ? await readModelContentPolicy(deps.securityPolicies, binding.model.tenantId, response.usage)
+        : undefined;
+      if (outputPolicy) {
+        if (outputPolicy.dlpEnabled && response.contentParts?.some((part) => part.type !== 'text'))
+          throw new ProviderHttpError('model_dlp_transport_unsupported', 403, 'Model content policy requires inspectable text input and output', response.usage);
+        checkModelContent(outputPolicy, response, 'output', response.usage);
+        for (const text of [response.content, response.reasoning,
+          deltas.map((delta) => delta.text ?? '').join(''),
+          deltas.map((delta) => delta.reasoning ?? '').join(''),
+          ...response.toolCalls.map((call) => call.arguments)])
+          if (text) checkModelContent(outputPolicy, text, 'output', response.usage);
+      }
       if (request.callBudget) {
         const usage = response.usage;
         const outputAllowance =
@@ -560,8 +600,9 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
             valid ? usage : undefined
           );
       }
+      let result: ModelResponse;
       try {
-        return deps.persistOutput ? await deps.persistOutput(response, request.signal) : response;
+        result = deps.persistOutput ? await deps.persistOutput(response, request.signal) : response;
       } catch {
         throw new ProviderHttpError(
           'provider_invalid_response',
@@ -570,6 +611,9 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           response.usage
         );
       }
+      request.signal?.throwIfAborted();
+      for (const delta of deltas) request.onDelta?.(delta);
+      return result;
     }
   };
 }

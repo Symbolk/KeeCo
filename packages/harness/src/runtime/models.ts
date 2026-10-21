@@ -2221,8 +2221,8 @@ export interface AdapterRegistrationHandle {
   /** Release every route this registration currently holds. */
   (): void;
   /**
-   * Replace this registration's routes with `providers`, keeping the same
-   * adapter instance. The candidate set is validated in full first — a
+   * Replace this registration's routes with `providers`, optionally replacing
+   * its adapter for future calls. Already admitted streams keep their adapter. The candidate set is validated in full first — a
    * conflict with another adapter, an invalid name, or bad provider metadata
    * throws and leaves the current routes untouched — and the swap itself is
    * one synchronous section, so no request can observe a gap. An empty array
@@ -2234,7 +2234,7 @@ export interface AdapterRegistrationHandle {
    * so anything registered afterwards would have no owner left to release it.
    * @param providers - the complete next route set for this registration.
    */
-  replace(providers: string[]): void;
+  replace(providers: string[], adapter?: LlmAdapter): void;
 }
 
 /**
@@ -2502,13 +2502,15 @@ export class LlmRuntime extends Service {
       'llm.registerAdapter()'
     );
     const handle = (() => void dispose()) as AdapterRegistrationHandle;
-    handle.replace = (next: string[]) => {
+    handle.replace = (next: string[], replacement = adapter) => {
       if (released)
         throw new LlmError(
           'a disposed adapter registration cannot replace its routes',
           'REGISTRATION_DISPOSED'
         );
-      this.commitRoutes(owned, this.prepareRoutes(next, adapter, owned));
+      const candidate = this.prepareRoutes(next, replacement, owned);
+      adapter = replacement;
+      this.commitRoutes(owned, candidate);
     };
     return handle;
   }

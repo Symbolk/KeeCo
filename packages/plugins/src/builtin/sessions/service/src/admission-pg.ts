@@ -1,3 +1,5 @@
+import { goalAdmissionFence, goalAdmissionMatches, goalAdmissionRecord } from './goal-admission.js';
+import { isGoalContinuationActor, planningCeiling, planReviewMatches } from './admission.js';
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { recoverConversationPg } from './recovery/pg.js';
 import type { RecoverConversationCommand } from './recovery/model.js';
@@ -388,6 +390,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
   }
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
+    if (isGoalContinuationActor(input.actor) && !input.sessionId) return { outcome: 'goal_state_changed' };
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -513,10 +516,11 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       let nextInputSeq = 1;
       let nextEventSeq = 0;
       let dispatchPaused = false;
+      let revision = 0, policyRevision = 0;
       if (input.sessionId) {
         const locked = (
           await client.query<QueryResultRow>(
-            `SELECT id, lifecycle, control_revision, next_input_seq, next_event_seq, dispatch_paused,
+            `SELECT id, lifecycle, revision, policy_revision, control_revision, next_input_seq, next_event_seq, dispatch_paused, stop_epoch,
                     keeco_owns_execution(execution_scope) AS local_execution
              FROM sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
             [input.sessionId, input.tenantId]
@@ -529,6 +533,47 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         if (String(locked['lifecycle']) !== 'open') {
           await client.query('ROLLBACK');
           return { outcome: 'session_not_writable' };
+        }
+        if (isGoalContinuationActor(input.actor)) {
+          const fence = goalAdmissionFence(input.actor);
+          const goal = fence
+            ? goalAdmissionRecord(
+                (
+                  await client.query(
+                    'SELECT * FROM session_goals WHERE id=$1 AND session_id=$2 AND tenant_id=$3',
+                    [fence.goalId, input.sessionId, input.tenantId]
+                  )
+                ).rows[0]
+              )
+            : null;
+          const member =
+            goal?.authorization &&
+            (
+              await client.query(
+                `SELECT 1 FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
+            AND principal_type='human' AND principal_id=$3 AND status='active' AND role IN ('owner','editor')
+            AND (history_grant OR COALESCE(history_from_input_seq,$4)<=$5)`,
+                [
+                  input.sessionId,
+                  input.tenantId,
+                  goal.authorization.principalId,
+                  locked['next_input_seq'],
+                  goal.authorization.sourceInputSeq
+                ]
+              )
+            ).rowCount;
+          if (
+            !member ||
+            !goalAdmissionMatches(input, goal, {
+              stopEpoch: Number(locked['stop_epoch']),
+              policyRevision: Number(locked['policy_revision']),
+              controlRevision: Number(locked['control_revision']),
+              dispatchPaused: locked['dispatch_paused'] === true
+            })
+          ) {
+            await client.query('ROLLBACK');
+            return { outcome: 'goal_state_changed' };
+          }
         }
         // Under the session lock; include restored/hidden inputs so recovery
         // cannot turn a debug session into a normal session (or vice versa).
@@ -587,6 +632,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             return { outcome: 'execution_service_conflict' };
           }
         }
+        revision = Number(locked['revision']);
+        policyRevision = Number(locked['policy_revision']);
         controlRevision = Number(locked['control_revision']);
         nextInputSeq = Number(locked['next_input_seq']);
         nextEventSeq = Number(locked['next_event_seq']);
@@ -733,6 +780,12 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         }
       }
 
+      // Decide under the admission lock, after receipt replay and before creating input.
+      if (isGoalContinuationActor(input.actor) && disposition !== 'scheduled') {
+        await client.query('ROLLBACK');
+        return { outcome: 'session_busy' } as const;
+      }
+
       // A greeting is opportunistic: never enqueue it after a competing user input.
       if (
         isCompanionGreetingActor(input.actor) &&
@@ -746,6 +799,11 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       ) {
         await client.query('ROLLBACK');
         return { outcome: 'session_not_writable' } as const;
+      }
+
+      if (!planReviewMatches(input.reviewedPlan, { nextInputSeq, revision, controlRevision, policyRevision }, project.projectId ?? null, disposition)) {
+        await client.query('ROLLBACK');
+        return { outcome: 'plan_review_stale' };
       }
 
       // 6. Allocate seqs and write the input + durable event together.
@@ -766,7 +824,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           inputSeq,
           input.actor.type,
           input.actor.id,
-          JSON.stringify(input.actor.authorityCeiling ?? null),
+          JSON.stringify(planningCeiling(input.actor.authorityCeiling, project.projectId ?? null)),
           input.kind,
           input.targetRunId ?? null,
           input.expectedControlRevision ?? null,

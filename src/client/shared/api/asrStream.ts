@@ -20,8 +20,12 @@ export class ASRStreamClient {
   private stopped = false;
   private ended = false;
   private opened = false;
+  private cancelOpen?: () => void;
 
-  constructor(onEvent: (event: ASRStreamEvent) => void) {
+  constructor(
+    onEvent: (event: ASRStreamEvent) => void,
+    private readonly modelId?: string
+  ) {
     this.onEvent = onEvent;
   }
 
@@ -30,9 +34,14 @@ export class ASRStreamClient {
     if (this.socket) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let settled = false;
+      this.cancelOpen = () => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('语音识别连接已取消'));
+      };
       let socket: WebSocket;
       try {
-        socket = new WebSocket(asrStreamURL(), asrStreamProtocol);
+        socket = new WebSocket(asrStreamURL(this.modelId), asrStreamProtocol);
       } catch {
         reject(new Error('无法建立语音识别连接'));
         return;
@@ -44,6 +53,7 @@ export class ASRStreamClient {
         if (!parsed) return;
         if (parsed.type === 'ready' && !settled) {
           settled = true;
+          this.cancelOpen = undefined;
           resolve();
         }
         if (parsed.type === 'ended') this.ended = true;
@@ -93,6 +103,8 @@ export class ASRStreamClient {
 
   /** 立即关闭连接，丢弃后续事件。 */
   close(): void {
+    this.cancelOpen?.();
+    this.cancelOpen = undefined;
     this.stopped = true;
     this.ended = true;
     const socket = this.socket;
@@ -136,8 +148,14 @@ export function fetchAsrPreference(): Promise<AsrPreference> {
   return apiQuery<AsrPreference>('/api/self/v1/asr-preference');
 }
 
-export function updateAsrPreference(body: UpdateAsrPreferenceRequest): Promise<AsrPreference> {
-  return apiUpdate<AsrPreference>('/api/self/v1/asr-preference/update', body);
+export const ASR_PREFERENCE_CHANGED = 'keeco:asr-preference-changed';
+
+export async function updateAsrPreference(
+  body: UpdateAsrPreferenceRequest
+): Promise<AsrPreference> {
+  const preference = await apiUpdate<AsrPreference>('/api/self/v1/asr-preference/update', body);
+  window.dispatchEvent(new Event(ASR_PREFERENCE_CHANGED));
+  return preference;
 }
 
 function parseASRStreamEvent(data: unknown): ASRStreamEvent | undefined {
@@ -165,11 +183,21 @@ function parseASRStreamEvent(data: unknown): ASRStreamEvent | undefined {
   }
 }
 
-function asrStreamURL(): string {
+function asrStreamURL(modelId?: string): string {
   const base = apiBaseUrl();
   const url = new URL(`${base}/api/self/v1/asr-stream`, window.location.href);
+  if (modelId) url.searchParams.set('modelId', modelId);
   const tenantScope = getActiveTenantScope();
   if (tenantScope) url.searchParams.set('tid', tenantScope);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
+}
+
+export interface SpeechModelChoice {
+  modelId: string;
+  name: string;
+  source: string;
+}
+export async function fetchSpeechModels(): Promise<SpeechModelChoice[]> {
+  return (await apiQuery<{ models: SpeechModelChoice[] }>('/api/self/v1/asr-models')).models;
 }

@@ -73,11 +73,109 @@ const occurrenceDigest = (work: AutomationWork) =>
     scheduledAt: work.run.scheduledAt,
     input: work.input
   });
+
+export interface AutomationExecutionRecord {
+  id: string;
+  tenantId: string;
+  ownerUserId: string;
+  nativeRunId: string;
+  workspaceId: string;
+}
+export interface AutomationExecutionRecords {
+  record(
+    work: AutomationWork,
+    run: RunRecord,
+    agent: NonNullable<ExecutionBinding['agent']>
+  ): Promise<string>;
+  get(tenantId: string, occurrenceId: string): Promise<AutomationExecutionRecord | null>;
+}
+/** PostgreSQL projection of the same native execution identity. */
+export class PgAutomationExecutionRecords implements AutomationExecutionRecords {
+  constructor(private readonly pool: Pool) {}
+  async record(
+    work: AutomationWork,
+    run: RunRecord,
+    agent: NonNullable<ExecutionBinding['agent']>
+  ) {
+    const id = newEntityId();
+    await this.pool.query(
+      `INSERT INTO agent_executions
+       (id,tenant_id,agent_id,runtime_revision_id,runtime_revision_digest,agent_plan_digest,
+        trigger_id,trigger_kind,created_by,native_run_id,automation_run_id,workspace_id,
+        created_at,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$13,$8,$9,$10,$11,$12,$12)
+       ON CONFLICT (automation_run_id) WHERE automation_run_id IS NOT NULL DO NOTHING`,
+      [
+        id,
+        run.tenantId,
+        agent.agentId,
+        agent.revisionId,
+        agent.revisionDigest,
+        agent.behaviorDigest,
+        work.run.taskId,
+        work.run.ownerUserId,
+        run.id,
+        work.run.id,
+        run.workspaceId,
+        run.createdAt,
+        automationTriggerKind(work.input.source)
+      ]
+    );
+    const found = await this.pool.query<{
+      id: string;
+      tenant_id: string;
+      created_by: string;
+      native_run_id: string;
+      workspace_id: string;
+    }>(
+      `SELECT id,tenant_id,created_by,native_run_id,workspace_id
+         FROM agent_executions WHERE automation_run_id=$1`,
+      [work.run.id]
+    );
+    const recorded = found.rows[0];
+    if (
+      found.rowCount !== 1 ||
+      !recorded ||
+      recorded.tenant_id !== run.tenantId ||
+      recorded.created_by !== work.run.ownerUserId ||
+      recorded.native_run_id !== run.id ||
+      recorded.workspace_id !== run.workspaceId
+    )
+      throw new Error('Automation execution identity conflict');
+    return recorded.id;
+  }
+  async get(tenantId: string, occurrenceId: string): Promise<AutomationExecutionRecord | null> {
+    const row = (
+      await this.pool.query<{
+        id: string;
+        tenant_id: string;
+        created_by: string;
+        native_run_id: string;
+        workspace_id: string;
+      }>(
+        'SELECT id,tenant_id,created_by,native_run_id,workspace_id FROM agent_executions WHERE automation_run_id=$1 AND tenant_id=$2',
+        [occurrenceId, tenantId]
+      )
+    ).rows[0];
+    return row && typeof row.native_run_id === 'string' && row.native_run_id.trim()
+      ? {
+          id: row.id,
+          tenantId: row.tenant_id,
+          ownerUserId: row.created_by,
+          nativeRunId: row.native_run_id,
+          workspaceId: row.workspace_id
+        }
+      : null;
+  }
+}
+
 /** Durable occurrence → native Run → legacy execution identity. No process owns this handoff. */
 export class NativeAutomationExecution implements AutomationExecutionPort {
+  private readonly records: AutomationExecutionRecords;
   constructor(
     private readonly options: {
-      pool: Pool;
+      pool?: Pool;
+      records?: AutomationExecutionRecords;
       sessionEntry?: () => BoundSessionEntry | null;
       ledger: RunStore;
       runs: AgentRunService;
@@ -107,7 +205,11 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         readonly tenantId: string;
       }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
     }
-  ) {}
+  ) {
+    if (Boolean(options.pool) === Boolean(options.records))
+      throw new Error('Automation requires exactly one execution record authority');
+    this.records = options.records ?? new PgAutomationExecutionRecords(options.pool!);
+  }
 
   async prepare(work: AutomationWork): Promise<Record<string, unknown>> {
     const principal: ExecutionPrincipal = {
@@ -233,53 +335,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
 
   private async record(work: AutomationWork, run: RunRecord): Promise<string> {
     const prepared = this.verifyRun(work, run);
-    const agent = prepared.binding.agent!;
-    const id = newEntityId();
-    await this.options.pool.query(
-      `INSERT INTO agent_executions
-       (id,tenant_id,agent_id,runtime_revision_id,runtime_revision_digest,agent_plan_digest,
-        trigger_id,trigger_kind,created_by,native_run_id,automation_run_id,workspace_id,
-        created_at,updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$13,$8,$9,$10,$11,$12,$12)
-       ON CONFLICT (automation_run_id) WHERE automation_run_id IS NOT NULL DO NOTHING`,
-      [
-        id,
-        run.tenantId,
-        agent.agentId,
-        agent.revisionId,
-        agent.revisionDigest,
-        agent.behaviorDigest,
-        work.run.taskId,
-        work.run.ownerUserId,
-        run.id,
-        work.run.id,
-        run.workspaceId,
-        run.createdAt,
-        automationTriggerKind(work.input.source)
-      ]
-    );
-    const found = await this.options.pool.query<{
-      id: string;
-      tenant_id: string;
-      created_by: string;
-      native_run_id: string;
-      workspace_id: string;
-    }>(
-      `SELECT id,tenant_id,created_by,native_run_id,workspace_id
-         FROM agent_executions WHERE automation_run_id=$1`,
-      [work.run.id]
-    );
-    const recorded = found.rows[0];
-    if (
-      found.rowCount !== 1 ||
-      !recorded ||
-      recorded.tenant_id !== run.tenantId ||
-      recorded.created_by !== work.run.ownerUserId ||
-      recorded.native_run_id !== run.id ||
-      recorded.workspace_id !== run.workspaceId
-    )
-      throw new Error('Automation execution identity conflict');
-    return recorded.id;
+    return this.records.record(work, run, prepared.binding.agent!);
   }
 
   async find(work: AutomationWork): Promise<string | null> {
@@ -346,14 +402,13 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       (await this.options.ledger.getRunByIdempotency(principal, keyOf(work)));
     if (!run) throw new Error('Admitted automation Run is missing');
     this.verifyRun(work, run);
-    const execution = await this.options.pool.query<{ id: string; native_run_id: string }>(
-      'SELECT id,native_run_id FROM agent_executions WHERE automation_run_id=$1 AND tenant_id=$2',
-      [work.run.id, run.tenantId]
-    );
+    const execution = await this.records.get(run.tenantId, work.run.id);
     if (
-      execution.rowCount !== 1 ||
-      execution.rows[0]?.id !== work.run.agentExecutionId ||
-      execution.rows[0]?.native_run_id !== run.id
+      !execution ||
+      execution.id !== work.run.agentExecutionId ||
+      execution.nativeRunId !== run.id ||
+      execution.ownerUserId !== work.run.ownerUserId ||
+      execution.workspaceId !== run.workspaceId
     )
       throw new Error('Automation execution identity mismatch');
     if (run.input.sessionContext && this.options.sessionEntry?.())
@@ -373,13 +428,12 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
    * = it finished on its own (leave the occurrence to convergence).
    */
   async cancel(run: AutomationRun): Promise<'canceling' | 'canceled' | 'missing' | 'terminal'> {
-    const execution = await this.options.pool.query<{ native_run_id: string | null }>(
-      'SELECT native_run_id FROM agent_executions WHERE automation_run_id=$1 AND tenant_id=$2',
-      [run.id, run.tenantId]
-    );
-    const nativeRunId = execution.rows[0]?.native_run_id ?? null;
-    if (execution.rowCount !== 1 || !nativeRunId) return 'missing';
+    const execution = await this.records.get(run.tenantId, run.id);
+    if (!execution || execution.id !== run.agentExecutionId || execution.ownerUserId !== run.ownerUserId) return 'missing';
+    const nativeRunId = execution.nativeRunId;
     const native = await this.options.ledger.getRun(nativeRunId);
+    if (!native || native.tenantId !== run.tenantId || native.workspaceId !== execution.workspaceId || native.input.principal?.subject.kind !== 'user' || native.input.principal.subject.id !== run.ownerUserId)
+      return 'missing';
     if (native?.input.sessionContext && this.options.sessionEntry?.())
       return this.options.sessionEntry()!.cancel(native, `automation-stop:${run.id}`);
     const executor = native?.binding?.graph ? this.options.graphRuns : this.options.runs;

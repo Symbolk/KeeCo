@@ -4,3 +4,8 @@
  * isolated container — the `@keeco/project-workspace` provider group.
  */
 export * from './tools.js';
+export * from './local-plugin.js';
+export * from './local-execution.js';
+export * from './local-files.js';
+export * from './local-repository-clones.js';
+export * from './repository-clone-runner.js';

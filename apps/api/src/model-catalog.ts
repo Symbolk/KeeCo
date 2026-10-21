@@ -25,10 +25,15 @@ import {
 
 export interface ModelCatalogRouteOptions {
   service: ModelCatalogService;
+  validateGrantSubject?: (
+    actor: CatalogActor,
+    scope: 'tenant' | 'team' | 'user',
+    subjectId: string
+  ) => Promise<boolean>;
   revisions?: ModelPublicationRevisionService | null;
   /** Personal host resource federation; management catalog remains local. */
   connected?: {
-    list(actor: CatalogActor): Promise<ModelView[]>;
+    list(actor: CatalogActor, operation?: 'language' | 'all'): Promise<ModelView[]>;
     defaultView(actor: CatalogActor): Promise<{
       defaultModelId: string;
       effectiveModelId: string | null;
@@ -688,6 +693,11 @@ export function registerModelCatalogRoutes(
     const body = parseBody(grantCreateSchema, request, reply);
     if (!body) return reply;
     return handle(request, reply, async () => {
+      if (
+        options.validateGrantSubject &&
+        !(await options.validateGrantSubject(who, body.scope, body.subjectId))
+      )
+        throw new CatalogError('modelhub_invalid_request', 400, '请选择本企业的有效成员或团队');
       const grant = await service.createGrant(who, {
         modelCatalogId: body.modelCatalogId,
         scope: body.scope,
@@ -727,8 +737,12 @@ export function registerModelCatalogRoutes(
           ? query['operation']
           : 'language';
       const rows = await service.listModelsForUser(who, view, operation);
-      if (options.connected && view === 'execution' && operation === 'language')
-        rows.push(...(await options.connected.list(who)));
+      if (
+        options.connected &&
+        (view === 'execution' || (view === 'full' && operation === 'all')) &&
+        operation !== 'embedding'
+      )
+        rows.push(...(await options.connected.list(who, operation)));
       return envelope<ModelView>(rows, query);
     });
   };

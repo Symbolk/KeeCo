@@ -1,10 +1,11 @@
+import { readPlanForReview, reviewedPlanPrompt } from './plan-review.js';
+import type { SessionPlanReference, SessionPlanReview } from '@keeco/contracts';
 import { isCompanionGreetingActor } from './companion-greeting.js';
 import { debugAgentOf } from './admission.js';
 import { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 import type {
   SessionPluginSelection,
   SessionConnectorSelection,
-  RunSubmit,
   SessionDocumentReference
 } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
@@ -25,10 +26,7 @@ import type { SessionStore } from './ports.js';
  * the HTTP routes, the dispatch loop's resume pass and (later) worker/ACP.
  */
 
-export type SessionExecutionOptions = Pick<
-  RunSubmit,
-  'approvalMode' | 'thinkingEffort' | 'speedPreference' | 'modelParameters'
->;
+export type SessionExecutionOptions = import('@keeco/contracts').SessionExecutionOptions;
 
 export interface SessionExecutionPort {
   /** Preflight model admission; a refusal must NOT consume the draft (S02). */
@@ -45,6 +43,8 @@ export interface SessionExecutionPort {
     /** Explicit fixed skill revisions; the execution port re-verifies and seals them. */
     skills?: readonly { skillId: string; revisionId: string }[];
     modelId?: string;
+    externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+    externalProjectGrantId?: string;
     agentId?: string;
     agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
     /** G1: validate a multi-agent selection up front (each entry resolved for
@@ -157,6 +157,7 @@ export interface SessionServiceOptions {
 
 export type SubmitBody = {
   submissionToken: string;
+  reviewedPlan?: SessionPlanReference | undefined;
   sessionId?: string | undefined;
   projectId?: string | undefined;
   kind: 'advance' | 'steer' | 'queue' | 'context';
@@ -169,6 +170,8 @@ export type SubmitBody = {
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
   modelId?: string | undefined;
+  externalAgent?: import('@keeco/contracts').ExternalAgentProvider | undefined;
+  externalProjectGrantId?: string | undefined;
   agentId?: string | undefined;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference | undefined;
   /** G1: multi-agent selection — one delegation child per entry under this
@@ -302,6 +305,10 @@ export class SessionService {
     }
   }
 
+  planForReview(scope: { tenantId: string }, actor: SessionActorRef, sessionId: string) {
+    return readPlanForReview({ store: this.store, admission: this.admission, execution: this.execution }, scope, actor, sessionId);
+  }
+
   // ---- Submit (T1) ---------------------------------------------------------------
 
   async submit(
@@ -372,7 +379,7 @@ export class SessionService {
         status: 422,
         message: '文档修改引用请作为下一轮发送。'
       };
-    const prompt = promptOf(body);
+    let prompt = promptOf(body);
     const payloadDigest = digestOf({
       token: body.submissionToken,
       sessionId: body.sessionId ?? null,
@@ -386,6 +393,8 @@ export class SessionService {
       connectors: body.connectors ?? [],
       skills: body.skills ?? [],
       modelId: body.modelId ?? null,
+      ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
+      ...(body.externalProjectGrantId ? { externalProjectGrantId: body.externalProjectGrantId } : {}),
       agentId: body.agentId ?? null,
       ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
       agents: body.agents ?? null,
@@ -393,7 +402,8 @@ export class SessionService {
       resourceReferences: body.resourceReferences ?? [],
       ...(body.documentReferences?.length ? { documentReferences: body.documentReferences } : {}),
       runtimeMode: body.runtimeMode ?? null,
-      executionOptions: body.executionOptions ?? null
+      executionOptions: body.executionOptions ?? null,
+      ...(body.reviewedPlan ? { reviewedPlan: body.reviewedPlan } : {})
     });
 
     // Preflight admission BEFORE consuming anything: a refusal leaves the
@@ -403,6 +413,17 @@ export class SessionService {
       actor.id,
       body.submissionToken
     );
+    let reviewedPlan: SessionPlanReview | undefined;
+    if (body.reviewedPlan && prior?.status !== 'accepted') {
+      if (!body.sessionId || body.kind !== 'advance' || actor.type !== 'human' ||
+          body.executionOptions?.taskMode !== 'execute')
+        return { ok: false, code: 'plan_review_invalid', status: 422, message: '请在同一会话中以执行方式确认方案。' };
+      const current = await this.planForReview(scope, actor, body.sessionId);
+      if (!current || !Object.entries(current.reference).every(([key, value]) => body.reviewedPlan?.[key as keyof SessionPlanReference] === value))
+        return { ok: false, code: 'plan_review_stale', status: 409, message: '方案或会话已变化，请重新审阅后执行。' };
+      reviewedPlan = current;
+      prompt = reviewedPlanPrompt(prompt, current);
+    }
     let debugRunLimit: number | undefined;
     let acceptedActor: SessionActorRef = {
       ...actor,
@@ -411,7 +432,8 @@ export class SessionService {
           ? actor.authorityCeiling
           : {}),
         tenantId: scope.tenantId,
-        workspaceId: scope.workspaceId
+        workspaceId: scope.workspaceId,
+        ...(reviewedPlan ? { reviewedPlan } : {})
       }
     };
     if (body.kind !== 'context' && prior?.status !== 'accepted') {
@@ -429,6 +451,8 @@ export class SessionService {
         ...(body.sessionId ? { sessionId: body.sessionId } : {}),
         ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
         ...(body.modelId ? { modelId: body.modelId } : {}),
+        ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
+      ...(body.externalProjectGrantId ? { externalProjectGrantId: body.externalProjectGrantId } : {}),
         ...(body.agentId ? { agentId: body.agentId } : {}),
         ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
         ...(body.agents?.length ? { agents: body.agents.map(({ agentId }) => ({ agentId })) } : {}),
@@ -525,6 +549,8 @@ export class SessionService {
           ...(preflight.executionOptions || body.executionOptions
             ? { executionOptions: preflight.executionOptions ?? body.executionOptions }
             : {}),
+          ...(body.externalAgent ? { externalAgent: body.externalAgent } : {}),
+      ...(body.externalProjectGrantId ? { externalProjectGrantId: body.externalProjectGrantId } : {}),
           ...(body.agents === undefined ? {} : { agentSelection: body.agents }),
           ...(preflight.executionBinding === undefined
             ? {}
@@ -550,6 +576,7 @@ export class SessionService {
       tenantId: scope.tenantId,
       workspaceId: scope.workspaceId,
       actor: acceptedActor,
+      ...(body.reviewedPlan ? { reviewedPlan: body.reviewedPlan } : {}),
       ...(debugRunLimit === undefined ? {} : { debugRunLimit }),
       submissionToken: body.submissionToken,
       payloadDigest,
@@ -951,6 +978,15 @@ export class SessionService {
   // ---- Helpers -------------------------------------------------------------------------
 
   private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
+    if (accepted.outcome === 'goal_state_changed')
+      return { ok: false, code: 'goal_state_changed', status: 409, message: '目标状态、授权或有效期已变化，本次续行未接收。' };
+    if (accepted.outcome === 'session_busy')
+      return {
+        ok: false,
+        code: 'session_busy',
+        status: 409,
+        message: '会话仍有任务或待处理输入，目标将在空闲后继续。'
+      };
     if (accepted.outcome === 'queue_capacity_exceeded')
       return {
         ok: false,
@@ -980,6 +1016,7 @@ export class SessionService {
         message: '无权向该会话发送内容。'
       };
     }
+    if (accepted.outcome === 'plan_review_stale') return { ok: false, code: 'plan_review_stale', status: 409, message: '方案或会话已变化，请重新审阅后执行。' };
     if (accepted.outcome === 'submission_conflict') {
       return {
         ok: false,
@@ -1061,7 +1098,6 @@ function promptOf(body: SubmitBody): string {
  *  recorded content, never derived history (B09: the task, not the log). */
 export function promptOfRecord(record: SessionInputRecord): string {
   const content = record.content as { text?: string } | string | null;
-  if (typeof content === 'string') return content;
-  if (content && typeof content.text === 'string') return content.text;
-  return JSON.stringify(content ?? '');
+  const text = typeof content === 'string' ? content : content && typeof content.text === 'string' ? content.text : JSON.stringify(content ?? '');
+  return reviewedPlanPrompt(text, (record.authorityCeiling as { reviewedPlan?: SessionPlanReview } | null)?.reviewedPlan);
 }

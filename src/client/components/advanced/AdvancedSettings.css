@@ -270,3 +270,9 @@
     padding: 20px 18px 16px;
   }
 }
+
+.tlaic-advanced-settings-panel:has(> .content-state--fill) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

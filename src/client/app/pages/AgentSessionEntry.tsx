@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { ContentState } from '@keeco/components/basic';
+import { Link, Navigate } from 'react-router-dom';
 import { apiCommand } from '@keeco/shared/api';
 
 /** Installed applications enter the ordinary Session page, including its
@@ -30,8 +31,17 @@ export function AgentSessionEntry({
       active = false;
     };
   }, [runtimeSessionId]);
-  if (error) return <p role="alert">{error}</p>;
-  if (result?.key !== runtimeSessionId) return <p role="status">正在打开会话…</p>;
+  if (error)
+    return (
+      <ContentState
+        layout="fill"
+        tone="error"
+        title={error}
+        actions={<Link to="/">返回首页</Link>}
+      />
+    );
+  if (result?.key !== runtimeSessionId)
+    return <ContentState layout="fill" busy title="正在打开会话…" />;
   return (
     <Navigate
       to={`/session/${encodeURIComponent(result.sessionId)}`}

@@ -108,6 +108,9 @@ export function useOfficeSession(source: OfficeSource) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshOwner = useRef<object | undefined>(undefined);
   const [conflict, setConflict] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [awaitingRefresh, setAwaitingRefresh] = useState(false);
@@ -220,6 +223,7 @@ export function useOfficeSession(source: OfficeSource) {
       draftPast.current = [];
       draftFuture.current = [];
       setError('');
+      setRefreshError('');
       setConflict(false);
       setUncertain(false);
       setAwaitingRefresh(false);
@@ -264,6 +268,9 @@ export function useOfficeSession(source: OfficeSource) {
       return;
     }
     const requestGeneration = ++generation.current;
+    refreshOwner.current = undefined;
+    setRefreshing(false);
+    setRefreshError('');
     recoveryPredecessor.current = undefined;
     recoveryReady.current = false;
     setRecovered(false);
@@ -354,29 +361,51 @@ export function useOfficeSession(source: OfficeSource) {
     const baseline = current.current;
     if (!baseline || requestLock.current || pending.current) return;
     const requestGeneration = generation.current;
-    const view = await invokeOffice('inspect', { documentId: baseline.documentId });
-    if (
-      !mounted.current ||
-      generation.current !== requestGeneration ||
-      current.current?.version !== baseline.version ||
-      requestLock.current
-    )
-      return;
-    if (acknowledged.current) {
-      if (view.version < acknowledged.current.version) {
-        throw new Error('刚保存的内容尚未载入，请稍后重试。');
+    const owner = {};
+    refreshOwner.current = owner;
+    setRefreshing(true);
+    try {
+      const view = await invokeOffice('inspect', { documentId: baseline.documentId });
+      if (
+        !mounted.current ||
+        generation.current !== requestGeneration ||
+        refreshOwner.current !== owner ||
+        current.current?.version !== baseline.version ||
+        requestLock.current
+      )
+        return;
+      setRefreshError('');
+      if (acknowledged.current) {
+        if (view.version < acknowledged.current.version) {
+          throw new Error('刚保存的内容尚未载入，请稍后重试。');
+        }
+        const resumed = inFlightEdits.current;
+        inFlightEdits.current = { staged: {}, values: {} };
+        accept(view, resumed);
+        return;
       }
-      const resumed = inFlightEdits.current;
-      inFlightEdits.current = { staged: {}, values: {} };
-      accept(view, resumed);
-      return;
-    }
-    if (view.version < baseline.version) return;
-    if (view.version !== baseline.version || view.digest !== baseline.digest) {
-      if (dirtyRef.current) {
-        setConflict(true);
-        setError('服务器内容已有更新，本地草稿和原始版本已保留，请核对后继续。');
-      } else accept(view);
+      if (view.version < baseline.version) return;
+      if (view.version !== baseline.version || view.digest !== baseline.digest) {
+        if (dirtyRef.current) {
+          setConflict(true);
+          setError('服务器内容已有更新，本地草稿和原始版本已保留，请核对后继续。');
+        } else accept(view);
+      }
+    } catch (reason) {
+      if (
+        mounted.current &&
+        generation.current === requestGeneration &&
+        refreshOwner.current === owner
+      )
+        setRefreshError('暂时无法检查文档更新，当前内容和未保存修改仍保留。');
+      throw reason;
+    } finally {
+      if (
+        mounted.current &&
+        generation.current === requestGeneration &&
+        refreshOwner.current === owner
+      )
+        setRefreshing(false);
     }
   }, [accept]);
 
@@ -402,6 +431,7 @@ export function useOfficeSession(source: OfficeSource) {
     void poll();
     const timer = window.setInterval(() => void poll(), 10000);
     window.addEventListener('focus', poll);
+    window.document.addEventListener('visibilitychange', poll);
     const onDocumentUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ documentId: string; version?: number }>).detail;
       if (detail?.documentId !== document.documentId) return;
@@ -420,6 +450,7 @@ export function useOfficeSession(source: OfficeSource) {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', poll);
+      window.document.removeEventListener('visibilitychange', poll);
       window.removeEventListener('office-document-updated', onDocumentUpdated);
     };
   }, [document?.documentId, document?.version, refresh]);
@@ -914,6 +945,8 @@ export function useOfficeSession(source: OfficeSource) {
     loading,
     busy,
     error: recoveryError || error,
+    refreshError,
+    refreshing,
     recovered,
     recoverySourceWindow: recoverySourceWindow.current,
     rememberSourceWindow: (view: OfficeDocument) => {

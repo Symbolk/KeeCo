@@ -39,7 +39,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
             kind: 'Agent',
             metadata: { key, name: key },
             instructions: { system: 'Respond to the Session input.' },
-            graph: { nodes: [{ id: 'start', kind: 'llm', name: 'Start' }], controlEdges: [] },
+            graph: { nodes: [], controlEdges: [] },
             triggerContract: { triggers: [{ id: 'session', kind: 'conversation' }] }
           }
         });

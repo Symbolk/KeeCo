@@ -12,7 +12,6 @@ import {
   Card,
   CatalogBrowseControls,
   CatalogViewControls,
-  Col,
   Descriptions,
   Drawer,
   Empty,
@@ -21,7 +20,6 @@ import {
   Form,
   Modal,
   QueryState,
-  Row,
   Select,
   Space,
   Spin,
@@ -186,6 +184,7 @@ interface MaasModel {
   sourceModelId?: string;
   modelTypes: string[];
   capabilities: string[];
+  nativeProtocols?: ModelProtocol[];
   protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
   inferencePricing?: AuthorizedModel['inferencePricing'];
   webSearchEnabled?: boolean;
@@ -245,7 +244,7 @@ export default function MaasPage({
   const { t } = useTranslation();
   const modelHubRevision = useModelReferenceRevision();
   const signedIn = useSignedIn();
-  const selfModels = useSelfModels({ enabled: signedIn });
+  const selfModels = useSelfModels({ enabled: signedIn, allOperations: true });
   const selfMaasProviders = useSelfMaasProviders({ enabled: signedIn });
   const selfMaasModels = useSelfMaasModels({ enabled: signedIn });
   const selfMaasModelSpecs = useSelfMaasModelSpecs({ enabled: signedIn });
@@ -891,6 +890,8 @@ export default function MaasPage({
       <ProPageContainer className="market-skill-detail-page" scrollable>
         <div className="market-skill-detail-shell">
           <QueryState
+            layout="fill"
+            emptyActions={<a href="/market/models">返回模型目录</a>}
             data={model}
             isLoading={modelLoading || mineModelLoading}
             error={modelQueryError}
@@ -1232,9 +1233,10 @@ export default function MaasPage({
                   }
                 />
 
-                <div>
+                <div className="maas-catalog-results">
                   <Spin spinning={discoverModelFetching}>
                     <QueryState
+                      layout="fill"
                       isLoading={discoverModelLoading}
                       error={null}
                       data={discoverModels}
@@ -1253,25 +1255,20 @@ export default function MaasPage({
                         return (
                           <Flex vertical gap={16}>
                             <CatalogLayout layout={catalogLayout} surface="plain">
-                              <Row
-                                gutter={[16, 16]}
-                                className="maas-model-grid"
-                                data-layout={catalogLayout}
-                              >
+                              <div className="maas-model-grid" data-layout={catalogLayout}>
                                 {visibleItems.map((model) => (
-                                  <Col key={model.id} xs={24} sm={12} lg={8} xl={8} xxl={8}>
-                                    <ModelCatalogCard
-                                      model={model}
-                                      models={allModels}
-                                      onOpenDetails={() =>
-                                        navigate(
-                                          `/market/models/detail?id=${encodeURIComponent(model.id)}`
-                                        )
-                                      }
-                                    />
-                                  </Col>
+                                  <ModelCatalogCard
+                                    key={model.id}
+                                    model={model}
+                                    models={allModels}
+                                    onOpenDetails={() =>
+                                      navigate(
+                                        `/market/models/detail?id=${encodeURIComponent(model.id)}`
+                                      )
+                                    }
+                                  />
                                 ))}
-                              </Row>
+                              </div>
                             </CatalogLayout>
                             {hasMore ? (
                               <div
@@ -1651,11 +1648,19 @@ function ModelCatalogCard({
         ),
         source: author.label,
         tags: [
-          model.scope === 'personal' ? '我的' : '租户授权',
+          model.nativeProtocols?.includes('dashscope.asr.realtime')
+            ? model.enterpriseProvided
+              ? '企业授权'
+              : '个人资源'
+            : model.scope === 'personal'
+              ? '我的'
+              : '租户授权',
           ...modelCardPluginTags(model, reference)
         ],
         status: model.status === 'enabled' ? '可调用' : '已停用',
-        meta: `${context} 上下文 · 输入 ${inputPrice} · 输出 ${outputPrice}`
+        meta: model.nativeProtocols?.includes('dashscope.asr.realtime')
+          ? '实时转写 · 16 kHz · 按音频时长计量'
+          : `${context} 上下文 · 输入 ${inputPrice} · 输出 ${outputPrice}`
       }}
       onOpen={onOpenDetails}
     />
@@ -1694,7 +1699,13 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
   const protocolOptions = MODEL_PROTOCOL_OPTIONS.filter((option) =>
     debugProtocols.includes(option.value)
   );
-  const example = model && protocol ? apiRequestExample(model, gatewayMode, protocol) : undefined;
+  const realtimeSpeech =
+    model?.nativeProtocols?.includes('dashscope.asr.realtime') ||
+    debugProtocols.includes('dashscope.asr.realtime');
+  const example =
+    model && protocol && !realtimeSpeech
+      ? apiRequestExample(model, gatewayMode, protocol)
+      : undefined;
   const snippet = example ? apiSnippet(example, gatewayMode, language) : '';
   const nativeProtocol = debugProtocols[0];
   const gatewayName = gatewayModeLabel(gatewayMode);
@@ -1710,6 +1721,15 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
   if (!model) {
     return <Empty description="请选择模型" />;
   }
+  if (realtimeSpeech)
+    return (
+      <Alert
+        type="info"
+        showIcon
+        title="实时语音识别"
+        description="在会话的麦克风菜单中进入会议模式，选择此转写模型并开始录音。实时音频通过 WebSocket 传输，由服务端校验资源授权；此处不提供 HTTP 文件转写示例。"
+      />
+    );
   if (graphQuery.isLoading) {
     return <Spin />;
   }
@@ -2062,6 +2082,7 @@ function mapAuthorizedModel(model: AuthorizedModel): MaasModel {
     scope: 'tenant',
     publicModelId: reference?.defaultModelId,
     modelSpecId: model.modelSpecId ?? reference?.id,
+    nativeProtocols: model.nativeProtocols,
     protocolCapabilities: model.protocolCapabilities,
     inferencePricing: model.inferencePricing,
     webSearchEnabled: model.webSearchEnabled,
@@ -2226,6 +2247,7 @@ const MODEL_MODALITY_LABELS: Record<ModelReferenceModality, string> = {
 };
 
 function modelCardPluginTags(model: MaasModel, reference?: ModelReference): string[] {
+  if (model.nativeProtocols?.includes('dashscope.asr.realtime')) return ['音频', '实时语音识别'];
   const tags: string[] = [];
   for (const modality of modelCardModalities(model, reference)) {
     tags.push(MODEL_MODALITY_LABELS[modality]);
@@ -2336,6 +2358,8 @@ function modelLogoCandidates(model: MaasModel, reference?: ModelReference) {
 }
 
 function modelDescription(model: MaasModel, reference?: ModelReference) {
+  if (model.nativeProtocols?.includes('dashscope.asr.realtime'))
+    return '将连续语音实时转为文字，可用于会议录音。';
   if (reference) return reference.description;
   if (model.scope === 'tenant') {
     return '由租户管理员授权，可直接用于 MaaS 调用。';

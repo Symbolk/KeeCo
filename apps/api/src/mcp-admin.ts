@@ -1,4 +1,5 @@
-import { newEntityId } from '@keeco/ids';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { StandardPluginError } from '@keeco/plugin-platform';
@@ -9,7 +10,6 @@ import {
   type InstalledMcpPrincipal,
   type InstalledMcpStore,
   type Json,
-  type McpInputDecisionPort,
   type McpRuntimeCapabilityStatement
 } from '@keeco/protocol-mcp';
 
@@ -33,107 +33,17 @@ export interface McpAdminActor {
   readonly userId: string;
 }
 
-export interface PendingMcpInputRequest {
-  readonly requestId: string;
-  readonly tenantId: string;
-  readonly workspaceId: string;
-  readonly connectionId: string;
-  readonly intentId: string;
-  readonly round: number;
-  readonly request: Json;
-  readonly createdAt: string;
-}
-
-interface ParkedDecision {
-  readonly view: PendingMcpInputRequest;
-  readonly nonce: string;
-  readonly resolve: (decision: {
-    nonce: string;
-    action: 'accept' | 'decline' | 'cancel';
-    content?: Json;
-  }) => void;
-}
-
-/**
- * Production elicitation decision port: a peer asking for input parks one
- * bounded pending entry until an authorized operator settles it over HTTP.
- * Fail-closed in every direction — a full queue declines without parking, an
- * aborted call drops its entry, close() cancels everything still waiting.
- */
-export class McpInputDecisionRegistry implements McpInputDecisionPort {
-  private readonly pending = new Map<string, ParkedDecision>();
-  constructor(private readonly maxPending = 64) {}
-  decide(
-    input: Parameters<McpInputDecisionPort['decide']>[0]
-  ): ReturnType<McpInputDecisionPort['decide']> {
-    if (input.signal.aborted || this.pending.size >= this.maxPending)
-      return Promise.resolve({ nonce: input.nonce, action: 'decline' });
-    const requestId = newEntityId();
-    return new Promise((resolve) => {
-      const parked: ParkedDecision = {
-        view: {
-          requestId,
-          tenantId: input.invocation.principal.tenantId,
-          workspaceId: input.invocation.principal.workspaceId,
-          connectionId: input.connectionId,
-          intentId: input.intentId,
-          round: input.round,
-          request: input.request,
-          createdAt: new Date().toISOString()
-        },
-        nonce: input.nonce,
-        resolve
-      };
-      this.pending.set(requestId, parked);
-      input.signal.addEventListener(
-        'abort',
-        () => {
-          if (this.pending.delete(requestId)) resolve({ nonce: input.nonce, action: 'cancel' });
-        },
-        { once: true }
-      );
-    });
-  }
-  list(tenantId: string, workspaceId: string): PendingMcpInputRequest[] {
-    return [...this.pending.values()]
-      .map((parked) => parked.view)
-      .filter((view) => view.tenantId === tenantId && view.workspaceId === workspaceId);
-  }
-  settle(
-    requestId: string,
-    tenantId: string,
-    workspaceId: string,
-    action: 'accept' | 'decline' | 'cancel',
-    content: Json | undefined
-  ): boolean {
-    const parked = this.pending.get(requestId);
-    if (!parked) return false;
-    if (parked.view.tenantId !== tenantId || parked.view.workspaceId !== workspaceId) return false;
-    this.pending.delete(requestId);
-    // The runtime rejects a mismatched nonce (stale_input_decision); the nonce
-    // never leaves the server, so an HTTP client cannot forge one.
-    parked.resolve({
-      nonce: parked.nonce,
-      action,
-      ...(action === 'accept' && content !== undefined ? { content } : {})
-    });
-    return true;
-  }
-  /** Shutdown: cancel everything still parked so no caller hangs past close. */
-  close(): void {
-    for (const parked of this.pending.values())
-      parked.resolve({ nonce: parked.nonce, action: 'cancel' });
-    this.pending.clear();
-  }
-}
-
+export { McpInputDecisionMailbox as McpInputDecisionRegistry } from '@keeco/protocol-mcp';
+import { McpInputDecisionMailbox as McpInputDecisionRegistry } from '@keeco/protocol-mcp';
 export interface McpAdminRouteOptions {
   readonly owner: Pick<InstalledMcpOwner, 'approve' | 'revokeApproval'>;
   readonly store: InstalledMcpStore;
   readonly decisions: McpInputDecisionRegistry;
   /** Deployment workspace fact (config.runtime.workspaceId), the approval scope dimension. */
   readonly workspaceId: string;
-  readonly resolveActor: (request: FastifyRequest) => McpAdminActor | Promise<McpAdminActor>;
+  readonly resolveActor: (
+    request: FastifyRequest
+  ) => McpAdminActor | null | Promise<McpAdminActor | null>;
   /** Directory-backed per-request judgment; false when the plane is absent. */
   readonly hasPermission: (actor: McpAdminActor, permission: 'mcp.approve') => Promise<boolean>;
   /**
@@ -199,6 +109,7 @@ const approveSchema = z.strictObject({
   profile: z.enum(['2026-07-28', '2025-11-25']).optional(),
   tools: z.array(z.string().min(1).max(500)).min(1).max(256),
   headers: z.record(z.string().min(1).max(200), z.string().min(1).max(8192)),
+  preserveCredentials: z.boolean().optional(),
   /** stdio only: the child's ENTIRE sealed environment; never combined with headers. */
   environment: z
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,255}$/), z.string().min(1).max(8192))
@@ -242,6 +153,10 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     reply: FastifyReply
   ): Promise<McpAdminActor | null> => {
     const actor = await resolveActor(request);
+    if (!actor) {
+      fail(reply, request, 401, 'authentication_required', 'Authentication required');
+      return null;
+    }
     if (await hasPermission(actor, 'mcp.approve')) return actor;
     fail(reply, request, 403, 'mcp_unauthorized', 'MCP administration scope required');
     return null;
@@ -285,6 +200,50 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     return { data: rows };
   });
 
+  app.post('/api/v1/mcp/endpoint-addresses', async (request, reply) => {
+    const actor = await requireApproveScope(request, reply);
+    if (!actor) return reply;
+    const parsed = z.strictObject({ url: z.string().max(2048) }).safeParse(request.body);
+    if (!parsed.success)
+      return fail(reply, request, 400, 'mcp_invalid_request', 'Invalid endpoint');
+    try {
+      const endpoint = new URL(parsed.data.url);
+      if (
+        !['http:', 'https:'].includes(endpoint.protocol) ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.hash
+      )
+        return fail(reply, request, 400, 'mcp_invalid_request', 'Invalid endpoint');
+      const hostname = endpoint.hostname.replace(/^\[|\]$/g, '');
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let addresses: string[];
+      try {
+        addresses = isIP(hostname)
+          ? [hostname]
+          : (
+              await Promise.race([
+                lookup(hostname, { all: true, verbatim: true }),
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(() => reject(new Error('DNS timeout')), 5000);
+                  timer.unref();
+                })
+              ])
+            ).map((row) => row.address);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      return { data: { addresses: [...new Set(addresses)].slice(0, 16) } };
+    } catch {
+      return fail(
+        reply,
+        request,
+        422,
+        'mcp_endpoint_unresolved',
+        '无法解析地址，请检查地址或填写经过确认的 IP。'
+      );
+    }
+  });
   app.post('/api/v1/mcp/approvals', async (request, reply) => {
     const actor = await requireApproveScope(request, reply);
     if (!actor) return reply;
@@ -304,6 +263,9 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
         ...(parsed.data.profile !== undefined ? { profile: parsed.data.profile } : {}),
         tools: parsed.data.tools,
         headers: parsed.data.headers,
+        ...(parsed.data.preserveCredentials !== undefined
+          ? { preserveCredentials: parsed.data.preserveCredentials }
+          : {}),
         ...(parsed.data.environment !== undefined ? { environment: parsed.data.environment } : {})
       });
       return reply.code(201).send({ data: view });
@@ -340,7 +302,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
   app.get('/api/v1/mcp/input-requests', async (request, reply) => {
     const actor = await requireApproveScope(request, reply);
     if (!actor) return reply;
-    return { data: decisions.list(actor.tenantId, workspaceId) };
+    return { data: await decisions.list(actor.tenantId, workspaceId, actor.userId) };
   });
 
   app.post('/api/v1/mcp/input-requests/decide', async (request, reply) => {
@@ -349,12 +311,13 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     const parsed = decideSchema.safeParse(request.body);
     if (!parsed.success)
       return fail(reply, request, 400, 'mcp_invalid_request', 'Request body failed validation');
-    const settled = decisions.settle(
+    const settled = await decisions.settle(
       parsed.data.requestId,
       actor.tenantId,
       workspaceId,
       parsed.data.action,
-      parsed.data.content as Json | undefined
+      parsed.data.content as Json | undefined,
+      actor.userId
     );
     if (!settled)
       return fail(reply, request, 404, 'input_request_missing', 'Input request not found');

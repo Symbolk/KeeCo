@@ -563,13 +563,12 @@ try {
     );
     await page.goto(origin + '/profile', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: /先看看工作台/ }).click();
-    await page.getByRole('button', { name: '查看产品协作团队授权资源' }).waitFor();
+    await page.getByRole('region', { name: '产品协作团队授权资源' }).waitFor();
     assert.equal(await page.getByText('企业承担', { exact: true }).count(), 0);
     await page.screenshot({ path: join(evidence, 'enterprise-overview.png'), fullPage: true });
-    await page.getByRole('button', { name: '查看产品协作团队授权资源' }).click();
-    await page.getByRole('dialog').waitFor();
+    await page.getByText('企业模型', { exact: true }).waitFor();
     await page.screenshot({ path: join(evidence, 'enterprise-resources.png'), fullPage: true });
-    report.checks.push('visual_fixture_compact_enterprise_overview');
+    report.checks.push('visual_fixture_inline_enterprise_resources');
     const visualModels = ['SophNet', 'DeepSeek'].map((providerName) => ({
       modelId: `connected/${connectionId}/device/${enterpriseId}/${newEntityId()}`,
       displayName: providerName === 'SophNet' ? 'DeepSeek-V4-Flash' : 'DeepSeek-Flash',

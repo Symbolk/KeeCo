@@ -98,6 +98,20 @@ const applied = {
 };
 
 describe('skill adoption from durable model inputs', () => {
+  it('preserves the actual model-input snapshot when projecting a sealed skill', async () => {
+    const snapshot = {
+      skillId: 'internal-skill-id',
+      revisionId: 'revision',
+      digest: 'a'.repeat(64),
+      characters: 24,
+      placement: 'instructions',
+      stage: 'model-input'
+    };
+    const f = await fixture({ context: { appliedSkills: [snapshot] } });
+    const rows = await f.project();
+    expect(JSON.parse(String(rows[0]?.payload['detail'])).snapshot).toEqual(snapshot);
+    expect(await f.project()).toEqual(rows);
+  });
   it('projects the actual loaded skill once across calls and repeated recovery passes', async () => {
     const f = await fixture(applied);
     const first = await f.project();

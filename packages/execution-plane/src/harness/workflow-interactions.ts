@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
+import { GraphWaitInteractions, type GraphWaitState } from './graph-waits.js';
 import type { Pool, QueryResultRow } from 'pg';
 import type { CallRecord, RunRecord } from '@keeco/agent-runtime';
 import {
   encodeGraphValue,
   parseGraphValue,
-  evaluateGraphExpression,
   type GraphValue,
   type GraphNodeRequest,
   type GraphPortPollResult
@@ -54,8 +54,6 @@ export function projectNodeOutputs(request: GraphNodeRequest, value: GraphValue)
   };
 }
 const valueOf = (value: unknown): GraphValue => parseGraphValue(JSON.stringify(value));
-const pathOf = (request: GraphNodeRequest): string =>
-  request.path.map((part) => part.key).join('/');
 
 /** Persistent interaction facts, subordinate to the single Run/Graph checkpoint.
  * No timer, signal or decision mutates the Run. The graph polls these facts
@@ -74,111 +72,47 @@ export class WorkflowInteractions {
   ): Promise<GraphPortPollResult | null> {
     if (call?.status === 'unknown') return this.pollUnknown(request, run, call);
     if (call) return null;
-    const node = request.node;
-    if (!['Wait', 'EventReceive', 'Question', 'HumanApproval'].includes(node.kind)) return null;
-    const config =
-      node.kind === 'Wait'
-        ? node.config.wait
-        : node.kind === 'EventReceive'
-          ? node.config.eventReceive
-          : node.kind === 'Question'
-            ? node.config.question
-            : node.kind === 'HumanApproval'
-              ? node.config.humanApproval
-              : null;
-    if (!config) return null;
-    let persistedConfig: Record<string, unknown> = {
-      ...config,
-      ...(node.displayName ? { nodeDisplayName: node.displayName } : {})
-    };
-    if (node.kind === 'Question') {
-      try {
-        const question = evaluateGraphExpression(node.config.question.question, {
-          outputs: new Map(request.outputs.map((item) => [item.name, item.value])),
-          locals: new Map(request.locals.map((item) => [item.name, item.value]))
-        });
-        if (question.kind !== 'string') throw new Error('Question must evaluate to text');
-        persistedConfig = { ...persistedConfig, prompt: question.value };
-      } catch (error) {
-        return {
-          kind: 'ready',
-          outcome: 'failed',
-          code: 'workflow_node_input_invalid',
-          message: error instanceof Error ? error.message : 'Invalid question'
-        };
-      }
-    }
-    const now = this.now();
-    const duration = node.kind === 'Wait' ? node.config.wait.durationSeconds : undefined;
-    const kind =
-      node.kind === 'Wait' && duration !== undefined
-        ? 'timer'
-        : node.kind === 'HumanApproval'
-          ? 'approval'
-          : 'event';
-    const deadline = new Date(
-      Math.min(
-        now.getTime() + config.timeoutSeconds * 1000,
-        run.createdAt.getTime() + (run.budget.runDeadlineMs ?? Infinity),
-        context?.deadlineAt.getTime() ?? Infinity
-      )
-    );
-    const notBefore = new Date(now.getTime() + (duration ?? 0) * 1000);
-    const id = `wait:${request.key}`;
-    // Stable key makes creation idempotent across worker restart and parallel polls.
-    await this.pool.query(
-      `INSERT INTO workflow_runtime_waits
-      (id,tenant_id,run_id,request_key,node_id,node_kind,path_id,kind,not_before,deadline,configuration,input)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb) ON CONFLICT (run_id,request_key) DO NOTHING`,
-      [
-        id,
-        run.tenantId,
-        run.id,
-        request.key,
-        node.id,
-        node.kind,
-        pathOf(request),
-        kind,
-        notBefore,
-        deadline,
-        JSON.stringify(persistedConfig),
-        encodeGraphValue(request.input)
-      ]
-    );
-    await this.pool.query(
-      `UPDATE workflow_runtime_waits SET status = CASE
-        WHEN kind = 'timer' AND not_before <= $2 AND not_before <= deadline THEN 'signalled' ELSE 'timed_out' END,
-        version = version + 1, updated_at = $2
-      WHERE id = $1 AND status = 'pending' AND (deadline <= $2 OR (kind = 'timer' AND not_before <= $2))`,
-      [id, now]
-    );
-    const row = (
-      await this.pool.query<QueryResultRow>('SELECT * FROM workflow_runtime_waits WHERE id = $1', [
-        id
-      ])
-    ).rows[0]!;
-    if (row['status'] === 'pending') return { kind: 'waiting' };
-    if (row['status'] === 'rejected' || row['status'] === 'cancelled')
-      return {
-        kind: 'ready',
-        outcome: 'failed',
-        code:
-          row['status'] === 'rejected' ? 'workflow_approval_rejected' : 'workflow_wait_cancelled',
-        message: `Node ${node.id}: ${row['status']}`
-      };
-    const port = row['status'] === 'timed_out' ? 'timeout' : 'success';
-    const value =
-      node.kind === 'Question'
-        ? valueOf({ answer: row['payload']?.answer ?? '' })
-        : row['payload'] === null
-          ? request.input
-          : valueOf(row['payload']);
-    return {
-      kind: 'ready',
-      outcome: 'succeeded',
-      outputs: projectNodeOutputs(request, value),
-      port
-    };
+    return new GraphWaitInteractions(
+      {
+        ensureAndPoll: async (facts, now) => {
+          await this.pool.query(
+            `INSERT INTO workflow_runtime_waits
+          (id,tenant_id,run_id,request_key,node_id,node_kind,path_id,kind,not_before,deadline,configuration,input)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)
+          ON CONFLICT (run_id,request_key) DO NOTHING`,
+            [
+              facts.id,
+              facts.tenant_id,
+              facts.run_id,
+              facts.request_key,
+              facts.node_id,
+              facts.node_kind,
+              facts.path_id,
+              facts.kind,
+              facts.not_before,
+              facts.deadline,
+              JSON.stringify(facts.configuration),
+              encodeGraphValue(facts.input)
+            ]
+          );
+          await this.pool.query(
+            `UPDATE workflow_runtime_waits SET status = CASE
+            WHEN kind='timer' AND not_before <= $3 AND not_before <= deadline THEN 'signalled' ELSE 'timed_out' END,
+            version=version+1,updated_at=$3
+          WHERE run_id=$1 AND request_key=$2 AND status='pending'
+            AND (deadline <= $3 OR (kind='timer' AND not_before <= $3))`,
+            [facts.run_id, facts.request_key, now]
+          );
+          return (
+            await this.pool.query<QueryResultRow>(
+              'SELECT * FROM workflow_runtime_waits WHERE run_id=$1 AND request_key=$2 AND tenant_id=$3',
+              [facts.run_id, facts.request_key, facts.tenant_id]
+            )
+          ).rows[0] as GraphWaitState;
+        }
+      },
+      this.now
+    ).poll(request, run, call, context);
   }
 
   private async pollUnknown(

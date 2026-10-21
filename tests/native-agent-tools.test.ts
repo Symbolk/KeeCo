@@ -6,6 +6,7 @@ import {
   LocalTrustedTarget,
   buildExecutionBinding,
   historyContentDigest,
+  invocationOf,
   type ExecutionPrincipal,
   type ModelClient
 } from '@keeco/agent-runtime';
@@ -65,6 +66,78 @@ function setup(
 }
 
 describe('native Agent tools through the execution ledger', () => {
+  it('retains an uncertain external effect in the native execution receipt', async () => {
+    const { store, service, target } = setup(
+      {
+        id: 'unused',
+        async generate() {
+          throw new Error('unused');
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        coreToolIds: [],
+        contributions: [
+          {
+            id: 'fixture.external',
+            description: 'External operation',
+            schema: z.strictObject({}),
+            sideEffect: 'external-unknown',
+            async run() {
+              throw Object.assign(new Error('external_agent_outcome_unknown'), {
+                code: 'EXTERNAL_UNKNOWN'
+              });
+            }
+          }
+        ]
+      }
+    );
+    const submitted = await service.submit(
+      { idempotencyKey: 'external-receipt', prompt: 'task', tools: ['fixture.external'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    const run = submitted.run;
+    vi.spyOn(store, 'listCalls').mockResolvedValue([
+      {
+        id: 'external-call',
+        capabilityId: 'fixture.external',
+        generation: run.leaseGeneration,
+        input: {}
+      } as never
+    ]);
+    const invocation = invocationOf(
+      { run, call: { id: 'external-call' }, command: { capabilityId: 'fixture.external' } },
+      { id: 'external-attempt', generation: run.leaseGeneration }
+    );
+    try {
+      const receipt = await target.execute({
+        attemptId: 'external-attempt',
+        callId: 'external-call',
+        leaseGeneration: run.leaseGeneration,
+        capabilityId: 'fixture.external',
+        capabilityVersion: '1.0.0',
+        input: { invocation },
+        idempotencyKey: 'external-attempt',
+        deadlineMs: 1000,
+        target: { id: target.id, kind: target.kind },
+        authorization: {
+          tenantId: run.tenantId,
+          workspaceId: run.workspaceId,
+          subject: 'user:owner',
+          grants: []
+        }
+      });
+      expect(receipt).toMatchObject({
+        outcome: 'external-unknown',
+        error: { code: 'EXTERNAL_UNKNOWN' },
+        effectReport: { sideEffect: 'external-unknown', completed: false }
+      });
+    } finally {
+      await target.close();
+    }
+  });
+
   it('preserves business name arguments in the harness path without accepting runtime metadata', async () => {
     const handler = vi.fn(async (input: Record<string, unknown>) => ({ name: input['name'] }));
     const { target, service } = setup(

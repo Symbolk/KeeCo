@@ -2,6 +2,7 @@ import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
 import { planProgressRefusal } from './domain/plan-progress.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
+import { directExternalCapability } from './execution/direct-external.js';
 import type { GraphDriverState } from './graph/driver-state.js';
 import { createHash } from 'node:crypto';
 import {
@@ -665,7 +666,7 @@ export class AgentRunService {
     // F02.1: seal the execution authority with the resolved binding, before
     // the row exists — the sealed kind is part of the run's durable identity
     // and a duplicate submission returns the original row's kind.
-    const executionKind = this.defaultExecutionKind
+    const executionKind = directExternalCapability(binding.binding) ? 'legacy' : this.defaultExecutionKind
       ? this.defaultExecutionKind({ binding: binding.binding })
       : 'legacy';
     let result: SubmitOutcome;
@@ -949,6 +950,18 @@ export class AgentRunService {
           : {}),
         ...(discoverable ? { toolDiscovery: 'search-v1' as const, discoveredTools } : {})
       });
+      const direct = directExternalCapability(run.binding);
+      if (direct) {
+        initial = this.pinDriver({
+          ...this.driver.initialize(run.input.prompt),
+          phase: 'tools',
+          pendingTools: [{
+            // Host request correlation, not a generated entity or model-produced call.
+            toolCallId: `direct:${run.id}`, name: direct,
+            arguments: JSON.stringify({ prompt: run.input.prompt })
+          }]
+        });
+      }
     } catch {
       await this.failRun(run, 'internal_error', 'Agent driver initialization failed');
       return;
@@ -1723,7 +1736,17 @@ export class AgentRunService {
               : assembled.instructions.includes(skill.text))
         )
       )
-      .map(({ skillId, revisionId }) => ({ skillId, revisionId }));
+      .map(({ skillId, revisionId }) => {
+        const document = skills.find((skill) => skill.revisionId === revisionId)!;
+        return {
+          skillId,
+          revisionId,
+          digest: createHash('sha256').update(document.text).digest('hex'),
+          characters: document.text.length,
+          placement: document.sourceTrust === 'hub' ? 'reference' : 'instructions',
+          stage: 'model-input'
+        };
+      });
     return { assembled, tools, projectionId, appliedSkills };
   }
 
@@ -3072,6 +3095,20 @@ export class AgentRunService {
               }`
       };
     });
+    if (directExternalCapability(run.binding)) {
+      const call = roundCalls.length === 1 ? roundCalls[0] : undefined;
+      const result = call?.result;
+      if (!call || call.status !== 'succeeded' || result?.state !== 'completed' ||
+          typeof result.output !== 'string') {
+        await this.failRun(run, 'internal_error', '外部智能体未确认任务完成，请检查连接或审批结果。');
+        return;
+      }
+      await this.applyDriverTransition(state, run.driverVersion, runId, (current) => ({
+        ...current, phase: 'done', pendingTools: [], finalOutput: result.output as string
+      }));
+      await this.step(runId);
+      return;
+    }
     await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
       this.driver.toolsSettled(current, outcomes)
     );

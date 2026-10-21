@@ -2,8 +2,6 @@
 
 网页抓取和搜索 provider 请求由执行服务发出。代理地址必须能从承载网页能力的 API 或 worker 进程访问，与用户浏览器所在设备无关。手机、其他电脑上的用户访问同一个 KeeCo 服务，不需要配置同一台本机代理。
 
-使用标准 `proxy-agent` 客户端和 `proxy-from-env` 环境变量读取。绕过规则采用 [DeepSeek Harness 的 policy.ts](https://github.com/deepseek-ai/deepseek-harness/blob/5badb15009ae1756c3afe0ae0cef1faafc290ccc/packages/util/http-proxy/src/policy.ts)，源码保留 MIT 声明。没有按操作系统另写代理协议、DNS 服务或系统设置探测。
-
 ## 模式与优先级
 
 默认配置不含代理地址或指定 DNS，适用于能够直接出网的部署：

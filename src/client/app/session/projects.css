@@ -353,10 +353,62 @@
   line-height: 1.65;
 }
 .sess-project-context {
-  padding: 3px 12px;
+  padding: 0 10px 2px;
   flex-wrap: wrap;
-  min-height: 36px;
+  min-height: 0;
   color: var(--sess-muted);
+}
+
+.sess-project-local-context,
+.sess-project-local-context > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sess-project-local-context {
+  flex-wrap: wrap;
+}
+.sess-project-local-context .sess-text-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.sess-project-git-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container composer-project (max-width: 600px) {
+  .sess-project-context {
+    flex-wrap: nowrap;
+  }
+  .sess-project-context .sess-project-trigger {
+    flex: 0 1 42%;
+    min-width: 0;
+  }
+  .sess-project-context .sess-project-trigger span {
+    min-width: 0;
+  }
+  .sess-project-local-context > span {
+    display: none;
+  }
+  .sess-project-local-context {
+    flex: 1;
+    flex-wrap: nowrap;
+  }
+  .sess-project-local-context .sess-text-button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+}
+.sess-project-folder-path {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.sess-project-folder-selection {
+  display: grid;
+  gap: 8px;
 }
 .sess-project-context small {
   font-size: 11px;
@@ -427,9 +479,15 @@
 }
 .sess-project-tabs {
   display: flex;
-  gap: 20px;
+  gap: 12px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
   margin: 24px 0 16px;
   border-bottom: 1px solid var(--tlaic-color-split, #e8eaed);
+}
+.sess-project-tabs > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .sess-project-settings h3 {
   font-size: 14px;
@@ -451,7 +509,7 @@
     padding: 20px 16px 12px;
   }
   .sess-project-context {
-    padding: 5px 8px;
+    padding: 0 8px 2px;
   }
   .sess-project-context small {
     flex-basis: 100%;

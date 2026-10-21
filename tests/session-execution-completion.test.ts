@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -338,12 +339,24 @@ describe('durable completion and transient recovery', () => {
         now: () => new Date(now)
       };
       const service = new AgentRunService(options);
+      const principal = { tenantId: 'local', workspaceId: 'default',
+        subject: { kind: 'user' as const, id: newEntityId() }, source: 'trusted-local' as const,
+        delegatedBy: null };
       const submitted = await service.submit({
         idempotencyKey: code,
         prompt: 'write',
         tools: ['write']
-      });
+      }, { principal });
       if (submitted.outcome !== 'created') throw new Error('submit');
+      await service.dispatchAll();
+      const pendingWrite = (await store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
+      if (!pendingWrite?.approval) throw new Error('Expected exact write approval');
+      expect(await store.decideApproval({
+        runId: submitted.run.id, callId: pendingWrite.id,
+        requestDigest: pendingWrite.approval.requestDigest, decision: 'approved',
+        principal,
+        now: new Date(now)
+      })).toMatchObject({ outcome: 'decided' });
       await service.dispatchAll();
       expect((await store.getRun(submitted.run.id))?.status).toBe('running');
       expect(turns).toBe(2);

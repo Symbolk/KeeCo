@@ -360,6 +360,7 @@ export interface HostMasterKeyProvider {
 }
 
 export interface HostKeyProviderOptions {
+  projectTransport?: () => HostControlTransport;
   transport: HostControlTransport;
   keyId?: string;
   timeoutMs?: number;
@@ -375,10 +376,22 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   private readonly keyId: string;
   private readonly timeoutMs: number;
 
-  constructor(options: HostKeyProviderOptions) {
+  constructor(private readonly options: HostKeyProviderOptions) {
     this.transport = options.transport;
     this.keyId = options.keyId ?? DEFAULT_KEY_ID;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  async chooseProjectDirectory(): Promise<string | null> {
+    // A native dialog may remain open while the normal vault channel serves requests.
+    const transport = this.options.projectTransport?.() ?? this.transport;
+    let result: unknown;
+    try { result = await transport.request('project.choose', {}, 180_000); }
+    finally { if (transport !== this.transport) await transport.close(); }
+    if (!result || typeof result !== 'object' ||
+        !('path' in result) || (result.path !== null && typeof result.path !== 'string'))
+      throw new HostKeyError('host_control_protocol_error', 'Invalid project selection.');
+    return result.path as string | null;
   }
 
   async resolveMasterKey(): Promise<string> {
@@ -523,6 +536,7 @@ export function createHostKeyProviderFromArgv(
     ...(options?.timeoutMs !== undefined ? { connectTimeoutMs: options.timeoutMs } : {})
   });
   return new HostKeyProvider({
+    projectTransport: () => new SocketHostControlTransport(parsed),
     transport,
     ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {})
   });

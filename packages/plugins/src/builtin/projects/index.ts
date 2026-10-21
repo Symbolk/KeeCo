@@ -20,3 +20,4 @@ export function projectManagementTools(
 }
 
 export { projectContextTools, projectGitTools };
+export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';

@@ -15,13 +15,23 @@ import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import {
   PgProjectFiles,
+  ProjectGitIndex,
+  ProjectGitBranches,
+  type ProjectGitIndexPort,
   ProjectError,
   ownedSessionProjectFile,
   readOwnedProject,
   recordProjectWorkspaceState,
   type ProjectActor
 } from '@keeco/plugins/builtin/sessions';
-import { projectFilePathSchema } from '@keeco/contracts';
+import {
+  parseProjectGitStatus,
+  projectFilePathSchema,
+  type ProjectGitIndexUpdate,
+  type ProjectGitBranchChange,
+  type ProjectGitCommit,
+  type ProjectGitChange
+} from '@keeco/contracts';
 import {
   cleanupProjectSandboxes,
   createProjectSandbox,
@@ -406,6 +416,223 @@ export class ProjectWorkspaceManager {
   // tools and the owner API; each runs inside the same locked workspace span.
   // -------------------------------------------------------------------------
 
+  private async gitPort(session: WorkspaceSession): Promise<ProjectGitIndexPort> {
+    const gitDir = path.join(session.directory, '.git');
+    await assertSafePath(session.directory, gitDir);
+    const directory = await lstat(gitDir);
+    if (!directory.isDirectory())
+      throw new ProjectError('project_unavailable', 'Git 元数据目录不可用。');
+    const configPath = path.join(gitDir, 'config');
+    await assertSafePath(session.directory, configPath);
+    if ((await lstat(configPath)).size > 65_536)
+      throw new ProjectError('project_unavailable', 'Git 配置文件超出读取限制。');
+    const config = await readFile(configPath);
+    const validate = async () => {
+      await assertSafePath(session.directory, gitDir);
+      await assertSafePath(session.directory, configPath);
+      if ((await lstat(configPath)).size > 65_536)
+        throw new ProjectError('project_unavailable', 'Git 配置文件超出读取限制。');
+      const current = await lstat(gitDir);
+      if (
+        current.dev !== directory.dev ||
+        current.ino !== directory.ino ||
+        !(await readFile(configPath)).equals(config)
+      )
+        throw new ProjectError('project_conflict', 'Git 配置或目录已变化，请刷新后重试。');
+    };
+    const run = async (
+      args: string[],
+      indexFile?: string,
+      author?: { name: string; email: string }
+    ) => {
+      await validate();
+      const result = await session.runCommand(
+        [
+          'git',
+          '--literal-pathspecs',
+          '--no-optional-locks',
+          '--git-dir=/workspace/.git',
+          '--work-tree=/workspace',
+          '-c',
+          'core.fsmonitor=false',
+          '-c',
+          'core.untrackedCache=false',
+          '-c',
+          'core.splitIndex=false',
+          '-c',
+          'color.ui=false',
+          '-c',
+          'core.hooksPath=/dev/null',
+          ...args
+        ],
+        {
+          timeoutMs: args[0] === 'switch' ? 60_000 : 30_000,
+          record: !['status', 'rev-parse', 'ls-files', 'config'].includes(args[0]!),
+          env: {
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            ...(author
+              ? {
+                  GIT_AUTHOR_NAME: author.name,
+                  GIT_AUTHOR_EMAIL: author.email,
+                  GIT_COMMITTER_NAME: author.name,
+                  GIT_COMMITTER_EMAIL: author.email
+                }
+              : {}),
+            ...(indexFile
+              ? { GIT_INDEX_FILE: path.posix.join('/workspace/.git', path.basename(indexFile)) }
+              : {})
+          }
+        }
+      );
+      if (result.stdout.truncated || result.timedOut || result.canceled || result.exitCode === null)
+        throw new ProjectError('project_unavailable', 'Git 操作未完成或输出超出限制。');
+      await validate();
+      return { text: result.stdout.text, exitCode: result.exitCode, stderr: result.stderr.text };
+    };
+    const configuration = await run(['config', '--local', '--no-includes', '--null', '--list']);
+    if (
+      configuration.exitCode !== 0 ||
+      configuration.text
+        .split('\0')
+        .some((entry) =>
+          /^(filter\.|include\.|includeif\.|extensions\.worktreeconfig|core\.attributesfile)/i.test(
+            entry.split('\n')[0] ?? ''
+          )
+        )
+    )
+      throw new ProjectError(
+        'project_unavailable',
+        '此仓库使用过滤器或外部 Git 配置，当前 Git 面板暂不支持。'
+      );
+    const commitDefaults = async () => {
+      const defaults: Record<string, string> = {};
+      for (const scope of ['--system', '--global']) {
+        const result = await session.runCommand(
+          [
+            'git',
+            'config',
+            scope,
+            '--includes',
+            '--null',
+            '--get-regexp',
+            '^(user\\.(name|email)|commit\\.gpgsign|core\\.hookspath)$'
+          ],
+          { timeoutMs: 30_000, record: false }
+        );
+        if (result.exitCode === 1) continue;
+        if (result.exitCode !== 0 || result.stdout.truncated || result.stdout.totalBytes > 65_536)
+          throw new ProjectError('project_unavailable', '无法核验执行环境中的 Git 提交配置。');
+        for (const record of result.stdout.text.split('\0').filter(Boolean)) {
+          const separator = record.indexOf('\n');
+          defaults[record.slice(0, separator)] = record.slice(separator + 1);
+        }
+      }
+      return defaults;
+    };
+    const publishIndex = async () => {
+      await validate();
+      // Git observes this mount inside the execution runtime. Publish there too,
+      // so a VM filesystem cache cannot retain the replaced index's old size.
+      const result = await session.runCommand(
+        [
+          'node',
+          '-e',
+          "require('node:fs').renameSync('/workspace/.git/index.lock','/workspace/.git/index')"
+        ],
+        { timeoutMs: 30_000 }
+      );
+      if (result.exitCode !== 0 || result.timedOut || result.canceled)
+        throw new ProjectError('project_unavailable', 'Git 索引写入未确认，请刷新状态后检查。');
+    };
+    return {
+      root: session.directory,
+      gitDir,
+      identity: createHash('sha256')
+        .update(config)
+        .update(String(directory.dev))
+        .update(String(directory.ino))
+        .digest('hex'),
+      commitDefaults,
+      validate,
+      run,
+      publishIndex
+    };
+  }
+  async gitBranches(actor: ProjectActor, projectId: string, signal?: AbortSignal) {
+    return (
+      await this.withWorkspace(
+        actor,
+        projectId,
+        async (session) => new ProjectGitBranches(await this.gitPort(session)).review(),
+        signal
+      )
+    ).value;
+  }
+  async gitBranchChange(
+    actor: ProjectActor,
+    projectId: string,
+    input: ProjectGitBranchChange,
+    signal?: AbortSignal
+  ) {
+    const result = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => new ProjectGitBranches(await this.gitPort(session)).change(input),
+      signal
+    );
+    return { ...result.value, sync: result.sync };
+  }
+
+  async gitCommitPreview(actor: ProjectActor, projectId: string, signal?: AbortSignal) {
+    return (
+      await this.withWorkspace(
+        actor,
+        projectId,
+        async (session) => new ProjectGitIndex(await this.gitPort(session)).commitReview(),
+        signal
+      )
+    ).value;
+  }
+  async gitCommitStaged(
+    actor: ProjectActor,
+    projectId: string,
+    input: ProjectGitCommit,
+    signal?: AbortSignal
+  ) {
+    return (
+      await this.withWorkspace(
+        actor,
+        projectId,
+        async (session) => new ProjectGitIndex(await this.gitPort(session)).commit(input),
+        signal
+      )
+    ).value;
+  }
+  async gitIndexReview(actor: ProjectActor, projectId: string, signal?: AbortSignal) {
+    const result = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => new ProjectGitIndex(await this.gitPort(session)).review(),
+      signal
+    );
+    return result.value;
+  }
+  async gitIndexUpdate(
+    actor: ProjectActor,
+    projectId: string,
+    input: ProjectGitIndexUpdate,
+    signal?: AbortSignal
+  ) {
+    const result = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => new ProjectGitIndex(await this.gitPort(session)).update(input),
+      signal
+    );
+    return { ...result.value, sync: result.sync };
+  }
+
   /** Fresh status: materialize → git status → recorded state. */
   async gitStatus(
     actor: ProjectActor,
@@ -414,6 +641,7 @@ export class ProjectWorkspaceManager {
   ): Promise<{
     branch: string | null;
     dirtyFiles: number;
+    changes: ProjectGitChange[];
     entries: string[];
     entriesTruncated: boolean;
     exitCode: number | null;
@@ -423,18 +651,30 @@ export class ProjectWorkspaceManager {
       actor,
       projectId,
       async (session) =>
-        session.runCommand(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b'], {
-          timeoutMs: 30_000,
-          record: false
-        }),
+        session.runCommand(
+          [
+            'git',
+            '--no-optional-locks',
+            'status',
+            '--porcelain=v1',
+            '-b',
+            '-z',
+            '--untracked-files=all'
+          ],
+          {
+            timeoutMs: 30_000,
+            record: false
+          }
+        ),
       signal
     );
-    const parsed = parseGitStatus(value.exitCode === 0 ? value.stdout.text : '');
+    const parsed = parseProjectGitStatus(value.exitCode === 0 ? value.stdout.text : '');
     return {
       branch: parsed.branch,
-      dirtyFiles: parsed.dirtyFiles,
+      dirtyFiles: parsed.changes.length,
+      changes: parsed.changes.slice(0, 200),
       entries: parsed.entries.slice(0, 200),
-      entriesTruncated: parsed.entries.length > 200 || value.stdout.truncated,
+      entriesTruncated: parsed.entries.length > 200 || parsed.incomplete || value.stdout.truncated,
       exitCode: value.exitCode,
       stderr: value.stderr
     };
@@ -445,7 +685,15 @@ export class ProjectWorkspaceManager {
     projectId: string,
     options: { path?: string; staged?: boolean; signal?: AbortSignal } = {}
   ): Promise<CommandOutcome> {
-    const args = ['git', '--literal-pathspecs', '--no-optional-locks', 'diff'];
+    const args = [
+      'git',
+      '--literal-pathspecs',
+      '--no-optional-locks',
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--ignore-submodules=all'
+    ];
     if (options.staged) args.push('--cached');
     args.push('--');
     if (options.path) args.push(options.path);

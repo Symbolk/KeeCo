@@ -96,6 +96,7 @@ export * from './recovery/model.js';
 export * from './projects-pg.js';
 export * from './project-materials.js';
 export * from './project-files.js';
+export * from './project-file-paths.js';
 export * from './personal-companion.js';
 
 export { isCompanionGreetingActor } from './companion-greeting.js';
@@ -106,3 +107,7 @@ export * from './projects-sqlite.js';
 
 export * from './project-files-sqlite.js';
 export * from './project-materials-sqlite.js';
+
+export * from './project-code-path.js';
+export * from './project-git-index.js';
+export * from './project-git-branches.js';

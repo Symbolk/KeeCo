@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { externalAgentProviderSchema } from './external-agents.js';
 import { projectIdSchema } from './projects.js';
 import { sessionDocumentReferenceSchema } from './session-document.js';
 import { sessionExecutionOptionsSchema } from './execution-options.js';
@@ -69,6 +70,23 @@ export const sessionTargetAnnotationSchema = z.strictObject({
 });
 export type SessionTargetAnnotation = z.infer<typeof sessionTargetAnnotationSchema>;
 
+/** Immutable source reference plus the Session state the human reviewed. */
+export const sessionPlanReferenceSchema = z.strictObject({
+  sourceInputId: z.string().uuid(),
+  runId: sessionRunRefSchema,
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  nextInputSeq: z.number().int().positive(),
+  controlRevision: z.number().int().nonnegative(),
+  policyRevision: z.number().int().nonnegative(),
+  projectId: projectIdSchema.nullable()
+});
+export type SessionPlanReference = z.infer<typeof sessionPlanReferenceSchema>;
+export interface SessionPlanReview {
+  reference: SessionPlanReference;
+  objective: string;
+  markdown: string;
+}
+
 export const sessionSubmissionRequestSchema = z
   .strictObject({
     /** Server-issued idempotency credential (from POST /api/v1/session-drafts). */
@@ -104,6 +122,8 @@ export const sessionSubmissionRequestSchema = z
       })
       .optional(),
     modelId: z.string().min(1).max(200).optional(),
+    externalAgent: externalAgentProviderSchema.optional(),
+    externalProjectGrantId: z.string().uuid().optional(),
     agentId: z.string().min(1).max(128).optional(),
     agentDebug: agentSessionDebugReferenceSchema.optional(),
     /** G1 multi-agent selection: each entry becomes ONE delegation child of
@@ -159,6 +179,7 @@ export const sessionSubmissionRequestSchema = z
       .optional(),
     /** Real uploaded, currently readable attachment version ids. */
     executionOptions: sessionExecutionOptionsSchema.optional(),
+    reviewedPlan: sessionPlanReferenceSchema.optional(),
     attachmentVersionIds: z.array(z.string().min(1).max(200)).max(64).default([])
   })
   .refine((body) => Boolean(body.text?.trim()) || body.content !== undefined, {
@@ -185,6 +206,28 @@ export const sessionSubmissionRequestSchema = z
         !body.attachmentVersionIds.length &&
         (!Array.isArray(body.content) || body.content.every((block) => block.type === 'text'))),
     { message: '调试快照只能独立用于调试会话。' }
+  )
+  .refine(
+    (body) =>
+      (!body.externalProjectGrantId ||
+        body.externalAgent === 'codex' ||
+        body.externalAgent === 'zcode' ||
+        body.externalAgent === 'workbuddy' || body.externalAgent === 'deepseek-harness' || body.externalAgent === 'hermes-agent' || body.externalAgent === 'openclaw') &&
+      (!body.externalAgent ||
+      (['advance', 'queue'].includes(body.kind) &&
+        !body.agentId &&
+        !body.agentDebug &&
+        !body.agents?.length &&
+        !body.plugins.length &&
+        !body.connectors.length &&
+        !body.skills?.length &&
+        !body.documentReferences?.length &&
+        !body.resourceReferences?.length &&
+        !body.knowledgeBaseIds?.length &&
+        !body.attachmentVersionIds.length &&
+        !body.runtimeMode &&
+        (!Array.isArray(body.content) || body.content.every((block) => block.type === 'text')))),
+    { message: '外部智能体请单独发送明确的文本任务，暂不支持其他资源选择。' }
   )
   .refine((body) => !(body.agentId && body.agents?.length), {
     message: 'agentId 与 agents 不能同时提供。'

@@ -17,6 +17,7 @@
  *   consumed is never stranded behind a missing terminal projection.
  */
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { newEntityId } from '@keeco/ids';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
@@ -42,7 +43,12 @@ describe('F02.3 — settlement arms after the first delivered input, retries bou
   const ledger = new MemoryRunLedger({ table });
   const client = new GatedGovernedClient(ledger.events);
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f02s-owner' });
-  const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+  const completionFailures = new Map<string, string>();
+  const orchestrator = new AgentRunOrchestrator({
+    bootstrap,
+    ledger,
+    completionGuard: async (runId) => completionFailures.get(runId)
+  });
   const backends: MemorySessionPersistence[] = [];
   let _generation!: HarnessGeneration;
 
@@ -97,6 +103,48 @@ describe('F02.3 — settlement arms after the first delivered input, retries bou
       () => undefined
     );
     await bootstrap.close();
+  });
+
+  it('does not project model-only completion as a confirmed external execution', async () => {
+    const ownership = ownershipFor('external');
+    ledger.seedRun(ownership.runId);
+    completionFailures.set(ownership.runId, 'external_agent_result_unconfirmed');
+    let failure: string | undefined;
+    let settled = false;
+    const selection = await orchestrator.selectOrCreate(
+      { ownership, agentOptions: AGENT_OPTIONS, resume: false },
+      async (_runId, context) => {
+        failure = context.controlFailure;
+        settled = true;
+      }
+    );
+    if (selection.path !== 'bridge') throw new Error('expected bridge');
+    await orchestrator.deliver(ownership.runId, 'external-input', 'Delegate the task');
+    await until(() => client.inFlight);
+    client.release();
+    await selection.run.whenIdle();
+    await until(() => settled);
+    expect(failure).toBe('external_agent_result_unconfirmed');
+  });
+
+  it('attaches a late settlement observer to an existing loop and releases its writer', async () => {
+    const ownership = { ...ownershipFor('late'), runId: newEntityId(), runtimeSessionId: newEntityId() };
+    ledger.seedRun(ownership.runId);
+    const input = { ownership, agentOptions: AGENT_OPTIONS, resume: false };
+    const selected = await orchestrator.selectOrCreate(input);
+    if (selected.path !== 'bridge') throw new Error('expected bridge');
+    const calls = client.calls.length;
+    await orchestrator.deliver(ownership.runId, newEntityId(), 'finish this input');
+    await until(() => client.inFlight);
+    client.release();
+    await selected.run.whenIdle();
+    let settled = 0;
+    const existing = await orchestrator.selectOrCreate(input, async () => { settled++; });
+    expect(existing.path).toBe('bridge');
+    await until(() => settled === 1);
+    await untilFenceReleased(ownership.runId, ownership.runtimeSessionId, selected.run.ownership.writerFence);
+    expect(client.calls).toHaveLength(calls + 1);
+    expect(orchestrator.bridgedRunIds()).not.toContain(ownership.runId);
   });
 
   it('never settles a run that received no input; the first delivery settles it under the immutable fence and releases the hold', async () => {

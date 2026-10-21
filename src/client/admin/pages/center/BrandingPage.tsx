@@ -190,7 +190,11 @@ export default function BrandingPage() {
   };
 
   return (
-    <ProPageContainer surface="admin" className="branding-page">
+    <ProPageContainer
+      workspace={query.isLoading || Boolean(query.error)}
+      surface="admin"
+      className="branding-page"
+    >
       <Modal
         open={blocker.state === 'blocked'}
         title={t('brandingPage.unsavedLeave')}
@@ -205,6 +209,7 @@ export default function BrandingPage() {
         }}
       />
       <QueryState
+        layout="fill"
         isLoading={query.isLoading}
         error={query.error}
         data={query.data}

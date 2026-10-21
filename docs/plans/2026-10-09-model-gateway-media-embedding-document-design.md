@@ -4,8 +4,6 @@
 
 **目标：已接入模型原生支持的能力能经 KeeCo 网关完整调用，供常规 agent 与 coding agent 共用；随后补齐独立 embedding 操作，再通过 Document 提升附件理解。**
 
-参考依据：[Codex / ZCode / DeepSeek Harness 源码对照](/Users/zhpeng/workspace/projects/code/company/KeeCo/docs/research/2026-10-09-model-gateway-multimodal-embedding-references.md)。以下保留目标设计与任务拆分；实际文件、测试、覆盖范围和剩余差距以[实施验收记录](../reviews/2026-10-09-model-gateway-media-implementation.md)为准，不能把设计目标当成已验收事实。
-
 ## 1. 三阶段边界
 
 | 阶段              | 负责的能力                                                                    | 完成条件                                                                    |

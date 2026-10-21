@@ -5,6 +5,10 @@ import type { ProviderUsage } from './types.js';
  * request URLs with secrets, or raw upstream bodies (R02).
  */
 export type ProviderErrorCode =
+  | 'model_dlp_input_denied'
+  | 'model_dlp_output_denied'
+  | 'model_dlp_transport_unsupported'
+  | 'model_dlp_policy_unavailable'
   | 'provider_http_error'
   | 'provider_context_exceeded'
   | 'provider_subscription_invalid'

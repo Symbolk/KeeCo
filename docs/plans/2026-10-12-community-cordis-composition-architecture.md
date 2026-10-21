@@ -69,11 +69,6 @@ KeeCo 是 Cordis 插件的宿主和使用者。内置、社区是分发来源的
 
 组合树、服务可见范围和依赖满足状态以 Cordis/Loader 为权威；KeeCo 不另建一套与其平行的依赖调度器。编译层负责解析包、校验宿主兼容和权限，并提供可读诊断。需要增强当前 Profile 表达能力时，在已有体系内演进。
 
-上游 DeepSeek Harness 的 Cordis 文档明确包含分组、服务隔离、依赖驱动加载与生命周期释放；其 Bundle/Profile 是分发配置和启动组合的不同概念。这里参考其机制，不承诺本地分支兼容上游所有配置或动态代码标签。
-
-- [Cordis 组合与热重载](https://deepseek-harness.github.io/deepseek-harness/develop/cordis-tutorial/06-composition-and-hmr)
-- [Bundle 与 Profile](https://deepseek-harness.github.io/deepseek-harness/develop/basic/publish)
-
 ## 决策二：统一身份，区分包、实例、组合和执行
 
 | 对象 | 职责 |

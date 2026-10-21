@@ -50,6 +50,7 @@ export function useSessionAttachments(
   const { scope, userId, scopeKey } = input;
   const [attachments, setAttachments] = useState<AgentInputComposerAttachment[]>([]);
   const [restoreSettled, setRestoreSettled] = useState(false);
+  const [settledScope, setSettledScope] = useState<string | number>();
   const [restoreRevision, setRestoreRevision] = useState(0);
   const restoredRefs = useRef(new Map<string, SessionAttachmentRef>());
   const removed = useRef(new Set<string>());
@@ -227,6 +228,7 @@ export function useSessionAttachments(
       // after this one, so a caller-side clear would wipe a finished restore).
       setAttachments((current) => (current.length ? [] : current));
       setRestoreSettled(true);
+      setSettledScope(restoreScope);
       return;
     }
     const placeholders = refs.map((ref) => {
@@ -282,7 +284,10 @@ export function useSessionAttachments(
       }
       // Every stored ref was re-fetched (or failed honestly): the draft is
       // authoritative again and later changes may persist.
-      if (mounted.current && activeScope.current === restoreScope) setRestoreSettled(true);
+      if (mounted.current && activeScope.current === restoreScope) {
+        setSettledScope(restoreScope);
+        setRestoreSettled(true);
+      }
     })();
   }, [scope, userId, scopeKey, restoreRevision]);
 
@@ -293,7 +298,7 @@ export function useSessionAttachments(
     removeMany,
     submitRefs,
     uploadedRefs,
-    restoreSettled,
+    restoreSettled: restoreSettled && settledScope === scopeKey,
     clear
   };
 }

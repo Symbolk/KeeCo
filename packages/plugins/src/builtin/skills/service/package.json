@@ -18,6 +18,7 @@
     "@keeco/imports": "0.1.0",
     "@keeco/office-kernel": "0.1.0",
     "pg": "8.23.0",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@keeco/storage": "0.1.0"
   }
 }

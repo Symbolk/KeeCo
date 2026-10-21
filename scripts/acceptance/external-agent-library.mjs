@@ -1,0 +1,221 @@
+/** Isolated KeeCo database/browser; native application metadata is read-only. No model calls. */
+/* global document, window */
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, mkdir, rm, writeFile, realpath } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { configSchema } from '@keeco/config';
+import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
+
+const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-library-')));
+const evidence = resolve('.local/external-agent-library');
+await mkdir(evidence, { recursive: true });
+const socket = createServer();
+await new Promise((done) => socket.listen(0, '127.0.0.1', done));
+const port = socket.address().port;
+await new Promise((done) => socket.close(done));
+const origin = `http://127.0.0.1:${port}`;
+const key = randomBytes(32);
+const report = {
+  isolated: true,
+  nativeMetadata: true,
+  modelCalls: 0,
+  providers: [],
+  passed: false,
+  cleaned: false
+};
+let host, browser;
+try {
+  host = await startPersonalLocal(
+    configSchema.parse({
+      server: { host: '127.0.0.1', port },
+      identity: {
+        mode: 'local-default',
+        localOrigin: origin,
+        cookieName: `native_library_${randomBytes(6).toString('hex')}`
+      },
+      personal: { dataRoot: join(root, 'data') },
+      artifacts: { directory: join(root, 'attachments') },
+      dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+      logging: { level: 'error' }
+    }),
+    {
+      admissionRuns: true,
+      hostKey: {
+        id: 'native-library-acceptance',
+        chooseProjectDirectory: async () => {
+          throw new Error('native session must resolve its existing directory');
+        },
+        state: async () => 'available',
+        current: async () => ({ keyId: 'library', key }),
+        historical: async () => null,
+        close: async () => {}
+      }
+    }
+  );
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const boot = await context.request.post(`${origin}/api/v1/auth/local-default`, {
+    headers: { origin, 'x-keeco-local-bootstrap': '1' },
+    data: {}
+  });
+  assert.equal(boot.status(), 200);
+  for (const provider of ['workbuddy', 'zcode', 'codex', 'claude-code']) {
+    const response = await context.request.get(
+      `${origin}/api/v1/external-agents/${provider}/library`
+    );
+    assert.equal(response.status(), 200);
+    const payload = await response.json();
+    const data = payload.data ?? payload;
+    assert.equal(data.state, 'ready');
+    assert.equal(data.readOnly, true);
+    assert.equal(data.canResume, false);
+    if (['codex', 'zcode'].includes(provider)) assert.equal(data.source, 'native-protocol');
+    assert.ok(data.projects.length > 0);
+    assert.ok(data.sessions.length > 0);
+    report.providers.push({
+      provider,
+      source: data.source,
+      protocol: data.protocol,
+      projects: data.projects.length,
+      sessions: data.sessions.length,
+      truncated: data.truncated
+    });
+  }
+  const page = await context.newPage();
+  // Import into ordinary project/session owners, never into the daily database.
+  await page.goto(`${origin}/market/agents?tab=local`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'WorkBuddy，已安装' }).click();
+  await page.waitForURL(/\/session\?project=/);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.locator('#session-project-list .native-agent-badge').first().waitFor();
+  const read = async (path) => {
+    const response = await context.request.get(`${origin}${path}`);
+    assert.equal(response.status(), 200);
+    const value = await response.json();
+    return value.data ?? value;
+  };
+  const sync = async (provider) => {
+    const response = await context.request.post(
+      `${origin}/api/v1/external-agents/${provider}/catalog/sync`,
+      { headers: { origin }, data: {} }
+    );
+    assert.equal(response.status(), 200);
+    const value = await response.json();
+    return value.data ?? value;
+  };
+  for (const provider of ['workbuddy', 'codex', 'claude-code', 'zcode']) {
+    const first = await sync(provider);
+    const before = await read('/api/v1/projects');
+    const again = await sync(provider);
+    const after = await read('/api/v1/projects');
+    assert.deepEqual(again.projectIds, first.projectIds);
+    assert.equal(after.projects.length, before.projects.length);
+    const project = after.projects.find(
+      (item) =>
+        first.projectIds.includes(item.id) &&
+        item.sessionCount > 0 &&
+        (provider !== 'codex' || item.externalAgent?.projectPath === process.cwd())
+    );
+    assert.ok(project);
+    assert.equal(project.externalAgent.provider, provider);
+    assert.equal(project.localFolder, undefined); // discovery grants no directory authority
+    const sessions = (await read(`/api/v1/projects/${project.id}/sessions`)).sessions;
+    assert.ok(sessions.length > 0);
+    assert.equal(sessions[0].externalAgent.provider, provider);
+    assert.match(
+      sessions[0].id,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
+    const detail = await read(`/api/v1/sessions/${sessions[0].id}`);
+    assert.equal(detail.session.externalAgent.sessionRef, sessions[0].externalAgent.sessionRef);
+    const draft = await context.request.post(`${origin}/api/v1/session-drafts`, {
+      headers: { origin },
+      data: {}
+    });
+    assert.equal(draft.status(), 201);
+    const token = await draft.json();
+    for (const target of [{ sessionId: sessions[0].id }, { projectId: project.id }]) {
+      const denied = await context.request.post(`${origin}/api/v1/session-inputs`, {
+        headers: { origin },
+        data: {
+          ...target,
+          submissionToken: (token.data ?? token).submissionToken,
+          kind: 'advance',
+          text: 'Do not run without the project grant.',
+          externalAgent: provider
+        }
+      });
+      assert.equal(denied.status(), 409);
+    }
+
+    if (provider === 'codex') {
+      const capabilities = await read('/api/v1/account/capability-authorizations');
+      const capability = capabilities.capabilities.find(
+        (entry) => entry.id === 'external.codex.run'
+      );
+      assert.ok(capability?.registered);
+      const enabled = await context.request.post(`${origin}/api/v1/account/capability-settings`, {
+        headers: { origin },
+        data: { capability: capability.id, enabled: true, revision: capability.settingsRevision }
+      });
+      assert.equal(enabled.status(), 200);
+      const checked = await context.request.post(
+        `${origin}/api/v1/external-agents/codex/setup/check`,
+        { headers: { origin }, data: {} }
+      );
+      const setup = await checked.json();
+      assert.ok(['signed-in', 'configured'].includes((setup.data ?? setup).authentication));
+      await page.goto(`${origin}/session?project=${project.id}`, { waitUntil: 'domcontentloaded' });
+      await page
+        .locator('#session-project-list .native-agent-badge')
+        .filter({ hasText: 'Codex' })
+        .first()
+        .waitFor();
+      await page.screenshot({ path: join(evidence, 'desktop.png'), animations: 'disabled' });
+      await page.goto(`${origin}/session/${sessions[0].id}`, { waitUntil: 'domcontentloaded' });
+      assert.equal(detail.session.nativeHistory.state, 'ready');
+      assert.ok(detail.session.nativeHistory.messages.length > 0);
+      report.nativeHistoryMessages = detail.session.nativeHistory.messages.length;
+      await page.getByText(/已加载.*原生会话记录/).waitFor();
+      await page
+        .getByText('所选智能体当前不可用，请重新扫描或检查授权。')
+        .waitFor({ state: 'hidden' });
+      await page.locator('.sess-turn-name').filter({ hasText: 'Codex' }).first().waitFor();
+      assert.equal(detail.session.externalAgent.resumeSupported, true);
+      const chosen = page.waitForResponse((response) =>
+        response.url().endsWith('/codex/projects/choose')
+      );
+      await page.getByRole('button', { name: '授权原项目目录', exact: true }).click();
+      const chosenResponse = await chosen;
+      assert.equal(chosenResponse.status(), 200, JSON.stringify(await chosenResponse.json()));
+      await page.getByRole('button', { name: '允许访问目录', exact: true }).waitFor();
+      assert.equal(await page.getByRole('dialog').count(), 0);
+      await page.getByRole('button', { name: '允许访问目录', exact: true }).click();
+      await page
+        .getByText('已授权此智能体在当前会话访问该目录；每次写入和修改仍需单独审批。')
+        .waitFor();
+      await page.screenshot({ path: join(evidence, 'session.png'), animations: 'disabled' });
+      await page.getByRole('button', { name: '撤销目录授权', exact: true }).click();
+      await page.getByText('目录授权已撤销。').waitFor();
+      report.inlineDirectoryGrant = 'approved-and-revoked-without-dialog';
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: join(evidence, 'narrow.png'), animations: 'disabled' });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true
+  );
+  report.passed = true;
+} finally {
+  await browser?.close();
+  await host?.close();
+  await rm(root, { recursive: true, force: true });
+  report.cleaned = true;
+  await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report));
+}

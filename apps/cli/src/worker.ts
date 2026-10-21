@@ -1,4 +1,6 @@
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
+import { readResourceIdentity } from '@keeco/identity';
+import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import {
   createGenuiPlugin,
@@ -37,8 +39,7 @@ import {
   createCapabilityGatedAdmission,
   scanBridgeRecoverableRuns,
   type RunFacts,
-  type SteerDeliveryOutcome,
-  type SteerDeliveryPort
+  createSessionSteerDelivery
 } from '@keeco/execution-plane';
 import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/builtin/browser';
 import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/builtin/computer';
@@ -453,6 +454,10 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     if (!lane.resolveAgent) return;
     if (!workerSessionLanes) {
       const store = new PgSessionStore(bootstrapPool);
+      const meetingContext = createMeetingContextReader({
+        sessions: store,
+        store: createPgMeetingStore(bootstrapPool)
+      });
       const admission = new PgSessionAdmission(bootstrapPool);
       const runStore = new PgRunStore(bootstrapPool);
       const attachmentMeta = new PgArtifactMetaStore(bootstrapPool);
@@ -474,64 +479,34 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         resources: new PgSessionResourceStore(bootstrapPool),
         authority: new PgSessionResourceAuthority(bootstrapPool, sessionArtifacts)
       });
-      const liveRunStatuses = new Set(['pending', 'running', 'canceling']);
-      // US04/US08 steer delivery: harness runs through this worker's bridged
-      // orchestrator; legacy-loop runs through lane.service.steerInput (the
-      // CAS transcript append that reaches the next model call). Absent
-      // executionKind is the migration-safe 'legacy' seal.
-      const steerLegacyRun = async (input: {
-        tenantId: string;
-        runId: string;
-        inputId: string;
-        text: string;
-      }): Promise<SteerDeliveryOutcome> => {
-        const run = await runStore.getRun(input.runId);
-        if (!run || run.tenantId !== input.tenantId) return 'run_not_found';
-        const owner = run.binding?.graph ? lane.graphRuns : lane.service;
-        if (!owner) return 'delivery_refused';
-        const steered = await owner.steerInput(input.runId, {
-          inputId: input.inputId,
-          text: input.text
-        });
-        if (steered.outcome === 'appended') return 'delivered' as const;
-        if (steered.outcome === 'run_not_found') return 'run_not_found' as const;
-        if (steered.outcome === 'run_not_live') return 'run_not_live' as const;
-        if (steered.outcome === 'steer_not_supported') return 'steer_not_supported';
-        // run_not_driver / run_finalizing / steer_conflict stay retriable;
-        // a run that settles first is honestly rejected as target_settled.
-        return 'delivery_refused' as const;
-      };
-      const steerPort: SteerDeliveryPort | undefined = workerRunOrchestrator
-        ? {
-            deliver: async (input) => {
-              const run = await runStore.getRun(input.runId);
-              if (!run || run.tenantId !== input.tenantId) return 'run_not_found' as const;
-              if (!liveRunStatuses.has(run.status)) return 'run_not_live' as const;
-              if (run.executionKind === 'harness') {
-                const delivered = await workerRunOrchestrator.deliver(
-                  input.runId,
-                  input.inputId,
-                  input.text,
-                  'steer'
-                );
-                return delivered ? ('delivered' as const) : ('delivery_refused' as const);
-              }
-              if (run.executionKind == null || run.executionKind === 'legacy')
-                return steerLegacyRun(input);
-              return 'not_bridge_run' as const;
-            }
-          }
-        : {
-            deliver: async (input) => {
-              const run = await runStore.getRun(input.runId);
-              if (!run || run.tenantId !== input.tenantId) return 'run_not_found' as const;
-              if (!liveRunStatuses.has(run.status)) return 'run_not_live' as const;
-              if (run.executionKind != null && run.executionKind !== 'legacy')
-                return 'not_bridge_run' as const;
-              return steerLegacyRun(input);
-            }
-          };
+      const steerPort = createSessionSteerDelivery({
+        getRun: (id) => runStore.getRun(id),
+        legacy: (run) => run.binding?.graph ? lane.graphRuns ?? null : lane.service,
+        ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
+      });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
+        sessionNotices: async (principal, sessionId) => {
+          if (principal.subject.kind !== 'user') return [];
+          const identity = await readResourceIdentity(bootstrapPool!, {
+            ...(principal.accountAuthentication
+              ? { account: principal.accountAuthentication }
+              : {}),
+            user: { id: principal.subject.id, tenantId: principal.tenantId }
+          });
+          return identity?.accountId
+            ? meetingContext(
+                {
+                  accountId: identity.accountId,
+                  userId: principal.subject.id,
+                  tenantId: principal.tenantId,
+                  ...(principal.accountAuthentication
+                    ? { accountAuthentication: principal.accountAuthentication }
+                    : {})
+                },
+                sessionId
+              )
+            : [];
+        },
         steer: steerPort,
         messages: new PgSessionModelMessages(bootstrapPool, workerRunLedger!, store),
         // T8 调试配额: same ledger-backed per-user bound as the API lane.

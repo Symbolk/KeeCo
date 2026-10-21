@@ -9,7 +9,7 @@ import {
 const scope = (actor: OptimizationActor) => [actor.tenantId, actor.userId, actor.sessionId];
 const owned = (actor: OptimizationActor, job: OptimizationJob) =>
   scope(actor).every((v, i) => v === scope(job)[i]);
-const holdoutDigest = (job: OptimizationJob) =>
+export const optimizationHoldoutDigest = (job: OptimizationJob) =>
   optimizationDigest(
     job.suite!.holdout.map(({ prompt, checks }) => optimizationDigest({ prompt, checks })).sort()
   );
@@ -30,7 +30,7 @@ export class MemoryOptimizationStore implements OptimizationStore {
   }
   private readonly usedSuites = new Map<string, string>();
   async claimHoldout(job: OptimizationJob) {
-    const key = `${job.tenantId}:${job.userId}:${holdoutDigest(job)}`;
+    const key = `${job.tenantId}:${job.userId}:${optimizationHoldoutDigest(job)}`;
     if (this.usedSuites.has(key)) throw new OptimizationError('optimization_holdout_already_used');
     this.usedSuites.set(key, job.id);
   }
@@ -118,7 +118,7 @@ export class PgOptimizationStore implements OptimizationStore {
   async claimHoldout(job: OptimizationJob) {
     const r = await this.pool.query(
       'INSERT INTO optimization_holdout_uses(tenant_id,owner_user_id,suite_digest,job_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-      [job.tenantId, job.userId, holdoutDigest(job), job.id]
+      [job.tenantId, job.userId, optimizationHoldoutDigest(job), job.id]
     );
     if (!r.rowCount) throw new OptimizationError('optimization_holdout_already_used');
   }

@@ -1,3 +1,4 @@
+import { PgProjectFileTree } from './project-file-tree-pg.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
@@ -27,7 +28,6 @@ export const PROJECT_FILE_MAX_FILES = 2_000;
 export const PROJECT_FILE_MAX_TOTAL_BYTES = 33_554_432;
 /** Reads page like material bodies: bounded text pages, never whole-file dumps. */
 const PAGE_CHARACTERS = 20_000;
-const LIST_SCAN_CAP = 2_000;
 const SEARCH_FILE_CAP = 200;
 const SEARCH_FILE_BYTES = 2_097_152;
 const MATCHES_PER_FILE = 3;
@@ -183,37 +183,42 @@ export class PgProjectFiles {
     projectId: string,
     prefixInput?: string
   ): Promise<{ prefix: string; entries: ProjectFileEntry[]; truncated: boolean }> {
-    await this.requireFiles(this.pool);
-    await this.requireProject(this.pool, actor, projectId);
-    const prefix = normalizePrefix(prefixInput);
-    const result = await this.pool.query<{ path: string; version: number; size_bytes: number }>(
-      `SELECT path,version,size_bytes FROM project_files
-       WHERE tenant_id=$1 AND project_id=$2 AND deleted_at IS NULL AND path LIKE $3 ESCAPE '\\'
-       ORDER BY path LIMIT $4`,
-      [actor.tenantId, projectId, likeEscaped(prefix) + '%', LIST_SCAN_CAP + 1]
-    );
-    const truncated = result.rows.length > LIST_SCAN_CAP;
-    const rows = truncated ? result.rows.slice(0, LIST_SCAN_CAP) : result.rows;
-    const entries: ProjectFileEntry[] = [];
-    const directories = new Set<string>();
-    for (const row of rows) {
-      const relative = row.path.slice(prefix.length);
-      const slash = relative.indexOf('/');
-      if (slash >= 0) {
-        const name = relative.slice(0, slash);
-        if (!directories.has(name)) {
-          directories.add(name);
-          entries.push({ name, kind: 'directory', version: null, sizeBytes: null });
-        }
-      } else
-        entries.push({
-          name: relative,
-          kind: 'file',
-          version: Number(row.version),
-          sizeBytes: Number(row.size_bytes)
-        });
-    }
-    return { prefix, entries, truncated };
+    return this.treeOperation(actor, projectId, false, (tree) => tree.list(prefixInput));
+  }
+  private treeOperation<T>(
+    actor: ProjectActor,
+    id: string,
+    writable: boolean,
+    operation: (tree: PgProjectFileTree) => Promise<T>
+  ) {
+    return this.transaction(async (db) => {
+      await this.requireFiles(db);
+      if (writable) await this.requireWritableProject(db, actor, id);
+      else {
+        await this.requireProject(db, actor, id);
+        await db.query('SELECT id FROM projects WHERE tenant_id=$1 AND id=$2 FOR SHARE', [
+          actor.tenantId,
+          id
+        ]);
+      }
+      return operation(new PgProjectFileTree(db, actor, id));
+    });
+  }
+  observeNode(actor: ProjectActor, id: string, path: string) {
+    return this.treeOperation(actor, id, false, (tree) => tree.observe(path));
+  }
+  createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
+    return this.treeOperation(actor, id, true, (tree) => tree.createDirectory(input));
+  }
+  move(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.treeOperation(actor, id, true, (tree) => tree.move(input));
+  }
+  removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {
+    return this.treeOperation(actor, id, true, (tree) => tree.removeNode(input));
   }
 
   async read(
@@ -227,7 +232,7 @@ export class PgProjectFiles {
     await this.requireProject(this.pool, actor, projectId);
     requirePath(path);
     const result = await this.pool.query<FileRow & { content: Buffer }>(
-      'SELECT path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3',
+      'SELECT path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 ORDER BY (deleted_at IS NULL) DESC,version DESC LIMIT 1',
       [actor.tenantId, projectId, path]
     );
     const row = result.rows[0];
@@ -345,6 +350,10 @@ export class PgProjectFiles {
         );
       const isText = isTextContent(content);
       const locked = await this.lockRow(db, actor.tenantId, projectId, input.path);
+      const tree = new PgProjectFileTree(db, actor, projectId);
+      await tree.prepareWrite(input.path);
+      const version = await tree.nextVersion(input.path, locked?.version);
+      await tree.recordVersion(input.path, version);
       const alive = !!locked && !locked.deleted_at;
       await this.checkQuota(db, actor.tenantId, projectId, {
         replacedBytes: alive ? Number(locked!.size_bytes) : 0,
@@ -359,7 +368,7 @@ export class PgProjectFiles {
           );
         const inserted = await db.query<FileRow>(
           `INSERT INTO project_files(id,tenant_id,project_id,path,version,content_digest,content,size_bytes,is_text,written_by)
-           VALUES ($1,$2,$3,$4,1,$5,$6,$7,$8,$9)
+           VALUES ($1,$2,$3,$4,$10,$5,$6,$7,$8,$9)
            RETURNING path,version,content_digest,size_bytes,updated_at,deleted_at`,
           [
             newEntityId(),
@@ -370,7 +379,8 @@ export class PgProjectFiles {
             content,
             content.length,
             isText,
-            actor.userId
+            actor.userId,
+            version
           ]
         );
         return fileView(inserted.rows[0]!);
@@ -392,19 +402,20 @@ export class PgProjectFiles {
           `文件已被修改，当前版本 ${locked.version}；请重新读取后再写。`
         );
       const updated = await db.query<FileRow>(
-        `UPDATE project_files SET version=version+1,content_digest=$4,content=$5,size_bytes=$6,is_text=$7,
+        `UPDATE project_files SET version=$9,content_digest=$4,content=$5,size_bytes=$6,is_text=$7,
            written_by=$8,updated_at=now(),deleted_at=NULL
-         WHERE tenant_id=$1 AND project_id=$2 AND path=$3
+         WHERE tenant_id=$1 AND project_id=$2 AND id=$3
          RETURNING path,version,content_digest,size_bytes,updated_at,deleted_at`,
         [
           actor.tenantId,
           projectId,
-          input.path,
+          locked.id,
           digestOf(content),
           content,
           content.length,
           isText,
-          actor.userId
+          actor.userId,
+          version
         ]
       );
       return fileView(updated.rows[0]!);
@@ -466,17 +477,21 @@ export class PgProjectFiles {
       const updated = await db.query<FileRow>(
         `UPDATE project_files SET version=version+1,content_digest=$4,content=$5,size_bytes=$6,
            written_by=$7,updated_at=now()
-         WHERE tenant_id=$1 AND project_id=$2 AND path=$3
+         WHERE tenant_id=$1 AND project_id=$2 AND id=$3
          RETURNING path,version,content_digest,size_bytes,updated_at,deleted_at`,
         [
           actor.tenantId,
           projectId,
-          input.path,
+          locked.id,
           digestOf(content),
           content,
           content.length,
           actor.userId
         ]
+      );
+      await new PgProjectFileTree(db, actor, projectId).recordVersion(
+        input.path,
+        updated.rows[0]!.version
       );
       return { file: fileView(updated.rows[0]!), replacements: applied.replacements };
     });
@@ -490,8 +505,7 @@ export class PgProjectFiles {
   ): Promise<ProjectFileView> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
-      const project = await readOwnedProject(db, actor, projectId);
-      if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+      await this.requireWritableProject(db, actor, projectId);
       requirePath(input.path);
       const locked = await this.lockRow(db, actor.tenantId, projectId, input.path);
       if (!locked) throw new ProjectError('project_file_not_found', '文件不存在。');
@@ -501,19 +515,22 @@ export class PgProjectFiles {
           'project_file_version_conflict',
           `文件已是版本 ${locked.version}，请重新读取后再删除。`
         );
+      const tree = new PgProjectFileTree(db, actor, projectId);
+      await tree.prepareWrite(input.path);
       const updated = await db.query<FileRow>(
         `UPDATE project_files SET deleted_at=now(),version=version+1,updated_at=now()
-         WHERE tenant_id=$1 AND project_id=$2 AND path=$3
+         WHERE tenant_id=$1 AND project_id=$2 AND id=$3
          RETURNING path,version,content_digest,size_bytes,updated_at,deleted_at`,
-        [actor.tenantId, projectId, input.path]
+        [actor.tenantId, projectId, locked.id]
       );
+      await tree.recordVersion(input.path, updated.rows[0]!.version);
       return fileView(updated.rows[0]!);
     });
   }
 
   private async lockRow(db: Query, tenantId: string, projectId: string, path: string) {
-    const result = await db.query<FileRow & { content: Buffer }>(
-      'SELECT path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 FOR UPDATE',
+    const result = await db.query<FileRow & { id: string; content: Buffer }>(
+      'SELECT id,path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 ORDER BY (deleted_at IS NULL) DESC,version DESC LIMIT 1 FOR UPDATE',
       [tenantId, projectId, path]
     );
     return result.rows[0] ?? null;

@@ -1,4 +1,5 @@
-import { IconButton } from '@keeco/components/basic';
+import { Button, ContentState, IconButton } from '@keeco/components/basic';
+import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
 import { hasManagementSurface } from '../../shared/auth/productSurface';
@@ -21,7 +22,12 @@ import type {
   DesktopMenuApplication,
   MenuAccessContext
 } from '../../shared/menu/types';
-import { isPageAccessible, visibleApplications, visiblePages } from '../../shared/menu/visibility';
+import {
+  isPageAccessible,
+  pagesForHost,
+  visibleApplications,
+  visiblePages
+} from '../../shared/menu/visibility';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {
   ApplicationGlyph,
@@ -72,6 +78,7 @@ function toEntry(application: DesktopMenuApplication): LauncherEntry {
 export default function ApplicationsWindow() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const management = useManagementScopes(user);
   const windowContext = useDesktopWindow();
   const catalogPreview = windowContext?.catalogPreview === true;
   const [query, setQuery] = useState('');
@@ -82,6 +89,7 @@ export default function ApplicationsWindow() {
 
   const accountKey = menuAccountKey(user);
   const accessContext: MenuAccessContext = {
+    managementScopes: management.scopes,
     managementEnabled: hasManagementSurface(user),
     signedIn: Boolean(user),
     roles: user?.roles ?? [],
@@ -95,9 +103,11 @@ export default function ApplicationsWindow() {
 
   const sections = useMemo<LauncherSection[]>(() => {
     const management = catalogPreview
-      ? menuApplications.filter(
-          (application) => application.scope === 'personal' || accessContext.managementEnabled
-        )
+      ? menuApplications
+          .filter(
+            (application) => application.scope === 'personal' || accessContext.managementEnabled
+          )
+          .map((application) => ({ ...application, pages: pagesForHost(application) }))
       : visibleApplications(menuApplications, accessContext).map((application) => ({
           ...application,
           pages: visiblePages(application, accessContext)
@@ -127,7 +137,7 @@ export default function ApplicationsWindow() {
     grouped.splice(2, 0, { id: 'pinned', name: '常用', entries: entriesFor(prefs.pinned) });
     return grouped.filter((section) => section.entries.length > 0);
     // accessContext 由 user 派生；prefs 是挂载/身份变化时的快照。
-  }, [user, prefs, catalogPreview]);
+  }, [user, prefs, catalogPreview, management.scopes]);
 
   const results = useMemo<MenuSearchMatch[]>(() => {
     const keyword = query.trim().toLocaleLowerCase();
@@ -159,11 +169,13 @@ export default function ApplicationsWindow() {
           .filter((item): item is DesktopMenuApplication => Boolean(item))
           .map((application) => ({
             ...application,
-            pages: catalogPreview ? application.pages : visiblePages(application, accessContext)
+            pages: catalogPreview
+              ? pagesForHost(application)
+              : visiblePages(application, accessContext)
           }))
       }));
     return [...localResults, ...searchMenuGroups(searchable, query)];
-  }, [query, sections, user, catalogPreview]);
+  }, [query, sections, user, catalogPreview, management.scopes]);
 
   useEffect(() => {
     setActiveResult(0);
@@ -211,7 +223,7 @@ export default function ApplicationsWindow() {
       ? pageLocation(
           application,
           application.pages.find((page) => page.id === match.pageId) ?? application.pages[0]!,
-          user?.tenantId
+          catalogPreview ? user?.tenantId : undefined
         )
       : catalogPreview
         ? pageLocation(application, application.pages[0], user?.tenantId)
@@ -245,6 +257,17 @@ export default function ApplicationsWindow() {
           aria-label="搜索应用与菜单"
         />
       </div>
+      {management.error && (
+        <ContentState
+          title="暂时无法读取管理应用"
+          description="个人应用仍可使用，请重试读取管理授权。"
+          actions={
+            <Button type="text" onClick={management.reload}>
+              重新读取授权
+            </Button>
+          }
+        />
+      )}
       {query ? (
         <div className="applications-window-results" role="listbox" aria-label="菜单搜索结果">
           {results.length === 0 && (

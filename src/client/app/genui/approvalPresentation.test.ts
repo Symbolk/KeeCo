@@ -44,6 +44,35 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('shows exact external file contents without flattening or truncating code', () => {
+    const after = 'export const answer = 2;\n'.repeat(100);
+    const approval = describeApproval(
+      item('external-file', {
+        tool: 'external.workbuddy.file.edit',
+        status: 'intended',
+        runId: 'run',
+        callId: 'tool:file-call',
+        approval: { callId: 'file-call', status: 'pending', requestDigest: digest },
+        detail: JSON.stringify({
+          parameters: JSON.stringify({
+            provider: 'workbuddy',
+            path: 'code.ts',
+            before: 'old\n',
+            after
+          })
+        })
+      }),
+      []
+    );
+    expect(approval).toMatchObject({
+      action: 'WorkBuddy · 修改文件',
+      target: 'code.ts',
+      callId: 'file-call',
+      fileChange: { before: 'old\n', after },
+      changes: [],
+      more: 0
+    });
+  });
   it('uses the approval request identity while retaining the tool ledger identity', () => {
     const native = item('native-call:run:tool:runtime-call', {
       tool: 'files.write',

@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import { announceProjectsChanged, getProject, projectHref, updateProject } from './projectApi';
 import { projectMessage } from './ProjectControls';
+import { useSharedSessionLayout } from './SessionLayout';
 
 /** The tree and pinned shortcuts expose the same context and keyboard menu. */
 export function ProjectActionsMenu({
@@ -29,6 +30,7 @@ export function ProjectActionsMenu({
   children: (trigger: ReactNode) => ReactElement;
 }) {
   const navigate = useNavigate();
+  const layout = useSharedSessionLayout();
   const [modal, modalHolder] = Modal.useModal();
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -64,6 +66,7 @@ export function ProjectActionsMenu({
           items: [
             { key: 'compose', label: '新建会话', disabled: project.lifecycle !== 'active' },
             { key: 'overview', label: '项目概览' },
+            ...(layout?.openProjectFiles ? [{ key: 'files', label: '浏览文件' }] : []),
             { key: 'sessions', label: '查看全部会话' },
             { key: 'memory', label: '查看项目记忆' },
             { key: 'materials', label: '查看项目资料' },
@@ -85,6 +88,7 @@ export function ProjectActionsMenu({
           onClick: ({ key }) => {
             setOpen(false);
             setError('');
+            if (key === 'files') layout?.openProjectFiles?.(project.id, project.name);
             if (
               ['compose', 'overview', 'sessions', 'materials', 'memory'].includes(key) &&
               beforeNavigate()

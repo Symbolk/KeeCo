@@ -43,8 +43,6 @@ Codex 本地检出在 `codex-rs/codex-api/src/endpoint/responses_websocket.rs` �
 
 建议以 Document 附件为源，新增 KeeCo 自有的供应商文件绑定。实体 ID 使用后端 UUID v7；远端 file ID 只是外部属性。绑定至少包含所有者与授权范围、原附件 ID/摘要、派生版本、供应商/端点/凭据版本、协议、purpose、远端 ID、状态和到期时间。缓存命中前仍授权原附件；不同个人、企业资源范围或凭据版本不能仅凭相同内容摘要共享绑定。
 
-生命周期应覆盖：并发上传合并、最后一个等待者取消、即将到期时重传、远端文件失效后重新绑定、原附件删除后的远端清理、删除失败后的可重试记录及进程崩溃恢复。清理仅处理自身绑定明确记录的远端 ID，不遍历供应商账户后按文件名批量删除。参考 DeepSeek Harness 的 `packages/llm/llm-deepseek/src/file-store.ts`，但不照搬摘要作为 KeeCo 实体 ID。
-
 供应商差异必须由驱动处理：
 
 | 供应商    | 需要保留的具体差异                                                                                                                                                                                                                                               |

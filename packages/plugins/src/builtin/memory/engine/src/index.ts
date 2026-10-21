@@ -2,3 +2,5 @@
 export * from './core-memory.js';
 export * from './materials.js';
 export * from './commands.js';
+export * from './sqlite.js';
+export * from './core-memory-sqlite.js';

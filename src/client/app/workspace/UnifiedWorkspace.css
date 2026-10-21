@@ -21,6 +21,7 @@
   place-items: center;
   min-height: 38px;
   margin-bottom: 8px;
+  flex: 0 0 auto;
 }
 .workspace-rail-brand img {
   width: 32px;
@@ -29,9 +30,20 @@
 }
 .workspace-rail-primary,
 .workspace-rail-utilities {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+.workspace-rail-primary {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.workspace-rail-primary > :is(a, button) {
+  flex: 0 0 auto;
 }
 .workspace-rail-utilities {
   margin-top: auto;
@@ -44,9 +56,9 @@
   justify-content: center;
   align-items: center;
   gap: 5px;
-  min-height: 56px;
+  min-height: 48px;
   height: auto;
-  padding: 8px 2px;
+  padding: 6px 2px;
   border: 0;
   border-radius: 10px;
   text-decoration: none;
@@ -60,6 +72,34 @@
 .workspace-rail [aria-current='page'] {
   color: var(--sess-accent) !important;
   background: color-mix(in srgb, var(--sess-accent) 10%, transparent) !important;
+}
+.workspace-rail .workspace-rail-more.is-active {
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
+}
+.workspace-rail-more-menu {
+  display: grid;
+  gap: 4px;
+  min-width: 156px;
+}
+.workspace-rail-more-menu a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 12px;
+  color: var(--app-text, #334155);
+  text-decoration: none;
+  border-radius: 8px;
+}
+.workspace-rail-more-menu a:hover,
+.workspace-rail-more-menu a[aria-current='page'] {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3edff);
+}
+.workspace-rail-more-menu a:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: -2px;
 }
 .workspace-rail :is(a, button):focus-visible,
 .unified-resource-nav a:focus-visible {
@@ -204,4 +244,22 @@
     padding: 5px 1px;
     font-size: 10px;
   }
+}
+
+.unified-loading {
+  display: grid;
+  place-content: safe center;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+/* Entry rejection lives outside the workspace shell, so it owns its height. */
+.workspace-entry-state {
+  display: flex;
+  height: 100dvh;
+  min-width: 0;
 }

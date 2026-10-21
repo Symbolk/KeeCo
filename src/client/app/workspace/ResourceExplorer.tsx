@@ -20,6 +20,7 @@ export function ResourceExplorer<T extends string>({
   sections,
   onChange,
   compact = false,
+  showNavigation = true,
   children,
   actions,
   path,
@@ -31,6 +32,7 @@ export function ResourceExplorer<T extends string>({
   sections: ExplorerSection<T>[];
   onChange: (section: T) => void;
   compact?: boolean;
+  showNavigation?: boolean;
   children: ReactNode;
   actions?: ReactNode;
   path?: ReactNode;
@@ -42,27 +44,29 @@ export function ResourceExplorer<T extends string>({
   const Icon = active?.icon;
   return (
     <div
-      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'} ${className}`}
+      className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'}${showNavigation ? '' : ' without-sidebar'} ${className}`}
     >
-      <aside className="resource-sidebar">
-        {!embedded && <div className="resource-sidebar-title">{title}</div>}
-        <nav aria-label={`${title}分类`}>
-          {sections.map((item) => (
-            <ControlButton
-              htmlType="button"
-              key={item.value}
-              aria-current={section === item.value ? 'page' : undefined}
-              onClick={() => onChange(item.value)}
-              title={item.label}
-              aria-label={item.label}
-            >
-              <item.icon size={16} aria-hidden="true" />
-              <span>{item.label}</span>
-              {item.count !== undefined && <small>{item.count}</small>}
-            </ControlButton>
-          ))}
-        </nav>
-      </aside>
+      {showNavigation && (
+        <aside className="resource-sidebar">
+          {!embedded && <div className="resource-sidebar-title">{title}</div>}
+          <nav aria-label={`${title}分类`}>
+            {sections.map((item) => (
+              <ControlButton
+                htmlType="button"
+                key={item.value}
+                aria-current={section === item.value ? 'page' : undefined}
+                onClick={() => onChange(item.value)}
+                title={item.label}
+                aria-label={item.label}
+              >
+                <item.icon size={16} aria-hidden="true" />
+                <span>{item.label}</span>
+                {item.count !== undefined && <small>{item.count}</small>}
+              </ControlButton>
+            ))}
+          </nav>
+        </aside>
+      )}
       <div className="resource-main">
         <WindowToolbar as="header" className="resource-toolbar" disabled={compact}>
           {(!embedded || path) && (

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import {
@@ -8,6 +8,7 @@ import {
   type Server,
   type ServerResponse
 } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { connect as netConnect, isIP, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -111,6 +112,7 @@ export interface IsolatedPrincipal {
 }
 
 export interface IsolatedWorkspaceRoots {
+  readonly protectProject?: boolean;
   readonly root: string;
   readonly extraReadRoots?: readonly string[];
   readonly extraWriteRoots?: readonly string[];
@@ -123,7 +125,18 @@ export interface CredentialInjector {
   ): Promise<Readonly<Record<string, string>>>;
 }
 
+export interface IsolatedModelRelay {
+  /** Trusted host configuration. The child sees only a virtual endpoint and proxy credential. */
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  readonly model: string;
+  readonly allowedTools?: readonly string[];
+}
 export interface IsolatedStdioLaunch {
+  readonly modelRelay?: IsolatedModelRelay;
+  readonly privateUnixSockets?: boolean;
+  /** Fixed runtime images requiring executable access (e.g. Electron Framework). */
+  readonly runtimeExecutables?: readonly string[];
   readonly executable: string;
   readonly args: readonly string[];
   readonly profile: IsolationProfileRequest;
@@ -136,17 +149,21 @@ export interface IsolatedStdioLaunch {
   readonly startTimeoutMs?: number;
   readonly exitTimeoutMs?: number;
   readonly executableSha256?: string;
+  /** Host-selected loopback service ports. Authentication is the host adapter's responsibility. */
+  readonly loopbackServicePorts?: readonly number[];
 }
 
 export interface AppliedIsolation {
   readonly mode: 'os';
   readonly profileId: string;
   readonly profileVersion: string;
+  /** External egress posture; internal services are separately enumerated below. */
   readonly network: IsolationNetworkPolicy;
   /** True only when RLIMIT_CPU was actually applied to this child. */
   readonly cpuLimits: boolean;
   readonly memoryLimits: false;
   readonly adapter: 'macos-seatbelt';
+  readonly loopbackServicePorts?: readonly number[];
   /** Present when network is `egress-allowlist`. */
   readonly egress?: AppliedEgress;
   readonly limits?: AppliedResourceLimits;
@@ -370,14 +387,22 @@ export class IsolatedStdioHost {
         throw new IsolationPolicyError('credential_scope', `injector returned unrequested ${name}`);
       }
     }
-    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'keeco-stdio-')));
+    // Darwin sockaddr_un paths are limited to 104 bytes; the per-user TMPDIR
+    // plus a vendor's UUID socket name can exceed that before any task starts.
+    const scratch = realpathSync(
+      mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'keeco-stdio-'))
+    );
     // The proxy is host-owned from this point: every failure path below must
     // close it, and host.close() closes whatever is still registered.
     let proxy: EgressProxy | null = null;
     let handedToChild = false;
     try {
       if (normalized.network !== 'none') {
-        proxy = await EgressProxy.start(normalized.network.egress, this.onEgress);
+        proxy = await EgressProxy.start(
+          normalized.network.egress,
+          this.onEgress,
+          launch.modelRelay
+        );
         this.proxies.add(proxy);
         this.throwIfNotAdmitting(launch, localAbort, deadlineAt);
       }
@@ -403,11 +428,22 @@ export class IsolatedStdioHost {
       ]);
       const writeRoots = uniquePaths([workspaceRoot, scratch, ...extraWrite]);
       const seatbelt = writeStdioSeatbelt(scratch, {
+        ...(launch.workspace.protectProject ? { protectedProjectRoot: workspaceRoot } : {}),
         agentBin: executable,
+        runtimeExecutables: (launch.runtimeExecutables ?? []).map((path) =>
+          canonicalExistingPath(path, 'runtimeExecutable')
+        ),
         denyRead,
         readRoots,
         writeRoots,
-        ...(proxy ? { loopbackOutboundPorts: [proxy.port] } : {})
+        ...(launch.privateUnixSockets
+          ? { privateSocketWriteRoot: writeRoots.indexOf(scratch) }
+          : {}),
+        loopbackOutboundPorts: [
+          ...(proxy ? [proxy.port] : []),
+          ...(launch.loopbackServicePorts ?? [])
+        ],
+        ...(launch.loopbackServicePorts ? { loopbackListenPorts: launch.loopbackServicePorts } : {})
       });
       const env: Record<string, string> = {
         TMPDIR: scratch,
@@ -423,13 +459,21 @@ export class IsolatedStdioHost {
         // The proxy address is authoritative: allowedEnv/injected values for
         // these names are overwritten, and NO_PROXY cannot carve out a bypass
         // (Seatbelt denies every other destination anyway).
-        const proxyUrl = `http://127.0.0.1:${proxy.port}`;
+        const proxyUrl = `http://${proxy.authorization ? `keeco:${proxy.authorization}@` : ''}127.0.0.1:${proxy.port}`;
         for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) {
           env[name] = proxyUrl;
           env[name.toLowerCase()] = proxyUrl;
         }
         delete env['NO_PROXY'];
         delete env['no_proxy'];
+        // Internal runtime HTTP stays on its explicit Seatbelt port. Skipping
+        // the egress proxy for loopback cannot reach any other local service.
+        if (launch.loopbackServicePorts?.length) {
+          env.NO_PROXY = launch.loopbackServicePorts
+            .flatMap((port) => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`])
+            .join(',');
+          env.no_proxy = env.NO_PROXY;
+        }
       } else {
         for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) {
           delete env[name];
@@ -454,6 +498,9 @@ export class IsolatedStdioHost {
         cpuLimits: normalized.limits.cpuSeconds !== null,
         memoryLimits: false,
         adapter: 'macos-seatbelt',
+        ...(launch.loopbackServicePorts
+          ? { loopbackServicePorts: Object.freeze([...launch.loopbackServicePorts]) }
+          : {}),
         ...(proxy && normalized.network !== 'none'
           ? {
               egress: Object.freeze({
@@ -587,22 +634,29 @@ type EgressAdmission =
  * check and connect; hostnames resolving to loopback/link-local/unspecified/
  * multicast are refused unless the allowlist names that IP literal itself.
  * A loopback listener is reachable by any same-user process, so this is a
- * containment path, not an authentication boundary.
+ * containment path, not an authentication boundary. The opt-in model relay
+ * additionally requires a fresh proxy credential and admits only its fixed
+ * virtual endpoint/model; it injects the upstream key in host memory.
  */
 class EgressProxy {
   private readonly sockets = new Set<Socket | Duplex>();
   private closing: Promise<void> | null = null;
+  readonly authorization: string | undefined;
 
   private constructor(
     private readonly server: Server,
     readonly port: number,
     private readonly targets: readonly EgressTarget[],
-    private readonly onEvent: (event: EgressEvent) => void
-  ) {}
+    private readonly onEvent: (event: EgressEvent) => void,
+    private readonly modelRelay?: IsolatedModelRelay
+  ) {
+    this.authorization = modelRelay ? randomBytes(32).toString('hex') : undefined;
+  }
 
   static async start(
     targets: readonly EgressTarget[],
-    onEvent: (event: EgressEvent) => void
+    onEvent: (event: EgressEvent) => void,
+    modelRelay?: IsolatedModelRelay
   ): Promise<EgressProxy> {
     const server = createServer();
     server.maxConnections = PROXY_MAX_CONNECTIONS;
@@ -621,7 +675,7 @@ class EgressProxy {
       server.close();
       throw new IsolationPolicyError('spawn_failed', 'egress proxy did not bind a TCP port');
     }
-    const proxy = new EgressProxy(server, address.port, targets, onEvent);
+    const proxy = new EgressProxy(server, address.port, targets, onEvent, modelRelay);
     proxy.attach();
     return proxy;
   }
@@ -718,6 +772,10 @@ class EgressProxy {
       this.refuse(res, 'absolute_form_required');
       return;
     }
+    if (this.modelRelay) {
+      await this.forwardModel(req, res, url);
+      return;
+    }
     const host = url.hostname;
     const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
     if (url.protocol === 'https:') {
@@ -770,8 +828,168 @@ class EgressProxy {
     res.once('close', () => upstream.destroy());
   }
 
+  /** The opaque proxy credential lives in the child's environment, never in its
+   * model config. Only this fixed model/path can spend the host-owned API key. */
+  private async forwardModel(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    authenticatedTunnel = false
+  ): Promise<void> {
+    const expected = Buffer.from(
+      `Basic ${Buffer.from(`keeco:${this.authorization}`).toString('base64')}`
+    );
+    const supplied = Buffer.from(String(req.headers['proxy-authorization'] ?? ''));
+    if (
+      (!authenticatedTunnel &&
+        (expected.length !== supplied.length || !timingSafeEqual(expected, supplied))) ||
+      req.method !== 'POST' ||
+      url.href !== 'http://keeco-model.invalid/v1/chat/completions'
+    ) {
+      this.refuse(res, 'model_relay_denied');
+      return;
+    }
+    const relay = this.modelRelay!;
+    const endpoint = new URL(`${relay.baseUrl.replace(/\/+$/, '')}/chat/completions`);
+    if (
+      !['http:', 'https:'].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    ) {
+      this.refuse(res, 'invalid_model_endpoint');
+      return;
+    }
+    const port = Number(endpoint.port || (endpoint.protocol === 'https:' ? 443 : 80));
+    const admission = await this.admit(
+      endpoint.protocol === 'https:' ? 'connect' : 'forward',
+      endpoint.hostname,
+      port
+    );
+    if (!admission.ok) {
+      this.refuse(res, admission.reason);
+      return;
+    }
+    try {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 2 * 1024 * 1024) {
+          this.refuse(res, 'model_body_limit', 413);
+          req.destroy();
+          return;
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+      const body = Buffer.concat(chunks);
+      const message = JSON.parse(body.toString('utf8')) as { model?: unknown; tools?: unknown };
+      if (message.model !== relay.model) {
+        this.refuse(res, 'model_not_authorized');
+        return;
+      }
+      if (
+        relay.allowedTools &&
+        message.tools !== undefined &&
+        (!Array.isArray(message.tools) ||
+          message.tools.some((tool: unknown) => {
+            if (!tool || typeof tool !== 'object') return true;
+            const fn = (tool as { function?: { name?: unknown } }).function;
+            return typeof fn?.name !== 'string' || !relay.allowedTools!.includes(fn.name);
+          }))
+      ) {
+        this.refuse(res, 'model_tool_set_not_authorized');
+        return;
+      }
+      this.onEvent({
+        decision: 'allowed',
+        method: 'POST',
+        host: endpoint.hostname,
+        port,
+        reason: 'host_model_relay'
+      });
+      const request = endpoint.protocol === 'https:' ? httpsRequest : httpRequest;
+      const upstream = request({
+        hostname: admission.address,
+        port,
+        servername: endpoint.hostname,
+        path: endpoint.pathname,
+        method: 'POST',
+        headers: {
+          host: endpoint.host,
+          authorization: `Bearer ${relay.apiKey}`,
+          'content-type': 'application/json',
+          'content-length': String(body.length),
+          connection: 'close'
+        }
+      });
+      upstream.setTimeout(PROXY_IDLE_MS, () => upstream.destroy());
+      upstream.once('socket', (socket) => this.track(socket));
+      upstream.once('response', (response) => {
+        if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
+          response.destroy();
+          this.refuse(res, 'model_service_rejected', 502);
+          return;
+        }
+        res.writeHead(response.statusCode, {
+          'content-type': response.headers['content-type'] ?? 'application/json'
+        });
+        response.pipe(res);
+        response.once('error', () => res.destroy());
+      });
+      upstream.once('error', () => {
+        if (!res.headersSent) this.refuse(res, 'model_service_unreachable', 502);
+        else res.destroy();
+      });
+      res.once('close', () => upstream.destroy());
+      upstream.end(body);
+    } catch {
+      if (!res.headersSent) this.refuse(res, 'invalid_model_request');
+      else res.destroy();
+    }
+  }
+
   private async tunnel(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     this.track(socket);
+    if (this.modelRelay) {
+      const expected = Buffer.from(
+        `Basic ${Buffer.from(`keeco:${this.authorization}`).toString('base64')}`
+      );
+      const supplied = Buffer.from(String(req.headers['proxy-authorization'] ?? ''));
+      if (
+        req.url !== 'keeco-model.invalid:80' ||
+        expected.length !== supplied.length ||
+        !timingSafeEqual(expected, supplied)
+      ) {
+        this.refuseRaw(socket, 'model_relay_denied');
+        return;
+      }
+      // Undici tunnels even cleartext HTTP. Terminate that one virtual tunnel
+      // in a fresh HTTP parser; it can never connect to a client-chosen target.
+      const parser = createServer((request, response) => {
+        if (
+          request.headers.host !== 'keeco-model.invalid' &&
+          request.headers.host !== 'keeco-model.invalid:80'
+        ) {
+          this.refuse(response, 'model_relay_denied');
+          return;
+        }
+        const url = URL.parse(request.url ?? '', 'http://keeco-model.invalid');
+        if (!url) {
+          this.refuse(response, 'model_relay_denied');
+          return;
+        }
+        void this.forwardModel(request, response, url, true);
+      });
+      parser.headersTimeout = PROXY_HEADERS_TIMEOUT_MS;
+      parser.requestTimeout = PROXY_HEADERS_TIMEOUT_MS * 2;
+      parser.on('clientError', (_error, connection) => connection.destroy());
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      parser.emit('connection', socket);
+      if (head.length) socket.unshift(head);
+      return;
+    }
     const parsed = parseAuthority(req.url ?? '');
     if (!parsed) {
       this.onEvent({

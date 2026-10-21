@@ -1,6 +1,7 @@
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
+import { CopyButton as CopyTextButton } from '@keeco/components/basic/Controls';
 import {
   ConversationDisclosure as Disclosure,
   ConversationContentButton
@@ -17,9 +18,10 @@ import {
 
 import type { JSX, ReactNode } from 'react';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  CircleAlert,
   Check,
   Copy,
   Split,
@@ -30,8 +32,9 @@ import {
   User
 } from 'lucide-react';
 import RunTree from './RunTree';
+import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
-import { parallelDelegations } from './callPresentation';
+import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
 import { ToolDraftCard, TurnLiveStatus, TurnTokenUsage, turnRuntimeInfo } from './LiveActivity';
 import {
@@ -68,6 +71,7 @@ export interface BranchFrom {
 }
 
 interface SessionTimelineProps {
+  supplementalEntries?: { key: string; at: string; node: ReactNode }[];
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   state: SessionViewState;
@@ -92,6 +96,8 @@ interface SessionTimelineProps {
 }
 
 interface ItemPayload {
+  runId?: string;
+  enterpriseProvided?: boolean;
   decision?: Parameters<typeof decisionSummary>[0];
   attachmentVersionIds?: string[];
   excerpt?: string;
@@ -137,6 +143,67 @@ const payloadOf = (item: SessionItemView): ItemPayload =>
 // Native runs settle with the provider's message only, so codes alone miss them.
 const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string }[] = [
   {
+    code: 'model_dlp_input_denied',
+    message: /^(?:model_dlp_input_denied|Model content policy denied the input)$/,
+    text: '本次输入未通过所用模型资源的内容检查，尚未发送给模型。'
+  },
+  {
+    code: 'model_dlp_output_denied',
+    message: /^(?:model_dlp_output_denied|Model content policy denied the output)$/,
+    text: '模型响应未通过内容检查，未展示或作为后续工具输入。'
+  },
+  {
+    code: 'model_dlp_transport_unsupported',
+    message:
+      /^(?:model_dlp_transport_unsupported|Model content policy requires inspectable text input and output)$/,
+    text: '所用模型资源启用了内容检查，当前音频或媒体通道尚不能完成该检查，已拒绝本次调用。'
+  },
+  {
+    code: 'model_dlp_policy_unavailable',
+    message: /^(?:model_dlp_policy_unavailable|Model content policy unavailable)$/,
+    text: '无法读取所用模型资源的内容规则，已暂停本次调用。请稍后重试。'
+  },
+  {
+    code: 'provider_authentication_failed',
+    message: /^(?:provider_authentication_failed|model provider HTTP 401)$/i,
+    text: '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key；如果使用企业提供的模型，请联系管理员更新凭据。也可以在输入框选择其他可用模型后重新发送。'
+  },
+  {
+    code: 'provider_permission_denied',
+    message: /^(?:provider_permission_denied|model provider HTTP 403)$/i,
+    text: '模型服务拒绝了访问。请检查该服务账号是否有权使用所选模型；企业提供的模型请联系管理员处理，或选择其他可用模型后重新发送。'
+  },
+  {
+    code: 'provider_rate_limited',
+    message: /^(?:provider_rate_limited|model provider HTTP 429)$/i,
+    text: '模型服务限制了本次请求。请稍后重新发送，或选择其他可用模型；若持续发生，请检查该服务的额度与调用限制。'
+  },
+  {
+    code: 'provider_service_unavailable',
+    message: /^(?:provider_service_unavailable|model provider HTTP 5\d\d)$/i,
+    text: '模型服务返回了服务端错误。请稍后重新发送，或在输入框选择其他可用模型。'
+  },
+  {
+    code: 'provider_http_error',
+    message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,
+    text: '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'
+  },
+  {
+    code: 'provider_unreachable',
+    message: /^(?:provider_unreachable|Model provider request failed)$/i,
+    text: '无法连接模型服务。请检查网络与服务地址后重新发送，或选择其他可用模型。'
+  },
+  {
+    code: 'provider_subscription_invalid',
+    message: /^provider_subscription_invalid$/,
+    text: '模型服务的订阅或额度不可用。请由该模型配置负责人检查订阅状态，或选择其他可用模型后重新发送。'
+  },
+  {
+    code: 'provider_context_exceeded',
+    message: /^provider_context_exceeded$/,
+    text: '本次请求超出了模型的上下文容量。请减少附件或内容，或选择支持更长上下文的模型。'
+  },
+  {
     code: 'device_access_revoked',
     message: /device_access_revoked/,
     text: '此设备的企业授权已撤销。已有聊天保留，请重新连接账号或选择其他模型后发送。'
@@ -147,9 +214,14 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     text: '此企业模型已停止授权，请检查企业连接或选择其他模型。'
   },
   {
+    code: 'connected_model_invalid_response',
+    message: /^connected_model_invalid_response$/,
+    text: '模型连接返回了无法识别的响应。请检查连接服务是否正常，或选择其他可用模型后重新发送。'
+  },
+  {
     code: 'connected_model_unavailable',
     message: /connected_model_unavailable/,
-    text: '模型请求失败。'
+    text: '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
   },
   {
     code: 'connected_model_request_too_large',
@@ -164,7 +236,7 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   {
     code: '企业模型暂时无法响应，请稍后重试。',
     message: /^企业模型暂时无法响应/,
-    text: '模型请求失败。'
+    text: '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
   },
   {
     code: 'provider_timeout',
@@ -198,13 +270,90 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   }
 ];
 
-function failureText(payload: ItemPayload): string {
+function providerFailure(payload: ItemPayload) {
   const code = payload.failure?.code;
   const message = payload.failure?.message ?? '';
-  const known = PROVIDER_FAILURES.find(
-    (failure) => failure.code === code || failure.message.test(message)
+  return PROVIDER_FAILURES.find(
+    (failure) =>
+      failure.code === code ||
+      failure.message.test(message) ||
+      // Older native settlements incorrectly stored the error message as code.
+      failure.message.test(code ?? '') ||
+      message === failure.code
   );
-  return known?.text ?? (message || '执行失败。');
+}
+
+function failureText(payload: ItemPayload, enterpriseProvided?: boolean): string {
+  const message = payload.failure?.message ?? '';
+  const known = providerFailure(payload);
+  if (known?.code === 'provider_authentication_failed' && enterpriseProvided !== undefined)
+    return enterpriseProvided
+      ? '企业提供的模型认证失败，未能生成回复。请联系管理员检查模型服务凭据，或在输入框选择其他可用模型后重新发送。'
+      : '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key，或在输入框选择其他可用模型后重新发送。';
+  return (
+    known?.text ??
+    ((message !== 'Execution ended without a successful receipt' && message) ||
+      '本次执行未完成，记录中没有具体失败原因。请联系支持人员检查调用日志后再决定是否重试。')
+  );
+}
+
+function FailureMessage({
+  item,
+  items
+}: {
+  item: SessionItemView;
+  items: readonly SessionItemView[];
+}): JSX.Element {
+  const [copyFailed, setCopyFailed] = useState(false);
+  const payload = payloadOf(item);
+  // Use only this run's model binding, never the current selector or the
+  // person's enterprise membership. History keeps its original resource owner.
+  const modelCall = payload.runId
+    ? items.findLast(
+        (candidate) =>
+          candidate.kind === 'call' &&
+          payloadOf(candidate).runId === payload.runId &&
+          presentCall(candidate.payload).identity === 'model.generate'
+      )
+    : undefined;
+  const enterpriseProvided = modelCall ? payloadOf(modelCall).enterpriseProvided : undefined;
+  const text = failureText(payload, enterpriseProvided);
+  const code = providerFailure(payload)?.code ?? payload.failure?.code;
+  const authenticationFailed = code === 'provider_authentication_failed';
+  const title = authenticationFailed ? '模型服务认证失败' : '这次回复未完成';
+  const description = authenticationFailed
+    ? enterpriseProvided === true
+      ? '企业模型的服务凭据需要检查，请联系管理员处理。'
+      : enterpriseProvided === false
+        ? '请检查这个模型配置的 API Key 是否有效。'
+        : '请检查模型服务凭据；企业提供的模型请联系管理员处理。'
+    : text;
+  const diagnostic = [
+    `错误标识：${code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : '未记录'}`,
+    ...(payload.runId ? [`运行 ID：${payload.runId}`] : [])
+  ].join('\n');
+  return (
+    <div className="sess-failure">
+      <div role="status" className="sess-failure-content">
+        <div className="sess-failure-heading">
+          <CircleAlert size={16} strokeWidth={1.7} aria-hidden />
+          <span>{title}</span>
+        </div>
+        <p className="sess-failure-description">{description}</p>
+        {authenticationFailed ? (
+          <p className="sess-failure-hint">你也可以在下方换个模型，重新发送。</p>
+        ) : null}
+      </div>
+      <CopyTextButton
+        className="sess-failure-copy"
+        value={`${text}\n${diagnostic}`}
+        onCopied={() => setCopyFailed(false)}
+        onCopyError={() => setCopyFailed(true)}
+      >
+        {copyFailed ? '复制失败，再试一次' : '复制问题信息'}
+      </CopyTextButton>
+    </div>
+  );
 }
 
 const messageTextOf = (item: SessionItemView): string | undefined =>
@@ -545,7 +694,8 @@ function AgentTurn({
     !!answer ||
     turn.surfaces.length > 0 ||
     turn.files.length > 0 ||
-    !!turn.plan;
+    !!turn.plan ||
+    turn.notices.length > 0;
   if (!body && !turn.running) return <>{turn.notices.map(renderEntry)}</>;
   return (
     <article
@@ -588,6 +738,7 @@ function AgentTurn({
 export default function SessionTimeline({
   state,
   agentProfile,
+  supplementalEntries = [],
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
@@ -1063,14 +1214,15 @@ export default function SessionTimeline({
     if (
       payload.lastEventType === 'run.settled' &&
       ['failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
-    )
+    ) {
+      if (payload.status === 'failed')
+        return <FailureMessage key={item.itemId} item={item} items={items} />;
       return (
         <div key={item.itemId} className="sess-message-bubble" role="status">
-          <SessionMessageText
-            text={payload.status === 'failed' ? failureText(payload) : '已停止。'}
-          />
+          <SessionMessageText text="已停止。" />
         </div>
       );
+    }
     if (state.session?.forkOrigin && payloadOf(item).lastEventType === 'fork.created') return null;
     switch (item.kind) {
       case 'user_message':
@@ -1262,9 +1414,11 @@ export default function SessionTimeline({
         return <PlanItem key={item.itemId} item={item} />;
       default:
         if (payloadOf(item).decision) {
+          const summary = decisionSummary(payloadOf(item).decision!);
+          if (!summary) return null;
           return (
             <p key={item.itemId} className="sess-notice-item" data-kind="decision">
-              {decisionSummary(payloadOf(item).decision!)}
+              {summary}
             </p>
           );
         }
@@ -1351,8 +1505,10 @@ export default function SessionTimeline({
             rememberPosition();
           }}
         >
+          <CollaborationActivity items={items} hasOlder={hasOlder} />
           {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
           !state.session?.personalCompanion &&
+          !inheritedMessages.length &&
           items.length === 0 &&
           !streamingItemIds.length ? (
             <div className="sess-empty">
@@ -1387,7 +1543,7 @@ export default function SessionTimeline({
                 >
                   {round.replies.map((message) => (
                     <article className="sess-turn" key={message.index}>
-                      <AgentHeading />
+                      <AgentHeading profile={agentProfile} />
                       <AgentMessageItem text={message.text} />
                       <div className="sess-turn-actions">
                         <CopyButton text={message.text} label="复制回复" />
@@ -1400,42 +1556,57 @@ export default function SessionTimeline({
           {state.session?.forkOrigin && showForkOrigin && !draft ? (
             <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
           ) : null}
-          {rounds.map((round, index) => (
-            <TimelineRound
-              key={round.key}
-              anchor={round.key}
-              showPin={pinnedQuestion === round.key}
-              head={
-                round.head
-                  ? {
-                      item: round.head,
-                      actions: userActions(round.head),
-                      undo: restoreButton(round.head)
-                    }
-                  : undefined
-              }
-            >
-              {round.entries.map(renderEntry)}
-              {awaitingReply && index === rounds.length - 1 ? (
-                <AgentTurn
-                  turn={{
-                    kind: 'turn',
-                    key: 'awaiting',
-                    inline: [],
-                    surfaces: [],
-                    files: [],
-                    notices: [],
-                    running: true,
-                    live: { kind: 'thinking' },
-                    ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-                  }}
-                  renderEntry={renderEntry}
-                  state={state}
-                  items={items}
-                />
-              ) : null}
-            </TimelineRound>
-          ))}
+          {[
+            ...rounds.map((round, index) => ({
+              key: round.key,
+              at: String(
+                (round.head?.payload as { timelineAt?: string } | undefined)?.timelineAt ??
+                  state.session?.createdAt ??
+                  ''
+              ),
+              node: (
+                <TimelineRound
+                  key={round.key}
+                  anchor={round.key}
+                  showPin={pinnedQuestion === round.key}
+                  head={
+                    round.head
+                      ? {
+                          item: round.head,
+                          actions: userActions(round.head),
+                          undo: restoreButton(round.head)
+                        }
+                      : undefined
+                  }
+                >
+                  {round.entries.map(renderEntry)}
+                  {awaitingReply && index === rounds.length - 1 ? (
+                    <AgentTurn
+                      turn={{
+                        kind: 'turn',
+                        key: 'awaiting',
+                        inline: [],
+                        surfaces: [],
+                        files: [],
+                        notices: [],
+                        running: true,
+                        live: { kind: 'thinking' },
+                        ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+                      }}
+                      renderEntry={renderEntry}
+                      state={state}
+                      items={items}
+                    />
+                  ) : null}
+                </TimelineRound>
+              )
+            })),
+            ...supplementalEntries
+          ]
+            .sort((a, b) => (supplementalEntries.length ? a.at.localeCompare(b.at) : 0))
+            .map((entry) => (
+              <Fragment key={entry.key}>{entry.node}</Fragment>
+            ))}
 
           {children}
         </div>

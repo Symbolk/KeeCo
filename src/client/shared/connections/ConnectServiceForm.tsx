@@ -1,90 +1,168 @@
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { Input, Space, Typography, PrimaryActionButton } from '@keeco/components/basic';
-import { apiCommand } from '@keeco/shared/api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Input, Select, Space, Typography, PrimaryActionButton } from '@keeco/components/basic';
+import { apiCommand, apiGet } from '@keeco/shared/api';
+import type { RepositoryProvider } from '@keeco/contracts';
 
-/** One credential form shared by account management and agent configuration. */
+/** The same account form is used from settings and the repository browser. */
 export function ConnectServiceForm({
   disabled,
-  onConnected
+  onConnected,
+  initialProvider,
+  connection
 }: {
   disabled?: boolean | undefined;
   onConnected: () => unknown | Promise<unknown>;
+  initialProvider?: RepositoryProvider;
+  connection?: { connectionId: string; provider: RepositoryProvider; accountLabel: string };
 }) {
   const client = useQueryClient();
+  const [selected, setSelected] = useState<string>(connection?.provider ?? initialProvider ?? '');
   const [label, setLabel] = useState('');
   const [audience, setAudience] = useState('');
   const [token, setToken] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string>();
+  const catalog = useQuery({
+    queryKey: ['connections-catalog'],
+    retry: false,
+    queryFn: () =>
+      apiGet<{ connectors: { connectorId: string; title: string }[] }>('/api/v1/connectors')
+  });
+  const providers =
+    catalog.data?.connectors.filter((item) =>
+      ['github', 'gitee', 'http-request'].includes(item.connectorId)
+    ) ?? [];
+  const provider =
+    selected ||
+    providers.find((item) => item.connectorId === 'github')?.connectorId ||
+    providers[0]?.connectorId ||
+    '';
+  const repository = provider === 'github' || provider === 'gitee';
+  const ready =
+    !!provider && token.length >= 8 && (repository || (!!label.trim() && !!audience.trim()));
   async function connect() {
-    if (connecting || !label.trim() || !audience.trim() || !token) return;
+    if (connecting || !ready) return;
     setConnecting(true);
     setError(undefined);
     try {
-      await apiCommand('/api/v1/connections', {
-        connectorId: 'http-request',
-        visibility: 'personal',
-        account: {
-          accountLabel: label.trim(),
-          audience: audience.trim(),
-          accessToken: token,
-          operations: ['get']
-        }
-      });
+      if (connection)
+        await apiCommand(
+          `/api/v1/connections/${encodeURIComponent(connection.connectionId)}/credential`,
+          { accessToken: token }
+        );
+      else
+        await apiCommand('/api/v1/connections', {
+          connectorId: provider,
+          visibility: 'personal',
+          account: {
+            ...(label.trim() ? { accountLabel: label.trim() } : {}),
+            ...(!repository ? { audience: audience.trim() } : {}),
+            accessToken: token,
+            operations: repository ? ['repositories', 'repository', 'branches'] : ['get']
+          }
+        });
       setToken('');
       await Promise.all([
         client.invalidateQueries({ queryKey: ['connections-view'] }),
-        client.invalidateQueries({ queryKey: ['agent-connector-accounts'] })
+        client.invalidateQueries({ queryKey: ['repository-connections'] }),
+        client.invalidateQueries({ queryKey: ['agent-connector-accounts'] }),
+        client.invalidateQueries({ queryKey: ['repository-branches'] })
       ]);
       await onConnected();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '连接失败，请检查服务地址和凭据。');
+      setError(cause instanceof Error ? cause.message : '连接失败，请检查服务和凭据。');
     } finally {
       setConnecting(false);
     }
   }
   return (
     <section>
-      <h3>连接 HTTPS 服务</h3>
-      <p>凭据仅用于指定服务地址。新账号默认授予 GET 读取权限。</p>
+      <h3>{connection ? `更新 ${connection.accountLabel} 的令牌` : '连接服务账号'}</h3>
       <Space orientation="vertical" style={{ width: '100%' }}>
-        <Input
-          aria-label="账号名称"
-          placeholder="账号名称"
-          value={label}
-          onChange={(event) => setLabel(event.target.value)}
-          disabled={connecting}
-        />
-        <Input
-          aria-label="服务地址"
-          name="connector-service-origin"
-          autoComplete="url"
-          placeholder="https://api.example.com"
-          value={audience}
-          onChange={(event) => setAudience(event.target.value)}
-          disabled={connecting}
-        />
+        {!connection && (
+          <Select
+            aria-label="服务提供方"
+            value={provider || undefined}
+            disabled={connecting || catalog.isPending}
+            style={{ width: '100%' }}
+            options={providers.map((item) => ({
+              value: item.connectorId,
+              label: item.title || item.connectorId
+            }))}
+            onChange={(value) => {
+              setSelected(value);
+              setToken('');
+              setError(undefined);
+            }}
+          />
+        )}
+        {repository ? (
+          <p>
+            验证账号后可读取有权访问的仓库和分支。令牌加密保存在当前后端，不会写入会话或项目文件。
+          </p>
+        ) : (
+          <p>凭据仅用于指定 HTTPS 服务，新连接授予 GET 读取权限。</p>
+        )}
+        {!connection && (
+          <Input
+            aria-label="账号名称"
+            placeholder={repository ? '账号备注（可选，默认使用已验证账号）' : '账号名称'}
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            disabled={connecting}
+          />
+        )}
+        {!repository && (
+          <Input
+            aria-label="服务地址"
+            name="connector-service-origin"
+            autoComplete="url"
+            placeholder="https://api.example.com"
+            value={audience}
+            onChange={(event) => setAudience(event.target.value)}
+            disabled={connecting}
+          />
+        )}
         <Input.Password
           aria-label="访问令牌"
           name="connector-access-token"
           placeholder="访问令牌"
           autoComplete="new-password"
           value={token}
+          maxLength={4096}
           onChange={(event) => setToken(event.target.value)}
           disabled={connecting}
         />
-        {error ? (
+        {repository && (
+          <p>
+            <a
+              href={
+                provider === 'github'
+                  ? 'https://github.com/settings/personal-access-tokens/new'
+                  : 'https://gitee.com/profile/personal_access_tokens'
+              }
+              target="_blank"
+              rel="noreferrer"
+            >
+              在 {provider === 'github' ? 'GitHub' : 'Gitee'} 创建访问令牌
+            </a>
+          </p>
+        )}
+        {!catalog.isPending && !catalog.isError && !providers.length && (
+          <p role="status">当前后端没有启用可连接的服务。</p>
+        )}
+        {error || catalog.isError ? (
           <Typography.Text type="danger" role="alert">
-            {error}
+            {error || '无法读取可连接的服务，请重新打开后重试。'}
           </Typography.Text>
         ) : null}
         <PrimaryActionButton
           loading={connecting}
-          disabled={disabled || !label.trim() || !audience.trim() || !token}
+          disabled={disabled || !ready}
           onClick={() => void connect()}
         >
-          连接账号
+          {connection ? '验证并更新令牌' : '验证并连接'}
         </PrimaryActionButton>
       </Space>
     </section>

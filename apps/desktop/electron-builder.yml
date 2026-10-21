@@ -58,6 +58,8 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: KeeCo 在你使用语音输入或会议录音时需要访问麦克风。
   # Signing identity comes from the release environment; unsigned local builds
   # are for development only and are reported as unverified by verify-package.
   # identity: "$KEE_CO_MAC_IDENTITY" is resolved by electron-builder from env.
@@ -72,6 +74,7 @@ win:
   forceCodeSigning: false
 
 nsis:
+  differentialPackage: true
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -84,8 +87,6 @@ linux:
   category: Office
   maintainer: KeeCo
 
-# Update feeds are intentionally unconfigured: a real channel requires a signed
-# metadata host and a release key. `verify-package.mjs` reports
-# `update_channel_not_configured` until both exist; update failure must leave
-# the current installation runnable (documented in README).
+# desktop-build --signed --update-config enables a per-platform/arch signed
+# channel and adds the macOS ZIP target. Unsigned test builds remain opt-out.
 publish: null

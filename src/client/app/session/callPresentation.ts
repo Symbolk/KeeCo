@@ -143,8 +143,7 @@ export function officeDocumentName(
   }
 }
 /** Context preparation has no tool dispatch. Keep its durable receipt while
- * excluding it from the user-facing tool execution history, as in Codex's
- * skill injection / tool event distinction. */
+ * excluding it from the user-facing tool execution history. */
 export function callPresentationRole(value: unknown): 'call' | 'skill-context' | 'internal' {
   const payload = record(value);
   const receipt = record(decode(payload?.receipt ?? payload?.detail));
@@ -368,7 +367,11 @@ function toolDisplayLabel(display: { provider: string; operation: string }): str
     'Skill Optimizer': '优化技能',
     'Automation Creator': '创建定时任务'
   };
-  const provider = providers[display.provider] ?? display.provider;
+  const provider =
+    providers[display.provider] ??
+    (display.provider === '数据' || display.provider === '数据插件'
+      ? '灵玑 • DataMind'
+      : display.provider);
   if (Object.values(providers).includes(provider)) {
     const operations: Record<string, string> = {
       catalog: '查看可用资源',
@@ -382,7 +385,7 @@ function toolDisplayLabel(display: { provider: string; operation: string }): str
     };
     return `${provider} · ${operations[display.operation] ?? display.operation}`;
   }
-  return `${display.provider} 调用 ${display.operation} 工具`;
+  return `${provider} 调用 ${display.operation} 工具`;
 }
 export function presentCall(value: unknown) {
   const payload = record(value) ?? {};

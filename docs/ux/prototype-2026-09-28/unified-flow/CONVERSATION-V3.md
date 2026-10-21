@@ -46,8 +46,4 @@
 
 ## 直接参考
 
-- [ZCode ConversationTimeline](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/packages/ui/src/v4/ConversationTimeline.tsx)：对话分组、行与滚动承载。
-- [ZCode ToolSummaryRow](https://github.com/zai-org/ZCode/blob/29628c9acdb81b703bbd4080c207a0e7ce5e276e/packages/ui/src/ToolCallBlocks/ToolSummaryRow.tsx)：动作摘要、来源、状态和可展开详情。
-- [DeepSeek Harness 官方说明](https://www.deepseek.com/harness/en/)：可追踪的 session 与执行轨迹。此引用不表示主界面应复制日志视图。
-
 采用其局部实现思路，保留 KeeCo 现有容器、输入组件和本地运行时契约；没有引入新的 Assistant 产品模式。

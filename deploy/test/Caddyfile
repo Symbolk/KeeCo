@@ -12,6 +12,10 @@ testplatform.tlaic.ac.cn {
 	}
 	handle_path /downloads/* {
 		root * /srv/downloads
+		# Public installers/catalog only: no credentials or business APIs on this route.
+		header Access-Control-Allow-Origin "*"
+		@channel path /desktop/channels/*
+		header @channel Cache-Control "no-store"
 		@installers path *.exe *.dmg
 		header @installers Content-Disposition "attachment"
 		file_server browse

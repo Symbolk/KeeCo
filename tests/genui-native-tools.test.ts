@@ -9,7 +9,7 @@ import {
   LocalTrustedTarget,
   buildExecutionBinding
 } from '@keeco/agent-runtime';
-import { NativeAgentTools } from '@keeco/execution-plane';
+import { NativeAgentTools, createSessionApprovalPolicy } from '@keeco/execution-plane';
 
 it('publishes the model-generated Baidu protocol through the real native tool ledger', async () => {
   const ctx = new Context();
@@ -44,8 +44,10 @@ it('publishes the model-generated Baidu protocol through the real native tool le
       store,
       session: () => ({ genui: ctx.genui, delegations: {} as never, resources: {} as never })
     });
+    await target.mountOwners(ctx);
     let step = 0;
     const service = new AgentRunService({
+      approvalPolicy: createSessionApprovalPolicy({ createdInSession: async () => false }),
       store,
       scope: principal,
       authority: 'test',
@@ -126,7 +128,9 @@ it('publishes the model-generated Baidu protocol through the real native tool le
     const call = (await store.listCalls(submitted.run.id)).find(
       (call) => call.capabilityId === 'genui.publish'
     );
-    expect(call?.status).toBe('succeeded');
+    expect(call?.status, JSON.stringify((await store.getRun(submitted.run.id))?.failure)).toBe(
+      'succeeded'
+    );
     const result = call?.result as { surfaceId: string };
     expect(result.surfaceId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/

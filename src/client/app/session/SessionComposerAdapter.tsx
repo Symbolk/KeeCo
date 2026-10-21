@@ -1,3 +1,13 @@
+import { SessionPlanReview } from './SessionPlanReview';
+import type { SessionPlanReference } from '@keeco/contracts';
+import {
+  ExternalProjectAccess,
+  type ExternalProjectGrant
+} from '../permissions/ExternalProjectAccess';
+import { externalAgentOptions } from '../permissions/externalAgentPresentation';
+import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
+import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
+import { useExternalAgents } from '../../shared/hooks/useExternalAgents';
 import { getRunApprovalMode, changeRunApprovalMode, type RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -23,6 +33,7 @@ import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
+import { moveSessionToProject } from './sessionOrganization';
 import {
   captureSessionDraft,
   sessionDraftHasContent,
@@ -35,6 +46,9 @@ import {
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
 import { BookOpen, Crosshair, FileText, Sparkles, X } from 'lucide-react';
+import type { UnifiedMeeting } from './useUnifiedMeeting';
+import { sendSessionInput } from './submission';
+import { useNavigate } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -82,8 +96,23 @@ import type { SessionPluginSelection, SessionTargetAnnotationMark } from './type
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
+import { hasPendingSessionInput } from './sessionReducer';
+
+export interface SessionComposerSurface {
+  composer: JSX.Element;
+  ready: boolean;
+  value: string;
+  attachmentNames: string[];
+  preparePrompt: (text: string, keepExisting?: boolean) => void;
+  addFiles: (files: File[]) => void;
+  startFresh: () => boolean;
+}
 
 interface SessionComposerAdapterProps {
+  /** Hosts may arrange introductory content around the same complete composer. */
+  renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
+  meeting?: UnifiedMeeting;
+  meetingControls?: ReactNode;
   commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
   onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
@@ -113,6 +142,8 @@ interface SessionComposerAdapterProps {
     key: string | number;
     clearSkillSelections?: boolean;
     resourceReference?: { resourceId: string; versionRef: string };
+    /** Explicit user-requested visual references, uploaded through the normal attachment owner. */
+    files?: File[];
     /** Skill Hub「使用」: selects the installed skill for the next turn. */
     skillReference?: { skillId: string; revisionId: string; name: string };
   };
@@ -130,6 +161,8 @@ interface SessionComposerAdapterProps {
 
 export default function SessionComposerAdapter({
   scope,
+  meeting,
+  meetingControls,
   session,
   onSubmitted,
   locked,
@@ -146,7 +179,8 @@ export default function SessionComposerAdapter({
   projectContext,
   onNavigationGuard,
   commands,
-  onCreatorHumanInput
+  onCreatorHumanInput,
+  renderSurface
 }: SessionComposerAdapterProps): JSX.Element {
   const {
     officeAgentRequest,
@@ -204,7 +238,7 @@ export default function SessionComposerAdapter({
           }))
         : loadSessionAttachmentRefs(userId, scope)
   });
-  const { attachments, restoreSettled: attachmentRestoreSettled } = attachmentsApi;
+  const { attachments, restoreSettled: attachmentRestoreSettled, handleFiles, removeAttachment, removeMany, submitRefs, uploadedRefs } = attachmentsApi;
   const [modelId, setModelId] = useState(initialCapabilities.modelId);
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>(
     initialCapabilities.knowledgeBaseIds
@@ -318,6 +352,7 @@ export default function SessionComposerAdapter({
       ? 'steer'
       : 'advance';
   const [executionOptions, setExecutionOptions] = useState<SessionExecutionOptions>({
+    taskMode: initialCapabilities.executionOptions.taskMode,
     approvalMode: initialCapabilities.executionOptions.approvalMode ?? 'on_demand',
     thinkingEffort: initialCapabilities.executionOptions.thinkingEffort ?? 'standard',
     speedPreference: initialCapabilities.executionOptions.speedPreference ?? 'balanced',
@@ -326,6 +361,37 @@ export default function SessionComposerAdapter({
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
+  const meetingBusy = meeting?.blocked ?? false;
+  const navigateMeeting = useNavigate();
+  if (meeting)
+    meeting.model.current =
+      modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
+  async function openMeeting() {
+    if (scope.startsWith('session:')) {
+      meeting?.setOpen(true);
+      return;
+    }
+    try {
+      const receipt = await sendSessionInput(`${operationScope}:meeting`, {
+        kind: 'context',
+        text: '会议记录已准备。',
+        plugins: []
+      });
+      saveSessionDraft(userId, `session:${receipt.sessionId}`, valueRef.current);
+      saveSessionCapabilities(userId, `session:${receipt.sessionId}`, {
+        ...initialCapabilities,
+        modelId
+      });
+      saveSessionAttachmentRefs(
+        userId,
+        `session:${receipt.sessionId}`,
+        attachmentsApi.uploadedRefs
+      );
+      navigateMeeting(`/session/${receipt.sessionId}?meeting=1`);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : '会议创建失败');
+    }
+  }
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const handledFocusRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -342,6 +408,30 @@ export default function SessionComposerAdapter({
     scopeKey: user?.accountId
   });
   const agents = useAgentCatalog(undefined, { enabled: signedIn });
+  const externalAgents = useExternalAgents(signedIn);
+  const [externalProject, setExternalProject] = useState<{
+    provider: string;
+    grant: ExternalProjectGrant;
+  }>();
+  const grantScope = useRef(scope);
+  useEffect(() => {
+    const initialSession =
+      !grantScope.current.startsWith('session:') && scope.startsWith('session:');
+    if (grantScope.current !== scope && !initialSession) setExternalProject(undefined);
+    grantScope.current = scope;
+  }, [scope]);
+  useEffect(() => {
+    setExternalProject(undefined);
+  }, [user?.accountId]);
+  const [modelSetupOpen, setModelSetupOpen] = useState(false);
+  const externalProvider = agentId?.startsWith('external:')
+    ? (agentId.slice('external:'.length) as import('@keeco/contracts').ExternalAgentProvider)
+    : undefined;
+  const nativeHistory = session.state.session?.externalAgent;
+  const selectableAgents: AgentInputComposerAgent[] = [
+    ...(agents.data ?? []),
+    ...externalAgentOptions(externalAgents.data?.agents ?? [], (agent) => setNotice(agent.message))
+  ];
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
 
@@ -365,6 +455,7 @@ export default function SessionComposerAdapter({
     setSelectedPlugins(restored.plugins);
     setRuntimeModeSelection(restored.runtimeMode);
     setExecutionOptions({
+      taskMode: restored.executionOptions.taskMode,
       approvalMode: restored.executionOptions.approvalMode ?? 'on_demand',
       thinkingEffort: restored.executionOptions.thinkingEffort ?? 'standard',
       speedPreference: restored.executionOptions.speedPreference ?? 'balanced',
@@ -400,6 +491,7 @@ export default function SessionComposerAdapter({
       return;
     if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
+    if (prefill.files?.length) handleFiles(prefill.files);
     if (prefill.resourceReference) {
       const reference = prefill.resourceReference;
       setResourceReferences((prior) =>
@@ -431,9 +523,7 @@ export default function SessionComposerAdapter({
     setValue(next);
     persist(next);
     composerInput.current?.focus();
-  }, [prefill, persist, setSelectedSkills]);
-
-  const { handleFiles, removeAttachment, removeMany, submitRefs, uploadedRefs } = attachmentsApi;
+  }, [prefill, persist, setSelectedSkills, handleFiles]);
 
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
@@ -592,13 +682,17 @@ export default function SessionComposerAdapter({
     snapshot: SessionDraftSnapshot;
     expected: SessionDraftSnapshot;
   }>();
+  const [assigningProject, setAssigningProject] = useState(false);
   const projectSwitchBlocked =
+    meetingBusy ||
     session.submitting ||
     !attachmentRestoreSettled ||
     attachments.some((item) => item.state === 'uploading' || !item.attachment);
-  const projectSwitchReason = session.submitting
-    ? '请等待发送结果后切换项目。'
-    : '请等待附件上传或恢复完成；失败的附件请先重试或移除。';
+  const projectSwitchReason = meetingBusy
+    ? '请先停止会议录音并等待附件保存完成。'
+    : session.submitting
+      ? '请等待发送结果后切换项目。'
+      : '请等待附件上传或恢复完成；失败的附件请先重试或移除。';
   const currentSnapshot = () =>
     sessionDraftSnapshotFrom({
       text: value,
@@ -682,17 +776,50 @@ export default function SessionComposerAdapter({
       setNotice(projectMessage(cause));
     }
   }
+  const existingSession = session.state.session;
+  const currentProjectId = projectContext
+    ? projectContext.projectId
+    : (existingSession?.projectId ?? null);
+  const projectAssignmentBlocked =
+    projectSwitchBlocked ||
+    assigningProject ||
+    !!locked ||
+    !!session.state.liveRun ||
+    hasPendingSessionInput(session.state);
+  async function selectProject(project: ProjectView | null) {
+    if (projectAssignmentBlocked) return;
+    if (projectContext) {
+      changeProject(project);
+      return;
+    }
+    if (!existingSession || (project?.id ?? null) === currentProjectId) return;
+    setAssigningProject(true);
+    try {
+      await moveSessionToProject(existingSession.id, project?.id ?? null, currentProjectId);
+      await session.refresh();
+    } catch (cause) {
+      setNotice(projectMessage(cause));
+    } finally {
+      setAssigningProject(false);
+    }
+  }
   const projectChrome =
-    projectContext && signedIn ? (
-      <div className="sess-project-context">
+    signedIn && (projectContext || existingSession) ? (
+      <div className="sess-project-context" aria-label="项目上下文">
         <ProjectPicker
-          projectId={projectContext.projectId}
-          disabled={projectSwitchBlocked}
-          disabledReason={projectSwitchBlocked ? projectSwitchReason : undefined}
-          onSelect={changeProject}
+          projectId={currentProjectId}
+          disabled={projectAssignmentBlocked}
+          disabledReason={
+            projectSwitchBlocked
+              ? projectSwitchReason
+              : projectAssignmentBlocked
+                ? '请等待当前任务结束后切换项目。'
+                : undefined
+          }
+          onSelect={(project) => void selectProject(project)}
         />
         {projectSwitchBlocked ? <small role="status">{projectSwitchReason}</small> : null}
-        {hasPreviousSessionDraft(userId, scope) ? (
+        {projectContext && hasPreviousSessionDraft(userId, scope) ? (
           <ControlButton
             htmlType="button"
             className="sess-text-button"
@@ -714,202 +841,279 @@ export default function SessionComposerAdapter({
       </div>
     ) : null;
 
-  const handleSubmit = useCallback(async () => {
-    if (!signedIn) {
-      requestLogin('manual');
-      return;
-    }
-    const text =
-      value.trim() ||
-      // Skills ride advance inputs only; a steer always needs the user's own
-      // words (an attachment alone is not a mid-run instruction). Marked
-      // targets are the exception: an annotation-only steer is a real input.
-      (sendMode !== 'steer' && selectedSkills.length && submitRefs.length
-        ? '请根据所选技能处理这些材料。'
-        : '');
-    const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
-    if ((!text && !annotationsAttached) || session.submitting || creatorDeciding) return;
-    if (attachments.some((item) => item.state !== 'ready')) {
-      setNotice('请先处理未就绪的附件。');
-      return;
-    }
-    if (sendMode === 'steer' && (resourceReferences.length || documentReferences.length)) {
-      setNotice('带文件引用的内容请排入下一轮。');
-      return;
-    }
-    const submittedAgentId = isSessionCommand ? undefined : agentId;
-    if (documentReferences.length && (!documentSync.ready || submittedAgentId)) {
-      setNotice(
-        submittedAgentId
-          ? '文档选区修改请使用默认助手，移除当前智能体后重试。'
-          : '请先恢复文档修改记录。'
-      );
-      return;
-    }
-    if (sendMode === 'advance' && !documentReferences.length && toolDrift) {
-      return;
-    }
-    if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
-      setNotice('智能体发布自带技能，不能追加技能选择。');
-      return;
-    }
-    setNotice(undefined);
-    if (
-      onCreatorHumanInput &&
-      !attachments.length &&
-      !resourceReferences.length &&
-      !documentReferences.length &&
-      sendMode === 'advance'
-    ) {
-      setCreatorDeciding(true);
-      try {
-        if (await onCreatorHumanInput(text)) {
-          if (activeScope.current === operationScope && valueRef.current === value) {
-            setValue('');
-            persist('');
-          }
-          onSubmitted?.();
+  const handleSubmit = useCallback(
+    async (reviewedPlan?: SessionPlanReference) => {
+      if (!signedIn) {
+        requestLogin('manual');
+        return;
+      }
+      if (reviewedPlan && (sendMode !== 'advance' || externalProvider || agentId)) {
+        setNotice('请使用默认助手，在当前任务结束后执行已审阅方案。');
+        return;
+      }
+      const text =
+        (reviewedPlan ? '按已审阅的方案实施，并验证结果。' : value.trim()) ||
+        // Skills ride advance inputs only; a steer always needs the user's own
+        // words (an attachment alone is not a mid-run instruction). Marked
+        // targets are the exception: an annotation-only steer is a real input.
+        (sendMode !== 'steer' && selectedSkills.length && submitRefs.length
+          ? '请根据所选技能处理这些材料。'
+          : '');
+      const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
+      if ((!text && !annotationsAttached) || session.submitting || creatorDeciding) return;
+      if (nativeHistory && !nativeHistory.resumeSupported) {
+        setNotice('此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能在这里发送。');
+        return;
+      }
+      if (
+        nativeHistory &&
+        (externalProvider !== nativeHistory.provider ||
+          externalProject?.provider !== externalProvider ||
+          externalProject.grant.state !== 'active')
+      ) {
+        setNotice('请使用原智能体，并先授权访问原项目目录。');
+        return;
+      }
+      if (attachments.some((item) => item.state !== 'ready')) {
+        setNotice('请先处理未就绪的附件。');
+        return;
+      }
+      if (sendMode === 'steer' && (resourceReferences.length || documentReferences.length)) {
+        setNotice('带文件引用的内容请排入下一轮。');
+        return;
+      }
+      const submittedAgentId = isSessionCommand || externalProvider ? undefined : agentId;
+      if (externalProvider) {
+        const selected = externalAgents.data?.agents.find(
+          (entry) => entry.provider === externalProvider
+        );
+        if (!selected?.available || externalAgents.loading || externalAgents.error) {
+          setNotice(selected?.message ?? '请先重新扫描本地智能体。');
           return;
         }
-      } catch (error) {
-        if (activeScope.current === operationScope)
-          setNotice(error instanceof Error ? error.message : '决定未完成，请重试。');
-        return;
-      } finally {
-        setCreatorDeciding(false);
+        if (
+          sendMode === 'steer' ||
+          isSessionCommand ||
+          attachments.length ||
+          selectedSkills.length ||
+          currentPlugins.length ||
+          knowledgeBaseIds.length ||
+          resourceReferences.length ||
+          documentReferences.length ||
+          runtimeModeSelection
+        ) {
+          setNotice('外部智能体请单独发送文本任务；移除附加资源与插件，并作为下一轮发送。');
+          return;
+        }
       }
-    }
-    const selectedModel = models.data?.find(
-      (model) =>
-        (model.modelCatalogId || model.modelId) ===
-        (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
-    );
-    const controls = new Set(
-      resolveModelParameterProfile(
-        selectedModel?.protocolCapabilities,
-        selectedModel?.nativeProtocols
-      )?.controls.map((control) => control.id) ?? []
-    );
-    // Display defaults are not portable provider parameters. Submit only
-    // controls advertised by the currently selected model, including after
-    // restoring a draft or switching away from another provider.
-    const submittedExecutionOptions: SessionExecutionOptions = {
-      approvalMode: executionOptions.approvalMode,
-      ...(controls.has('reasoning.effort')
-        ? { thinkingEffort: executionOptions.thinkingEffort }
-        : {}),
-      ...(controls.has('execution.speed')
-        ? { speedPreference: executionOptions.speedPreference }
-        : {}),
-      modelParameters: Object.fromEntries(
-        Object.entries(executionOptions.modelParameters ?? {}).filter(([id]) => controls.has(id))
-      )
-    };
-    if (documentReferences.length) {
-      snapshotOfficeReviewAnnotations(documentReferences);
-      try {
-        await documentSync.saveNow();
-      } catch {
-        rollbackOfficeReviewAnnotations(documentReferences);
-        setNotice('文档修改记录未保存，修改要求仍保留，请重试。');
-        return;
-      }
-    }
-    const result = await session.submit({
-      text,
-      attachments: submitRefs,
-      kind: sendMode,
-      ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
-      ...(sendMode === 'advance'
-        ? {
-            plugins: documentReferences.length ? [] : currentPlugins,
-            executionOptions: submittedAgentId
-              ? { approvalMode: executionOptions.approvalMode }
-              : submittedExecutionOptions
-          }
-        : {}),
-      ...(sendMode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
-      ...(sendMode === 'advance' && submittedAgentId ? { agentId: submittedAgentId } : {}),
-      ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
-      ...(sendMode === 'advance' && documentReferences.length ? { documentReferences } : {}),
-      ...(sendMode === 'advance' && resourceReferences.length ? { resourceReferences } : {}),
-      ...(sendMode === 'advance' && !submittedAgentId && modelId !== 'auto' ? { modelId } : {}),
-      ...(sendMode === 'advance' && runtimeModeSelection
-        ? { runtimeMode: runtimeModeSelection }
-        : {})
-    });
-    if (activeScope.current !== operationScope) return;
-    if (result.ok) {
-      if (isSessionCommand && agentId) onAgentChange?.(undefined);
-      if (annotationsAttached) onAnnotationsSent?.();
-      onSubmitted?.();
-      if (valueRef.current === value) {
-        setValue('');
-        persist('');
-      }
-      const sent = new Set(attachments.map((item) => item.localId));
-      removeMany([...sent]);
-      setResourceReferences((current) =>
-        current.filter(
-          (entry) =>
-            !resourceReferences.some(
-              (sent) => sent.resourceId === entry.resourceId && sent.versionRef === entry.versionRef
-            )
-        )
-      );
-      setDocumentReferences((current) =>
-        current.filter((entry) => !documentReferences.includes(entry))
-      );
-      saveSessionDocumentReferences(userId, scope, []);
-      if (result.disposition === 'queued')
+      if (!reviewedPlan && documentReferences.length && (!documentSync.ready || submittedAgentId)) {
         setNotice(
-          session.state.session?.dispatchPaused
-            ? '已加入队列，继续后处理。'
-            : '已加入队列，当前执行结束后处理。'
+          submittedAgentId
+            ? '文档选区修改请使用默认助手，移除当前智能体后重试。'
+            : '请先恢复文档修改记录。'
         );
-      return;
-    }
-    if (!result.recoverySessionId && documentReferences.length) {
-      rollbackOfficeReviewAnnotations(documentReferences);
-      void documentSync.saveNow().catch(() => {});
-    }
-    if (result.error && !result.recoverySessionId) setNotice(result.error);
-    // Refused/failed admission keeps the content for editing and retry.
-  }, [
-    creatorDeciding,
-    onCreatorHumanInput,
-    signedIn,
-    requestLogin,
-    value,
-    session,
-    submitRefs,
-    onSubmitted,
-    modelId,
-    models.data,
-    defaultModel.data?.effectiveModelId,
-    persist,
-    selectedPlugins,
-    selectedSkills,
-    attachments,
-    executionOptions,
-    operationScope,
-    agentId,
-    knowledgeBaseIds,
-    resourceReferences,
-    officePreviewOpen,
-    officeFile,
-    officeSelection,
-    documentReferences,
-    documentSync,
-    snapshotOfficeReviewAnnotations,
-    rollbackOfficeReviewAnnotations,
-    userId,
-    scope,
-    runtimeModeSelection,
-    sendMode,
-    pendingAnnotations,
-    onAnnotationsSent
-  ]);
+        return;
+      }
+      if (sendMode === 'advance' && (reviewedPlan || !documentReferences.length) && toolDrift) {
+        return;
+      }
+      if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
+        setNotice('智能体发布自带技能，不能追加技能选择。');
+        return;
+      }
+      setNotice(undefined);
+      if (
+        !reviewedPlan &&
+        onCreatorHumanInput &&
+        !attachments.length &&
+        !resourceReferences.length &&
+        !documentReferences.length &&
+        sendMode === 'advance'
+      ) {
+        setCreatorDeciding(true);
+        try {
+          if (await onCreatorHumanInput(text)) {
+            if (activeScope.current === operationScope && valueRef.current === value) {
+              setValue('');
+              persist('');
+            }
+            onSubmitted?.();
+            return;
+          }
+        } catch (error) {
+          if (activeScope.current === operationScope)
+            setNotice(error instanceof Error ? error.message : '决定未完成，请重试。');
+          return;
+        } finally {
+          setCreatorDeciding(false);
+        }
+      }
+      const selectedModel = models.data?.find(
+        (model) =>
+          (model.modelCatalogId || model.modelId) ===
+          (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
+      );
+      const controls = new Set(
+        resolveModelParameterProfile(
+          selectedModel?.protocolCapabilities,
+          selectedModel?.nativeProtocols
+        )?.controls.map((control) => control.id) ?? []
+      );
+      // Display defaults are not portable provider parameters. Submit only
+      // controls advertised by the currently selected model, including after
+      // restoring a draft or switching away from another provider.
+      const submittedExecutionOptions: SessionExecutionOptions = {
+        ...(reviewedPlan
+          ? { taskMode: 'execute' as const }
+          : executionOptions.taskMode
+            ? { taskMode: executionOptions.taskMode }
+            : {}),
+        approvalMode: executionOptions.approvalMode,
+        ...(controls.has('reasoning.effort')
+          ? { thinkingEffort: executionOptions.thinkingEffort }
+          : {}),
+        ...(controls.has('execution.speed')
+          ? { speedPreference: executionOptions.speedPreference }
+          : {}),
+        modelParameters: Object.fromEntries(
+          Object.entries(executionOptions.modelParameters ?? {}).filter(([id]) => controls.has(id))
+        )
+      };
+      if (!reviewedPlan && documentReferences.length) {
+        snapshotOfficeReviewAnnotations(documentReferences);
+        try {
+          await documentSync.saveNow();
+        } catch {
+          rollbackOfficeReviewAnnotations(documentReferences);
+          setNotice('文档修改记录未保存，修改要求仍保留，请重试。');
+          return;
+        }
+      }
+      try {
+        if (meeting?.record || meeting?.blocked) await meeting.flush();
+      } catch {
+        setNotice('会议转写尚未保存，请重试保存后发送。');
+        return;
+      }
+      const result = await session.submit({
+        text,
+        ...(reviewedPlan ? { reviewedPlan } : {}),
+        attachments: reviewedPlan ? [] : submitRefs,
+        kind: sendMode,
+        ...(annotationsAttached ? { annotations: pendingAnnotations } : {}),
+        ...(sendMode === 'advance'
+          ? {
+              plugins: !reviewedPlan && documentReferences.length ? [] : currentPlugins,
+              executionOptions:
+                submittedAgentId || externalProvider
+                  ? {
+                      approvalMode: executionOptions.approvalMode,
+                      ...(executionOptions.taskMode ? { taskMode: executionOptions.taskMode } : {})
+                    }
+                  : submittedExecutionOptions
+            }
+          : {}),
+        ...(sendMode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
+        ...(externalProvider ? { externalAgent: externalProvider } : {}),
+        ...(externalProvider &&
+        externalProject?.provider === externalProvider &&
+        externalProject.grant.state === 'active'
+          ? { externalProjectGrantId: externalProject.grant.id }
+          : {}),
+        ...(sendMode === 'advance' && submittedAgentId ? { agentId: submittedAgentId } : {}),
+        ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
+        ...(!reviewedPlan && sendMode === 'advance' && documentReferences.length
+          ? { documentReferences }
+          : {}),
+        ...(!reviewedPlan && sendMode === 'advance' && resourceReferences.length
+          ? { resourceReferences }
+          : {}),
+        ...(sendMode === 'advance' && !externalProvider && !submittedAgentId && modelId !== 'auto'
+          ? { modelId }
+          : {}),
+        ...(sendMode === 'advance' && runtimeModeSelection
+          ? { runtimeMode: runtimeModeSelection }
+          : {})
+      });
+      if (activeScope.current !== operationScope) return;
+      if (result.ok) {
+        if (reviewedPlan) setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
+        if (isSessionCommand && agentId) onAgentChange?.(undefined);
+        if (annotationsAttached) onAnnotationsSent?.();
+        onSubmitted?.();
+        if (reviewedPlan) return true;
+        if (valueRef.current === value) {
+          setValue('');
+          persist('');
+        }
+        const sent = new Set(attachments.map((item) => item.localId));
+        removeMany([...sent]);
+        setResourceReferences((current) =>
+          current.filter(
+            (entry) =>
+              !resourceReferences.some(
+                (sent) =>
+                  sent.resourceId === entry.resourceId && sent.versionRef === entry.versionRef
+              )
+          )
+        );
+        setDocumentReferences((current) =>
+          current.filter((entry) => !documentReferences.includes(entry))
+        );
+        saveSessionDocumentReferences(userId, scope, []);
+        return true;
+      }
+      if (!reviewedPlan && !result.recoverySessionId && documentReferences.length) {
+        rollbackOfficeReviewAnnotations(documentReferences);
+        void documentSync.saveNow().catch(() => {});
+      }
+      if (result.error && !result.recoverySessionId) setNotice(result.error);
+      // Refused/failed admission keeps the content for editing and retry.
+    },
+    [
+      creatorDeciding,
+      meetingBusy,
+      meeting,
+      onCreatorHumanInput,
+      signedIn,
+      requestLogin,
+      value,
+      session,
+      submitRefs,
+      onSubmitted,
+      modelId,
+      models.data,
+      defaultModel.data?.effectiveModelId,
+      persist,
+      selectedPlugins,
+      selectedSkills,
+      attachments,
+      executionOptions,
+      operationScope,
+      agentId,
+      externalProvider,
+      nativeHistory,
+      externalProject,
+      externalAgents.data,
+      externalAgents.loading,
+      externalAgents.error,
+      knowledgeBaseIds,
+      resourceReferences,
+      officePreviewOpen,
+      officeFile,
+      officeSelection,
+      documentReferences,
+      documentSync,
+      snapshotOfficeReviewAnnotations,
+      rollbackOfficeReviewAnnotations,
+      userId,
+      scope,
+      runtimeModeSelection,
+      sendMode,
+      pendingAnnotations,
+      onAnnotationsSent
+    ]
+  );
 
   const livePermissionRun = session.state.liveRun as { runId?: string; id?: string } | null;
   const permissionRunId = livePermissionRun?.runId ?? livePermissionRun?.id;
@@ -983,12 +1187,10 @@ export default function SessionComposerAdapter({
   };
 
   const busy = session.state.liveRun != null;
-  const hasQueuedInput = session.state.inputs.some((input) => input.status === 'queued');
-  useEffect(() => {
-    if (busy && !hasQueuedInput && notice?.startsWith('已加入队列，')) setNotice('');
-  }, [busy, hasQueuedInput, notice]);
+  const waitingToStart =
+    !session.state.session?.dispatchPaused && hasPendingSessionInput(session.state);
 
-  return (
+  const composer = (
     <>
       {showStart ? (
         <div className="agent-conversation-welcome">
@@ -1006,9 +1208,36 @@ export default function SessionComposerAdapter({
           </div>
         </div>
       ) : null}
-      <div className="sess-composer-wrap">
+      <div className="sess-composer-wrap" data-embedded={renderSurface ? true : undefined}>
         <OfficeConversationReview />
         <div className="sess-composer">
+          {signedIn &&
+            session.state.session?.id &&
+            (session.state.session.lastTaskMode === 'plan' ||
+              session.state.inputs.at(-1)?.taskMode === 'plan') &&
+            !externalProvider &&
+            !agentId &&
+            session.state.connection !== 'revoked' && (
+              <SessionPlanReview
+                key={session.state.session.id}
+                sessionId={session.state.session.id}
+                projectId={session.state.session.projectId ?? null}
+                revision={`${session.state.session.mainRunId}:${session.state.session.lastTaskMode}:${session.state.session.projectId}:${session.state.session.policyRevision}:${session.state.session.controlRevision}:${session.state.inputs.at(-1)?.id}:${session.state.inputs.at(-1)?.status}`}
+                active={busy || waitingToStart || session.submitting}
+                disabledReason={
+                  locked
+                    ? '当前会话不可发送。'
+                    : sendMode !== 'advance'
+                      ? '请等待当前任务结束。'
+                      : undefined
+                }
+                onExecute={handleSubmit}
+                onRevise={() => {
+                  setExecutionOptions((current) => ({ ...current, taskMode: 'plan' }));
+                  composerInput.current?.focus();
+                }}
+              />
+            )}
           <SubmissionRecovery
             submissionKey={signedIn && userId ? operationScope : null}
             busy={session.submitting}
@@ -1164,16 +1393,42 @@ export default function SessionComposerAdapter({
             </p>
           </Modal>
           <SessionComposerInput
-            attachedTop={
-              projectChrome || attachedTop ? (
-                <>
-                  {projectChrome}
-                  {attachedTop}
-                </>
-              ) : undefined
+            features={{ model: !externalProvider }}
+            voiceDisabledReason={
+              meeting?.recording || meeting?.busy
+                ? '会议正在使用麦克风，暂停录音后可使用语音输入'
+                : undefined
             }
-            agents={agents.data ?? []}
-            agentsLoading={agents.isLoading}
+            onMeetingMode={locked ? undefined : () => void openMeeting()}
+            attachedTop={
+              <>
+                {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
+                {projectChrome}
+                {(externalProvider === 'codex' ||
+                  externalProvider === 'zcode' ||
+                  externalProvider === 'workbuddy' || externalProvider === 'deepseek-harness' || externalProvider === 'hermes-agent' || externalProvider === 'openclaw') && (
+                  <ExternalProjectAccess
+                    key={`${user?.accountId}:${externalProvider}:${scope}`}
+                    provider={externalProvider}
+                    sessionId={
+                      nativeHistory?.resumeSupported ? session.state.session?.id : undefined
+                    }
+                    grant={
+                      externalProject?.provider === externalProvider
+                        ? externalProject.grant
+                        : undefined
+                    }
+                    onChange={(grant) =>
+                      setExternalProject(grant ? { provider: externalProvider, grant } : undefined)
+                    }
+                  />
+                )}
+                {attachedTop}
+                {meetingControls}
+              </>
+            }
+            agents={selectableAgents}
+            agentsLoading={agents.isLoading || externalAgents.loading}
             selectedParticipants={
               agentId
                 ? [
@@ -1192,10 +1447,38 @@ export default function SessionComposerAdapter({
               // One published agent owns a run's sealed configuration. Choosing
               // another replaces the next-turn selection, never fans out a run.
               const agent = participants.filter((item) => item.kind === 'agent').at(-1);
+              if (agent && selectableAgents.find((entry) => entry.id === agent.id)?.disabled)
+                return;
               onAgentChange?.(agent);
+              const selected = externalAgents.data?.agents.find(
+                (entry) => `external:${entry.provider}` === agent?.id
+              );
+              if (selected)
+                void loadNativeAgentCatalog(selected.provider)
+                  .then((result) => {
+                    if (result.truncated)
+                      setNotice('已加载部分本机项目和会话，数量超过本次读取上限。');
+                  })
+                  .catch(() => {
+                    setNotice('本机项目和会话暂未加载，可在智能体列表中重试。');
+                  });
             }}
             inputContext={
               <>
+                {nativeHistory && (
+                  <p className="sess-muted" role="status">
+                    {session.state.session?.nativeHistory?.state === 'ready'
+                      ? session.state.session.nativeHistory.truncated
+                        ? '已加载最近的原生会话记录。'
+                        : '已加载原生会话记录。'
+                      : session.state.session?.nativeHistory?.state === 'unavailable'
+                        ? '原生会话记录读取失败，请重新加载。'
+                        : '此智能体的历史正文尚未接通。'}{' '}
+                    {nativeHistory.resumeSupported
+                      ? '将在原生会话中继续；目录访问和文件修改由 KeeCo 授权。'
+                      : '原生续聊尚未接通目录授权与审批。'}
+                  </p>
+                )}
                 <SessionDocumentReferences
                   references={documentReferences}
                   disabled={session.submitting}
@@ -1249,10 +1532,13 @@ export default function SessionComposerAdapter({
             inputRef={composerInput}
             value={value}
             onValueChange={(next) => {
+              valueRef.current = next;
               setValue(next);
               persist(next);
             }}
-            onSubmit={handleSubmit}
+            onSubmit={async () => {
+              await handleSubmit();
+            }}
             onFilesSelected={handleFiles}
             attachments={attachments}
             onAttachmentPreview={setPreviewAttachment}
@@ -1265,35 +1551,45 @@ export default function SessionComposerAdapter({
                   ? '补充当前任务…'
                   : '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
             }
-            submitLabel={busy ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'}
+            submitLabel={
+              busy || waitingToStart ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'
+            }
             commands={commands?.map((command) => ({
               ...command,
               placement: 'leading' as const
             }))}
             submitPending={session.submitting || creatorDeciding}
-            submitDisabled={Boolean(locked)}
-            models={models.data ?? []}
-            modelsLoading={models.isLoading}
-            modelsError={
-              models.error
-                ? '模型目录读取失败'
-                : modelId === 'auto'
-                  ? defaultModel.errorMessage
-                  : undefined
+            submitDisabled={
+              Boolean(locked) ||
+              (externalProject?.provider === externalProvider &&
+                externalProject?.grant.state === 'pending')
             }
+            models={models.data ?? []}
+            modelsLoading={models.isFetching}
+            modelsError={models.error ? '模型目录读取失败，请重试。' : undefined}
+            modelUnavailableReason={
+              !externalProvider && modelId === 'auto' ? defaultModel.errorMessage : undefined
+            }
+            onModelsConfigure={() => setModelSetupOpen(true)}
             onModelsReload={() => {
               void models.refetch();
+              models.reloadProviders();
               void defaultModel.refetch();
             }}
             modelProviders={models.providers}
             modelProvidersError={models.providersError}
             onModelProvidersReload={models.reloadProviders}
             onModelProviderSelect={models.loadProviderModels}
-            defaultModelLabel={defaultModel.label}
+            defaultModelLabel={externalProvider ? '沿用智能体模型' : defaultModel.label}
             defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
             modelId={modelId}
             onModelChange={setModelId}
             permission={executionOptions.approvalMode}
+            taskMode={{
+              value: executionOptions.taskMode ?? 'execute',
+              disabledReason: sendMode === 'steer' ? '当前追加内容沿用运行中的任务方式' : undefined,
+              onChange: (taskMode) => setExecutionOptions((current) => ({ ...current, taskMode }))
+            }}
             permissionPending={permissionPending}
             onPermissionChange={(approvalMode) => void changePermission(approvalMode)}
             thinking={executionOptions.thinkingEffort}
@@ -1325,10 +1621,10 @@ export default function SessionComposerAdapter({
               onReload: () => void runtimeModeCatalog.refetch()
             }}
             execution={{
-              busy,
+              busy: busy || waitingToStart,
               stop: {
                 visible: true,
-                disabled: !busy && session.state.liveRun == null,
+                disabled: !busy && !waitingToStart,
                 label: '停止',
                 onAction: () => {
                   void session.stop();
@@ -1346,4 +1642,41 @@ export default function SessionComposerAdapter({
       </div>
     </>
   );
+  return renderSurface
+    ? renderSurface({
+        composer,
+        ready: !projectSwitchBlocked,
+        value,
+        attachmentNames: attachments.map((item) => item.name),
+        preparePrompt: (text, keepExisting) => {
+          if (!keepExisting || !valueRef.current.trim()) {
+            valueRef.current = text;
+            setValue(text);
+            persist(text);
+          }
+          composerInput.current?.focus();
+        },
+        addFiles: (files) => {
+          handleFiles(files);
+          composerInput.current?.focus();
+        },
+        startFresh: () => {
+          if (projectSwitchBlocked) return false;
+          valueRef.current = '';
+          setValue('');
+          persist('');
+          attachmentsApi.clear();
+          setResourceReferences([]);
+          setDocumentReferences([]);
+          setSelectedSkills([]);
+          setSelectedPlugins([]);
+          setKnowledgeBaseIds([]);
+          setRuntimeModeSelection(null);
+          onAgentChange?.(undefined);
+          setNotice(undefined);
+          composerInput.current?.focus();
+          return true;
+        }
+      })
+    : composer;
 }

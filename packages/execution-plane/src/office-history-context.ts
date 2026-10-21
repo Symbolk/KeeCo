@@ -67,8 +67,14 @@ function replaceOfficeResult(
 
 /** First version supports owned, unscoped Document revisions only. */
 export function officeEvidenceAuthorizer(
-  pool: Pool,
-  documents: Pick<DocumentStore, 'readRevisionMetadata' | 'readRevisionMetadataMany'>
+  pool: Pool | null,
+  documents: Pick<DocumentStore, 'readRevisionMetadata' | 'readRevisionMetadataMany'>,
+  authorize: (
+    invocation: Parameters<typeof authorizeSessionOffice>[1]
+  ) => ReturnType<typeof authorizeSessionOffice> = (invocation) => {
+    if (!pool) throw new Error('office_history_authority_unavailable');
+    return authorizeSessionOffice(pool, invocation);
+  }
 ) {
   return async (
     run: RunHistorySource,
@@ -80,7 +86,7 @@ export function officeEvidenceAuthorizer(
       !run.binding?.tools.some((tool) => tool.capability === 'session.office')
     )
       return evidence.map(() => 'unsupported');
-    const scopes = await authorizeSessionOffice(pool, {
+    const scopes = await authorize({
       runId: run.id,
       principal: {
         subjectKind: 'user',
@@ -120,7 +126,7 @@ export function officeEvidenceAuthorizer(
       );
     });
     // Selection/membership may change while revision metadata is being read.
-    const finalScopes = await authorizeSessionOffice(pool, {
+    const finalScopes = await authorize({
       runId: run.id,
       principal: {
         subjectKind: 'user',

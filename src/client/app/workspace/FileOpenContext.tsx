@@ -2,11 +2,25 @@ import { createContext, useContext, type ReactNode } from 'react';
 import type { FileEntry } from './FileEntries';
 
 /** A hosting workspace decides where a file opens; file identity and viewers stay shared. */
-const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<boolean>) | null>(null);
-const ProjectOpenContext = createContext<{
-  openProjectFile: (projectId: string, path: string) => void;
+const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<boolean>) | null>(
+  null
+);
+export interface ProjectFileHost {
+  openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;
   openGit: (projectId: string) => void;
+  /** Empty path guards every open editor in the project (e.g. branch checkout). */
+  beforeFileChange?: (projectId: string, path: string) => Promise<boolean>;
+  fileMoved?: (projectId: string, source: string, destination: string) => void;
+  fileRemoved?: (projectId: string, path: string) => void;
+}
+const ProjectOpenContext = createContext<ProjectFileHost | null>(null);
+export const FileBrowserNavigation = createContext<{
+  showDirectory: () => void;
+  activeFile?: FileEntry;
+  beforeMutation: (entry?: FileEntry) => Promise<boolean>;
+  afterMutation: () => Promise<void>;
 } | null>(null);
+export const useFileBrowserNavigation = () => useContext(FileBrowserNavigation);
 export const useFileOpen = () => useContext(FileOpenContext);
 export const useProjectOpen = () => useContext(ProjectOpenContext);
 export function FileOpenProvider({
@@ -15,10 +29,7 @@ export function FileOpenProvider({
   children
 }: {
   openFile: (entry: FileEntry) => boolean | Promise<boolean>;
-  project?: {
-    openProjectFile: (projectId: string, path: string) => void;
-    openGit: (projectId: string) => void;
-  };
+  project?: ProjectFileHost;
   children: ReactNode;
 }) {
   return (

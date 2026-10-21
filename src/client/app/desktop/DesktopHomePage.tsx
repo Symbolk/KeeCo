@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { useLocation } from 'react-router-dom';
-import { isDesktopHome } from '../../shared/systemAppearance/preferences';
+import { isDesktopHome } from './isDesktopHome';
 import DesktopHome from './DesktopHome';
 
 const LegacySessionRedirect = lazy(() => import('../session/LegacySessionRedirect'));

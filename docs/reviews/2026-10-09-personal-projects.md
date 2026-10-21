@@ -40,4 +40,4 @@
 - 项目列表和项目内会话首版各最多返回最近 200 项；没有实现分页。跨浏览器项目元数据变更需刷新，不能声称已经实时同步。
 - 未测真实模型读代码→修改→运行测试的完整任务，本轮不据此计算 Coding 完成率。
 
-总体设计与开源对照见 [统一入口设计](../plans/2026-10-09-project-unified-entry-design.md)；六个编码工作包与源码证据见 [Coding 差距评估](../research/2026-10-09-coding-agent-gap-analysis.md)。
+总体设计与开源对照见 [统一入口设计](../plans/2026-10-09-project-unified-entry-design.md)；六个编码工作包与源码证据见 。

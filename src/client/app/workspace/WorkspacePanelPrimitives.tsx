@@ -72,7 +72,7 @@ export function WidgetSections<T extends string>({
   className: string;
 }) {
   return (
-    <nav aria-label={label} className={className}>
+    <nav aria-label={label} className={`${className} tm-option-switch`}>
       {options.map(({ value: key, label: name, icon: Icon }) => (
         <ControlButton
           htmlType="button"

@@ -1,0 +1,310 @@
+/* global document, window */
+import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { chromium } from 'playwright';
+import { Context } from '@keeco/cordis';
+import { SqliteDatabase } from '@keeco/storage/local';
+import { newEntityId } from '@keeco/ids';
+import {
+  createWhiteboardPlugin,
+  createSqliteWhiteboardStore,
+  whiteboardTools
+} from '../../packages/plugins/src/builtin/whiteboard/index.ts';
+import { mountWhiteboards } from '../../apps/api/src/whiteboards.ts';
+
+const output = resolve('.local/whiteboard-acceptance');
+await mkdir(output, { recursive: true });
+const data = await mkdtemp(join(tmpdir(), 'keeco-whiteboard-acceptance-'));
+const fixture = await mkdtemp(resolve('.local/whiteboard-ui-'));
+const require = createRequire(resolve('src/client/package.json'));
+const { createServer } = await import(require.resolve('vite'));
+const react = (await import(require.resolve('@vitejs/plugin-react'))).default;
+const accountId = newEntityId(),
+  sessionId = newEntityId();
+const cookie = `keeco_whiteboard_acceptance=${randomBytes(32).toString('hex')}`;
+let db, fiber, app, vite, browser, page;
+const checks = [];
+const errors = [];
+const report = {
+  checks,
+  errors,
+  passed: false,
+  cleaned: false,
+  limits: [
+    'Uses the real editor, API, Cordis service and tool contributions with an isolated identity; no real LLM or physical pen/IME.',
+    'PDF is rendered from the same printable document in Chromium; native system print dialog is not automated.'
+  ]
+};
+try {
+  db = await SqliteDatabase.open(join(data, 'board.sqlite'));
+  await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)');
+  await db.query('INSERT INTO identity_accounts VALUES(?)', [accountId]);
+  const root = new Context();
+  fiber = root.plugin(createWhiteboardPlugin(await createSqliteWhiteboardStore(db)));
+  await fiber;
+  app = Fastify();
+  mountWhiteboards(
+    app,
+    () => root.whiteboard,
+    (request) => (request.headers.cookie === cookie ? accountId : undefined),
+    async (_request, id) => {
+      assert.equal(id, sessionId);
+    }
+  );
+  const apiAddress = await app.listen({ host: '127.0.0.1', port: 0 });
+  const client = resolve('src/client');
+  const entry = join(fixture, 'entry.tsx');
+  await writeFile(
+    entry,
+    `import React, {useState,useCallback} from 'react';import{createRoot}from'react-dom/client';import{WhiteboardSurface}from'@keeco/plugins/builtin/whiteboard/client';
+    function App(){const[id,setId]=useState();const[asked,setAsked]=useState('');const guard=useCallback((key,g)=>{window.__guard=g},[]);return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><div role="tablist" style={{padding:10,borderBottom:'1px solid #ddd'}}>工作区 / 白板</div><div style={{flex:1,minHeight:0}}><WhiteboardSurface boardId={id} tabKey={'whiteboard:'+id} sessionId="${sessionId}" onOpen={(id)=>{setId(id);window.__boardId=id}} onAsk={(text,files)=>{setAsked(text);window.__fileSizes=files?.map(f=>f.size)}} registerGuard={guard}/></div><output style={{padding:12,fontSize:12,borderTop:'1px solid #ddd'}}>{asked}</output></div>}createRoot(document.getElementById('root')).render(<App/>);`
+  );
+  const html = `<html><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
+  vite = await createServer({
+    configFile: false,
+    root: client,
+    cacheDir: join(fixture, 'vite-cache'),
+    plugins: [
+      react(),
+      {
+        name: 'isolated-whiteboard-entry',
+        configureServer(server) {
+          server.middlewares.use('/__whiteboard', async (_req, res) => {
+            res.setHeader('Content-Type', 'text/html');
+            res.end(await server.transformIndexHtml('/__whiteboard', html));
+          });
+        }
+      }
+    ],
+    optimizeDeps: {
+      entries: [entry],
+      include: ['@noble/hashes/sha2.js', '@noble/hashes/utils.js']
+    },
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+      alias: [
+        { find: /^@keeco\/components\/(.+)$/, replacement: `${client}/components/$1` },
+        { find: '@keeco/components', replacement: `${client}/components/index.ts` },
+        ...[
+          'api',
+          'auth',
+          'branding',
+          'domain',
+          'hooks',
+          'sandbox',
+          'shell',
+          'telemetry',
+          'theme'
+        ].map((name) => ({
+          find: new RegExp(`^@keeco/shared/${name}$`),
+          replacement: `${client}/shared/${name}/index.ts`
+        })),
+        {
+          find: '@keeco/shared/branding/provider',
+          replacement: `${client}/shared/branding/provider/index.ts`
+        },
+        { find: /^@keeco\/shared\/(.+)$/, replacement: `${client}/shared/$1` }
+      ]
+    },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      fs: { allow: [resolve('.')] },
+      proxy: { '/api': { target: apiAddress, changeOrigin: false } }
+    }
+  });
+  await vite.listen();
+  const address = vite.resolvedUrls.local[0].replace(/\/$/, '');
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addCookies([
+    { name: 'keeco_whiteboard_acceptance', value: cookie.split('=')[1], url: address }
+  ]);
+  page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${address}/__whiteboard`);
+  await page.getByRole('button', { name: '新建白板', exact: true }).click();
+  const canvas = page.getByRole('application', { name: '无限白板' });
+  await canvas.waitFor();
+  const rect = await canvas.boundingBox();
+  const stroke = async (tool, x, y, dx, dy) => {
+    await page.getByRole('button', { name: tool, exact: true }).click();
+    await page.mouse.move(rect.x + x, rect.y + y);
+    await page.mouse.down();
+    await page.mouse.move(rect.x + x + dx, rect.y + y + dy, { steps: 15 });
+    await page.mouse.up();
+    await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+  };
+  await stroke('矩形', 180, 180, 200, 110);
+  await page.getByRole('button', { name: '选择', exact: true }).click();
+  await canvas.locator('[data-object-id]').first().dblclick();
+  await page
+    .getByLabel('编辑文字', { exact: true })
+    .fill('需求：人和智能体共同创作\n最后整理成图文笔记');
+  await page.getByRole('button', { name: '保存文字', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+  await stroke('画笔', 220, 400, 180, -60);
+  assert.equal(await canvas.locator('[data-object-id]').count(), 2);
+  checks.push('手写、图形、中文文字及后端保存');
+  const editorModule = [
+    ...vite.environments.client.moduleGraph.getModulesByFile(
+      resolve('packages/plugins/src/builtin/whiteboard/client/Editor.tsx')
+    )
+  ][0];
+  assert.ok(editorModule);
+  await vite.environments.client.reloadModule(editorModule);
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+  checks.push('编辑器 HMR 后已保存内容保持且无重复写入');
+  await page.getByRole('button', { name: '选择', exact: true }).click();
+  await page.mouse.click(rect.x + 1000, rect.y + 500);
+  await page.getByRole('button', { name: '交给智能体', exact: true }).click();
+  await page.locator('output').filter({ hasText: '请和我一起编辑' }).waitFor();
+  assert.ok((await page.evaluate(() => window.__fileSizes[0])) > 1000);
+  checks.push('分享选区时生成可加入共享会话的视觉附件');
+  const boardId = await page.evaluate(() => window.__boardId);
+  const run = {
+    id: newEntityId(),
+    workspaceId: newEntityId(),
+    input: {
+      principal: { tenantId: newEntityId(), subject: { kind: 'user', id: newEntityId() } },
+      sessionContext: { sessionId }
+    }
+  };
+  const contributions = whiteboardTools(
+    () => root.whiteboard,
+    async () => accountId
+  );
+  const call = (id, input) =>
+    contributions.find((t) => t.id === id).run(input, run, undefined, { callId: newEntityId() });
+  const { scopes } = await call('whiteboard.scopes', {});
+  const scopeId = scopes[0].scopeId;
+  const read = await call('whiteboard.inspect', { boardId, scopeId });
+  assert.equal(read.objects.length, 2);
+  const shape = (text, x) => ({
+    kind: 'rect',
+    x,
+    y: 130,
+    width: 180,
+    height: 90,
+    text,
+    fill: '#eef7f3'
+  });
+  await call('whiteboard.apply', {
+    boardId,
+    scopeId,
+    batch: {
+      creates: [
+        { ref: 'a', body: shape('理解需求', 480) },
+        { ref: 'b', body: shape('生成笔记', 760) },
+        {
+          ref: 'edge',
+          body: { kind: 'arrow', x: 570, y: 175, width: 280, height: 1, from: 'a', to: 'b' }
+        }
+      ]
+    }
+  });
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 5);
+  checks.push('真实工具贡献读取授权选区并新增可编辑节点与连线');
+  const forNote = await call('whiteboard.inspect', { boardId, scopeId });
+  await call('whiteboard.note', {
+    boardId,
+    scopeId,
+    version: forNote.version,
+    ids: forNote.objects.map((o) => o.id),
+    title: '协作整理',
+    markdown: '# 协作整理\n\n需求、绘图与图文笔记。\n\n![图示](whiteboard.svg)'
+  });
+  await page.getByRole('button', { name: '协作整理', exact: true }).waitFor();
+  checks.push('真实笔记工具保存独立成果并在白板标签内发现');
+  await stroke('画笔', 560, 420, 170, 30);
+  assert.equal(await canvas.locator('[data-object-id]').count(), 6);
+  await page.getByRole('button', { name: '历史', exact: true }).click();
+  await page
+    .getByLabel('修改历史')
+    .locator('div')
+    .filter({ hasText: '智能体' })
+    .getByRole('button', { name: '撤销此修改' })
+    .click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 3);
+  await page.getByRole('button', { name: '历史', exact: true }).click();
+  checks.push('撤销智能体图形保留用户后续笔迹');
+  await page.getByRole('button', { name: '整理成笔记', exact: true }).click();
+  await page
+    .getByLabel('笔记正文')
+    .fill('# 我的图文笔记\n\n人机共同编辑，原白板保留。\n\n![白板图示](whiteboard.svg)');
+  await page.getByRole('button', { name: '保存笔记', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出图文包', exact: true }).click();
+  const zip = await downloaded;
+  await zip.saveAs(join(output, 'note.zip'));
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const archive = unzipSync(new Uint8Array(await readFile(join(output, 'note.zip'))));
+  assert.match(strFromU8(archive['note.md']), /人机共同编辑/);
+  assert.match(strFromU8(archive['whiteboard.svg']), /<svg/);
+  await page.screenshot({ path: join(output, 'note.png') });
+  checks.push('独立编辑笔记与冻结图示的 ZIP 导出');
+  const popupPromise = page.waitForEvent('popup');
+  await page.getByRole('button', { name: '打印 / 保存 PDF', exact: true }).click();
+  const popup = await popupPromise;
+  await popup.waitForLoadState();
+  await popup.pdf({ path: join(output, 'note.pdf'), format: 'A4', printBackground: true });
+  await popup.close();
+  assert.ok((await readFile(join(output, 'note.pdf'))).length > 2000);
+  const pdfjs = await import(require.resolve('pdfjs-dist/legacy/build/pdf.mjs'));
+  const pdfLoading = pdfjs.getDocument({
+    data: new Uint8Array(await readFile(join(output, 'note.pdf'))),
+    useSystemFonts: true
+  });
+  const pdf = await pdfLoading.promise;
+  const pdfText = (
+    await Promise.all(
+      Array.from({ length: pdf.numPages }, async (_, i) =>
+        (await (await pdf.getPage(i + 1)).getTextContent()).items
+          .map((item) => item.str ?? '')
+          .join('')
+      )
+    )
+  ).join('');
+  assert.match(pdfText.normalize('NFKC'), /图文笔记/);
+  await pdfLoading.destroy();
+  checks.push('中文图文笔记打印布局与真实 PDF 文件');
+  await page.getByRole('button', { name: '返回白板', exact: true }).click();
+  await page.getByRole('button', { name: '导出', exact: true }).click();
+  const pngDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PNG 图片', exact: true }).click();
+  await (await pngDownload).saveAs(join(output, 'board-export.png'));
+  checks.push('PNG 原样导出');
+  await page.getByRole('button', { name: '导出', exact: true }).click();
+  await page.screenshot({ path: join(output, 'board.png') });
+  await page.reload();
+  await page.getByRole('button', { name: /未命名白板/ }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 3);
+  checks.push('关闭页面后从后端恢复白板与笔记');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: join(output, 'narrow.png') });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
+  checks.push('390px 窄屏无页面横向溢出');
+  assert.deepEqual(errors, []);
+  report.passed = true;
+} catch (error) {
+  errors.push(error.stack ?? String(error));
+  await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {});
+  throw error;
+} finally {
+  await browser?.close();
+  await vite?.close();
+  await app?.close();
+  await fiber?.dispose();
+  await db?.close();
+  await rm(data, { recursive: true, force: true });
+  await rm(fixture, { recursive: true, force: true });
+  report.cleaned = true;
+  await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report));
+}

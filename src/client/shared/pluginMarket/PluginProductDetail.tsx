@@ -34,6 +34,12 @@ const deliveryLabels = {
   'container-managed': '受管容器',
   'deploy-authorized-local': '授权本地部署'
 };
+const blockerLabels: Record<string, string> = {
+  already_installed: '已安装，可在下方管理。',
+  explicit_upgrade_required: '已安装其他版本，可在下方切换版本。',
+  permission_denied: '没有安装此插件的权限。',
+  standard_package_binding_unavailable: '此目录项尚未提供可执行的安装内容。'
+};
 
 export function PluginProductDetail({
   document,
@@ -122,7 +128,9 @@ export function PluginProductDetail({
                 >
                   {actionLabels[action.code] ?? action.code}
                 </Button>
-                {action.blockers.length > 0 && <p>{action.blockers.join('；')}</p>}
+                {action.blockers.length > 0 && (
+                  <p>{action.blockers.map((code) => blockerLabels[code] ?? code).join('；')}</p>
+                )}
               </div>
             ))
           : undefined

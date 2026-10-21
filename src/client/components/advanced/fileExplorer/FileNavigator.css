@@ -1,0 +1,217 @@
+.file-navigator {
+  --file-tree-selection: color-mix(
+    in srgb,
+    var(--app-primary, #7c3aed) 11%,
+    var(--app-surface, #fff)
+  );
+  --file-tree-hover: color-mix(in srgb, var(--app-text, #243047) 5%, transparent);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  color: var(--app-text, #243047);
+  font-size: 13px;
+}
+.file-navigator-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.file-navigator-header > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.file-navigator-header > div {
+  display: flex;
+  gap: 0;
+  align-items: center;
+  flex-shrink: 0;
+}
+.file-navigator-header .keeco-icon-button.ant-btn {
+  min-width: 24px;
+  width: 24px;
+  height: 28px;
+  padding: 3px;
+  color: var(--app-text-secondary, #68758b);
+}
+.file-navigator-viewport {
+  flex: 1;
+  min-height: 120px;
+  overflow: hidden;
+  padding-block: 4px;
+}
+.file-navigator .ant-tree {
+  background: transparent;
+  font-size: 13px;
+}
+.file-navigator .ant-tree .ant-tree-treenode {
+  padding-block: 0;
+  width: 100%;
+}
+.file-navigator .ant-tree .ant-tree-node-content-wrapper {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: 0 8px;
+  gap: 5px;
+}
+.file-navigator .ant-tree-title {
+  min-width: 0;
+  flex: 1;
+}
+.file-navigator .ant-tree .ant-tree-node-content-wrapper .ant-tree-iconEle {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+  width: 18px;
+}
+.file-navigator .ant-tree-switcher {
+  width: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--app-text-secondary, #68758b);
+}
+.file-navigator .ant-tree-indent-unit {
+  border-inline-end: 1px solid transparent;
+}
+.file-navigator-viewport:hover .ant-tree-indent-unit,
+.file-navigator-viewport:focus-within .ant-tree-indent-unit {
+  border-inline-end-color: var(--app-border-soft, #e5e9f0);
+}
+.file-navigator .ant-tree-treenode-active .ant-tree-node-content-wrapper::before {
+  outline: 1px solid var(--app-primary, #7c3aed);
+  outline-offset: -1px;
+}
+.file-navigator .ant-tree-treenode-selected .file-navigator-title > span:first-child {
+  color: var(--app-heading, #243047);
+}
+.file-navigator-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+}
+.file-navigator-title > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.file-navigator-badge {
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--app-text-secondary, #68758b);
+  flex-shrink: 0;
+  min-width: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.file-navigator-badge[data-status='U'],
+.file-navigator-badge[data-status*='A'] {
+  color: color-mix(in srgb, var(--app-success, #32824d) 75%, var(--app-text, #243047));
+}
+.file-navigator-badge[data-status*='M'],
+.file-navigator-badge[data-status='•'] {
+  color: color-mix(in srgb, var(--app-warning, #a66d13) 70%, var(--app-text, #243047));
+}
+.file-navigator-badge[data-status*='D'],
+.file-navigator-badge[data-status='!'] {
+  color: var(--app-error, #c54444);
+}
+.file-navigator-badge[data-status*='R'] {
+  color: var(--app-primary, #7c3aed);
+}
+.file-type-icon {
+  flex-shrink: 0;
+  color: var(--app-text-secondary, #68758b);
+}
+.file-type-icon[data-file-type='folder'] {
+  color: color-mix(in srgb, #b48b52 80%, var(--app-text, #243047));
+}
+.file-type-icon[data-file-type='document'],
+.file-type-icon[data-file-type='code'] {
+  color: color-mix(in srgb, #4288bf 85%, var(--app-text, #243047));
+}
+.file-type-icon[data-file-type='sheet'] {
+  color: color-mix(in srgb, #32855d 85%, var(--app-text, #243047));
+}
+.file-type-icon[data-file-type='slides'] {
+  color: color-mix(in srgb, #bb693f 85%, var(--app-text, #243047));
+}
+.file-type-icon[data-file-type='image'] {
+  color: color-mix(in srgb, #9371bd 85%, var(--app-text, #243047));
+}
+.file-navigator-error,
+.file-navigator-notice,
+.file-navigator-empty {
+  margin: 8px 12px;
+  font-size: 12px;
+  color: var(--app-text-secondary, #68758b);
+  overflow-wrap: anywhere;
+}
+.file-navigator-error button {
+  margin-left: 8px;
+  color: var(--app-primary);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.file-navigator [data-file-folder='true'].drag-over-gap-top .ant-tree-node-content-wrapper,
+.file-navigator [data-file-folder='true'].drag-over-gap-bottom .ant-tree-node-content-wrapper {
+  background: var(--file-tree-selection);
+  outline: 1px solid var(--app-primary, #7c3aed);
+  outline-offset: -1px;
+}
+.file-navigator [data-file-folder='true'] .ant-tree-drop-indicator {
+  display: none;
+}
+
+.file-navigator-row-actions {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.file-navigator-row-actions .keeco-icon-button.ant-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 3px;
+}
+@media (hover: hover) {
+  .file-navigator-row-actions {
+    display: none;
+  }
+  .ant-tree-treenode:hover .file-navigator-row-actions,
+  .ant-tree-treenode:focus-within .file-navigator-row-actions,
+  .ant-tree-treenode-selected .file-navigator-row-actions,
+  .ant-tree-treenode-active .file-navigator-row-actions {
+    display: inline-flex;
+  }
+}
+@media (pointer: coarse) {
+  .file-navigator-header .keeco-icon-button.ant-btn,
+  .file-navigator-row-actions .keeco-icon-button.ant-btn {
+    min-width: 28px;
+    width: 28px;
+    height: 32px;
+  }
+  .file-navigator-title {
+    height: 32px;
+  }
+}

@@ -327,9 +327,10 @@ export function listSessionGoals(sessionId: string): Promise<{ goals: SessionGoa
 }
 export interface CreateSessionGoalRequest {
   creationToken: string;
+  draftId?: string;
   objective: string;
   nextWake?: string;
-  quota: { maxWakes: number };
+  quota: { maxWakes: number; maxElapsedMs?: number };
   continuationPolicy?: { intervalMs: number; maxWakes?: number };
 }
 export function createSessionGoal(
@@ -372,6 +373,7 @@ export interface SessionSteerAnnotation {
 }
 
 export interface SessionSubmitInputRequest {
+  reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   submissionToken: string;
   sessionId?: string;
   projectId?: string;
@@ -387,6 +389,7 @@ export interface SessionSubmitInputRequest {
   plugins?: SessionPluginSelection[];
   modelId?: string;
   agentId?: string;
+  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   /** G1 multi-agent selection: each entry becomes one delegation child of
    *  this input's mainline run; per-agent execution options ride the child.
@@ -639,4 +642,8 @@ export function recoverSessionConversation(
   }
 ): Promise<import('./types').SessionRecoveryView> {
   return apiCommand(BASE + '/sessions/' + encodeURIComponent(sessionId) + '/recovery', input);
+}
+
+export function getSessionPlanReview(sessionId: string, signal?: AbortSignal) {
+  return apiGet<{ plan: import('@keeco/contracts').SessionPlanReview | null }>(`${BASE}/sessions/${encodeURIComponent(sessionId)}/plan-review`, { signal });
 }

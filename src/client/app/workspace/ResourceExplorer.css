@@ -12,6 +12,9 @@
 .resource-explorer.workspace-app-page {
   overflow: hidden;
 }
+.resource-explorer.without-sidebar {
+  grid-template-columns: minmax(0, 1fr);
+}
 .resource-sidebar {
   min-height: 0;
   overflow: auto;
@@ -406,4 +409,28 @@
 }
 .os-resource-card .os-card-heading {
   margin-bottom: 0;
+}
+
+.resource-content:has(.content-state--fill) {
+  display: flex;
+  flex-direction: column;
+}
+.resource-content:has(.content-state--fill)
+  > :is(.market-workspace, .market-section, .os-widget-section),
+.resource-content :is(.market-workspace, .market-section):has(.content-state--fill),
+.resource-content .ant-spin-nested-loading:has(.content-state--fill),
+.resource-content .ant-spin-container:has(.content-state--fill) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.resource-content > .resource-search {
+  flex-shrink: 0;
+}
+.resource-content .ant-spin:has(> .ant-spin-container .content-state--fill) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }

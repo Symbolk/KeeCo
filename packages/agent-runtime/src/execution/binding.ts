@@ -846,7 +846,13 @@ export function isBindingIntact(binding: ExecutionBinding): boolean {
 
 export function invocationOf(
   claim: {
-    run: { binding: ExecutionBinding | null; id: string; tenantId: string; workspaceId: string };
+    run: {
+      binding: ExecutionBinding | null;
+      id: string;
+      tenantId: string;
+      workspaceId: string;
+      input?: { sessionContext?: { sessionId: string } };
+    };
     call: {
       id: string;
       input?: Record<string, unknown>;
@@ -862,6 +868,9 @@ export function invocationOf(
   const sealedTool = binding?.tools.find((tool) => tool.capability === claim.command.capabilityId);
   return {
     runId: claim.run.id,
+    ...(claim.run.input?.sessionContext?.sessionId
+      ? { sessionId: claim.run.input.sessionContext.sessionId }
+      : {}),
     callId: claim.call.id,
     attemptId: attempt.id,
     generation: attempt.generation,

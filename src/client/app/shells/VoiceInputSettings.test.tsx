@@ -21,7 +21,10 @@ beforeEach(() => {
   vi.mocked(fetchAsrPreference).mockResolvedValue(configured);
   vi.mocked(updateAsrPreference).mockResolvedValue(configured);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 async function openSettings() {
   render(<VoiceInputSettings />);
@@ -29,6 +32,14 @@ async function openSettings() {
 }
 
 describe('VoiceInputSettings', () => {
+  it('prevents choosing browser recognition inside the desktop app', async () => {
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    await openSettings();
+    const browser = screen.getByRole('radio', { name: '浏览器识别' }) as HTMLInputElement;
+    expect(browser.disabled).toBe(true);
+    fireEvent.click(browser);
+    expect(updateAsrPreference).not.toHaveBeenCalled();
+  });
   it('preserves nonsecret fields when replacing a key and never renders a saved secret', async () => {
     await openSettings();
     const key = screen.getByLabelText('API Key');

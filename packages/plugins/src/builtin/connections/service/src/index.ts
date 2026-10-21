@@ -30,3 +30,4 @@ export {
 } from './test-connector.js';
 export * from './http-request.js';
 export * from './plugin.js';
+export * from './repository-hosting.js';

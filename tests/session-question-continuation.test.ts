@@ -285,6 +285,33 @@ describe('question continuation preserves the original capability ceiling', () =
     expect(h.resolved[0]?.submission).toMatchObject({ approvalMode: 'full_access' });
   });
 
+  it('seals plan intent across question continuation without forwarding it as a model parameter', async () => {
+    const h = await fixture();
+    h.source().input.sessionContext!.executionOptions = {
+      ...h.source().input.sessionContext!.executionOptions,
+      taskMode: 'plan'
+    };
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.submitted[0]?.actor.authorityCeiling).toMatchObject({
+      executionOptions: { taskMode: 'plan' }
+    });
+    expect(h.resolved[0]?.submission).not.toHaveProperty('taskMode');
+    const result = await h.realPort.preflight({
+      actor: {
+        type: 'agent', id: 'owner',
+        authorityCeiling: { ...scope, executionBinding: h.sealed }
+      },
+      sessionId: 'session',
+      parentRunId: 'source',
+      kind: 'advance',
+      prompt: 'attempt to widen',
+      plugins: [],
+      idempotencyKey: 'plan-child',
+      executionOptions: { taskMode: 'execute', approvalMode: 'full_access' }
+    });
+    expect(result).toMatchObject({ ok: true, executionOptions: { taskMode: 'plan' } });
+  });
+
   it('seals child options and explicitly routes clarification through the parent', async () => {
     const h = await fixture();
     const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({

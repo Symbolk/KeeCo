@@ -343,3 +343,25 @@ describe('personal-local session execution (A2 session-lane slice)', () => {
     });
   });
 });
+
+it('seals a single desktop delegation without a default model and revalidates its target', async () => {
+  let available = true;
+  const capability: ToolCapability = { id: 'external.codex.run', version: '1', sideEffect: 'external-unknown', inputSchema: { type: 'object' }, run: async () => ({}) };
+  const target: ExecutionTarget = { id: 'desktop-external', kind: 'local-trusted', trusted: true,
+    canExecute: id => available && id === capability.id,
+    describeCapability: id => available && id === capability.id ? capability : null,
+    execute: async () => { throw new Error('Admission must not execute'); }
+  };
+  const resolver = createPersonalLocalSubmissionResolver({ catalog: new InMemoryModelCatalogStore(),
+    credentials: new ProviderCredentialResolver(new SecretsBox({ allowDevFallback: true })),
+    identity: activeIdentity, targets: [target], scope });
+  const result = await resolveCall(resolver, { submission: { ...submission('native-only'), tools: [capability.id] } });
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(isBindingIntact(result.binding)).toBe(true);
+  expect(result.binding.model).toBeNull();
+  expect(result.binding.tools.map(t => t.capability)).toEqual([capability.id]);
+  available = false;
+  const refused = await resolveCall(resolver, { submission: { ...submission('native-uninstalled'), tools: [capability.id] } });
+  expect(refused.ok).toBe(false);
+});

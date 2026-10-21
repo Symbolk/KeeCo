@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
@@ -81,7 +82,10 @@ export function MemoryDocument({
     }
   }
   return (
-    <section className="sess-project-home-section sess-project-memory" aria-label={label}>
+    <section
+      className={`sess-project-home-section sess-project-memory${standalone ? ' is-standalone' : ''}`}
+      aria-label={label}
+    >
       <div className="sess-project-section-heading">
         <Heading>
           {label}
@@ -126,6 +130,8 @@ export function MemoryDocument({
             {document.memory.text}
           </ReactMarkdown>
         </div>
+      ) : standalone ? (
+        <ContentState layout="fill" title={`还没有${label}。`} />
       ) : (
         <p className="sess-muted">还没有{label}。</p>
       )}

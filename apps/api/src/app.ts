@@ -1,3 +1,10 @@
+import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
+import { automaticCodingContextStrategy } from '@keeco/execution-plane';
+import { createCodingSkillsPlugin } from '@keeco/plugins/builtin/coding';
+import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
+import { createGiteeConnectorPlugin } from '@keeco/plugins/builtin/connections/gitee';
+import { createSessionDocumentChangePort } from './session-document-changes.js';
+import { CatalogSpeechModels } from './speech-models.js';
 import { ManagementSessionService } from '@keeco/identity';
 import {
   registerManagementCredentials,
@@ -28,13 +35,14 @@ import {
   type GenuiSurfacePort
 } from '@keeco/plugins/builtin/interactions';
 import {
-  createGenuiActionHandlers,
-  type SessionDocumentChangePort
+  createGenuiActionHandlers
 } from '@keeco/plugins/builtin/interactions';
 import { registerLoginDevices, deviceError } from './login-devices.js';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { enterpriseContextsOfAccount, readResourceIdentity } from '@keeco/identity';
+import { createMeetingPlugin, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { mountSessionMeetings } from './session-meetings.js';
 import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
 import {
   OptimizationRegistry,
@@ -152,7 +160,6 @@ import { createInteractionNotifier, withTakeoverNotification } from './interacti
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { publishNativeRunObservation } from './cordis-native-events.js';
 import {
-  resolveSessionPlugins,
   resolveSessionPluginComposition,
   resolveSealedSessionModule
 } from './cordis-session-binding.js';
@@ -428,6 +435,7 @@ import {
   InstalledMcpOwner,
   PgInstalledMcpStore,
   PgMcpIntentStore,
+  PgMcpInputDecisionStore,
   createNodeProcessHost,
   mcpRuntimeCapabilityStatement,
   type InstalledMcpPolicy
@@ -441,14 +449,13 @@ import {
 import {
   createDocumentPlugin,
   DocumentError,
-  documentDigest,
   HostTokenSigner,
   PgDocumentStore,
   type DocumentActor,
-  type DocumentStore
 } from '@keeco/document';
 import { NotificationService, PgNotificationStore } from '@keeco/notifications';
-import { AsrService, PgAsrStore } from '@keeco/asr';
+import { AsrService, AsrError, PgAsrStore } from '@keeco/asr';
+import { MonthlyBudgetService } from '@keeco/usage';
 import {
   ChannelError,
   ChannelHostTokenSigner,
@@ -501,7 +508,7 @@ import { registerMatterHistoryRoutes } from './matter-history.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerEnterpriseAccess } from './enterprise-access.js';
-import { enterpriseModelConsentAllowed } from '@keeco/identity';
+import { enterpriseModelAccessAllowed } from '@keeco/identity';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import { registerFeishuOAuthRoutes, readFeishuLoginConfig } from './feishu-oauth.js';
@@ -630,6 +637,7 @@ import {
 } from './identity-authorization.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
 import { registerStandardPluginRoutes } from './standard-plugin-import.js';
+import { StandardMcpSession } from './standard-mcp-session.js';
 import {
   MarketSourceRegistry,
   PgSourcePolicyStore,
@@ -767,7 +775,6 @@ import {
   createSessionCallProvenance,
   reconcileSessionDocumentVersions,
   createSessionForkContextReader,
-  type SessionActorRef,
   type SessionStore,
   createArtifactExportChannel,
   createDocumentVersionPropagation,
@@ -802,8 +809,7 @@ import {
   PgSessionResourceAuthority,
   createRunExitFactsPort,
   type RunFacts,
-  type SteerDeliveryOutcome,
-  type SteerDeliveryPort
+  createSessionSteerDelivery
 } from '@keeco/execution-plane';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
 import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
@@ -843,99 +849,9 @@ function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
   return artifacts.directory ?? 'unconfigured';
 }
 
-/**
- * G4 session.document.change adapter: the narrow SessionDocumentChangePort
- * over the document owner's CAS commitBatch. The patch is the full
- * replacement text; the commit is conditioned on the base version the actor
- * saw, so a concurrent human/agent successor surfaces as an honest conflict
- * — never a silent overwrite. Same key+digest replays the persisted receipt
- * (the owner checks the receipt BEFORE the version CAS), which is what makes
- * the handler's replaySafe claim true. Binary office formats refuse rather
- * than corrupt bytes through a text patch.
- */
-function createSessionDocumentChangePort(store: DocumentStore): SessionDocumentChangePort {
-  const actorOf = (tenantId: string, actor: SessionActorRef): DocumentActor => ({
-    tenantId,
-    userId:
-      (actor.authorityCeiling as { onBehalfOf?: { userId?: string } } | undefined)?.onBehalfOf
-        ?.userId ?? actor.id
-  });
-  return {
-    async commit(input) {
-      const documentId = input.resourceId.slice('document:'.length);
-      const actor = actorOf(input.tenantId, input.actor);
-      try {
-        const base = await store.readDocument(
-          actor,
-          documentId,
-          Number.parseInt(input.baseVersionRef.slice(1), 10)
-        );
-        if (
-          base.format === 'pptx' ||
-          base.format === 'docx' ||
-          base.format === 'xlsx' ||
-          base.format === 'pdf'
-        ) {
-          return { outcome: 'refused', message: '该文档格式不支持文本修改。' };
-        }
-        const content = Buffer.from(input.patch, 'utf8');
-        const digest = documentDigest(content);
-        const versionRef = `v${base.version + 1}`;
-        const committed = await store.commitBatch(actor, documentId, {
-          expectedVersion: base.version,
-          revision: {
-            id: documentId,
-            version: base.version + 1,
-            content,
-            digest,
-            format: base.format,
-            sourceName: base.sourceName
-          },
-          proposals: [],
-          receipt: {
-            key: input.idempotencyKey,
-            digest,
-            response: { versionRef, digest: `sha256:${digest}` }
-          }
-        });
-        const response = committed.receipt.response as { versionRef?: string; digest?: string };
-        return typeof response.versionRef === 'string' && typeof response.digest === 'string'
-          ? { outcome: 'committed', versionRef: response.versionRef, digest: response.digest }
-          : { outcome: 'refused', message: '文档所有者未返回提交凭据。' };
-      } catch (error) {
-        if (error instanceof DocumentError) {
-          if (error.code === 'document_version_conflict') return { outcome: 'conflict' };
-          if (error.code === 'document_not_found') return { outcome: 'not_found' };
-          return { outcome: 'refused', message: error.message };
-        }
-        return {
-          outcome: 'refused',
-          message: error instanceof Error ? error.message : String(error)
-        };
-      }
-    },
-    async receipt(input) {
-      const documentId = input.resourceId.slice('document:'.length);
-      try {
-        const persisted = await store.readReceipt(
-          actorOf(input.tenantId, input.actor),
-          documentId,
-          input.idempotencyKey
-        );
-        const response = persisted.response as { versionRef?: string; digest?: string } | null;
-        return response &&
-          typeof response.versionRef === 'string' &&
-          typeof response.digest === 'string'
-          ? { versionRef: response.versionRef, digest: response.digest }
-          : null;
-      } catch {
-        return null;
-      }
-    }
-  };
-}
 
 type BuildAppOptions = {
+  speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
   uiDirectory?: string;
@@ -1084,6 +1000,7 @@ async function buildAppCore(
   // without a database the foundation stays in its documented trusted-local
   // profile (single operator, loopback-class trust) and these routes stay open.
   const accountParticipation = pool ? new AccountParticipationService(pool) : null;
+  let standardMcpSession: StandardMcpSession | null = null;
   const accountIdentityFiber = pool
     ? await composition.mount(
         accountIdentityRegistration(pool, {
@@ -1279,6 +1196,7 @@ async function buildAppCore(
     '/api/self/v1/collaboration-matter-bindings',
     '/api/self/v1/collaborations',
     '/api/self/v1/asr-preference',
+    '/api/self/v1/asr-models',
     '/api/center/v1/integrations',
     '/api/v1/gateway-keys',
     '/api/v1/usage',
@@ -1411,9 +1329,14 @@ async function buildAppCore(
         async (model) => model.ownerUserId === null && (await enterpriseSource(model.tenantId)),
         async (principal, model) =>
           model.ownerUserId !== null ||
-          enterpriseModelConsentAllowed(
+          enterpriseModelAccessAllowed(
             pool!,
-            principal.accountAuthentication,
+            {
+              ...(principal.accountAuthentication
+                ? { account: principal.accountAuthentication }
+                : {}),
+              user: { id: principal.userId, tenantId: principal.tenantId }
+            },
             model.tenantId,
             model.id
           )
@@ -1938,11 +1861,19 @@ async function buildAppCore(
                         revisionId: skill.revisionId
                       })),
                       load: async () => skillDocuments!,
-                      onApplied: async () =>
+                      onApplied: async (snapshots) =>
                         recordSessionSkillAdoption(new PgSessionStore(pool!), {
                           tenantId: facts.tenant_id,
                           runId: run.id,
-                          skills: await describeSessionSkills(pool!, facts.tenant_id, pinnedSkills),
+                          skills: await describeSessionSkills(
+                            pool!,
+                            facts.tenant_id,
+                            snapshots.map((snapshot) => ({
+                              skillId: snapshot.skillId,
+                              revisionId: snapshot.revisionId,
+                              snapshot
+                            }))
+                          ),
                           ...(facts.input?.sessionContext
                             ? { context: facts.input.sessionContext }
                             : {})
@@ -1964,6 +1895,7 @@ async function buildAppCore(
               const verdict: BridgeRunSettlement = await apiRunLedger!.settleBridgedRun(runId, {
                 output: null,
                 failureCode: 'bridge_settled_failed',
+                ...(settlement.controlFailure ? { failureMessage: settlement.controlFailure } : {}),
                 writerFence: settlement.writerFence
               });
               if (!verdict.settled) {
@@ -2180,22 +2112,28 @@ async function buildAppCore(
           audit: identityAudit
         })
       : null;
-  // Standard plugin stack (P25, round-22 wiring): the resource-operation
-  // authority is the identity authorization plane through the thin adapters
-  // whose ONLY basis is the mapping contract in
-  // packages/identity/src/resource-permissions.ts. Until the 0050 seed
-  // migration runs, the new codes answer unknown_permission — fail-closed.
+  // Private plugin resources use live account ownership. Shared resources
+  // still require directory permission and the independent management ceiling.
   const standardAuthority: StandardAuthority | null = resourceAuthorization
     ? {
-        authorize: (actor, action, _target) =>
-          resourceAuthorization
+        authorize: async (actor, action, target) => {
+          if (
+            actor.subjectKind === 'user' &&
+            (await accountParticipation?.ownsResourceCatalog(
+              { tenantId: actor.tenantId, userId: actor.subjectId },
+              { personalOnly: true }
+            ))
+          )
+            return target.scopeKind !== 'user' || target.scopeId === actor.subjectId;
+          return resourceAuthorization
             .authorize({
               subjectId: actor.subjectId,
               subjectKind: actor.subjectKind,
               scope: { kind: 'tenant', tenantId: actor.tenantId },
               permission: STANDARD_ACTION_PERMISSIONS[action]
             })
-            .then((decision) => decision.allowed)
+            .then((decision) => decision.allowed);
+        }
       }
     : null;
   const mcpPolicy: InstalledMcpPolicy | null = resourceAuthorization
@@ -2216,15 +2154,24 @@ async function buildAppCore(
             subjectKind: context.actor.subjectKind,
             source: 'trusted-local'
           }),
-        authorize: ({ principal, operation }) =>
-          resourceAuthorization
+        authorize: async ({ principal, operation }) => {
+          if (
+            principal.subjectKind === 'user' &&
+            (await accountParticipation?.ownsResourceCatalog(
+              { tenantId: principal.tenantId, userId: principal.subjectId },
+              { personalOnly: true }
+            ))
+          )
+            return true;
+          return resourceAuthorization
             .authorize({
               subjectId: principal.subjectId,
               subjectKind: principal.subjectKind,
               scope: { kind: 'tenant', tenantId: principal.tenantId },
               permission: INSTALLED_MCP_ACTION_PERMISSIONS[operation]
             })
-            .then((decision) => decision.allowed)
+            .then((decision) => decision.allowed);
+        }
       }
     : null;
   // Late-bound delegate (InstalledMcpOptions contract): the owner is a
@@ -2237,7 +2184,9 @@ async function buildAppCore(
   const installedMcpStore = pool ? new PgInstalledMcpStore(pool) : null;
   // Elicitation decision port (round 25): parks peer input requests until an
   // authorized operator settles them over HTTP; fail-closed when absent.
-  const mcpInputDecisions = installedMcpStore ? new McpInputDecisionRegistry() : null;
+  const mcpInputDecisions = installedMcpStore
+    ? new McpInputDecisionRegistry(64, new PgMcpInputDecisionStore(pool!))
+    : null;
   if (mcpInputDecisions)
     startupCleanup.borrow('mcp-input-decisions', () => mcpInputDecisions.close());
   // B06/V88: catalog-change notifications kick the DSH tool sync the moment
@@ -2568,6 +2517,29 @@ async function buildAppCore(
           })
         )
       : null;
+  const speechModels =
+    catalogStore && modelPolicy && catalogCredentials
+      ? new CatalogSpeechModels({
+          ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
+          store: catalogStore,
+          policy: modelPolicy,
+          credentials: catalogCredentials,
+          quotaGuard: { enforceRequest: (input) => quotaGuard.enforceRequest(input) },
+          ...(pool
+            ? {
+                assertUsageAllowed: async (tenantId: string) => {
+                  if (await new MonthlyBudgetService(pool).isManaged(tenantId))
+                    throw new AsrError(
+                      'asr_invalid',
+                      '此资源启用了月度计费治理，实时语音时长结算尚未接入，暂不能使用。'
+                    );
+                }
+              }
+            : {}),
+          ...(traceSink ? { traceSink } : {})
+        })
+      : undefined;
+  let registerDeviceSpeech: (() => void) | undefined;
   // Channels (P15 batch 3): the provider-neutral messaging backbone. Provider
   // adapters arrive through the registry seam (channel plugins are the
   // batch-5 evaluation); identity resolution and conversation/runtime
@@ -2852,7 +2824,10 @@ async function buildAppCore(
         const capability = targets.map((target) => target.describeCapability?.(id)).find(Boolean);
         return capability ? [capability] : [];
       });
-    return withSessionExecutions(documents, views, capabilities);
+    return [
+      ...withSessionExecutions(documents, views, capabilities),
+      ...(standardMcpSession ? await standardMcpSession.catalog(actor) : [])
+    ];
   };
   const officePluginCatalog =
     pluginPlatform && officeRuntime
@@ -3273,6 +3248,9 @@ async function buildAppCore(
           credentials: catalogCredentials,
           fallbackPrincipal: runtimeModelPrincipal,
           resolveDefaultIdentifier: resolveDefaultModelId,
+          ...(pool ? { goalBudget: createGoalModelBudgetResolver({
+            runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
+          }) } : {}),
           quotaGuard,
           usageMeter,
           traceSink,
@@ -4096,6 +4074,10 @@ async function buildAppCore(
         async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
       )
     });
+  if (credentialStore) {
+    await composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin() });
+    await composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin() });
+  }
   const connectionService = credentialStore ? runtime.context.connections.service : null;
   const connectorTarget = new ConnectorToolTarget({
     store: runStore,
@@ -4157,6 +4139,14 @@ async function buildAppCore(
     collaborationOfficeTarget,
     sandbox
   });
+  if (standardPlugins && installedMcp && installedMcpStore)
+    standardMcpSession = new StandardMcpSession(
+      standardPlugins,
+      installedMcp,
+      installedMcpStore,
+      pluginTarget,
+      config.runtime.workspaceId
+    );
   // E01 execution-binding authority (official Cordis plugin, rule 8): mounted
   // on the platform runtime context only in the authenticated profile. The
   // composition root contributes dependencies and nothing else — identity
@@ -4181,19 +4171,22 @@ async function buildAppCore(
                 principal,
                 selections,
                 readCordisCatalog,
-                composition
+                composition,
+                standardMcpSession
               ),
             sessionPlugins: (
               principal: import('@keeco/agent-runtime').ExecutionPrincipal,
               selections: readonly import('@keeco/contracts').SessionPluginSelection[]
             ) =>
-              resolveSessionPlugins(
+              resolveSessionPluginComposition(
                 nativeTextOptions,
                 targets,
                 principal,
                 selections,
-                readCordisCatalog
-              )
+                readCordisCatalog,
+                composition,
+                standardMcpSession
+              ).then((result) => result.tools)
           }
         : {}),
       // T6: connector selections resolve through the credential seam's live
@@ -5315,6 +5308,13 @@ async function buildAppCore(
     // answers its own typed 401/403; the session gate must run after them,
     // never before.
     if (CONNECTION_PUBLIC_PATHS.has(pathname)) return;
+    if (
+      registerDeviceSpeech &&
+      pathname === '/api/v1/device-resources/speech' &&
+      request.method === 'GET' &&
+      request.headers.upgrade?.toLowerCase() === 'websocket'
+    )
+      return;
     if (request.method === 'POST' && DEVICE_RESOURCE_PATHS.some((path) => path === pathname))
       return;
     // G4 claim material consume (ruling a01-ruling-a02-g4-g5 §一): the
@@ -5811,18 +5811,17 @@ async function buildAppCore(
           styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
           fontSrc: ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          // Local desktop pages read the public release catalog without credentials.
+          connectSrc: [
+            "'self'",
+            'https://testplatform.tlaic.ac.cn/downloads/desktop/',
+            ...(devUi ? [`ws://${devUi.host}`, `wss://${devUi.host}`] : [])
+          ],
           workerSrc: ["'self'", 'blob:'],
           // Shiki compiles its bundled WebAssembly in a worker. This permits
           // WASM only; JavaScript eval remains forbidden in both profiles.
           scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(devUi ? ["'unsafe-inline'"] : [])],
-          upgradeInsecureRequests: null,
-          // Dev-proxy mode only: Vite's react-refresh preamble is an inline
-          // script and the HMR client opens a WebSocket to the dev server.
-          ...(devUi
-            ? {
-                connectSrc: ["'self'", `ws://${devUi.host}`, `wss://${devUi.host}`]
-              }
-            : {})
+          upgradeInsecureRequests: null
         }
       }
     });
@@ -5933,22 +5932,7 @@ async function buildAppCore(
         readCookie: (request) =>
           readSessionToken(request.headers.cookie, config.identity.cookieName)
       });
-    if (pool && accountIdentity)
-      registerEnterpriseAccess(app, {
-        pool,
-        accounts: accountIdentity,
-        readCookie: (request) =>
-          readSessionToken(request.headers.cookie, config.identity.cookieName),
-        resolveManager: (request) =>
-          request.sessionPrincipal
-            ? {
-                tenantId: request.sessionPrincipal.user.tenantId,
-                userId: request.sessionPrincipal.user.id
-              }
-            : null,
-        authorize: (actor, permission) =>
-          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission)
-      });
+    if (pool && accountIdentity) registerEnterpriseAccess(app);
     // P1 production outbound enrollment (2026-10-18): the WRITE half of the
     // same durable registry delegation dispatch reads. The credential facts —
     // generation, expiry, target tenant — are the target's pairing answer,
@@ -6054,7 +6038,8 @@ async function buildAppCore(
           },
           plugins,
           readCordisCatalog,
-          composition
+          composition,
+          standardMcpSession
         );
         return {
           entries: resolved.composition.map((row) => ({
@@ -6090,6 +6075,59 @@ async function buildAppCore(
     } = { current: null };
     if (pool) {
       const unifiedSessionStore = new PgSessionStore(pool);
+      await composition.mount({
+        name: '@keeco/plugins/builtin/meeting',
+        plugin: createMeetingPlugin({
+          store: createPgMeetingStore(pool),
+          sessions: unifiedSessionStore,
+          validateActor: async (actor) => {
+            const identity = await readResourceIdentity(pool, {
+              ...(actor.accountAuthentication ? { account: actor.accountAuthentication } : {}),
+              user: { id: actor.userId, tenantId: actor.tenantId }
+            });
+            if (!identity || identity.accountId !== actor.accountId)
+              throw Object.assign(new Error('账号认证或成员关系已失效。'), { statusCode: 403 });
+          },
+          verifyAudio: async (actor, id) => {
+            if (!documentAttachments)
+              throw Object.assign(new Error('附件服务暂不可用。'), { statusCode: 503 });
+            return documentAttachments.metadata(actor, id);
+          },
+          generate: async (actor, modelIdentifier, prompt, auditRequestId, signal, revalidate) => {
+            if (!sessionModelCall)
+              throw Object.assign(new Error('模型服务暂不可用。'), { statusCode: 503 });
+            return sessionModelCall({
+              ...actor,
+              modelIdentifier,
+              generate: {
+                transcript: [{ role: 'user', content: prompt }],
+                tools: [],
+                stream: false,
+                signal,
+                auditRequestId,
+                beforeDispatch: revalidate
+              }
+            });
+          }
+        })
+      });
+      const meetings = mountSessionMeetings(
+        app,
+        () => runtime.context.meeting,
+        (request) => {
+          const principal = request.sessionPrincipal;
+          return principal?.accountId
+            ? {
+                accountId: principal.accountId,
+                tenantId: principal.user.tenantId,
+                userId: principal.user.id,
+                ...(principal.accountAuthentication
+                  ? { accountAuthentication: principal.accountAuthentication }
+                  : {})
+              }
+            : null;
+        }
+      );
       const unifiedSessionAdmission = new PgSessionAdmission(pool);
       unifiedGenuiSurfacesRef.current = {
         store: unifiedSessionStore,
@@ -6138,6 +6176,10 @@ async function buildAppCore(
             )
           ),
         'core-memory-input'
+      );
+      runtime.context.effect(
+        () => runtime.agentContext.addStrategy(automaticCodingContextStrategy(runStore)),
+        'automatic-history'
       );
       if (sessionEvidence)
         runtime.context.effect(() => {
@@ -6213,72 +6255,16 @@ async function buildAppCore(
       // already carries the supplementary requirement (an absent
       // executionKind is the migration-safe 'legacy' seal). Unknown sealed
       // kinds stay honestly unsteerable instead of guessed at.
-      const liveRunStatuses = new Set(['pending', 'running', 'canceling']);
-      const steerLegacyRun = async (input: {
-        tenantId: string;
-        runId: string;
-        inputId: string;
-        text: string;
-        parts?: readonly import('@keeco/agent-runtime').ModelContentPart[];
-      }): Promise<SteerDeliveryOutcome> => {
-        const run = await runStore!.getRun(input.runId);
-        if (!run || run.tenantId !== input.tenantId) return 'run_not_found';
-        const owner = run.binding?.graph ? workflowRunsHost?.runs : service;
-        if (!owner) return 'delivery_refused';
-        const steered = await owner.steerInput(input.runId, {
-          inputId: input.inputId,
-          text: input.text,
-          // WP09 §10.3 step 4 — the supplement's attachment parts ride the
-          // same durable receipt as its text (both loop drivers carry them).
-          ...(input.parts?.length ? { parts: input.parts } : {})
-        });
-        if (steered.outcome === 'appended') return 'delivered' as const;
-        if (steered.outcome === 'run_not_found') return 'run_not_found' as const;
-        if (steered.outcome === 'run_not_live') return 'run_not_live' as const;
-        if (steered.outcome === 'steer_not_supported') return 'steer_not_supported';
-        // run_not_driver / run_finalizing / steer_conflict: the input stays
-        // accepted and the scheduler retries; if the run settles first the
-        // settle pass rejects it as target_settled — the honest boundary.
-        return 'delivery_refused' as const;
-      };
-      const steerPort: SteerDeliveryPort | undefined = apiRunOrchestrator
-        ? {
-            deliver: async (input) => {
-              const run = await runStore!.getRun(input.runId);
-              if (!run || run.tenantId !== input.tenantId) return 'run_not_found' as const;
-              if (!liveRunStatuses.has(run.status)) return 'run_not_live' as const;
-              if (run.executionKind === 'harness') {
-                // The bridged-run input protocol carries text only; an
-                // attachment supplement cannot ride it. Refuse precisely —
-                // the input is rejected with this reason, never delivered
-                // with its parts silently dropped.
-                if (input.parts?.length) return 'steer_not_supported';
-                const delivered = await apiRunOrchestrator.deliver(
-                  input.runId,
-                  input.inputId,
-                  input.text,
-                  'steer'
-                );
-                return delivered ? ('delivered' as const) : ('delivery_refused' as const);
-              }
-              if (run.executionKind == null || run.executionKind === 'legacy')
-                return steerLegacyRun(input);
-              return 'not_bridge_run' as const;
-            }
-          }
-        : {
-            deliver: async (input) => {
-              const run = await runStore!.getRun(input.runId);
-              if (!run || run.tenantId !== input.tenantId) return 'run_not_found' as const;
-              if (!liveRunStatuses.has(run.status)) return 'run_not_live' as const;
-              // No orchestrator is mounted in this process: a harness-sealed
-              // run has no bridged input path here ('not_bridge_run' keeps
-              // the input accepted for a process that does hold the bridge).
-              if (run.executionKind != null && run.executionKind !== 'legacy')
-                return 'not_bridge_run' as const;
-              return steerLegacyRun(input);
-            }
-          };
+      const steerPort = createSessionSteerDelivery({
+        getRun: (id) => runStore!.getRun(id),
+        legacy: (run) => run.binding?.graph ? workflowRunsHost?.runs ?? null : service,
+        ...(apiRunOrchestrator ? { bridge: apiRunOrchestrator } : {})
+      });
+      const sessionDevelopment = creatorServices
+        ? optimizationServices
+          ? combineDevelopmentServices(creatorServices, optimizationServices)
+          : creatorServices
+        : undefined;
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
         ...(sessionModelCall && assemblyModelCapacity
           ? {
@@ -6322,14 +6308,34 @@ async function buildAppCore(
         graphRuns: () => workflowRunsHost?.runs ?? null,
         runStore: runStore!,
         workspaceId: scope.workspaceId,
-        ...(creatorServices
-          ? optimizationServices
-            ? (() => {
-                const combined = combineDevelopmentServices(creatorServices, optimizationServices);
-                return { sessionNotices: combined.contextNotices, commands: combined.commands };
-              })()
-            : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }
-          : {}),
+        ...(sessionDevelopment ? { commands: sessionDevelopment.commands } : {}),
+        sessionNotices: async (principal, sessionId) => {
+          const notices = [
+            ...((await sessionDevelopment?.contextNotices(principal, sessionId)) ?? [])
+          ];
+          if (principal.subject.kind !== 'user') return notices;
+          const identity = await readResourceIdentity(pool, {
+            ...(principal.accountAuthentication
+              ? { account: principal.accountAuthentication }
+              : {}),
+            user: { id: principal.subject.id, tenantId: principal.tenantId }
+          });
+          if (identity?.accountId)
+            notices.push(
+              ...(await meetings.context(
+                {
+                  accountId: identity.accountId,
+                  userId: principal.subject.id,
+                  tenantId: principal.tenantId,
+                  ...(principal.accountAuthentication
+                    ? { accountAuthentication: principal.accountAuthentication }
+                    : {})
+                },
+                sessionId
+              ))
+            );
+          return notices;
+        },
         h2h: runtime.context.h2h,
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
@@ -7337,7 +7343,8 @@ async function buildAppCore(
             agentPlatform &&
             agentLifecycle
           ) {
-            registerDeviceResources(app, {
+            registerDeviceSpeech = registerDeviceResources(app, {
+              ...(asr && speechModels ? { speech: { service: asr, models: speechModels } } : {}),
               pool,
               devices: deviceTrust,
               models: modelCatalog,
@@ -7600,6 +7607,16 @@ async function buildAppCore(
       registerModelCatalogRoutes(app, {
         service: modelCatalog,
         revisions: modelPublicationRevisions,
+        validateGrantSubject: async (actor, scope, subjectId) => {
+          if (scope === 'tenant') return subjectId === actor.tenantId;
+          const result = await pool!.query(
+            scope === 'user'
+              ? "SELECT 1 FROM identity_users WHERE id=$1 AND tenant_id=$2 AND status='active'"
+              : "SELECT 1 FROM teams WHERE id=$1 AND tenant_id=$2 AND status='active' AND NOT deleted",
+            [subjectId, actor.tenantId]
+          );
+          return Boolean(result.rowCount);
+        },
         resolveActor: async (request): Promise<CatalogActor> => {
           const principal = request.sessionPrincipal;
           if (!principal)
@@ -7610,7 +7627,9 @@ async function buildAppCore(
             ...(principal.accountAuthentication
               ? { accountAuthentication: principal.accountAuthentication }
               : {}),
-            admin: await isCatalogAdmin(principal.user)
+            admin: request.routeOptions.url?.startsWith('/api/v1/model-grants')
+              ? await hasTenantPermission(principal.user, 'model.grant')
+              : await isCatalogAdmin(principal.user)
           };
         }
       });
@@ -8222,8 +8241,24 @@ async function buildAppCore(
             : null;
         }
       });
-      const authorizeMarket = (actor: { tenantId: string; userId: string }, permission: string) =>
-        hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
+      const authorizeMarket = async (
+        actor: { tenantId: string; userId: string },
+        permission: string
+      ) => {
+        if (
+          [
+            'workspace.access',
+            'agent.manage',
+            'plugin.read',
+            'plugin.import',
+            'plugin.manage',
+            'plugin.recover'
+          ].includes(permission) &&
+          (await accountParticipation?.ownsResourceCatalog(actor, { personalOnly: true }))
+        )
+          return true;
+        return hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
+      };
       const resolveMarketActor = (request: {
         sessionPrincipal?: { user: { tenantId: string; id: string } } | null;
       }): { tenantId: string; userId: string } | null => {
@@ -8239,7 +8274,8 @@ async function buildAppCore(
         config,
         credentials: credentialStore,
         writableCredentials: config.secrets?.masterKey ? sealedCredentials : null,
-        authorize: authorizeMarket,
+        authorize: (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
         resolveActor: resolveMarketActor
       });
       registerPluginMarketCatalog(app, {
@@ -8272,8 +8308,14 @@ async function buildAppCore(
           const actor = resolveMarketActor(request);
           if (!actor) return false;
           return (
-            (await authorizeMarket(actor, 'agent.manage')) &&
-            (await authorizeMarket(actor, 'plugin.manage'))
+            (await hasTenantPermission(
+              { id: actor.userId, tenantId: actor.tenantId },
+              'agent.manage'
+            )) &&
+            (await hasTenantPermission(
+              { id: actor.userId, tenantId: actor.tenantId },
+              'plugin.manage'
+            ))
           );
         }
       });
@@ -8283,7 +8325,8 @@ async function buildAppCore(
       registerPluginCompositionPublicationRoutes(app, {
         pool,
         artifacts,
-        authorize: authorizeMarket,
+        authorize: (actor, permission) =>
+          hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
         resolveActor: resolveMarketActor,
         admissionOwnerFor: async (compositionScope, publicationId) =>
           (await publishedAdmission?.ownerFor(compositionScope, publicationId)) ?? null
@@ -8293,7 +8336,9 @@ async function buildAppCore(
     // self paths as thin aliases). Personal ownership or directory permission
     // authorizes catalog access; private drafts always remain author-scoped.
     if (pool) {
+      const coding = skills ? await runtime.composition.mount({ name: '@keeco/plugins/builtin/coding', plugin: createCodingSkillsPlugin(skills) }) : null;
       registerSkillRoutes(app, {
+        ...(coding ? { prepareCatalog: (tenantId: string) => coding.ctx.codingSkills.ensure(tenantId) } : {}),
         enterpriseSource,
         service: skills,
         publications: skillPublications,
@@ -8560,7 +8605,8 @@ async function buildAppCore(
             userId: principal.user.id
           };
         },
-        hasPermission: (actor, permission) =>
+        hasPermission: async (actor, permission) =>
+          (await accountParticipation?.ownsResourceCatalog(actor, { personalOnly: true })) ||
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
         // R08.6: derive the public statement from the operations the MCP
         // runtime actually implements — never a bare support constant.
@@ -9558,6 +9604,7 @@ async function buildAppCore(
     if (asr) {
       registerAsrRoutes(app, {
         service: asr,
+        models: speechModels,
         resolveActor: async (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('ASR route reached without a session principal');
@@ -9926,9 +9973,18 @@ async function buildAppCore(
     });
     // ASR streaming relay (P15 batch 4): one authenticated connection bridges
     // browser PCM audio to the tenant/user-configured upstream provider.
+    registerDeviceSpeech?.();
     if (asr) {
       registerAsrStreamRoute(app, {
+        validateLegacyStream: async (actor) => {
+          if (pool && (await new GatewaySecurityPolicyService(pool).get(actor.tenantId)).dlpEnabled)
+            throw new AsrError(
+              'asr_invalid',
+              '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。'
+            );
+        },
         service: asr,
+        models: speechModels,
         resolveActor: async (request) => {
           const principal = request.raw.sessionPrincipal;
           // Trusted-local profile (no identity) falls back to the legacy
@@ -9936,6 +9992,9 @@ async function buildAppCore(
           return {
             tenantId: principal?.user.tenantId ?? config.runtime.tenantId,
             userId: principal?.user.id ?? 'legacy-web',
+            ...(principal?.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: principal ? await isCatalogAdmin(principal.user) : true
           };
         }
@@ -10161,6 +10220,14 @@ async function buildAppCore(
           offeredProtocols(request.headers['sec-websocket-protocol']).includes(
             INTERACTION_NODE_PROTOCOL
           )
+        ) {
+          wsDispatch.emit('upgrade', request, socket, head);
+          return;
+        }
+        if (
+          registerDeviceSpeech &&
+          request.url?.split('?')[0] === '/api/v1/device-resources/speech' &&
+          offeredProtocols(request.headers['sec-websocket-protocol']).includes(ASR_STREAM_PROTOCOL)
         ) {
           wsDispatch.emit('upgrade', request, socket, head);
           return;

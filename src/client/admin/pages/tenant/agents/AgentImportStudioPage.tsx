@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Input, Radio, Space, Typography } from '@keeco/components/basic';
 import { useState } from 'react';
@@ -154,14 +155,17 @@ function SourceImportUnavailable() {
   const navigate = useNavigate();
   const { tid: tenantId } = useAdminRouteQuery();
   return (
-    <ProPageContainer surface="admin">
-      <Typography.Title level={5}>源代码包导入尚未开放</Typography.Title>
-      <Typography.Paragraph type="secondary">
-        可从空白配置开始，或使用 Git 仓库、OCI 镜像导入。
-      </Typography.Paragraph>
-      <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
-        返回智能体管理
-      </Button>
+    <ProPageContainer surface="admin" workspace>
+      <ContentState
+        layout="fill"
+        title="源代码包导入尚未开放"
+        description="可从空白配置开始，或使用 Git 仓库、OCI 镜像导入。"
+        actions={
+          <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
+            返回智能体管理
+          </Button>
+        }
+      />
     </ProPageContainer>
   );
 }

@@ -1,7 +1,5 @@
 # Office 标签页与工具栏 UX 验收
 
-本轮范围：按用户要求先改进标签页、工具栏的样式和交互。参考本机 WorkBuddy 5.8.2 的 Word 工作区及已有研究记录。此记录不表示已完成 WorkBuddy 全量 Office 能力对齐。
-
 ## 操作职责
 
 | 区域          | 当前职责                                                                                                                                              |
@@ -49,11 +47,7 @@ Word 的完整菜单、格式刷/清除格式、工具栏展开模式等尚未�
 - 临时服务已退出；独立查询 schema 剩余数为 0，附件目录删除，浏览器测试标签关闭。日常 8080 保持 Vite 开发页面，4310 与 5173 的进程目录仍指向当前工作区，健康检查 ready。
 - 图像证据：`.local/office-toolbar-ux-20261016/excel-native-format.jpg`、`excel-native-format-menu.jpg`、`excel-native-format-narrow.jpg`。下载原件归档为同目录 `excel-native-format.xlsx`。
 
-原生样式结构参考：[Microsoft CellFormat 文档](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.cellformat?view=openxml-3.0.1)。上述能力不表示已完成 WorkBuddy 全部 Office 功能对齐；独立前端插件贡献点、排序及 Word 全量工具职责仍需继续推进。
-
 ## 补充：Word 选区格式与快捷键
-
-继续以留档的 WorkBuddy 5.8.2 Word 工具栏截图和实查记录为参照，将加粗移到主工具栏，菜单分开“文字格式”和“段落格式”。选中文字时显示具体字数，段落属性明确标为应用于所在段落；主按钮工具提示显示职责、作用范围和 Ctrl/⌘ 快捷键。600px 分栏维持单行，456px 分栏把段落样式/字体/字号排在独立第二行，查找等常用动作保持首行；两种宽度都无横向溢出。
 
 选区格式按完整 Unicode 标量范围读取并合并暂存修改，混合粗体/斜体/下划线使用 aria-pressed=mixed，混合字体和字号显示对应占位，不再用首字属性冒充整个选区。文字与段落格式按属性独立暂存，顺序与真正保存的命令一致，避免整段/局部交错修改重新附带旧属性。删除不再调用的首字格式读取函数。
 
@@ -88,10 +82,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 
 本轮追踪确认：Word 当前 Agent 引用仍按整个段落授权。虽然通用 selection 类型已有 startCharacter/endCharacter，DOCX grant 校验、原生 start/count 多命令覆盖和 scoped metadata 尚未支持完整的字符选区授权链；不能只把前端按钮改成“选中文字”便宣称精确范围修改已完成。该能力仍待下一步实现和原生范围测试。
 
-## 调整：参照 WorkBuddy 重做批注与左侧对话的协作呈现
-
-用户指出此前批注和引用的视觉协作不满意，本节替代上一节的布局方向，保留其草稿、版本固定和错误处理。对照本机 WorkBuddy 5.8.2 与留存的实际操作证据：`docs/handoffs/2026-10-16-office-restart/original/reviews/assets/2026-10-13-workbuddy-office-deep/02-selection-chat.jpg`、`10-ppt-ai-multiple-ideas.jpg`，以及 `2026-10-13-workbuddy-office/workbuddy-excel-ai-selection.jpg`。采用选区附近的简短想法输入、消息输入框内的来源标签和多条想法统一发送；不照搬研究中发现的点击引用打开重复只读标签、跨文档清空未发送想法等问题。
-
 - 删除输入框上方独立的大范围说明卡片。共享 AgentInputComposer 增加 `inputContext` 插槽，在真正的输入表面内呈现“来源标签 + 想法”，不改变普通 leadingChrome 的外部布局职责。来源悬停/键盘聚焦显示文件名和位置，点击复用已有文档标签定位；处理方式按需展开，每条引用可独立选择，重复添加同一范围保留已选方式。
 - 多条引用显示数量，超过三条默认显示最近三条并可展开全部；不会因此丢弃其余引用。删除引用只从待发消息移除，不删除原批注。已发送期间禁用移除和权限调整，仍可定位查看。
 - 共用批注弹层简化为“修改想法”、单行来源和短输入框，取消独立背景范围卡片及重复操作说明。Enter 加入对话，Shift+Enter 换行；Ctrl/⌘+Enter 仍只保存批注；输入法 composing 不触发动作。空白时可“仅引用选区”，不会创建空批注。关闭保留草稿，取消明确放弃。加入对话仍不是发送 AI 请求。
@@ -105,8 +95,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 - 前端 TypeScript、Office/execution-plane 项目编译、相关代码 ESLint 和 diff 空白检查通过。没有宣称全仓 tools TypeScript 通过。
 - 浏览器在专用 schema `projects_browser_8c922e2363b48c32`、独立附件目录和 cookie 内完成：真实 Word 保存、两处文字分别添加想法、仅暂存不发送、来源点击恢复精确选区、切换文件标签后复用原 Word 标签、不同处理方式、重载草稿恢复。在 920px 视口、约 286px 引用行宽度下，行 scrollWidth 等于 clientWidth，页面无横向溢出。实际模型未接入；这次浏览器验收不冒充模型生成效果验证。
 - 截图 `.local/office-toolbar-ux-20261016/word-idea-selection.jpg`、`word-chat-source-ideas.jpg`、`word-chat-source-narrow.jpg` 均已查看。日常 8080 返回当前 Vite 页面及新增引用组件、inputContext 模块，`/health/live` 正常，4310 进程工作目录仍是当前 KeeCo 工作区。
-
-这轮完成的是共享引用/批注呈现与 Word 精确范围联动。各格式更深入的批阅定位、完整 WorkBuddy 工具职责对齐和前端插件贡献点仍属于后续目标，不能视为已经全量实现。
 
 清理确认：本轮临时验收进程 30345 已退出（exit 0），独立查询临时 schema 数量为 0，附件目录已删除，浏览器测试标签已关闭，视口覆盖已恢复。最终受影响的 82 项前端测试再次通过，最终前端类型检查通过。
 
@@ -162,8 +150,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 - 隔离真浏览器使用 schema `projects_browser_d192cc388a4c53b5`、独立 cookie 和附件目录。由测试 API 明确创建 B2 120→150、B55 300→360 的两个候选，不是实际模型生成。UI 完成左侧逐条定位 B2/B55、右侧跨 50 行窗口并聚焦 B55、仅采纳 B55、自动进入剩余 B2 建议、拒绝余下提案。服务端读取确认第 4 版 B55=360，B2=120，pending=0，拒绝未增加文件版本。
 - 截图已实际查看：`.local/office-toolbar-ux-20261016/review-excel-locate.jpg`、`review-tray-narrow.jpg`、`review-excel-remainder.jpg`。日常共享库未写入任何测试实体。
 
-本轮修复了实际批阅链路和响应式呈现，完整 WorkBuddy 工具职责、进一步批阅设计及前端插件贡献点仍未全部完成。
-
 清理确认：验收进程 89808 正常退出，临时 schema 独立查询剩余 0，附件目录删除，浏览器验收标签关闭。日常 8080 返回当前 Vite 页面、新的 review-focus 定位逻辑与批阅条 CSS，健康接口 alive；未改变本地运行配置或工作区检出目录。
 
 ## Word 展开格式工具栏（标签页优先纠正前已完成）
@@ -173,10 +159,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 52 项 Word 相关测试、前端类型检查及修改范围 lint 通过。独立 schema `projects_browser_a8899ec70013e6e1` 中实际编辑 `A😀重点结束`，在展开工具栏连续设斜体/下划线，保存后原生 inspect 第 3 版确认仅“重点”的 run 有 italic/underline；前后 run 未新增覆盖格式。实际验证从该选区引用到左侧、收起展开仍保持 2 字选区、页面重载恢复工具栏偏好。截图 `word-expanded-collaboration.jpg` / `word-expanded-narrow.jpg`（位于 `.local/office-toolbar-ux-20261016/`）。服务 8088 退出、schema 数量 0、附件目录删除、浏览器标签关闭。
 
 ## 用户截图纠正：先重做标签页，移除文件管理标签
-
-用户明确指出标签页结构、重复入口和将文件系统塞进标签页的方向错误，本节替代此前“文件标签来源/文件夹恢复”的产品方向。当前优先级为标签页对齐 WorkBuddy，不继续以新增 Office 格式功能替代标签页验收。
-
-参照本机 WorkBuddy 5.8.2 的实际 Artifact tabs（文件名、关闭、紧随文件的加号、完整视图、收起右栏）及已有研究记录。当前原生界面核对到三份文档标签；本次原生新标签点击未得到可确认的新界面，未将该动作标为验证通过。WorkBuddy 新标签选择页的参考来自既有研究记录，不声称本轮验证了其所有行为或已经逐像素完全对齐。
 
 - 移除应用中的 SessionFilesPane 与文件管理标签类型；旧缓存中的文件管理标签和闲置空白页被丢弃，真实文档/代码标签保留。源文件、附件和文档草稿不因布局迁移被删除。
 - 打开文档通过临时选择窗口完成，选定后直接进入内容标签；没有项目/会话/个人三层来源导航、复制移动等文件管理操作。独立“文件”应用的管理能力不受影响。选择器基于已有个人文件 API，筛选明确限定当前文件夹已加载内容；其并非完整系统文件选择器，也未宣称新增本地上传或全库搜索。
@@ -211,18 +193,15 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 
 ### 新标签页：当前对话产物与轻量入口
 
-- 重新读取 WorkBuddy 5.8.2 原生 AX：新标签页包含打开浏览器、查看工作空间、查看变更、打开终端，以及“产物 (4)”和具体文件入口。当前截图返回的画面未同步 AX 的新标签页状态，本轮只把 AX 可确认的入口和产物结构作为依据，不据此宣称像素级复刻。原生控件后续出现无 frame，未继续编辑任何参考文档。
 - 移除 KeeCo 新标签页的大图标、引导标题和并排铺开的会话管理工具；顶部只保留打开文档、查看变更与“更多”。收藏夹、目标与续行、会话分支、参与与权限移入次级菜单，保留草稿会话与交心的可见性规则。
 - 新增当前对话产物卡片，同资源取最新已知修订、按最近结果排序，不按文件名合并。信息通过受授权的资源描述 API 读取，首批最多 8 项，可继续展开；加载失败可重试，打开失败保持入口可用，并阻止重复点击提交。
 - Office 产物通过描述中后端权威 documentId 打开当前工作文档，复用已打开标签并替换新标签页；其他产物仍进入既有固定版本预览。会话时间线的历史版本入口未改动。新页面没有文件夹、目录切换或文件管理表格。
-- 范围：列表来自当前会话已加载的产物记录，不宣称全库检索或跨历史分页完整枚举。WorkBuddy 的浏览器与终端入口尚未在此轮实现，完整 Office/Agent 对齐与插件化目标仍未完成。
 - 4 个相关测试文件共 53 项通过；客户端 TypeScript、相关 ESLint 与 diff 检查通过。回归覆盖数值版本晚到不倒退、同名不同资源、分批加载、失败重试、防重复打开与次级菜单。
 - 真实浏览器：独立 `projects_browser_12012d9a91852cef` schema、附件目录与 cookie；通过真实 resource-links API 将合成的 Word/Excel/PPT/PDF/HTML 交付到临时会话，确认五张卡片。实际打开 Word、重复打开复用同一标签，打开 PPT 进入工作文档；456px 窄栏自动单列，clientWidth 与 scrollWidth 均 455。截图：`.local/office-toolbar-ux-20261016/new-tab-results.png`、`new-tab-results-narrow.png`。
 - 结束已关闭浏览器标签，停止本轮 PID 74650，核验临时 schema 剩余 0、附件目录已删除。日常 8080 返回新标签页与产物组件最新源码，`/health/live` 为 200，未修改日常业务数据。
 
 ### 标签宽度与键盘焦点补充
 
-- 对照已有 WorkBuddy 实机记录中的“多文件标签随数量缩小”，修正标签固定宽度导致过早溢出的问题。标签先压缩至 112px 最小宽度，再进入横向溢出；加号仍紧随标签、布局操作固定在右侧。
 - 真浏览器发现并修复菜单自占空间导致的滞留：面板拉宽时按移除溢出菜单后的容量判断，避免明明足够展示四个标签仍保留下拉菜单。
 - 键盘切换等待文档打开期间，以标签身份定位焦点，不依赖可能已变化的位置；用户进入对话输入框、切换会话或发起更新的键盘操作后，旧请求不能抢回焦点。
 - 相关最终标签测试 17 项通过；前端类型检查、相关 ESLint 与 diff 检查通过。600px 侧栏实际展示四个文档，标签列表 clientWidth/scrollWidth 均为 471；456px 侧栏出现溢出菜单，点击 PDF 后选中标签完整可见；拉回 600px 菜单移除。键盘切至 Excel 后焦点落在 Excel 标签。
@@ -257,10 +236,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 
 ### 标签页输入与文件辨识补验
 
-本轮继续限定标签页体验。共享 EditorTabList 为溢出标签提供普通纵向滚轮的横向浏览，兼容像素、行和页单位；保留浏览器缩放与原生横向触控板手势，边缘不连带滚动文档。共享 EditorTab 中键关闭复用调用方的关闭检查，不先选中后台标签，也不直接删除草稿。关闭菜单固定四项，不适用时置灰，与已观察的 WorkBuddy 末尾标签行为一致。文件图标从文档名称/文件路径识别，历史产物仅剥离与其 versionRef 匹配的展示后缀，修复四格式快照全部显示普通文档图标的问题。
-
-验证：6 个测试文件共 45 项通过（`.local/tabs-input-tests.log`），客户端 typecheck、改动文件 lint 和 diff whitespace 检查通过。组件测试包含关闭检查拒绝后草稿保留、重复关闭请求合并、中键不切换标签、滚轮边界/单位/缩放，以及快照后缀文件类型识别。隔离浏览器实测五个标签在 435px 区域溢出，滚轮使 scrollLeft 在 0 和 133 之间变化；末尾 PDF 的关闭右侧命令置灰；中键关闭后台 PPT 后 PDF 保持选中，重新打开 PPT 回到 Word、Excel、PPT、PDF 的原位置。四类快照图标已检查，截图 `.local/office-toolbar-ux-20261016/tabs-input-menu.png`。这不代表未验证的全部 WorkBuddy 交互均已等同。
-
 使用独立 schema `projects_browser_b9d4e31481c9e633` 和独立附件/cookie 的 4321 测试服务，测试标签已关闭，进程正常退出，数据库查询 schema 剩余 0、临时附件目录已删除。日常 8080 `/health/live` 返回 alive，实际 Vite 源码包含新滚轮与中键处理，未更改日常运行配置或部署版本。
 
 ### Word 连续输入与局部格式草稿顺序
@@ -278,8 +253,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 ### 标签页状态恢复补验
 
 发现开发热更新保留 React state、却丢弃 memo 后，会话访问 token 与布局中的 token 分离，导致新标签、选择、关闭等操作被当作过期操作忽略。现在同一会话的 memo 更新会重新绑定现有布局，保留标签顺序、活动文档、完整视图及分栏比例，同时继续拒绝旧异步操作。新增回归先复现失败，再验证修复；5 个标签相关文件共 36 项测试通过。客户端 typecheck、改动 lint 和 diff 检查通过。
-
-隔离浏览器在当前代码热更新后实际走通：加号进入新标签页，重复点击不累积空白页；从临时打开文档窗口打开 PPT 替换空白页，标签栏只保留 Word/PPT；切回 Word、收起后恢复，活动文档及顺序一致。截图 `.local/office-toolbar-ux-20261016/tabs-restored-after-refresh.png`。常驻文件管理标签已移除；文件选择仅在用户点打开时出现。此轮没有新增浏览器/终端能力，不代表全部 WorkBuddy 功能已等同。
 
 ### 已在进行中的 Word 光标格式收尾
 
@@ -299,13 +272,9 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 
 实机：独立环境输入 3,427 字未保存 Word 草稿，末尾光标位置 3,421、scrollTop 7,939、待输入加粗 false。切到新标签页再回来、收起再恢复，四项数值均保持一致。最终版本通过方向键从空白标签切回 Word，焦点 role 为 tab、名称为 workbench-docx.docx · 未保存，scrollTop 仍为 7,939。证据 `.local/tabs-retention-browser-proof.json`；截图 `.local/office-toolbar-ux-20261016/tabs-retained-word-draft.png` 与 `tabs-retained-word-keyboard.png`。期间热更新按现有草稿恢复机制重新挂载 Word，待输入格式不宣称跨热更新恢复；最终键盘验证与此前格式保留分别记录。
 
-使用独立 schema `projects_browser_95375fad201bb40b`、附件目录和 cookie；页面已关闭，PID 67775 正常退出。数据库查询 schema 剩余 0，临时目录不存在。日常 8080 健康检查 alive，实际源码包含 OfficeViewRestoreFocus 与 documentActive；没有切换日常服务目录或写入日常共享库测试实体。完整 WorkBuddy Office/Agent 与独立插件更新目标仍未完成。
-
 ### 文字选区触发批注，移除逐段操作表单
 
 按用户最新截图反馈，本轮优先修正 Word 的批注交互模型。移除每段常驻的新增批注入口、引用选择按钮和旧段落选择状态；正文保持直接阅读与编辑。新增 `OfficeWordSelectionActions`，只在真实非空文字选区上显示浮动操作，按 Unicode 字符边界生成引用。已有批注按其原始位置在页边显示轻量标记，与当前文字选区无关。正文不再为每次选区变化重写高亮 span，避免干扰浏览器原生选择。批注输入获得焦点时保留目标快照；隐藏文档会关闭弹层并保留未保存草稿。
-
-实机发现多个 contenteditable 的原生拖选会停在首段边界，因此补充跨段拖动延续、CSS Highlight 视觉反馈与纯文本复制。跨段引用保留首尾的部分文字范围，并禁用尚不支持跨段应用的单段格式命令，避免误写。此改动不是统一富文本编辑引擎重写：跨段批注、统一替换和批量格式仍未实现，不宣称完整 WorkBuddy Office 能力对等。
 
 验证：3 个相关文件 56 项测试通过，覆盖无选区无入口、实际拖动事件映射跨段范围、复制换行、精确 Unicode 选区、合并表格引用、批注草稿保留与已有标记重开、标签隐藏/恢复。类型检查、改动 ESLint 与 diff 检查通过。浏览器在独立环境验证选中 `Document`（8 字符）后新增批注、保存、取消选区后从页边重开、加入左侧对话并点引用恢复原选区；跨段实际拖选第一段 `Document authority` 与第二段 `第二段用于验证跨段拖选，`，两段高亮并分别加入引用；新建标签后弹层消失，回到 Word 可恢复未保存批注。没有调用模型或发送会话消息。证据 `.local/word-selection-browser-proof.json`；截图 `.local/office-toolbar-ux-20261016/word-selection-annotation.png`、`word-cross-paragraph-selection.png`。
 
@@ -320,8 +289,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 复核修复了 wordDraftBlock 的段落布局遗漏：只从 inspect.format 补入段落布局字段，字符默认仍取 textBaseFormat；不能把首个 run 的直接加粗、字号当作整个段落的继承样式。新增回归覆盖此边界。
 
 验证：3 个前端文件共 55 项测试通过；原生 DOCX 草稿顺序文件 11 项通过，含跨三段、emoji 边界、范围外文字、原有斜体和段落对齐保持。客户端 typecheck、相关 ESLint 与 diff 检查通过。隔离实机从第一段“😀第一段重点”拖选到第三段“第三段重点”，共 3 段 22 字，连续应用加粗/18 磅/黑体/居中，验证整组撤销/重做、字体选择后及显式保存后选区保持。第 4 版原生 inspect 确认精确字符范围，范围外前文保持 14 磅非粗体、后文保持 10.5 磅非粗体；最终 DOM 计算样式再次核对一致。浏览器证据 `.local/word-multi-format-browser-proof.json`、`.local/word-multi-format-browser-inspect.json`，截图 `.local/office-toolbar-ux-20261016/word-multi-paragraph-format-saved.png`。
-
-浏览器仅操作独立 schema `projects_browser_87fb335666c29eda`，临时附件与 cookie 隔离；没有发送会话消息或调用模型。页面已关闭，验收进程 PID 1816 正常退出，独立查询确认 schema 剩余 0、临时附件目录不存在。日常 8080 健康 alive，实际源码包含 stageMultiFormat；未切换当前开发检出。跨段批注与统一文本替换、其他格式和完整 WorkBuddy/Cordis 更新目标仍待推进。
 
 ### 多段共用批注与对话引用（2026-10-16）
 
@@ -401,7 +368,6 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 - 批注 Chrome 增加临时打开请求及返回焦点回调，复用既有草稿、范围固定、版本校验和保存/引用逻辑；没有新的实体 ID、后端命令或绕过未保存/锁定保护。单段选区也使用现有 CSS Highlight，在批注输入框获得焦点后仍持续显示原文范围；重新开始选择、输入法组合和隐藏工作区按既有清理路径处理。
 - 自动验证：Word/Excel 结构编辑器、批注组件、分组批注共 85 项通过，含新增两种快捷键、工具条导航、无效/隐藏选区与输入法保护、单段高亮生命周期。首次全量发现旧测试重新选区仅改 DOM、不发指针事件；补齐真实重新选区事件后最终全量通过。客户端类型检查、定向 ESLint、diff 检查通过。
 - 隔离浏览器验证两组快捷键打开 37 字选区批注，输入草稿后 Esc 返回原选区，Shift+F10 进入引用按钮、右方向键及 Enter 打开批注并恢复草稿。最后版本实机截图确认批注框聚焦时原文持续高亮。证据 `.local/office-toolbar-ux-20261016/word-keyboard-comment.png` 已查看；未发送消息或调用模型。浏览器在 macOS 上验证按键组合，不宣称完成 Windows 原生系统快捷键冲突测试。
-- 独立 schema `projects_browser_73c466504db120bc`、附件目录与 cookie；验收页关闭、PID 73928 正常退出，查询确认 schema 剩余 0、临时目录不存在。日常 8080 alive/ready，实际选区模块包含两组快捷键与 Shift+F10；未切换检出或改动运行配置。完整 WorkBuddy Office/Agent 与插件独立升级目标继续推进。
 
 ### PDF 区域协作与上下文工具栏（2026-10-16）
 
@@ -482,12 +448,9 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 - 组合输入期间 Esc 和确认快捷键交给输入法；先失焦的输入框保持挂载，等 compositionEnd 获取最终值再结束编辑。移除点击画布时无条件卸载文字框的重复逻辑。普通完成编辑仍返回对象，普通失焦仍不抢其他控件焦点。
 - 新增 4 项输入回归：候选延迟超过 500 ms 不保存与快捷键保护、blur/end 两种顺序、已确认输入后取消候选。其中旧实现 3 项失败；修复后 PPT 全部 18 项通过，结合 OfficePreview 共 71 项通过。类型检查、定向 ESLint、格式化及 diff 检查通过。命令中的 officeRenderContinuity.test.ts 未匹配实际测试文件，不计入通过范围。
 - 隔离浏览器：标题输入中文、多行与组合 emoji 后 ⌘ Enter，恢复对象焦点；再次编辑后立即选 Body 2，最终文字完整保存。HTTP inspect 确认版本从 2 到 4，标题逐字为“中文发布方案\n切换对象仍保留 👨‍👩‍👧‍👦”，保留两个段落；引用标题到对话后卡片使用最新文本并聚焦消息输入。证据 `.local/ppt-input-native-evidence.json`，截图 `.local/office-toolbar-ux-20261016/ppt-text-input-reference.png` 已查看。此实机使用文字填入与键盘操作，未模拟或声称验证系统 IME 候选窗口；候选事件顺序由组件测试覆盖。
-- 测试期间再次遇到磁盘不足。确认先前删除的 Codex 文件未重新生成；未确定全部空间波动来源，仅清理可重建的仓库 Webpack 缓存后恢复验证，没有停止其他项目或删除其数据库。未更改本地服务配置。
 - 独立 schema `projects_browser_82e78c11c9294823`、附件目录及 cookie，未发送模型消息。浏览器页已关闭，PID 25443 正常退出，独立查询 schema 剩余 0，临时目录不存在。日常 8080 live/ready 且代理模块包含本轮 composition 与同步草稿处理。完整 Office/Agent、系统 IME 实机验收与独立插件升级目标仍未完成。
 
 ## 2026-10-16 工具栏按钮先展示
-
-按用户最新要求，本轮优先完成前端工具栏，而不是继续扩大 Office 内核功能。按钮清单和接通状态见 [工具栏按钮清单](2026-10-16-office-toolbar-buttons.md)。参考归档 WorkBuddy 真实截图中的 Word 五组、PPT 七组和 Excel 紧凑工具栏／数据菜单；尚无竞品实测证据的子按钮仅作为 KeeCo 的待接通入口，不宣称竞品逐项等同。
 
 - 新增共用工具栏标签、分组和带不可用原因的禁用按钮。左右方向键、Home、End 可切换；鼠标操作保持正文选区，键盘焦点跟随标签。
 - Word 默认展示字体、字号、B/I/U、颜色和段落控件；页面设置、插入内容、导航分组可直接访问。常用格式可以收起，偏好按文档／会话保存；旧版默认收起偏好不覆盖新版默认展示。
@@ -526,23 +489,13 @@ Word / Excel / PDF 的共用批注组件现在也由 PPT 复用，删除 PPT 中
 - 隔离浏览器：选择 `Document` 添加网址后版本 3；直接在正文粘贴替换为 `文档😀` 后版本 4，链接目标保留；刷新重开并从插入工具栏进入编辑链接；移除后版本 5，全文 `Word saved through 文档😀 authority` 与原段落格式保留，链接属性消失。每步用原生 inspect 断言，证据 `.local/word-hyperlink-native-{linked,edited,removed}.json` 与 `.local/word-hyperlink-inspect.mjs`。截图 `.local/office-toolbar-ux-20261016/word-link-editor.png` 已查看。
 - 使用独立 schema `projects_browser_1484f340d5c36c39`、附件目录和 cookie，没有发送模型请求或打开外部网址。浏览器已关闭、PID 34400 正常退出，独立查询 schema 为 0，附件目录不存在。日常服务仍在当前工作区及 `src/client`，未切换发布快照。
 
-## 2026-10-16 根据 WorkBuddy 实际三行布局纠正 Word 工具栏
-
-用户明确指出此前实现没有对齐截图。此前“开始／插入／页面／引用／视图常驻标签＋默认展开格式面板”的 Word 布局结论撤回。直接打开 WorkBuddy V5.8.3 当前图文 Word 窗口，可访问性树确认第一行 Artifact tabs，第二行文件名／发布状态／保存／上传／分享／更多，第三行简约工具栏与快捷操作。第三行按钮顺序为菜单、撤销、重做、格式刷、清除格式、插入、标题样式、字体、字号、增大字号、减小字号、更多功能，以及查找和替换、工具栏切换。菜单内是插入、页面、引用、视图四项。实测截图：`.local/office-toolbar-ux-20261016/workbuddy-live-menu.jpg`。没有把上传或分享的按钮外观当成 KeeCo 已具备云发布能力。
-
 KeeCo 移除 Word 常驻分类标签，重排单行编辑工具，把菜单分类放回级联下拉。文件操作头减少重复图标／副标题与按钮文字；保存、下载、刷新仍使用当前 KeeCo 实际动作。更多格式默认收起，展开按文档和会话保存；用新偏好键避免带入错误的旧默认展开状态。修复展开时主动聚焦按钮导致跨段选区丢失。独立 Word 样式覆盖旧有小屏把字体整组排到第二行、拉伸到全宽的行为，507px 并排工作区的主行已检查无第二行。
 
 本次还保留先前原生拆段工作：splitParagraph 按完整预期文本和 Unicode scalar 范围拆段，保留 run 格式、链接、书签、章节属性及原生段落标识；分页仅新段带 pageBreakBefore。普通 Enter 不再通过纯文字重建后半段，标题结尾回车转正文，中间拆段保留样式。结构事务期间暂时禁用旧编辑框，避免旧段输入把移走的后半段写回。原生 DOCX 84 项、服务及范围授权 64 项已通过；工具栏重排后的前端验证见后续记录。
 
 收尾验证：StructuredEditors 与 WpsExperience 共 95 项全部通过（`.local/word-compact-toolbar-complete-tests.log`）；前端类型检查、定向 ESLint 与六个修改文件的 Prettier 检查通过。独立浏览器在 507px 工作区检查了菜单和三行布局，最终截图为 `.local/office-toolbar-ux-20261016/word-compact-menu-final.png`。中断后验收进程已退出，手动清理本轮唯一 schema `projects_browser_2ab6ee3b116b6629` 和 `keeco-projects-browser-cKtRKr` 附件目录，查询确认 schema 为 0、目录不存在；未操作其他验收进程。8080 ready 为 200，页面含 Vite 客户端，新版模块含 `office-word-chrome`；API 与 Vite 工作目录仍是当前工作区及 `src/client`。
 
-再次实查 WorkBuddy 也确认完整展开模式确实另有“开始／插入／页面／引用／视图”标签及双排格式区。因此以上移除常驻分类标签仅指默认简约模式，不应理解为 WorkBuddy 不具备 Ribbon。KeeCo 当前展开仍是已有格式面板，完整展开模式、文件上传／分享与各子菜单尚未全部对齐；不得把本轮默认布局修正声明为全量 WorkBuddy 功能验收完成。分页快捷键的浏览器过程中曾发现结构事务旧编辑框可回写问题；已用结构锁修复并通过延迟事务回归，但最终快捷键端到端尚需新隔离环境复验。
-
 ## 2026-10-16 Word 完整工具栏模式与共享命令
-
-直接读取 WorkBuddy 完整模式的分类与开始工具栏：完整模式有开始、插入、页面、引用、视图，开始中按文字和段落组织控件；默认简约三行继续保留。KeeCo 的展开按钮现在切换至分类工具栏，结束此前仅在简约行下追加格式面板的实现。完整模式与简约菜单复用 `wordMenu` 的命令及禁用判断，页面方向／页边距等不维护第二套行为。开始显示紧凑的常用编辑和文字／段落格式两排；插入直接展示图片、表格、链接及尚未接入的入口。分类支持方向键；切换不重新挂载正文；收起恢复按钮焦点；模式仍按当前文档和会话保存。完整模式容器持有稳定的 aria-controls 目标，切到其他分类后不再指向已卸载的格式面板。
-
-表格行列设置从工具栏内展开改为 Popover，避免拖高整排工具栏。独立浏览器中打开前后工具栏高度均为 124px。完整模式还缺少 WorkBuddy 的部分文字／段落命令、样式库等，已有分类不表示每个命令已全部复刻；未接入功能仍禁用。
 
 验证：StructuredEditors 与 WpsExperience 共 96 项通过（`.local/word-ribbon-tests.log`）；最后修复 aria-controls 后相关 6 项通过，表格弹层变更后原生表格插入用例通过。类型检查、定向 ESLint 与 Prettier 通过。浏览器选中 `Do`，切换页面再返回开始，选区保持；应用下划线后收起，焦点为展开按钮；完整模式页面方向改成横向。原生 v4 检查全文未改、仅 `Do` 有下划线、A4 横向。刷新后展开偏好保留。
 
@@ -551,8 +504,6 @@ KeeCo 移除 Word 常驻分类标签，重排单行编辑工具，把菜单分�
 本轮隔离 schema `projects_browser_7bcd76f3dc6c0c1a`、独立 cookie 与附件目录 `keeco-projects-browser-LWnPJt`。临时浏览器已关闭，PID 66527 收到 SIGTERM 后退出 0；独立查询确认 schema 为 0，附件目录不存在。8080 ready 为 200，代理返回模块包含完整工具栏实现；未调整日常服务配置，也未触及其他验收进程。
 
 ## 20:38：用户要求优先还原前端按钮
-
-停止扩展原生命令，直接核对 WorkBuddy 窗口及其本地编辑器的专业工具栏，修正插入／页面／引用／视图按钮清单。新增文件行上传、分享、更多入口；专业模式补充字体、段落、样式入口；模式切换为简约、专业、隐藏菜单。未接入按钮禁用并说明状态。模式切换保留正文 DOM 与文字选区；级联菜单使用完整路径 key 避免分类间重名冲突。
 
 验证：前端两文件回归首次 94 通过、3 失败；修复分隔符子菜单路径、异步加载等待以及模式菜单导致的选区丢失后，相关 6 项专项通过。修改文件 ESLint 通过。最终全量类型检查被其他工作中的 `app/genui/InteractionDock.test.tsx:55` 的 `toBeDisabled` matcher 类型阻断；本轮 Office 文件没有剩余类型错误。
 
@@ -564,15 +515,11 @@ KeeCo 移除 Word 常驻分类标签，重排单行编辑工具，把菜单分�
 
 ## 20:52：PPT 与 Excel 前端工具栏收敛
 
-遵循用户“先还原按钮，不考虑具体工具实现”的范围，仅调整前端顺序、分组、菜单和展开状态。依据此前 WorkBuddy 实机截图 `workbuddy-ppt-open.jpg`、`workbuddy-excel-open.jpg`、`workbuddy-excel-data-menu.jpg`：PPT 开始改为图标工具行，插入使用弹层，新建幻灯片移到画布上方；Excel 保留单行常用格式，把其他已有格式与区域操作放到更多菜单，数据分类按截图顺序排列。公式／视图的未核实子菜单未自行补造。PPT／Excel 文件行共用紧凑的保存、上传、分享、更多布局。新增入口按尚未接入状态展示，不新增引擎命令。
-
 验证：WpsExperience 与 PptEditor 共 29 项通过；StructuredEditors 中公式可编辑／样式只读、跨单元格格式操作两个专项分别通过。固定更多按钮后 WpsExperience 8 项再通过。前端完整类型检查与修改源码 ESLint 通过；此前其他文件的类型错误在本轮检查中未复现。浏览器核验 PPT 开始组、Excel 更多、数据菜单及收起恢复；发现窄屏更多入口被挤出视口后将其固定在右侧。截图位于 `.local/office-toolbar-ux-20261016/toolbar-ppt-front.png`、`toolbar-excel-front.png`、`toolbar-excel-data-menu.png`。其他 PPT 分类、Excel 插入等仍待逐项直接核实，不声明所有 Office 工具栏已完全复刻。
 
 隔离验收 PID 79983 已正常退出；临时 schema `projects_browser_10a50d11f322a7dd` 查询计数为 0，附件目录 `keeco-projects-browser-seM490` 不存在，浏览器临时标签已关闭。未调整日常服务配置，未写入日常共享库。
 
 ## 21:02：PPT 字体面板前端还原
-
-上轮完成 PPT／Excel 主工具栏重排，本轮继续限定前端按钮范围。直接打开 WorkBuddy 的“活动预算.xlsx”产物后能读取外层文件行，但内嵌表格没有可读取的编辑器按钮，截图亦未同步，不把该状态归为产品故障，也不据此补造 Excel 子菜单。改用已查看的 WorkBuddy 实机图 `workbuddy-ppt-object-format.jpg`、`09-ppt-reopen-font.jpg` 还原 PPT 字体浮层。
 
 新增两排字体面板：字体、字号、字号增减；粗体、斜体、下划线、删除线、上下标、字符间距、高亮、字色。已有字号／粗斜体／下划线／字色动作从选中对象操作区移入浮层，沿用原有可编辑能力和文字选区限制。未实现按钮保持禁用，未新增引擎命令。字体入口可以随时展开查看，隐藏工具栏时关闭浮层。
 
@@ -580,29 +527,17 @@ KeeCo 移除 Word 常驻分类标签，重排单行编辑工具，把菜单分�
 
 隔离验收 PID 83542 正常退出；schema `projects_browser_0a632fcb42fbd571` 查询计数为 0，独立附件目录 `keeco-projects-browser-MIbRjk` 不存在，临时浏览器标签关闭。未变更日常服务配置。其他未核实工具栏分类仍未完成，整体 Office 目标保持进行中。
 
-## 21:09：按 WorkBuddy 实际编辑器纠正 PPT 六个分类
-
-上轮字体浮层与批注工具布局属于已验证进展。本轮重新获取 WorkBuddy 当前窗口后，实际 PPT 编辑器可访问；通过界面已暴露的本地编辑器地址读取开始、插入、美化、切换、动画、放映、视图。记录 `.local/office-toolbar-ux-20261016/workbuddy-ppt-toolbar-inventory.json`，实机截图 `workbuddy-ppt-animation-live.png`、`workbuddy-ppt-design-live.png`。最初加载阶段的全量未初始化工具不作为清单依据，以加载完成后七个实际分类为准。
-
 前端新增 `OfficePptRibbonPanels`，按实际顺序还原插入、美化、切换、动画、放映、视图。补齐空白／模板页面、页脚、幻灯片比例、背景／母版、切换效果库、三类动画库及时间／触发设置、视图开关。移除先前推测的智能美化、放映设置、排练计时等入口。文本框、图片、放映、备注沿用既有动作；新效果与设置只显示禁用按钮，效果库下拉只负责展示清单。配色卡片是近似视觉示意，尚无配色操作。窄栏减少预览数量，更多列表保留全部已观察效果；工具行可横向滚动。未新增底层命令。
 
 前端 PptEditor 与 WpsExperience 30 项通过；修复整理 import 时误删高级工具仍使用的 Grid2X2 后，完整类型检查通过；定向 ESLint、Prettier、diff 检查通过。隔离浏览器逐项查看六个分类，核验进入效果库展开、窄栏／完整视图布局。KeeCo 截图 `toolbar-ppt-view-live.png`、`toolbar-ppt-animation-live.png`。开始中的段落／绘图／页面设置／形状弹层和 Excel 未核实菜单仍待继续，不能宣称全量工具栏对齐完成。
 
-临时验收 PID 86942 正常退出；schema `projects_browser_d66c7bc95b879338` 查询计数 0，独立附件目录 `keeco-projects-browser-FoaNLP` 不存在。WorkBuddy 参考浏览器标签与验收标签均关闭，未操作原文档内容，未改变日常运行配置。
-
 ## 21:17：PPT 开始栏的段落、绘图与页面设置菜单
-
-继续遵循只还原前端功能按钮的范围，直接查看 WorkBuddy 当前演示文稿：绘图菜单及排列子菜单，页面设置及比例子菜单。证据 `workbuddy-ppt-drawing-menu.png`、`workbuddy-ppt-page-settings.png`、`workbuddy-ppt-page-ratio.png`，均位于 `.local/office-toolbar-ux-20261016/`。段落清单依据该实际编辑器展开的两行段落工具。
 
 新增 `OfficePptStartMenus`，菜单可以展开查看；新命令禁用并说明未接入。已有左／中／右对齐、形状填充从选中对象属性区移入对应浮层，沿用原有命令与能力限制。未新增后端或编辑引擎功能。点击菜单保留选择，收起主工具栏卸载并关闭这些弹层，比例子菜单在右边缘自动向左避让。
 
 PptEditor 与 WpsExperience 31 项通过，新增回归验证对齐操作仍绑定当前对象，且收起工具栏关闭浮层。完整前端类型检查、定向 ESLint、Prettier 与 diff 检查通过。隔离浏览器验证分栏和完整视图、段落／绘图／排列／页面设置／比例菜单及收起关闭行为。截图 `toolbar-ppt-paragraph-menu.png`、`toolbar-ppt-drawing-menu.png`、`toolbar-ppt-page-settings.png`、`toolbar-ppt-drawing-full.png`。
 
-临时验收 PID 90786 正常退出；schema `projects_browser_5f30b12644c40605` 查询计数 0，独立附件目录 `keeco-projects-browser-iZaWQf` 不存在。参考与验收标签关闭。未改变日常运行配置，也未修改 WorkBuddy 原文档。形状等未核实弹层及 Excel 菜单仍待继续；此进展不代表完整 Office 对齐目标完成。
-
 ## 21:25：PPT 形状库前端按钮
-
-上轮段落、绘图、页面设置属于已验证进展。本轮直接打开 WorkBuddy 当前 PPT，等待 workbench 初始化后展开形状库。九类和 169 个图形标识记录于 `.local/office-toolbar-ux-20261016/workbuddy-ppt-shapes.json`，上下段截图 `workbuddy-ppt-shapes-top.png`、`workbuddy-ppt-shapes-bottom.png`。只展开和滚动参考菜单，没有修改原文档。
 
 新增前端 `OfficeShapeGallery`、`OfficeShapePreview`、`officeShapeCatalog`，三个形状入口共用同一份分类和次序。所有图形按钮显示禁用及未接入提示，不添加插入命令。预览是自行绘制的简化 SVG，不宣称与参考图逐像素相同。支持分类内方向键、Home/End 浏览，Esc 关闭回到触发按钮。开始工具行在收起时卸载，避免插入弹层及嵌套形状库残留。
 
@@ -612,29 +547,17 @@ PptEditor 与 WpsExperience 31 项通过，新增回归验证对齐操作仍绑�
 
 ## 21:34：PPT 文本框、表格与图表下拉
 
-先尝试从 WorkBuddy 原生窗口核对 Excel：标签切换的 AX 只反映外层文件栏，截图保持旧 PPT 状态；重新绑定、提升窗口后仍未得到编辑器内容，最后坐标交互返回 noWindowsAvailable。没有猜测 Excel 内嵌编辑器 URL，也没有补造其公式／视图菜单。本轮转向已通过界面获取地址且仍可直接访问的 PPT 编辑器，取得文本框横排／竖排、10×8 表格网格及六类图表的完整二级菜单。截图与记录位于 `.local/office-toolbar-ux-20261016/workbuddy-ppt-textbox-menu.png`、`workbuddy-ppt-table-menu.png`、`workbuddy-ppt-chart-menu.png`、`workbuddy-ppt-chart-menus.json`。
-
 新增 `OfficePptInsertMenus`，文本框改为主操作与下拉箭头组合，横排复用原有 insertTextBox 回调；竖排只展示。表格网格只提供尺寸预览，80 个尺寸按钮和自定义行列数均不执行写入。图表二级菜单 22 项全部展示禁用状态；右边缘自动向左展开，提高禁用文案对比度。开始的插入菜单与插入分类复用这些入口，未新增后端或引擎命令。表格／形状的 Esc 使用捕获阶段处理并回到入口，关闭后配置销毁弹层。
 
 33 项相关测试通过，覆盖横排入口沿用原命令、表格键盘预览不调用写入、Esc 关闭状态与焦点恢复。初始断言把测试环境中隐藏弹层节点仍存在误判为未关闭，改为核验 aria-expanded 与焦点；浏览器另行确认实际弹层消失。完整类型检查、定向 ESLint、Prettier 与 diff 检查通过。截图 `toolbar-ppt-textbox-menu.png`、`toolbar-ppt-table-menu.png`、`toolbar-ppt-chart-menu.png` 记录实际前端。窄插入栏后部仍通过横向滚动访问，本轮未宣称全量响应式工具栏已完全对齐。
 
-隔离验收 PID 96101 正常退出；schema `projects_browser_afcd3154fb3a70f8` 查询计数 0，独立附件目录 `keeco-projects-browser-awFUA7` 不存在。参考与验收浏览器标签关闭；没有改动 WorkBuddy 文档内容或日常服务配置。当前仍遵循仅还原前端按钮的范围。
-
 ## 21:48：PPT 开始栏随工作区宽度收纳
-
-直接打开 WorkBuddy 自带的 39100 PPT 编辑器，并用独立 4328 尺寸预览页只读嵌入参考页，观察 586–1280px 下的开始栏。586–660px 隐藏独立文本框／形状；680px 起显示；960px 字体仍收起，980px 起展开；1160px 段落仍收起，1180px 起展开。按已观测样本取断点，不宣称像素级完全一致。参考截图 workbuddy-ppt-start-586.png、800.png、1100.png、1180.png 位于 .local/office-toolbar-ux-20261016。iframe 仅用于临时参考验收，不进入产品代码；用户再次明确产品要独立实现，后续直接展示 KeeCo 实现。
 
 新增 OfficePptToolbarLayout 通过 ResizeObserver 监听工具栏容器，开始栏按空间收纳独立插入入口、字体与段落组。原有动作保持绑定，未新增后端或编辑引擎能力。新增回归验证窄栏仍可从插入访问文本框／形状，打开字体面板后扩宽不重复挂载，原有加粗命令仍针对选中对象，字体／段落再次收纳时不残留浮层。34 项相关测试、完整类型检查、定向 ESLint、Prettier 与 diff 检查通过。
 
 独立浏览器实测 586px 窄栏及字体展开布局，截图 toolbar-ppt-responsive-narrow.png、toolbar-ppt-responsive-font.png。验收时桌面窗口改变尺寸，收起缩略图后实际可用宽度为 934px，字体正确重新收纳。尝试使用固定宽度 iframe 验收 KeeCo 被其嵌入限制拒绝，没有绕过限制；段落最宽状态仅由组件测试覆盖，尚无截图确认。插入分类的窄栏收纳仍待进一步核对。
 
-临时验收 PID 1670 正常退出，schema projects_browser_03c46d49d9ef28cc 计数 0，独立目录 keeco-projects-browser-C1BykH 不存在。4328 临时预览进程已停止，验收与尺寸预览标签关闭；保留用户正在查看的 WorkBuddy 参考标签。src/client 搜索 39100、static/slide/pc.html、reference-width 无匹配。日常服务配置未变，整体目标保持进行中，范围仍为前端工具栏还原。
-
 ## 工具栏模式与参考编辑器来源核验
-
-前轮为已验证进展，本轮继续前端范围。直接在 WorkBuddy 编辑器点开工具栏切换，确认菜单为「简约工具栏」「专业工具栏」「隐藏工具栏」。专业模式含七个分类标签；简约模式为单行，菜单实际只有插入／动画／放映，放映二级菜单为从头演示／从当前页演示。隐藏模式视觉上移除工具栏，并在右上保留双箭头恢复入口，恢复后返回此前简约模式。参考截图 workbuddy-ppt-toolbar-mode.png、workbuddy-ppt-toolbar-hidden.png。KeeCo 目前箭头直接收起、保留分类行的逻辑尚未对齐；本轮尚未实现模式变更，不能以已有收起测试证明模式对齐。
-
-用户追问 39100 页是否有源码。核验 39100 监听进程 PID 44103 为 editor_sdk，工作目录和可执行文件均位于 /Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/node_modules/@tencent/tencent-docs-ai-engine/bin/darwin-arm64。package.json 标注版本 0.2.196-wb，描述为启动／监督 editor_sdk 的包装层，二进制同时提供 /mcp 与 /static/<type>/pc.html。包装层 lib/common、lib/mcp 中有可读 JavaScript；目录没有 src 源码工程，未找到 .map 文件。package.json 的 license 标注 MIT，但不能据此断言独立 editor_sdk 二进制及其编辑器资源均按 MIT 开源。没有找到完整编辑器源码仓库，尚未验证公开 SDK 授权或发布情况。没有复制 SDK 到 KeeCo，也没有改用嵌入方案。
 
 ## 22:05：KeeCo 自有前端的工具栏模式切换
 
@@ -658,10 +581,6 @@ OfficePreview 增加宿主位置、缩略图切换不重建编辑器、工具栏
 
 ## Word 窄栏常驻入口与菜单生命周期
 
-前轮 PPT 全宽工具栏完成实机验证，属于进展。本轮继续用户限定的前端范围。尝试直接从 WorkBuddy 原生窗口切换到已有 Word 任务，AX 点击未改变页面，截图仍是 Excel，坐标交互返回 noWindowsAvailable；未反复猜测地址或补造未见过的菜单。以用户提供的 Word 三行截图和既有按钮实测记录为依据，修复 KeeCo 当前代码中可直接确认的窄栏与浮层问题。
-
-OfficeWordTools 将更多、查找替换、模式切换独立为右侧常驻区域，菜单固定在左侧，中间编辑操作单独约束宽度。OfficeStructuredEditors 用本地容器宽度决定简约栏的样式／中文字体／字号位置：小于 520px 时放入更多面板，宽度恢复后移回工具栏，同一时刻只有一组控件；专业模式保持原有选择器。520px 是 KeeCo 本轮的适配取值，尚非 WorkBuddy 精确断点证据。更多面板约束可见高度并内部滚动，保留选区状态和已有命令绑定。
-
 OfficeToolbarPopover 支持受控展开状态，Word 插入和更多格式复用其 Esc 关闭／焦点返回行为。Word 标签失活时卸载工具栏弹层并重置更多展开状态，正文和编辑状态继续挂载。新增回归验证窄栏控件移动不重复、不丢选区、不写文档，以及 Esc、切换文档后菜单关闭、正文 DOM 不重建。
 
 独立浏览器实测：442px 分栏内工具栏 clientWidth=scrollWidth=441，中间区同为 291；移入更多后无控件截断。选中 37 字后更多面板仍显示对应范围，样式、宋体和 28pt 与选区一致；面板可见高度 480、内容高度 621，通过内部滚动访问后部。完整视图下工具栏 clientWidth=scrollWidth=975，中间区同为 798，选择器恢复常驻。插入菜单展开时切换新标签，返回 Word 后插入和更多均关闭。截图：word-toolbar-narrow-fixed.png、word-toolbar-narrow-more.png、word-toolbar-full-fixed.png（均位于 .local/office-toolbar-ux-20261016）。未新增编辑引擎操作。
@@ -672,17 +591,11 @@ OfficeToolbarPopover 支持受控展开状态，Word 插入和更多格式复用
 
 ## Excel 常用格式图标与工具栏收起
 
-上轮 Word 窄栏适配和弹层清理经过 126 项回归及隔离浏览器验证，属于进展。本轮继续仅前端范围，重新查看已保存的 WorkBuddy Excel 实机截图 workbuddy-excel-open.jpg：单行中可辨认文字颜色 A 下划线、填充桶与边框网格，下面单独为地址／公式栏。当前 KeeCo 两个颜色入口同为色块，边框是宽文字选择框；将其改成对应的图标和箭头，色条仍反映当前颜色。边框下拉仅沿用已接通的无边框／细边框两种操作，没有把未知参考选项补造成已实现能力。
-
-OfficeSheetTools 的隐藏状态改为只渲染恢复入口，关闭原来仅通过 CSS 隐藏而仍挂载的插入／更多／颜色等弹层。文档失活也移除工具栏浮层，公式栏、工作表和选区继续保留。插入和更多复用 OfficeToolbarPopover，支持 Esc 和触发按钮焦点返回。窄栏收起菜单／插入的文字，保留图标与可访问名称，收窄字体选择器；680px 是 KeeCo 的当前适配取值，并非 WorkBuddy 精确断点。很窄时中间工具区仍允许水平滚动，不宣称完整响应式优先级已经对齐。
-
 浏览器发现初始图标箭头被旧宽度样式挤到下一行，增加明确的颜色按钮内容布局后修复。实际 586px 分栏中工具栏 clientWidth=scrollWidth=585，中间工具区 clientWidth=scrollWidth=484，常用图标完整显示。更多打开后收起工具栏，浮层消失，地址 A1、公式原文和表格保留；恢复后边框入口显示两种已有选项；再次打开更多、切换新标签并返回，更多保持关闭。截图 excel-toolbar-icons.png、excel-toolbar-hidden-clean.png 位于 .local/office-toolbar-ux-20261016。
 
 10 项唯一相关回归通过（OfficeWpsExperience 9 项，加 OfficeStructuredEditors 中已有选区格式／颜色／新增边框入口连贯操作 1 项）；新增覆盖 Esc、隐藏和切换标签关闭浮层、恢复后求和仍使用 B2:B4 原选区。客户端完整类型检查、定向 ESLint、Prettier、diff 检查通过。隔离验收 PID 15997 正常退出，schema projects_browser_055456e149199599 查询计数 0，独立附件目录 keeco-projects-browser-Bs8c42 不存在；临时浏览器标签已关闭。日常运行配置未改变，整体目标保持进行中，Excel 公式／视图和完整边框子菜单仍待直接实机核对。
 
 ## PDF 底部阅读导航与文件操作行
-
-前轮确认 39100 来源为 WorkBuddy 自带 editor_sdk、前端构建产物与 SDK 包装代码可读而完整编辑器源工程未找到，属于来源证据进展。继续用户限定的前端工具栏范围，依据留存 WorkBuddy PDF 实机截图 workbuddy-pdf-thumbnails.jpg，将页码导航从顶部批注工具移到页面底部，新增 OfficePdfReadingBar。首页／前后页／末页复用已有翻页状态，页码输入拒绝越界值；缩略图／目录和缩放按钮先禁用，比例显示当前渲染的实际适应页面值。未新增编辑引擎命令。
 
 PDF 文件行纳入 compactOffice，上传／分享／更多采用图标，刷新和下载在更多内；保存仍取决于实际编辑能力。浏览器发现 stage 未设置 is-pdf，既有去内边距规则未生效，修复后顶部与底部栏横跨工作区、与文件标题行对齐；回归断言覆盖此格式标记。
 
@@ -694,8 +607,6 @@ PDF 文件行纳入 compactOffice，上传／分享／更多采用图标，刷�
 
 ## PDF 按选区出现的批注与窄栏工具
 
-上轮完成底部阅读栏并取得实际截图，属于进展。本轮重新查看 WorkBuddy 留存实机 workbuddy-pdf-restored.jpg：阅读界面以页面、缩略图和底栏为主，不能据此宣称其有 KeeCo 当前同样的顶部 PDF 编辑命令。按用户“批注在选中后或其他主动形式触发”的要求，移除 OfficePdfEditor 顶部常驻的整页对话批注入口，保留既有选区浮层和右键修改批注；写入 PDF 的入口显示“原件批注”，避免两个同名按钮并排。没有修改引擎命令或持久化逻辑。
-
 PDF 顶部工具单行布局，小于 560px 时隐藏文字但保留图标、可访问名称和 title。此断点为 KeeCo 本地适配值。框选／原件批注定位提示移到独立状态行，避免把提示塞进工具栏导致换行。24 项 PDF 回归通过，扩展原有选区批注测试验证无选区时整页对话批注不出现、原件批注文案明确；选区批注保存、Esc 保留草稿继续通过。完整客户端类型检查、定向 ESLint、Prettier、diff 检查通过。
 
 隔离浏览器验证 442px 分栏工具栏 clientWidth=scrollWidth=441，高度 45px，所有按钮 y=150，保持一行。实际框选后出现选区引用／批注，打开后显示正确第 1 页区域，Esc 关闭、取消选区后浮层消失；页面右键仍有添加修改批注。截图 pdf-toolbar-context-wide.png、pdf-toolbar-context-narrow.png、pdf-toolbar-context-selection.png 位于 .local/office-toolbar-ux-20261016。只验证界面，不创建批注记录。
@@ -704,8 +615,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 
 ## PPT 简约段落工具宽屏展示
 
-前轮 PDF 选区批注与单行窄栏完成验证，属于进展。本轮直接打开 WorkBuddy 39100 的 PPT 编辑页，选中标题仅观察工具栏。1280px 页面的简约栏字体后实际显示项目符号、数字编号、水平对齐、缩进、行间距、垂直对齐；整体更多包含分栏及绘图／切换／动画／页面设置。水平对齐面板可见五个图标（左、中、右、两端、分散）。缩进箭头展开后未出现可验证面板，因此只还原禁用入口。参考截图／AX 记录为 workbuddy-ppt-compact-paragraph-live.png 与同名 txt；未修改参考文档内容。
-
 新增 OfficePptCompactParagraphTools，宽度至少 1100px 时常驻，窄栏移到更多；分栏始终放在更多。使用现有左中右对齐回调，未扩展引擎。OfficePendingCommand 可选展示下拉箭头，缺省行为保持。移除简约更多中旧两行段落样式。37 项 PptEditor／WpsExperience 回归通过，新增用例覆盖宽窄移动不重复、更多打开时放宽仍不重复、对齐仍作用于原选中 shape-1、Esc 返回入口。最后缩进收敛为禁用入口后，新用例复测通过；完整类型检查、定向 ESLint、Prettier、diff 检查通过。
 
 隔离浏览器 1207px 完整视图下 clientWidth=scrollWidth=1207，段落组常驻且水平对齐五项纵排；581px 分栏时 clientWidth=scrollWidth=580，组移入更多且选中对象保留。窄栏嵌套对齐弹层 Esc 当前会关闭整体更多并把焦点交还更多入口。截图 ppt-compact-paragraph-wide.png、ppt-compact-paragraph-narrow.png 位于 .local/office-toolbar-ux-20261016。没有在浏览器里执行格式写入。
@@ -713,8 +622,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 验收 PID 23221 正常退出，schema projects_browser_c10f7b672455892b 查询计数 0，独立附件目录 keeco-projects-browser-8hVOOF 不存在；参考与验收临时标签均已关闭。日常服务配置未变。该项证明简约段落组已开始按宽度呈现，不代表完整响应式优先级和所有 Office 工具栏已完全对齐，整体目标保持进行中。
 
 ## Excel 实际菜单清单与视口适配
-
-上轮确认参考页面来源，属于证据进展。本轮使用 WorkBuddy 已安装 SDK 的公开 buildPreviewUrl 导出解析已有“活动预算.xlsx”的本地预览地址，并在 39100 的真实 sheet 页面只读检查菜单。记录为 .local/office-toolbar-ux-20261016/workbuddy-excel-menu-inventory.json，参考截图 workbuddy-excel-formula-live.png、workbuddy-excel-view-live.png。未复制或嵌入 SDK，未修改参考文档。
 
 新增 officeSheetMenus，将菜单内插入与快捷插入按实机分别排列；公式常用函数和视图下冻结、行高列宽、比例、主题子菜单可展开。行列数量与冻结位置消费当前选区。新命令禁用并标明未接入，不把现有“选区下方求和”误绑定为函数插入。行高列宽当前只显示同名入口，没有还原参考中的数字输入面板；其他函数分类、图表/形状/链接内部面板仍待核对还原；筛选状态未接通，不伪造参考当前文档的“取消筛选”状态。
 
@@ -726,8 +633,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 
 ## Excel 宽栏布局与数字工具
 
-前轮 Excel 菜单还原与视口修复已完成验证，属于进展。本轮直接打开 WorkBuddy 39100 的实际 sheet 页面，确认字体与边框后依次为表格样式、单元格样式、水平对齐、垂直对齐、文字方向、自动换行、合并、数字格式、百分比样式、千位分隔样式，再到更多及右侧查找／工具栏模式。垂直对齐为顶端／居中／底端，文字方向为逆时针斜排、顺时针斜排、竖排文字、向上旋转文字、向下旋转文字、更多单元格对齐方式。参考截图 workbuddy-excel-primary-toolbar.png、workbuddy-excel-text-direction.png 位于 .local/office-toolbar-ux-20261016。参考文档未写入。
-
 新增 OfficeSheetExtendedTools，宽度至少 1180px 时按上述顺序展示在主栏，小于此宽度时整组移入更多。1180px 为 KeeCo 当前适配值，不代表已核实参考的所有断点。原水平对齐、换行、数字格式、合并保留原选区绑定及能力校验；水平对齐由文字选择框改成图标菜单。新增样式、垂直对齐、方向、百分比、千位分隔命令先展示并禁用，未增加底层编辑命令。合并的完整分裂按钮、样式库、粗体内更多字体格式、逐组自适应优先级及参考更多菜单的其他入口仍需继续还原。
 
 102 项 OfficeWpsExperience／OfficeStructuredEditors 回归通过。新增验证宽窄移动不重复、宽度改变时方向菜单卸载、更多打开时放宽只显示一个合并按钮、合并仍向 s1 的 B2:C4 发出原命令；原格式选区连续操作与保存测试继续通过。完整客户端类型检查、定向 ESLint、Prettier、diff 检查通过。
@@ -737,8 +642,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 验收 PID 30457 正常退出，schema projects_browser_ba553fec171e62ee 查询计数 0，独立附件目录 keeco-projects-browser-HHYsIw 不存在，参考与验收标签已关闭。日常服务配置未改变，整体 Office 目标继续进行中。
 
 ## Excel 字体分裂按钮与更多工具分组
-
-前轮宽栏工具组已验证，属于进展。本轮直接查看 WorkBuddy 实际表格页面：加粗箭头展开单行加粗、倾斜、下划线、删除线；通过地址框只选择 B5:C6 后，合并菜单显示“合并单元格、合并并居中”。更多中可见筛选、冻结、排序、求和及箭头、数据、打印；排序为升序、降序、自定义排序，求和下拉与常用函数清单一致，数据包含数据验证、条件格式、分列、按选区行列分组及取消分组。参考截图 workbuddy-excel-font-options.png、workbuddy-excel-merge-options.png、workbuddy-excel-data-shortcuts.png、workbuddy-excel-quick-functions.png 位于 .local/office-toolbar-ux-20261016。参考只改变选区，没有写入。
 
 新增 OfficeSheetFontTools，将原斜体／下划线从整体更多移至加粗旁的箭头，单行展示四种格式；前三种沿用原 setFormat，删除线禁用。新增 OfficeSheetMenuButton，将更多中的排序合为独立菜单，补上冻结、求和下拉、数据、打印。复用已核实的冻结／常用函数清单，数据分组文案消费当前选区。合并改成主按钮加箭头，保留原 mergeCells；“合并并居中”禁用，原取消合并归入同一菜单，作为 KeeCo 现有能力保留，不能据此称参考当前选区也展示取消合并。排序继续使用原首列、首行为表头语义，标题明确提示，未新增命令实现。
 
@@ -750,8 +653,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 
 ## Word 宽栏常用格式与独立字体更多
 
-前轮 Excel 字体／更多菜单已验证，属于进展。本轮通过已安装 SDK 的 buildPreviewUrl 解析既有“图文表格说明.docx”地址，直接查看 39100 的实际 Word 页面。1280px 简约栏字体后显示加粗、倾斜、下划线、底纹颜色、字体颜色、字体设置、字体更多，再到项目符号、数字编号、待办、减少缩进、增加缩进、整体更多。字体更多是单行删除线、下标、上标、字符间距、字符缩放、带圈字符、拼音指南、高亮；整体更多为对齐、行距、段落设置、打印。参考截图 workbuddy-word-wide-toolbar.png、workbuddy-word-font-overflow.png、workbuddy-word-global-overflow.png 位于 .local/office-toolbar-ux-20261016。参考文档未写入。
-
 新增 OfficeWordCompactTools，将已有常用文字动作及列表入口从整体更多迁出：文档区至少 1000px 时显示常用文字格式和独立字体更多，至少 1180px 时显示列表／缩进；较窄时回到原更多，专业模式仍保留完整控件。断点是 KeeCo 本地适配值。OfficeWordCharacterTools 增加 beforeHighlight 插槽，以参考顺序排列字体扩展入口；高亮菜单关闭后销毁，原文字动作与选区回调保持。字色改为 A 加当前颜色下划线。没有增加底层命令，原未实现项仍禁用。
 
 102 项 OfficeWpsExperience／OfficeStructuredEditors 回归通过。扩展原宽度回归覆盖 442→800→1207→586，主栏与更多不重复、独立字体更多的 Esc 返回触发按钮、选中 2 字保留且不发生事务写入。完整客户端类型检查、定向 ESLint、Prettier、diff 检查通过。
@@ -762,8 +663,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 
 ## Word 整体更多改为紧凑工具面板
 
-前轮源码核查确认 39100 由 WorkBuddy editor_sdk 提供，可读取预览资产和外层集成代码，未发现完整编辑器工程；该证据明确继续使用 KeeCo 自有前端。本轮重新打开实际 Word 页面核对整体更多，仅为对齐、行距、段落设置、打印。行距下拉六项为 1、1.15、1.3、1.5、2、3；参考证据 workbuddy-word-line-spacing-menu.png。参考文档未修改。
-
 新增 OfficeWordCompactOverflow，将简约整体更多与专业格式表单分离。宽栏仅一排四入口；窄栏按文字／扩展文字／列表缩进分组收纳，小于 520px 继续移入样式字体字号选择器，小于 700px 同时移入字号增减，主栏不重复。对齐四个已有动作和行距数值继续使用原 setFormat，分散对齐、段落设置、打印仍禁用。专业模式原控件保留。未复制或嵌入 SDK，未新增编辑引擎能力。
 
 102 项 OfficeWpsExperience／OfficeStructuredEditors 回归通过；新增 2 项菜单测试验证六个行距预设、仅选择后调用原命令、五项对齐以及未实现动作不执行。新增测试最初误用 Playwright 的 exact 选项导致类型检查失败，移除后重新检查。宽窄迁移测试改从已有按钮提示验证选区，确认整体更多不再出现大表单、宽栏四个按钮、主栏与更多无重复。最终客户端类型检查、定向 ESLint、Prettier 与 diff 检查通过；日志见本轮 .local/word-overflow-*.log。
@@ -773,8 +672,6 @@ PID 21474 正常退出，schema projects_browser_3091fd0c3d5538c4 查询计数 0
 验收 PID 37269 正常退出，schema projects_browser_64f885cdff7cdfdd 查询计数 0，独立附件目录 keeco-projects-browser-TgPhdP 不存在，临时参考及验收标签已关闭。日常服务配置未改变。下划线和列表完整下拉、专业模式各面板及整体 Office+Agent 目标仍需继续，未声明全量完成。
 
 ## Word 下划线、项目符号与编号样式
-
-前轮整体更多的实现及验收为进展。本轮直接查看 WorkBuddy 39100 Word 实机页面：下划线有 8 行线型；项目符号 3 列 6 个样式卡；编号 3 列 12 个样式卡，底部自动编号列表默认勾选。证据 workbuddy-word-underline-options.png、workbuddy-word-bullet-options.png、workbuddy-word-number-options.png。只打开菜单，没有更改参考文件。
 
 新增 OfficeWordStyleMenus，将下划线、项目符号与数字编号拆成主按钮及样式箭头，提供本地 SVG 样式预览、可访问名称、悬停禁用原因和键盘焦点。下划线原开关不变，单线样式复用原命令；其余线型及所有列表写入未接入，保持禁用；自动编号显示禁用且未勾选，不伪造运行能力。预览符号使用本地字体近似参考形状，非 SDK 资产。
 
@@ -790,8 +687,6 @@ OfficeToolbarPopover 使用 React useId 作为 UI 弹层所有者标记，仅最
 
 ## Word 字色与底纹色板（2026-10-17）
 
-前轮样式菜单实现与验收属于进展。本轮重新打开 WorkBuddy 39100 Word 页面，查看底纹和字体颜色菜单及更多颜色。两者均有 60 个分级色、10 个标准色、10 个最近使用位置；顶部分别为无颜色／默认。只读取当前渲染的色块背景 RGB 值，作为 UI 配色事实，未复制编辑器代码或改写参考文档。参考截图 workbuddy-word-shading-colors.png、workbuddy-word-custom-color.png。
-
 新增 OfficeWordColorTools：主按钮与颜色箭头拆分，按参考行列重建色板，显示当前色勾选和最近使用。Word 编辑器拥有最近字色状态，避免宽窄布局或专业／简约模式迁移导致丢失；只作当前文档 UI 状态，不写持久化实体，不保证页面重载后保留。选择字色及主按钮继续调用原 setFormat／setRunStyle。底纹、清除底纹及默认色重置尚无正确命令，保持禁用且提示原因。没有以高亮代替底纹，也没有以某个黑色值冒充默认色。
 
 共享 ColorInput 新增可选触发内容与侧向 placement，现有调用默认外观及 bottom 布局不变。Word 的更多颜色复用该控件，右侧空间不足时自动翻转至左侧；不再盖住主色板。其现有 HEX 自定义输入保留，参考 RGBA 同屏输入和透明度尚未完整还原。色块支持方向键、Home、End 移动焦点，只有确认颜色才写入。
@@ -804,8 +699,6 @@ OfficeToolbarPopover 使用 React useId 作为 UI 弹层所有者标记，仅最
 
 ### 2026-10-17：Word 字体／段落设置前端面板
 
-直接打开 WorkBuddy 本机 `/static/doc/pc.html`，检查字体设置的“字体／高级”，以及段落设置的“缩进和间距／换行和分页／中文版式”。参考截图保存于 `.local/office-toolbar-ux-20261016/workbuddy-word-font-settings.png`、`workbuddy-word-font-advanced.png`、`workbuddy-word-paragraph-settings.png`。
-
 KeeCo 新增 `OfficeWordSettingsDialog`，使用共享 Modal 的 compact／standard 容量。简约工具栏、窄栏更多菜单及专业工具栏中的原占位入口现在能打开对应面板。打开时收起更多菜单，关闭后恢复文字编辑；停用文档或切换文档身份会销毁面板草稿。设置值只保存在面板组件中，没有传入 session 或写入回调；确定与制表位等未接入操作保持禁用。现阶段用于前端控件与局部样式预览，不宣称完整排版实现。中文／西文字体列表复用 KeeCo 现有字体集合，示例预览不是文档排版结果，尚未覆盖全部高级效果。
 
 浏览器在独立 TEST schema 中核对：字体和字号带入选区；打开面板收起更多菜单；取消后仍显示已选择 37 字；段落三个分类可以切换；Escape 关闭后无 dialog；左右分栏下设置弹窗内容可见。截图：`word-font-settings.png`、`word-font-advanced.png`、`word-paragraph-settings.png`、`word-paragraph-chinese-layout.png`，均在上述证据目录。
@@ -815,8 +708,6 @@ KeeCo 新增 `OfficeWordSettingsDialog`，使用共享 Modal 的 compact／stand
 隔离验收进程 PID 46353 已退出；schema `projects_browser_f99bc4a9156e9e67` 查询数量为 0，临时附件目录 `keeco-projects-browser-jWxgK3` 已不存在。未修改日常服务运行配置或共享数据库。
 
 ### 2026-10-17：简约菜单层级与插入体验
-
-核对 WorkBuddy 实际 Word 简约根菜单及快捷插入后，统一两个插入入口的 15 项清单和分组；专业插入亦复用这份清单。补齐分隔符、页眉页脚、尾注脚注、页码子菜单，校正简约页面／引用／视图的职责。参考截图 `workbuddy-word-menu-insert.png`、`workbuddy-word-quick-insert.png`、`workbuddy-word-menu-page.png`、`workbuddy-word-menu-reference.png` 均位于 `.local/office-toolbar-ux-20261016/`。
 
 前端新增 `OfficeWordInsertMenu` 共享定义及纵向面板；原散放按钮样式移除。快捷菜单 15 行压缩为 467px 内容高度，1280×720／586px 文档分栏实测底部 669px，子菜单向左避让后也完整可见。Escape 先关子菜单，第二次关闭插入面板。链接面板仍可从原入口打开并取消。浏览器发现根 Dropdown 销毁父内容导致表格设置打开后消失，已改为受控开合，表格／图片交互期间保留父内容；实测表格行数可改为 4，未点击插入，不写入文档。新建标签后表格设置、插入面板、菜单均为 0。
 

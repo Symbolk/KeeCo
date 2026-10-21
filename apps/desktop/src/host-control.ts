@@ -28,6 +28,7 @@ export interface HostControlServerOptions {
   noncePath: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  chooseProject?: () => Promise<string | null>;
   hostInfo: ControlHostInfo;
   platform: string;
   log: (event: string, detail?: string) => void;
@@ -136,6 +137,7 @@ export class HostControlServer {
         nonce,
         vault: this.options.vault,
         files: this.options.files,
+        ...(this.options.chooseProject ? { chooseProject: this.options.chooseProject } : {}),
         hostInfo: this.options.hostInfo,
         log: this.options.log
       });

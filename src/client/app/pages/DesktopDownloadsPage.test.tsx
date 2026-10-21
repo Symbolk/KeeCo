@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import DesktopDownloadsPage from './DesktopDownloadsPage';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { desktopDownloadRoot, parseDesktopDownloads } from '../../shared/host/desktopDownloads';
+
+afterEach(() => vi.unstubAllGlobals());
+it('redirects desktop download routes to update settings without fetching the catalog', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  render(
+    <MemoryRouter initialEntries={['/download']}>
+      <Routes>
+        <Route path="/download" element={<DesktopDownloadsPage />} />
+        <Route path="/settings" element={<p>更新设置</p>} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('更新设置')).toBeTruthy();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+const catalog = {
+  schemaVersion: 1,
+  downloads: [
+    {
+      platform: 'darwin',
+      arch: 'arm64',
+      version: '0.1.0-beta.3',
+      url: `${desktopDownloadRoot}v0.1.0-beta.3/KeeCo-0.1.0-beta.3-mac-arm64.dmg`,
+      bytes: 2048,
+      sha256: 'a'.repeat(64),
+      acceptance: 'macOS 安装验收待完成'
+    }
+  ]
+};
+
+it('shows platform titles and direct installer links', async () => {
+  vi.stubGlobal('keecoHost', undefined);
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => ({
+    ok: true,
+    text: async () => JSON.stringify(catalog)
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<DesktopDownloadsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'macOS 客户端' }));
+  expect(screen.getByRole('link', { name: 'Apple 芯片' }).getAttribute('href')).toBe(
+    catalog.downloads[0]!.url
+  );
+  expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ credentials: 'omit', cache: 'no-store' });
+});
+
+it('shows a retry and stable download directory on network failure', async () => {
+  vi.stubGlobal('keecoHost', undefined);
+  const fetcher = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ ok: true, text: async () => JSON.stringify(catalog) });
+  vi.stubGlobal('fetch', fetcher);
+  render(<DesktopDownloadsPage />);
+  expect((await screen.findByRole('link', { name: '下载目录' })).getAttribute('href')).toBe(
+    desktopDownloadRoot
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'macOS 客户端' }));
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Apple 芯片' })).toBeTruthy());
+});
+
+it('rejects executable links outside the public release host and duplicate targets', () => {
+  const entry = catalog.downloads[0]!;
+  expect(() =>
+    parseDesktopDownloads({ ...catalog, downloads: [{ ...entry, url: 'javascript:alert(1)' }] })
+  ).toThrow();
+  expect(() =>
+    parseDesktopDownloads({
+      ...catalog,
+      downloads: [{ ...entry, url: 'https://other.test/a.dmg' }]
+    })
+  ).toThrow();
+  expect(() => parseDesktopDownloads({ ...catalog, downloads: [entry, entry] })).toThrow();
+});
+
+it('opens architecture choices with hover or keyboard and exposes unavailable platforms honestly', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok: true, text: async () => JSON.stringify(catalog) }))
+  );
+  render(<DesktopDownloadsPage />);
+  const mac = await screen.findByRole('button', { name: 'macOS 客户端' });
+  const card = mac.closest('.desktop-downloads-card')!;
+  fireEvent.mouseEnter(card);
+  expect(screen.getByRole('link', { name: 'Apple 芯片' })).toBeTruthy();
+  fireEvent.mouseLeave(card);
+  expect(screen.queryByRole('link', { name: 'Apple 芯片' })).toBeNull();
+  fireEvent.focus(mac);
+  expect(screen.getByRole('link', { name: 'Apple 芯片' })).toBeTruthy();
+  fireEvent.keyDown(mac, { key: 'Escape' });
+  expect(mac.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: 'Linux 客户端' }));
+  expect(
+    screen.getByRole('button', { name: 'Linux 客户端' }).closest('.desktop-downloads-card')
+      ?.textContent
+  ).toContain('暂未提供');
+});

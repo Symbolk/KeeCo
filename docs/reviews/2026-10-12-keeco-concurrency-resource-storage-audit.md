@@ -2,8 +2,6 @@
 
 审计日期：2026-10-12。对象：**当前工作区源码，包括未提交修改**；基线 HEAD `30948e8bca98067f3b747e4a9ad239843189787b`。这是代码审计与隔离复现，不是生产容量认证；没有修改业务实现、启动/切换服务、连接日常共享数据库或执行生产维护脚本。
 
-对照材料：[Cordis/Harness 核心比较](../research/2026-10-12-deepseek-harness-cordis-review.md)、[应用就绪性审查](../research/2026-10-12-cordis-harness-application-readiness.md)。外部版本沿用前次核验的 Harness `d743267388641bc76f17c45ce8b4c231aed1d32c`、Cordis `c261dd2c13d65b1994adb1cdc10d7dba61542523`。
-
 ## 结论
 
 **KeeCo 已经解决或显著改善 Harness 默认存储、跨进程执行所有权、请求幂等和部分资源释放问题，但仍存在可复现的数据丢失、释放误判、归档失效和并发超额问题。** 不能称为“和原版一样只能单线程用”，也不能因为接入 PostgreSQL、提供 Worker 和并发参数就判定资源治理完成。

@@ -93,16 +93,16 @@ describe('desktop-style file browser', () => {
       </MemoryRouter>
     );
     await screen.findByRole('button', { name: /项目资料/ });
-    const sidebar = screen.getByRole('complementary', { name: '工作空间位置' });
+    const sidebar = screen.getByRole('navigation', { name: '工作空间位置' });
     const navigation = within(sidebar);
     fireEvent.click(navigation.getByRole('button', { name: '共享资料' }));
-    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(screen.getByRole('navigation', { name: '工作空间位置' })).toBe(sidebar);
     expect(navigation.getByRole('button', { name: '共享资料' }).getAttribute('aria-current')).toBe(
       'page'
     );
     expect(screen.getByRole('button', { name: '团队资料库' })).toBeTruthy();
     fireEvent.click(navigation.getByRole('button', { name: '工作成果' }));
-    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(screen.getByRole('navigation', { name: '工作空间位置' })).toBe(sidebar);
     expect(navigation.getByRole('button', { name: '工作成果' }).getAttribute('aria-current')).toBe(
       'page'
     );
@@ -115,7 +115,7 @@ describe('desktop-style file browser', () => {
     );
     fireEvent.click(navigation.getByRole('button', { name: '我的文件' }));
     expect(screen.getByText('正在加载文件…')).toBeTruthy();
-    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(screen.getByRole('navigation', { name: '工作空间位置' })).toBe(sidebar);
     finishLoading({
       data: [entry('folder', 'folder', '项目资料')],
       ancestors: [],
@@ -123,7 +123,7 @@ describe('desktop-style file browser', () => {
       directoriesReady: true
     });
     await screen.findByRole('button', { name: /项目资料/ });
-    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(screen.getByRole('navigation', { name: '工作空间位置' })).toBe(sidebar);
     expect(navigation.getByRole('button', { name: '我的文件' }).getAttribute('aria-current')).toBe(
       'page'
     );
@@ -157,7 +157,7 @@ describe('desktop-style file browser', () => {
     await screen.findByRole('button', { name: /项目资料/ });
     await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files?layout=list'));
   });
-  it('opens file content directly without a details toggle or sidebar', async () => {
+  it('keeps the directory tree visible while opening a document in the shared editor', async () => {
     render(
       <MemoryRouter initialEntries={['/files']}>
         <BrowserHarness />
@@ -168,6 +168,8 @@ describe('desktop-style file browser', () => {
     expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-document-id')).toBe(
       'doc'
     );
+    expect(screen.getByRole('tree', { name: '我的文件' })).toBeTruthy();
+    expect(await screen.findByRole('treeitem', { name: '调研报告' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
     expect(screen.queryByRole('button', { name: '详情' })).toBeNull();
     const destination = '/files?folderId=folder';
@@ -195,9 +197,9 @@ describe('desktop-style file browser', () => {
       'attachment'
     );
     fireEvent.click(screen.getByRole('button', { name: '关闭文档' }));
-    expect(screen.getByLabelText('页面地址').textContent).toBe(
+    await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe(
       '/files?folderId=folder&layout=list'
-    );
+    ));
     await waitFor(() => expect(screen.queryByLabelText('文档渲染器')).toBeNull());
   });
   it('returns to the root from breadcrumbs without duplicate navigation controls', async () => {

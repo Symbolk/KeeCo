@@ -1,0 +1,428 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
+import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
+
+type WireRequest = {
+  stream?: boolean;
+  max_tokens?: number;
+  tools?: { function: { name: string } }[];
+  messages: { role: string; content?: unknown }[];
+};
+
+it('binds coding skills, enforces task modes and offloads recoverable output during a real project run', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-coding-skills-'));
+  const repository = join(root, 'project');
+  await mkdir(repository);
+  await writeFile(join(repository, 'hello.ts'), 'export const answer = 41;\n');
+  const largeSource = '// source evidence\n' + 'const readable = true;\n'.repeat(800);
+  await writeFile(join(repository, 'large.ts'), largeSource);
+  await writeFile(join(repository, 'AGENTS.md'), 'Keep exported names unchanged.\n');
+  let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
+  let mode: 'ask' | 'plan' | 'execute' = 'ask';
+  let step = 0;
+  let compact = false;
+  let goalBudget = false;
+  let version: number;
+  let wireError: unknown;
+  const seen: WireRequest[] = [];
+  const wire = createServer(async (req, res) => {
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as WireRequest;
+      if (!body.stream) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            choices: [
+              { message: { role: 'assistant', content: '编程技能核验' }, finish_reason: 'stop' }
+            ]
+          })
+        );
+        return;
+      }
+      seen.push(body);
+      const names = body.tools?.map((tool) => tool.function.name) ?? [];
+      const last = body.messages.filter((message) => message.role === 'tool').at(-1);
+      let call: { name: string; arguments: string } | undefined;
+      const readStep = mode === 'execute' ? 1 : 2;
+      if (goalBudget) {
+        expect(body.max_tokens).toBe(1024);
+        call = { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['project.files.read'] }) };
+      } else if (compact) {
+        if (step === 0) {
+          call = {
+            name: 'agent_capabilities',
+            arguments: JSON.stringify({ names: ['project.files.read'] })
+          };
+        } else if (step <= 4) {
+          call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'large.ts' }) };
+        } else if (step === 5) {
+          const receipts = body.messages
+            .filter((message) => message.role === 'tool')
+            .map((message) => {
+              try {
+                return JSON.parse(String(message.content)) as Record<string, unknown>;
+              } catch {
+                return {};
+              }
+            });
+          const offloaded = receipts.find(
+            (receipt) =>
+              (receipt.historicalEvidence as { version?: string } | undefined)?.version ===
+              'coding-current-run-v1'
+          );
+          expect(
+            Boolean(offloaded),
+            'actual governed model request must contain an offloaded receipt'
+          ).toBe(true);
+          expect(receipts.slice(-2).every((receipt) => receipt.text === largeSource)).toBe(true);
+          const read = (
+            offloaded!.historicalEvidence as { read: { callId: string; expectedDigest: string } }
+          ).read;
+          call = {
+            name: 'agent_result',
+            arguments: JSON.stringify({
+              callId: read.callId,
+              part: 'result',
+              expectedDigest: read.expectedDigest
+            })
+          };
+        } else {
+          const readback = JSON.parse(String(last?.content));
+          expect(JSON.parse(readback.content).text).toBe(largeSource);
+        }
+      } else if (step === 0 || (mode !== 'execute' && step === 1)) {
+        if (step === 1)
+          expect(JSON.stringify(last)).toContain(
+            'Only tools approved for this run can be discovered'
+          );
+        call = {
+          name: 'agent_capabilities',
+          arguments: JSON.stringify({
+            names:
+              step === 0 ? ['project.files.read', 'project.files.edit'] : ['project.files.read']
+          })
+        };
+      } else if (step === readStep) {
+        if (mode !== 'execute') expect(names).not.toContain('project_files_edit');
+        call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
+      } else if (step === readStep + 1) {
+        const result = JSON.parse(
+          typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content)
+        );
+        expect(JSON.stringify(result)).toContain('export const answer = 41;');
+        expect(JSON.stringify(result)).toContain('Keep exported names unchanged.');
+        version = result.file.version;
+        if (mode === 'execute')
+          call = {
+            name: 'project_files_edit',
+            arguments: JSON.stringify({
+              path: 'hello.ts',
+              oldString: '41',
+              newString: '42',
+              expectedVersion: version
+            })
+          };
+      }
+      if (call) expect(names, JSON.stringify({ mode, step, last })).toContain(call.name);
+      step += 1;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const delta = call
+        ? {
+            role: 'assistant',
+            tool_calls: [{ index: 0, id: `coding-call-${step}`, type: 'function', function: call }]
+          }
+        : { role: 'assistant', content: '已根据实际项目文件完成核验。' };
+      for (const choice of [
+        { index: 0, delta, finish_reason: null },
+        { index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }
+      ])
+        res.write(
+          `data: ${JSON.stringify({ id: 'coding-wire', object: 'chat.completion.chunk', choices: [choice] })}\n\n`
+        );
+      if (goalBudget) res.write(`data: ${JSON.stringify({ id: 'coding-wire', object: 'chat.completion.chunk', choices: [],
+        usage: { prompt_tokens: 60_000, completion_tokens: 1, total_tokens: 60_001 } })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    } catch (error) {
+      wireError = error;
+      res.writeHead(500);
+      res.end('fixture assertion failed');
+    }
+  });
+  await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
+  const config = configSchema.parse({
+    personal: {
+      dataRoot: join(root, 'data'),
+      externalAgents: {
+        codex: null,
+        claudeCode: null,
+        opencode: null,
+        zcode: null,
+        workbuddy: null
+      }
+    },
+    artifacts: { directory: join(root, 'attachments') },
+    identity: {
+      mode: 'local-default',
+      localOrigin: 'http://127.0.0.1',
+      cookieName: 'isolated_coding_skills'
+    },
+    logging: { level: 'silent' }
+  });
+  const key = randomBytes(32);
+  try {
+    host = await startPersonalLocal(config, {
+      admissionRuns: true,
+      hostKey: {
+        id: 'coding-skills-test',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'coding-skills-test', key }),
+        historical: async () => null,
+        close: async () => {},
+        chooseProjectDirectory: async () => repository
+      }
+    });
+    const denied = await host.app.inject({
+      method: 'GET',
+      url: '/api/v1/skill',
+      headers: { host: '127.0.0.1' }
+    });
+    expect(denied.statusCode).toBe(401);
+    const boot = await host.accounts.localDefault({
+      ip: '127.0.0.1',
+      userAgent: 'isolated-coding'
+    });
+    const headers = {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+      cookie: `${config.identity.cookieName}=${boot.login.token}`
+    };
+    const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
+      const result = await host!.app.inject({
+        method,
+        url,
+        headers,
+        ...(payload ? { payload } : {})
+      });
+      expect(result.statusCode, result.body).toBe(status);
+      return result.json();
+    };
+    const catalog = (await call('GET', '/api/v1/skill')).data;
+    expect(
+      catalog.filter((skill: { key: string }) => skill.key.startsWith('builtin.coding.'))
+    ).toHaveLength(4);
+    const development = catalog.find(
+      (skill: { key: string }) => skill.key === 'builtin.coding.coding-development'
+    );
+    expect(development.latestPublicationDigest).toMatch(/^sha256:/);
+    const provider = await call(
+      'POST',
+      '/api/v1/model-providers?scope=own',
+      {
+        providerKey: 'fixture',
+        name: '编程隔离模型',
+        baseUrl: `http://127.0.0.1:${(wire.address() as { port: number }).port}/v1`,
+        apiKey: 'fixture-only'
+      },
+      201
+    );
+    const model = await call(
+      'POST',
+      '/api/v1/models?scope=own',
+      {
+        providerId: provider.data.id,
+        modelId: 'fixture',
+        displayName: '编程隔离模型',
+        upstreamModelId: 'fixture',
+        protocol: 'openai.chat'
+      },
+      201
+    );
+    await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+    const permissions = (await call('GET', '/api/v1/account/capability-authorizations'))
+      .capabilities;
+    const ids = ['agent.capabilities', 'agent.result', 'project.files.read', 'project.files.edit'];
+    const grants = permissions.filter((capability: { id: string }) => ids.includes(capability.id));
+    expect(grants).toHaveLength(ids.length);
+    await call('POST', '/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: grants.map(
+        (capability: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+          capability: capability.id,
+          revision: capability.settingsRevision,
+          definitionDigest: capability.definitionDigest
+        })
+      )
+    });
+    const chosen = await call('POST', '/api/v1/projects/local-folder/choose', {});
+    const { project } = await call('POST', '/api/v1/projects/local-folder/create', {
+      name: '编程技能隔离项目',
+      description: '',
+      commandKey: 'coding-skills-project',
+      selectionToken: chosen.selection.token
+    });
+    const instruction = codingSkillDefinitions.find(
+      (skill) => skill.key === development.key
+    )!.instruction;
+    let plannedSession: string | undefined;
+    let reviewedPlan: import('@keeco/contracts').SessionPlanReference | undefined;
+    for (const next of ['ask', 'plan', 'execute'] as const) {
+      mode = next;
+      step = 0;
+      seen.length = 0;
+      const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
+      const accepted = await call(
+        'POST',
+        '/api/v1/session-inputs',
+        {
+          submissionToken: draft.submissionToken,
+          ...(next === 'execute' ? { sessionId: plannedSession, reviewedPlan } : {}),
+          kind: 'advance',
+          text: '读取项目并核验答案，执行方式允许时将 41 改成 42。',
+          projectId: project.id,
+          executionOptions: { taskMode: mode },
+          skills: [{ skillId: development.id, revisionId: development.latestRevisionId }]
+        },
+        202
+      );
+      await expect
+        .poll(
+          async () => {
+            if (wireError) throw wireError;
+            const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
+            return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
+          },
+          { timeout: 20000 }
+        )
+        .toBe('succeeded');
+      if (next === 'plan') {
+        plannedSession = accepted.sessionId;
+        await expect
+          .poll(
+            async () => (await call('GET', `/api/v1/sessions/${plannedSession}/plan-review`)).plan,
+            { timeout: 10000 }
+          )
+          .toBeTruthy();
+        const review = (await call('GET', `/api/v1/sessions/${plannedSession}/plan-review`)).plan;
+        reviewedPlan = review.reference;
+        expect(review.reference.projectId).toBe(project.id);
+        expect(review.markdown).toContain('已根据实际项目文件完成核验');
+        const invalid = await call('POST', '/api/v1/session-drafts', {}, 201);
+        const rejected = await call(
+          'POST',
+          '/api/v1/session-inputs',
+          {
+            submissionToken: invalid.submissionToken,
+            sessionId: plannedSession,
+            kind: 'advance',
+            text: '按此方案执行',
+            executionOptions: { taskMode: 'execute' },
+            reviewedPlan: { ...reviewedPlan, digest: '0'.repeat(64) }
+          },
+          409
+        );
+        expect(rejected.error.code).toBe('plan_review_stale');
+      }
+      if (next === 'execute') {
+        expect(accepted.sessionId).toBe(plannedSession);
+        expect(JSON.stringify(seen)).toContain('用户已审阅的实施方案');
+        expect(
+          (await call('GET', `/api/v1/sessions/${plannedSession}/plan-review`)).plan
+        ).toBeNull();
+      }
+      expect(wireError).toBeUndefined();
+      expect(seen.length).toBe(4);
+      expect(
+        seen[0]!.messages.some(
+          (message) =>
+            message.role === 'system' &&
+            JSON.stringify(message.content).includes(instruction.replaceAll('\n', '\\n'))
+        )
+      ).toBe(true);
+      expect(JSON.stringify(seen)).not.toContain(
+        codingSkillDefinitions
+          .find((skill) => skill.key.endsWith('coding-review'))!
+          .instruction.slice(0, 70)
+      );
+      const items = await call('GET', `/api/v1/sessions/${accepted.sessionId}/items`);
+      expect(JSON.stringify(items)).toContain(
+        createHash('sha256').update(instruction).digest('hex')
+      );
+      expect(JSON.stringify(items)).toContain(development.latestRevisionId);
+      expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe(
+        `export const answer = ${mode === 'execute' ? 42 : 41};\n`
+      );
+    }
+    compact = true;
+    mode = 'ask';
+    step = 0;
+    seen.length = 0;
+    const compactDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+    const compactInput = await call(
+      'POST',
+      '/api/v1/session-inputs',
+      {
+        submissionToken: compactDraft.submissionToken,
+        projectId: project.id,
+        kind: 'advance',
+        text: 'Inspect large.ts repeatedly and recover an old result without executing the original command again.',
+        executionOptions: { taskMode: 'ask' }
+      },
+      202
+    );
+    await expect
+      .poll(
+        async () => {
+          if (wireError) throw wireError;
+          const session = await call('GET', `/api/v1/sessions/${compactInput.sessionId}`);
+          return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
+        },
+        { timeout: 20000 }
+      )
+      .toBe('succeeded');
+    expect(wireError).toBeUndefined();
+    expect(seen).toHaveLength(7);
+    expect(await readFile(join(repository, 'large.ts'), 'utf8')).toBe(largeSource);
+    // A bounded Goal uses the same native harness, real HTTP gateway and
+    // durable SQLite reservations as ordinary project work.
+    goalBudget = true;
+    seen.length = 0;
+    step = 0;
+    await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, {
+      contextLength: 100_000, maxOutputTokens: 1024
+    });
+    const goalDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+    const created = await call('POST', `/api/v1/sessions/${plannedSession}/goals`, {
+      creationToken: goalDraft.submissionToken, draftId: goalDraft.draftId,
+      objective: 'Continue inspecting the project within the authorized token budget.',
+      nextWake: new Date().toISOString(), quota: { maxWakes: 10, maxElapsedMs: 60_000, maxTokens: 161_025 },
+      continuationPolicy: { intervalMs: 1000 }
+    }, 201);
+    expect(created.goal.quota.maxTokens).toBe(161_025);
+    await expect.poll(async () => {
+      if (wireError) throw wireError;
+      const current = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
+      return current.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.status;
+    }, { timeout: 20_000 }).toBe('budget_exhausted');
+    expect(seen).toHaveLength(2);
+    const goalEvents = await host.runtime.context.personalLocalSessions.store.listEvents(
+      { tenantId: created.goal.tenantId }, plannedSession!, { limit: 1000 }
+    );
+    expect(goalEvents.events.some(event => event.type === 'goal.stopped' &&
+      (event.payload as { reason?: string }).reason === 'quota_model_tokens')).toBe(true);
+    expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe('export const answer = 42;\n');
+
+  } finally {
+    await host?.close();
+    wire.closeAllConnections();
+    await new Promise<void>((done) => wire.close(() => done()));
+    await rm(root, { recursive: true, force: true });
+  }
+}, 90000);

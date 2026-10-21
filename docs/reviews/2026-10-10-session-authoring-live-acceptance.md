@@ -71,8 +71,6 @@ Agent Creator 自动补齐研究规划与报告综合两个 Skill，复用已发
 - 报告综合：`01a12655-0ba5-73b9-9d3d-13e31762d0cb`
 - 资料分析助手：`01a12655-0bcc-709d-a5f0-a89183b9b9e1`
 
-通过“试用智能体”在原会话分析 AKO4ALL、Reflexion、MemGPT 来源摘要，输出研究规划、证据审查、综合建议，并标注事实/推断/待验证，未宣称已证明通用优化收益。只读核验运行 `01a1265c-20fa-7055-b68d-63ac2830d301` 为 succeeded，绑定上述智能体正式修订及三个 Skill 的正式修订，而非仅根据模型自述判断已加载。仍属于提供资料的分析型智能体，不具备自主联网研究能力。
-
 ![智能体与配套技能确认发布](assets/2026-10-10-deepresearch-agent-published.jpg)
 ![原会话运行研究分析](assets/2026-10-10-deepresearch-agent-run.jpg)
 

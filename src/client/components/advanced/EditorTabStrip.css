@@ -26,14 +26,14 @@
   min-width: min(112px, 100cqw);
   max-width: min(220px, 100cqw);
   padding: 0 3px 0 8px;
-  border-radius: 7px;
+  border-radius: 0;
   position: relative;
   touch-action: pan-y;
   user-select: none;
   flex-shrink: 0;
 }
 .keeco-editor-tab[data-active='true'] {
-  background: var(--ant-color-primary-bg);
+  background: transparent;
   position: relative;
   z-index: 1;
 }
@@ -55,7 +55,7 @@
   color: var(--ant-color-text);
   font-weight: 600;
 }
-/* The container marks the active file; generic tab underlines must not linger on switch. */
+/* Selection uses the shared short underline on the tab button. */
 .keeco-editor-tab[data-active] .keeco-editor-tab-select.ant-btn[role='tab'] {
   border: 0;
   box-shadow: none;
@@ -85,10 +85,10 @@
   opacity: 1;
 }
 .keeco-editor-tab:hover {
-  background: var(--ant-color-fill-tertiary);
+  background: transparent;
 }
 .keeco-editor-tab[data-active='true']:hover {
-  background: var(--ant-color-primary-bg-hover);
+  background: transparent;
 }
 .keeco-editor-tab[data-file-type='word'] .keeco-editor-tab-select > svg {
   color: #2878d4;

@@ -8,7 +8,7 @@ import {
   type CreatorStep
 } from './types.js';
 
-function mergeCheckpoint(
+export function mergeCreatorCheckpoint(
   job: CreatorJob,
   current: CreatorJob,
   step?: CreatorStep | null,
@@ -132,7 +132,7 @@ export class MemoryCreatorStore implements CreatorStore {
       const job = await this.get(actor, id);
       if (!job) throw new CreatorError('creator_not_found');
       return await work(job, async (step, resume) => {
-        mergeCheckpoint(job, this.jobs.get(id)!, step, resume);
+        mergeCreatorCheckpoint(job, this.jobs.get(id)!, step, resume);
         this.jobs.set(id, structuredClone(job));
       });
     } finally {
@@ -244,7 +244,7 @@ export class PgCreatorStore implements CreatorStore {
             'SELECT body FROM session_creations WHERE id=$1 FOR UPDATE',
             [id]
           );
-          mergeCheckpoint(job, current.rows[0]!.body, step, resume);
+          mergeCreatorCheckpoint(job, current.rows[0]!.body, step, resume);
           await client.query('UPDATE session_creations SET body=$2,updated_at=now() WHERE id=$1', [
             id,
             job

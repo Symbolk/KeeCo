@@ -38,7 +38,7 @@ import type { ModuleResolver } from '@keeco/harness';
 import type { EntryOptions } from '@keeco/cordis-plugin-loader';
 import type { Plugin } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { LlmRuntime } from '@keeco/harness/runtime/models';
+import { LlmRuntime, type AdapterRegistrationHandle } from '@keeco/harness/runtime/models';
 import type { ModelClient, ExecutionTarget } from '@keeco/agent-runtime';
 import { LocalTrustedTarget } from '@keeco/agent-runtime';
 import { builtinTestCapabilities } from '@keeco/agent-runtime';
@@ -295,8 +295,10 @@ export class HarnessBootstrap {
   private adapterHandles: (() => void)[] = [];
   private pendingRoutes: PendingRegistration<GovernedRouteRegistration>[] = [];
   /** The applied catalog route set (B04 hot-update swaps this atomically). */
-  private catalogRoutes: { registration: GovernedRouteRegistration; dispose?: () => void } | null =
-    null;
+  private catalogRoutes: {
+    registration: GovernedRouteRegistration;
+    dispose?: AdapterRegistrationHandle;
+  } | null = null;
   private pendingDecisionProviders: PendingRegistration<DecisionProvider>[] = [];
   private pendingNativeTools: PendingRegistration<readonly ToolDefinition[]>[] = [];
   private pendingContextEntries: PendingRegistration<readonly GenerationContextEntry[]>[] = [];
@@ -830,7 +832,26 @@ export class HarnessBootstrap {
    * old routes serving; there is no window with no routes at all.
    */
   updateCatalogRoutes(registration: GovernedRouteRegistration): void {
+    if (!this.catalogRoutes && !Object.keys(registration.routes).length) return;
     const previous = this.catalogRoutes;
+    if (previous?.dispose) {
+      // Replace within the existing owner: registering over its live routes
+      // would conflict before the old registration could be released.
+      previous.dispose.replace(
+        Object.keys(registration.routes),
+        this.governedAdapter(registration)
+      );
+      const pending = this.pendingRoutes.findIndex(
+        (item) => item.contribution === previous.registration
+      );
+      if (pending >= 0)
+        this.pendingRoutes[pending] = {
+          ...this.pendingRoutes[pending]!,
+          contribution: registration
+        };
+      previous.registration = registration;
+      return;
+    }
     this.catalogRoutes = { registration };
     try {
       this.registerGovernedRoutes(registration);
@@ -839,15 +860,6 @@ export class HarnessBootstrap {
       throw error;
     }
     if (!previous) return;
-    if (previous.dispose) {
-      // The previous set applied: retract it only now, after the new
-      // registration is committed (no route-less window, R03.6).
-      try {
-        previous.dispose();
-      } catch {
-        // Fiber-owned handles tolerate double disposal.
-      }
-    }
     // Retire the old contribution too: a later generation must restore only
     // the newest routes, whether the previous set was queued or applied.
     const index = this.pendingRoutes.findIndex(
@@ -864,7 +876,15 @@ export class HarnessBootstrap {
     if (!generation) throw new Error('governed routes require a mounted default generation');
     const llm = generation.internalContext().get('llm') as LlmRuntime | undefined;
     if (!llm) throw new Error('generation has no live llm runtime for governed routes');
-    const adapter = new GovernedLlmAdapter(
+    const adapter = this.governedAdapter(registration);
+    const handle = llm.registerAdapter(Object.keys(registration.routes), adapter);
+    this.adapterHandles.push(handle);
+    if (this.catalogRoutes?.registration === registration) this.catalogRoutes.dispose = handle;
+    return handle;
+  }
+
+  private governedAdapter(registration: GovernedRouteRegistration): GovernedLlmAdapter {
+    return new GovernedLlmAdapter(
       registration.routes,
       (route) => {
         const client = registration.clientFor(route);
@@ -876,10 +896,6 @@ export class HarnessBootstrap {
       registration.resolveInvocation,
       registration.historyProjection
     );
-    const handle = llm.registerAdapter(Object.keys(registration.routes), adapter);
-    this.adapterHandles.push(handle);
-    if (this.catalogRoutes?.registration === registration) this.catalogRoutes.dispose = handle;
-    return handle;
   }
 
   /** Admit one controlled call on a generation (§10.3). */

@@ -1,0 +1,466 @@
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import {
+  mkdtemp,
+  mkdir,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+  readFile,
+  access,
+  symlink,
+  link
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
+import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
+import { newEntityId } from '@keeco/ids';
+import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+
+const execute = promisify(execFile);
+let runtime: PersonalLocalRuntime;
+let root: string, directory: string, nextPath: string | null;
+let headers: Record<string, string>;
+let projectId: string;
+const key = randomBytes(32);
+const get = (url: string) => runtime.app.inject({ url, headers });
+const post = (url: string, payload: object, customHeaders = headers) =>
+  runtime.app.inject({ method: 'POST', url, payload, headers: customHeaders });
+const git = (...args: string[]) => execute('git', args, { cwd: directory });
+async function boot() {
+  runtime = await startPersonalLocal(
+    configSchema.parse({
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1',
+        cookieName: 'isolated_folder_projects'
+      },
+      personal: { dataRoot: join(root, 'data') },
+      artifacts: { directory: join(root, 'attachments') },
+      logging: { level: 'silent' }
+    }),
+    {
+      admissionRuns: true,
+      hostKey: {
+        id: 'isolated-folder-key',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'isolated-folder-key', key }),
+        historical: async () => null,
+        close: async () => {},
+        chooseProjectDirectory: async () => nextPath
+      }
+    }
+  );
+  const bootstrap = await runtime.accounts.localDefault({
+    ip: '127.0.0.1',
+    userAgent: 'isolated-folder-projects'
+  });
+  headers = {
+    host: '127.0.0.1',
+    origin: 'http://127.0.0.1',
+    cookie: `isolated_folder_projects=${bootstrap.login.token}`
+  };
+}
+beforeAll(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-folder-projects-')));
+  directory = join(root, 'repository');
+  await mkdir(directory);
+  await git('init', '-b', 'main');
+  await writeFile(join(directory, 'hello.txt'), 'before\n');
+  await git('add', 'hello.txt');
+  await git(
+    '-c',
+    'user.name=Isolated Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'initial'
+  );
+  await writeFile(join(directory, 'hello.txt'), 'after\n');
+  nextPath = directory;
+  await boot();
+}, 30_000);
+afterAll(async () => {
+  await runtime?.close();
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+it('offers folder creation only through authenticated, same-origin host selection', async () => {
+  expect((await get('/api/v1/projects')).json().localFoldersAvailable).toBe(true);
+  expect(
+    (
+      await post(
+        '/api/v1/projects/local-folder/choose',
+        {},
+        { ...headers, origin: 'http://other.invalid' }
+      )
+    ).statusCode
+  ).toBe(403);
+  expect((await post('/api/v1/projects/local-folder/choose', { path: directory })).statusCode).toBe(
+    400
+  );
+  nextPath = null;
+  expect((await post('/api/v1/projects/local-folder/choose', {})).json()).toEqual({
+    selection: null
+  });
+  expect((await get('/api/v1/projects')).json().projects).toHaveLength(0);
+  nextPath = join(root, 'data');
+  expect((await post('/api/v1/projects/local-folder/choose', {})).statusCode).toBe(403);
+  nextPath = directory;
+});
+
+it('creates an authoritative project atomically, retries safely and deduplicates folders', async () => {
+  const chosen = await post('/api/v1/projects/local-folder/choose', {});
+  expect(chosen.statusCode, chosen.body).toBe(200);
+  const selection = chosen.json().selection;
+  expect(selection.path).toBe(directory);
+  const body = { name: '本地代码', commandKey: 'create-folder', selectionToken: selection.token };
+  const responses = await Promise.all([
+    post('/api/v1/projects/local-folder/create', body),
+    post('/api/v1/projects/local-folder/create', body)
+  ]);
+  expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
+  projectId = responses[0]!.json().project.id;
+  expect(projectId).toMatch(/^[0-9a-f-]{14}7[0-9a-f-]{21}$/);
+  expect(responses[1]!.json().project.id).toBe(projectId);
+  expect(
+    (
+      await post('/api/v1/projects/local-folder/create', { ...body, commandKey: 'another-command' })
+    ).json().project.id
+  ).toBe(projectId);
+  expect(
+    (
+      await post('/api/v1/projects', {
+        name: 'forged',
+        commandKey: 'forged',
+        localFolder: { path: directory }
+      })
+    ).statusCode
+  ).toBe(400);
+  expect(
+    (
+      await post('/api/v1/projects/local-folder/create', {
+        ...body,
+        selectionToken: 'x'.repeat(43)
+      })
+    ).statusCode
+  ).toBe(403);
+  expect((await get('/api/v1/projects')).json().projects).toHaveLength(1);
+});
+
+it('reads real Git status, diff and history and rejects foreign project identities', async () => {
+  const status = await get(`/api/v1/projects/${projectId}/workspace`);
+  expect(status.statusCode, status.body).toBe(200);
+  expect(status.json().status).toMatchObject({
+    branch: 'main',
+    dirtyFiles: 1,
+    localFolder: true,
+    exitCode: 0
+  });
+  expect((await get(`/api/v1/projects/${projectId}/workspace/diff`)).json().patch).toContain(
+    '+after'
+  );
+  expect((await get(`/api/v1/projects/${projectId}/workspace/log`)).json().entries[0]).toContain(
+    'initial'
+  );
+  expect((await get(`/api/v1/projects/${newEntityId()}/workspace`)).statusCode).toBe(403);
+  expect(
+    (await get(`/api/v1/projects/${projectId}/workspace/diff?path=../secret`)).statusCode
+  ).toBe(400);
+  const me = (await get('/api/v1/me')).json();
+  await expect(
+    runtime.runtime.context.localProjectFolders.status(
+      { tenantId: me.tenantId, userId: newEntityId() },
+      projectId
+    )
+  ).rejects.toThrow();
+  expect(
+    (
+      await post(`/api/v1/projects/${projectId}/workspace/commit`, {
+        message: 'must not commit',
+        paths: ['hello.txt']
+      })
+    ).statusCode
+  ).toBe(503);
+  expect((await get(`/api/v1/projects/${projectId}/files`)).statusCode).toBe(200);
+  expect(
+    (
+      await post(`/api/v1/projects/${projectId}/files/write`, {
+        path: 'hello.txt',
+        content: 'wrong-store',
+        expectedVersion: 0
+      })
+    ).statusCode
+  ).toBe(409);
+});
+
+it('returns structured literal paths and versioned untracked diffs through the real API', async () => {
+  const original = 'old -> 名字.txt',
+    renamed = 'new -> 名字.txt',
+    untracked = 'new file[1].txt';
+  await writeFile(join(directory, original), 'rename source\n');
+  await writeFile(join(directory, 'literal[1].txt'), 'before\n');
+  await writeFile(join(directory, 'literal1.txt'), 'before\n');
+  await git('add', '--', original, 'literal[1].txt', 'literal1.txt');
+  await git(
+    '-c',
+    'user.name=Isolated Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '-m',
+    'rename baseline'
+  );
+  await git('mv', '--', original, renamed);
+  await writeFile(join(directory, untracked), 'untracked line\n');
+  try {
+    const status = (await get(`/api/v1/projects/${projectId}/workspace`)).json().status;
+    expect(status.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: renamed, originalPath: original, staged: true }),
+        expect.objectContaining({ path: untracked, untracked: true })
+      ])
+    );
+    const fresh = await get(
+      `/api/v1/projects/${projectId}/workspace/diff?path=${encodeURIComponent(untracked)}`
+    );
+    expect(fresh.statusCode, fresh.body).toBe(200);
+    expect(fresh.json()).toMatchObject({
+      exitCode: 0,
+      truncated: false,
+      source: { path: untracked, version: 1 }
+    });
+    expect(fresh.json().patch).toContain('+untracked line');
+    // A literal bracket pattern must not select another tracked file.
+    await writeFile(join(directory, 'literal[1].txt'), 'selected change\n');
+    await writeFile(join(directory, 'literal1.txt'), 'must not be included\n');
+    const literal = (
+      await get(`/api/v1/projects/${projectId}/workspace/diff?path=literal%5B1%5D.txt`)
+    ).json().patch;
+    expect(literal).toContain('+selected change');
+    expect(literal).not.toContain('must not be included');
+  } finally {
+    await git('reset', '--', original, renamed);
+    await rm(join(directory, renamed), { force: true });
+    await git('checkout', '--', original, 'literal[1].txt', 'literal1.txt');
+    await rm(join(directory, untracked), { force: true });
+  }
+});
+
+it('does not invoke repository filters or follow included Git configuration', async () => {
+  const marker = join(root, 'should-not-exist');
+  await git('config', 'filter.unsafe.clean', `touch "${marker}"`);
+  await writeFile(join(directory, '.gitattributes'), 'hello.txt filter=unsafe\n');
+  const response = await get(`/api/v1/projects/${projectId}/workspace`);
+  expect(response.statusCode, response.body).toBe(503);
+  await expect(access(marker)).rejects.toThrow();
+  await git('config', '--remove-section', 'filter.unsafe');
+  await rm(join(directory, '.gitattributes'));
+  await git('config', 'include.path', join(root, 'external-config'));
+  expect((await get(`/api/v1/projects/${projectId}/workspace`)).statusCode).toBe(503);
+  await git('config', '--remove-section', 'include');
+});
+
+it('reads a real linked worktree and rejects a forged metadata pointer', async () => {
+  const worktree = join(root, 'linked-worktree');
+  await git('worktree', 'add', '-b', 'isolated-worktree', worktree);
+  const marker = join(worktree, '.git');
+  const pointer = await readFile(marker, 'utf8');
+  try {
+    nextPath = worktree;
+    const selection = (await post('/api/v1/projects/local-folder/choose', {})).json().selection;
+    const created = await post('/api/v1/projects/local-folder/create', {
+      name: '工作树',
+      commandKey: 'linked-worktree',
+      selectionToken: selection.token
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const linkedId = created.json().project.id;
+    await writeFile(join(worktree, 'hello.txt'), 'worktree change\n');
+    const status = await get(`/api/v1/projects/${linkedId}/workspace`);
+    expect(status.statusCode, status.body).toBe(200);
+    expect(status.json().status).toMatchObject({ branch: 'isolated-worktree', dirtyFiles: 1 });
+    expect((await get(`/api/v1/projects/${linkedId}/workspace/diff`)).json().patch).toContain(
+      '+worktree change'
+    );
+    await writeFile(marker, `gitdir: ${join(directory, '.git')}\n`);
+    expect((await get(`/api/v1/projects/${linkedId}/workspace`)).statusCode).toBe(503);
+    await writeFile(marker, pointer);
+    // A valid-looking worktree directory must still point back to this root.
+    const metadataPath = pointer.trim().slice('gitdir: '.length);
+    const backlink = await readFile(join(metadataPath, 'gitdir'), 'utf8');
+    try {
+      await writeFile(join(metadataPath, 'gitdir'), join(directory, '.git'));
+      expect((await get(`/api/v1/projects/${linkedId}/workspace`)).statusCode).toBe(503);
+    } finally {
+      await writeFile(join(metadataPath, 'gitdir'), backlink);
+    }
+  } finally {
+    nextPath = directory;
+    await writeFile(marker, pointer);
+    await git('worktree', 'remove', '--force', worktree);
+  }
+});
+
+it('reads scoped instructions, edits original files and rejects stale writes', async () => {
+  await writeFile(join(directory, 'AGENTS.md'), 'Use the native test runner.\n');
+  await mkdir(join(directory, 'src'));
+  await writeFile(join(directory, 'src', 'AGENTS.md'), 'Keep functions pure.\n');
+  await writeFile(join(directory, 'src', 'sum.js'), 'export const sum = (a, b) => a - b;\n');
+  const url = `/api/v1/projects/${projectId}/files`;
+  const read = await get(`${url}/entry?path=src/sum.js`);
+  expect(read.statusCode, read.body).toBe(200);
+  const value = read.json();
+  expect(value.instructions.map((item: { path: string }) => item.path)).toEqual([
+    'AGENTS.md',
+    'src/AGENTS.md'
+  ]);
+  const edited = await post(`${url}/edit`, {
+    path: 'src/sum.js',
+    oldString: 'a - b',
+    newString: 'a + b',
+    expectedVersion: value.file.version
+  });
+  expect(edited.statusCode, edited.body).toBe(200);
+  expect(await readFile(join(directory, 'src', 'sum.js'), 'utf8')).toContain('a + b');
+  expect(
+    (
+      await post(`${url}/write`, {
+        path: 'src/sum.js',
+        content: 'stale',
+        expectedVersion: value.file.version
+      })
+    ).statusCode
+  ).toBe(409);
+  await writeFile(join(directory, 'src', 'sum.js'), 'external edit');
+  expect(
+    (
+      await post(`${url}/write`, {
+        path: 'src/sum.js',
+        content: 'stale',
+        expectedVersion: edited.json().file.version
+      })
+    ).statusCode
+  ).toBe(409);
+  const create = await post(`${url}/write`, {
+    path: 'src/new.js',
+    content: 'new code',
+    expectedVersion: 0
+  });
+  expect(create.statusCode, create.body).toBe(200);
+  const searches = await get(`${url}/search?query=new%20code`);
+  expect(searches.statusCode, searches.body).toBe(200);
+  expect(searches.json().hits[0].path).toBe('src/new.js');
+  const names = await get(`${url}/paths`);
+  expect(names.statusCode, names.body).toBe(200);
+  expect(names.json().paths).toContain('src/new.js');
+  expect(names.json().paths.some((path: string) => path.startsWith('.git/'))).toBe(false);
+});
+
+it('excludes secrets, metadata, links and traversal from native source access', async () => {
+  await writeFile(join(directory, '.env'), 'SECRET=not-for-model');
+  const outside = join(root, 'outside.txt');
+  await writeFile(outside, 'outside');
+  await symlink(outside, join(directory, 'linked.txt'));
+  await link(outside, join(directory, 'hardlinked.txt'));
+  for (const path of ['.env', '.git/config', 'linked.txt', 'hardlinked.txt', '../outside.txt']) {
+    const response = await get(
+      `/api/v1/projects/${projectId}/files/entry?path=${encodeURIComponent(path)}`
+    );
+    expect(response.statusCode, `${path}: ${response.body}`).toBe(400);
+  }
+  const entries = (await get(`/api/v1/projects/${projectId}/files`)).json().entries;
+  expect(entries.map((entry: { name: string }) => entry.name)).not.toEqual(
+    expect.arrayContaining(['.env', 'linked.txt'])
+  );
+  await rm(join(directory, 'hardlinked.txt'));
+  await rm(join(directory, 'linked.txt'));
+});
+
+it('persists command receipts, rejects changed invocations and does not replay interrupted work', async () => {
+  const me = (await get('/api/v1/me')).json();
+  const files = runtime.runtime.context.localCoding.files;
+  let calls = 0;
+  const sandbox: CodeSandboxPort = {
+    recover: async () => {},
+    run: async () => {
+      calls++;
+      return {
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        canceled: false,
+        durationMs: 1,
+        image: 'isolated-test-image',
+        stdout: { text: 'done', totalBytes: 4, truncated: false },
+        stderr: { text: '', totalBytes: 0, truncated: false }
+      };
+    }
+  };
+  const service = new LocalCodeExecution(
+    files.db,
+    files,
+    join(root, 'isolated-snapshots'),
+    sandbox
+  );
+  await service.initialize();
+  const input = {
+    actor: { tenantId: me.tenantId, userId: me.id },
+    projectId,
+    sessionId: newEntityId(),
+    runId: newEntityId(),
+    callId: 'isolated-call',
+    command: ['node', '--test'],
+    validate: async () => {}
+  };
+  const [first, second] = await Promise.all([service.run(input), service.run(input)]);
+  expect(calls).toBe(1);
+  expect(first.id).toBe(second.id);
+  await expect(service.run({ ...input, command: ['node', '-e', 'different'] })).rejects.toThrow(
+    'invocation_conflict'
+  );
+  await writeFile(join(directory, 'src', 'new.js'), 'changed after command');
+  expect((await service.run(input)).sourceCurrent).toBe(false);
+  expect((await service.review(input.actor, projectId)).executions[0]?.sourceCurrent).toBe(false);
+  await files.db.query('UPDATE local_code_executions SET record=? WHERE id=?', [
+    JSON.stringify({ ...first, status: 'running', completedAt: null, result: null }),
+    first.id
+  ]);
+  await service.dispose();
+  await expect(service.run({ ...input, callId: 'after-dispose' })).rejects.toThrow();
+  const restarted = new LocalCodeExecution(
+    files.db,
+    files,
+    join(root, 'isolated-snapshots'),
+    sandbox
+  );
+  await restarted.initialize();
+  const receipt = await restarted.run(input);
+  expect(receipt.status).toBe('interrupted');
+  expect(calls).toBe(1);
+  await restarted.dispose();
+});
+
+it('persists bindings after restart and fences replaced directories and disposed plugins', async () => {
+  const previous = runtime.runtime.context.localProjectFolders;
+  const code = runtime.runtime.context.localCoding.files;
+  const me = (await get('/api/v1/me')).json();
+  await runtime.close();
+  await expect(code.list({ tenantId: me.tenantId, userId: me.userId }, projectId)).rejects.toThrow(
+    '停用'
+  );
+  await expect(previous.choose({ tenantId: 'x', userId: 'y' })).rejects.toThrow();
+  await boot();
+  expect((await get(`/api/v1/projects/${projectId}`)).json().project.localFolder.path).toBe(
+    directory
+  );
+  expect((await get(`/api/v1/projects/${projectId}/workspace`)).statusCode).toBe(200);
+  await rename(directory, join(root, 'original'));
+  await mkdir(directory);
+  expect((await get(`/api/v1/projects/${projectId}/workspace`)).statusCode).toBe(503);
+}, 30_000);

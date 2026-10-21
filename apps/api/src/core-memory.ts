@@ -12,7 +12,7 @@ import {
 
 export function registerCoreMemoryRoutes(
   app: FastifyInstance,
-  service: CoreMemory<ScopedMemoryActor>
+  service: Pick<CoreMemory<ScopedMemoryActor>, 'scopes' | 'list' | 'save' | 'forget' | 'document' | 'saveDocument' | 'history'>
 ) {
   const actor = (request: FastifyRequest): ScopedMemoryActor | null => {
     const account =

@@ -7,6 +7,7 @@ import {
 } from './cordis-plugin-views.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
+import { PgStandardMarketStore, type StandardMarketStore } from './standard-market-store.js';
 import { isEntityId } from '@keeco/ids';
 import {
   StandardPluginError,
@@ -51,7 +52,8 @@ export interface MarketLifecycleOptions {
   cordis?: CordisCatalogReader;
   nativeManagement?: CordisNativeManagement | null;
   authorizeNative?: (request: FastifyRequest) => Promise<boolean>;
-  pool: Pool;
+  pool?: Pool;
+  management?: StandardMarketStore;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   standard?: StandardPluginService | null;
@@ -123,41 +125,26 @@ function replayStandardCommand(
 }
 
 async function existingStandardCommand(
-  pool: Pool,
+  store: StandardMarketStore,
   tenantId: string,
   key: string,
   requestDigest: string,
   installationId: string
-): Promise<Record<string, unknown> | null> {
-  const row = (
-    await pool.query<StandardCommandRow>(
-      `SELECT request_digest, installation_id, state, response
-       FROM plugin_market_standard_commands
-       WHERE tenant_id=$1 AND action='activate' AND idempotency_key=$2`,
-      [tenantId, key]
-    )
-  ).rows[0];
+) {
+  const row = await store.command(tenantId, key);
   return row ? replayStandardCommand(row, requestDigest, installationId) : null;
 }
-
 async function claimStandardCommand(
-  pool: Pool,
+  store: StandardMarketStore,
   tenantId: string,
   key: string,
   requestDigest: string,
   installationId: string,
   expectedControlVersion: number
-): Promise<Record<string, unknown> | null> {
-  const inserted = await pool.query(
-    `INSERT INTO plugin_market_standard_commands
-       (tenant_id, action, idempotency_key, request_digest, installation_id,
-        expected_control_version, state)
-     VALUES ($1, 'activate', $2, $3, $4, $5, 'claimed')
-     ON CONFLICT (tenant_id, action, idempotency_key) DO NOTHING`,
-    [tenantId, key, requestDigest, installationId, expectedControlVersion]
-  );
-  if (inserted.rowCount === 1) return null;
-  return existingStandardCommand(pool, tenantId, key, requestDigest, installationId);
+) {
+  if (await store.claim(tenantId, key, requestDigest, installationId, expectedControlVersion))
+    return null;
+  return existingStandardCommand(store, tenantId, key, requestDigest, installationId);
 }
 
 export function registerPluginMarketLifecycle(
@@ -200,7 +187,9 @@ export function registerPluginMarketLifecycle(
         return marketProblem(reply, request, standardError(error));
       throw error;
     });
-    const { pool, authorize, resolveActor } = options;
+    const { authorize, resolveActor } = options;
+    const pool = options.pool!;
+    const management = options.management ?? new PgStandardMarketStore(pool);
     const isOwnedReady = options.isOwnedReady ?? (() => false);
 
     const requirePermission = async (
@@ -235,7 +224,32 @@ export function registerPluginMarketLifecycle(
         const rows = options.nativeManagement
           ? await options.nativeManagement.installable(actor)
           : [];
-        return reply.send({ data: rows });
+        const revisions = options.standard
+          ? await options.standard.listRevisions(standardActor(actor))
+          : [];
+        return reply.send({
+          data: [
+            ...rows,
+            ...revisions
+              .filter(
+                (row) =>
+                  row.components.length > 0 &&
+                  row.components.every((component) => component.kind === 'mcp-server')
+              )
+              .map((row) => ({
+                releaseHandle: standardReleaseHandle(row.packageId),
+                packageKey: row.packageKey,
+                name:
+                  typeof row.originalManifest['name'] === 'string'
+                    ? row.originalManifest['name']
+                    : row.packageKey,
+                description:
+                  typeof row.originalManifest['description'] === 'string'
+                    ? row.originalManifest['description']
+                    : ''
+              }))
+          ]
+        });
       }
       if (!options.standard) return reply.send({ data: [] });
       const rows = await options.standard.listRevisions(standardActor(actor));
@@ -275,18 +289,26 @@ export function registerPluginMarketLifecycle(
         throw marketFail.invalid('Package list limit is invalid.');
       if (options.cordis) {
         const documents = await options.cordis(actor);
+        const standardRows = options.standard
+          ? await options.standard.listInstallations(standardActor(actor))
+          : [];
         return reply.send({
-          data: documents
-            .filter(
-              (document, index, all) =>
-                document.context.installation === 'installed' &&
-                (!document.native ||
-                  all.findIndex(
-                    (row) => row.native?.installationId === document.native?.installationId
-                  ) === index)
-            )
-            .slice(0, limit)
-            .map((document) => cordisInstalledPackage(document, actor.tenantId))
+          data: [
+            ...documents
+              .filter(
+                (document, index, all) =>
+                  document.product.sourceNamespace !== 'agent-plugins' &&
+                  document.context.installation === 'installed' &&
+                  (!document.native ||
+                    all.findIndex(
+                      (row) => row.native?.installationId === document.native?.installationId
+                    ) === index)
+              )
+              .map((document) => cordisInstalledPackage(document, actor.tenantId)),
+            ...standardRows
+              .filter((row) => row.installation.observedState !== 'tombstoned')
+              .map((row) => standardMarketPackage(row, isOwnedReady))
+          ].slice(0, limit)
         });
       }
       const rows = await options.standard!.listInstallations(standardActor(actor));
@@ -313,9 +335,9 @@ export function registerPluginMarketLifecycle(
             (cordisIdentity(document) === id || document.native?.installationId === id) &&
             document.context.installation === 'installed'
         );
-        if (!document) throw marketFail.notFound();
-        return reply.send(cordisInstalledPackage(document, actor.tenantId));
+        if (document) return reply.send(cordisInstalledPackage(document, actor.tenantId));
       }
+      if (!options.standard) throw marketFail.notFound();
       const row = await options.standard!.inspect(standardActor(actor), id);
       if (row.installation.observedState === 'tombstoned') throw marketFail.notFound();
       return reply.send(standardMarketPackage(row, isOwnedReady));
@@ -339,28 +361,12 @@ export function registerPluginMarketLifecycle(
         const key = idempotencyKey(request);
         const planDigest = requireString(body['planDigest'], 'Install request is invalid.');
         const planRef = requireString(body['planRef'], 'Install request is invalid.');
-        const plan = (
-          await pool.query<QueryResultRow>(
-            `SELECT plan_digest, release_digest, source_namespace, package_key,
-                    expires_at, dependency_locks FROM plugin_market_install_plans
-           WHERE tenant_id = $1 AND plan_ref = $2`,
-            [actor.tenantId, planRef]
-          )
-        ).rows[0];
+        const plan = await management.plan(actor.tenantId, planRef);
         if (!plan) throw marketFail.notFound();
         if (plan['plan_digest'] !== planDigest) {
           throw marketFail.conflict('The install plan digest does not match.');
         }
-        const current = (
-          await pool.query<QueryResultRow>(
-            `SELECT c.release_digest, r.release_json FROM plugin_market_catalog_entries c
-             LEFT JOIN plugin_market_releases r ON r.tenant_id=c.tenant_id
-               AND r.source_namespace=c.source_namespace AND r.package_key=c.package_key
-               AND r.release_id=c.release_id AND r.release_digest=c.release_digest
-             WHERE c.tenant_id=$1 AND c.source_namespace=$2 AND c.package_key=$3`,
-            [actor.tenantId, plan['source_namespace'], plan['package_key']]
-          )
-        ).rows[0];
+        const current = await management.release(actor, plan.source_namespace, plan.package_key);
         if (!current || current['release_digest'] !== plan['release_digest'])
           throw marketFail.conflict('The catalog release changed after preview.');
         if (!options.standard) throw marketFail.notConfigured();
@@ -510,7 +516,13 @@ export function registerPluginMarketLifecycle(
         );
       await options.standard.assertAction(standardActor(actor), 'enable', { installationId: id });
       const requestDigest = digestOf({ installationHandle: id, requestedLeaseSeconds: 0 });
-      const replay = await existingStandardCommand(pool, actor.tenantId, key, requestDigest, id);
+      const replay = await existingStandardCommand(
+        management,
+        actor.tenantId,
+        key,
+        requestDigest,
+        id
+      );
       if (replay) return reply.send(replay);
       const before = await options.standard.inspect(standardActor(actor), id);
       if (standardMarketPackage(before, isOwnedReady).activation.status === 'unavailable')
@@ -518,7 +530,7 @@ export function registerPluginMarketLifecycle(
           'Installation resources are unavailable or unsettled; recovery is required.'
         );
       const racedReplay = await claimStandardCommand(
-        pool,
+        management,
         actor.tenantId,
         key,
         requestDigest,
@@ -545,14 +557,8 @@ export function registerPluginMarketLifecycle(
         }
         const settled = await options.standard.inspect(standardActor(actor), id);
         const response = standardOperation(settled, before.installation.observedState === 'active');
-        const saved = await pool.query(
-          `UPDATE plugin_market_standard_commands
-           SET state='succeeded', response=$4::jsonb, updated_at=now()
-           WHERE tenant_id=$1 AND action='activate' AND idempotency_key=$2
-             AND request_digest=$3 AND state='claimed'`,
-          [actor.tenantId, key, requestDigest, JSON.stringify(response)]
-        );
-        if (saved.rowCount !== 1)
+        const saved = await management.settle(actor.tenantId, key, requestDigest, response);
+        if (!saved)
           throw new MarketError(
             503,
             'plugin_market_unavailable',
@@ -560,14 +566,7 @@ export function registerPluginMarketLifecycle(
           );
         return reply.send(response);
       } catch (error) {
-        await pool
-          .query(
-            `UPDATE plugin_market_standard_commands
-             SET state='failed', updated_at=now()
-             WHERE tenant_id=$1 AND action='activate' AND idempotency_key=$2 AND state='claimed'`,
-            [actor.tenantId, key]
-          )
-          .catch(() => {});
+        await management.fail(actor.tenantId, key).catch(() => {});
         throw error;
       }
     });
@@ -743,32 +742,33 @@ export function registerPluginMarketLifecycle(
       throw marketFail.notFound();
     });
 
-    scope.post('/api/v1/plugin-market/remote-deployments/observe', async (request, reply) => {
-      const actor = await requirePermission(request, 'agent.manage');
-      const body = readJsonObjectBody(request);
-      const operationHandle = requireString(
-        body['operationHandle'],
-        'Remote observation is invalid.'
-      );
-      const fence = body['fence'];
-      const row = (
-        await pool.query<QueryResultRow>(
-          `SELECT binding_handle, release_digest, previous_release_digest, protocol, endpoint,
+    if (pool)
+      scope.post('/api/v1/plugin-market/remote-deployments/observe', async (request, reply) => {
+        const actor = await requirePermission(request, 'agent.manage');
+        const body = readJsonObjectBody(request);
+        const operationHandle = requireString(
+          body['operationHandle'],
+          'Remote observation is invalid.'
+        );
+        const fence = body['fence'];
+        const row = (
+          await pool.query<QueryResultRow>(
+            `SELECT binding_handle, release_digest, previous_release_digest, protocol, endpoint,
                 observed_state, health, fence
          FROM plugin_market_remote_deployments WHERE tenant_id = $1 AND operation_handle = $2`,
+            [actor.tenantId, operationHandle]
+          )
+        ).rows[0];
+        if (!row) throw marketFail.notFound();
+        if (typeof fence === 'number' && fence > 0 && Number(row['fence']) !== fence) {
+          throw marketFail.conflict('The deployment fence changed.');
+        }
+        await pool.query(
+          `UPDATE plugin_market_remote_deployments SET updated_at = now() WHERE tenant_id = $1 AND operation_handle = $2`,
           [actor.tenantId, operationHandle]
-        )
-      ).rows[0];
-      if (!row) throw marketFail.notFound();
-      if (typeof fence === 'number' && fence > 0 && Number(row['fence']) !== fence) {
-        throw marketFail.conflict('The deployment fence changed.');
-      }
-      await pool.query(
-        `UPDATE plugin_market_remote_deployments SET updated_at = now() WHERE tenant_id = $1 AND operation_handle = $2`,
-        [actor.tenantId, operationHandle]
-      );
-      return reply.send(remoteBindingView(operationHandle, row, 'observed'));
-    });
+        );
+        return reply.send(remoteBindingView(operationHandle, row, 'observed'));
+      });
 
     scope.post('/api/v1/plugin-market/uninstalls', async (request, _reply) => {
       await requirePermission(request, 'agent.manage');

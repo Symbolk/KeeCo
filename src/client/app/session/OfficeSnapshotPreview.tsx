@@ -211,7 +211,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   const cells = new Map(current?.sheet?.cells.map((cell) => [cell.cell, cell]));
   return (
     <div className="office-snapshot-sheet">
-      <nav aria-label="快照工作表">
+      <nav className="tm-option-switch" aria-label="快照工作表">
         {sheets.map((item) => (
           <TextButton
             type="text"

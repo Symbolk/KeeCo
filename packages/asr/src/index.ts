@@ -8,6 +8,7 @@ export * from './types.js';
 export type { AsrStore, AsrCredentialCipher } from './store.js';
 export { MemoryAsrStore } from './memory.js';
 export { PgAsrStore } from './pg.js';
+export { SqliteAsrStore, type AsrAccountCipher, type AsrOwnerDatabase } from './sqlite.js';
 export {
   AsrService,
   type AsrClientFactory,
@@ -29,3 +30,5 @@ export {
   AsrProviderError,
   ERR_ASR_PROVIDER_UNSUPPORTED
 } from './outbound/index.js';
+
+export { AsrEventQueue } from './outbound/queue.js';

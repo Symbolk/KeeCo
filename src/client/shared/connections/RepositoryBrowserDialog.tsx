@@ -1,0 +1,356 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { apiGet } from '@keeco/shared/api';
+import { Input, Modal, Select } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic/Controls';
+import { ArrowLeft, GitBranch, LockKeyhole, Plus } from 'lucide-react';
+import {
+  connectionsListSchema,
+  repositoryRefSchema,
+  type ManagedConnection,
+  type RemoteRepositoryPage,
+  type RemoteRepositoryView,
+  type RemoteBranchPage,
+  type RepositoryProvider
+} from '@keeco/contracts';
+import { RepositoryCloneControls, RepositoryCloneJobs } from './RepositoryCloneControls';
+import { ConnectServiceForm } from './ConnectServiceForm';
+import './RepositoryBrowserDialog.css';
+
+type RepositoryConnection = ManagedConnection & { connectorId: RepositoryProvider };
+export function RepositoryBrowserDialog({ open, onClose }: { open: boolean; onClose(): void }) {
+  return (
+    <Modal
+      title="代码仓库"
+      open={open}
+      onCancel={onClose}
+      footer={null}
+      overlaySize="standard"
+      destroyOnHidden
+    >
+      {open && (
+        <>
+          <RepositoryBrowser />
+          <RepositoryCloneJobs onOpenProject={onClose} />
+        </>
+      )}
+    </Modal>
+  );
+}
+function RepositoryBrowser() {
+  const [connectionId, setConnectionId] = useState('');
+  const [form, setForm] = useState<'connect' | 'update' | null>(null);
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<RemoteRepositoryView>();
+  const accounts = useQuery({
+    queryKey: ['repository-connections'],
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const result = connectionsListSchema.parse(await apiGet('/api/v1/connections', { signal }));
+      return result.connections.filter(
+        (item): item is RepositoryConnection =>
+          item.kind === 'service' &&
+          ['github', 'gitee'].includes(item.connectorId) &&
+          item.status !== 'revoked'
+      );
+    }
+  });
+  const connection = connectionId
+    ? accounts.data?.find((item) => item.connectionId === connectionId)
+    : accounts.data?.[0];
+  const [repositories, setRepositories] = useState<RemoteRepositoryView[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const id = connection?.connectionId,
+    provider = connection?.connectorId,
+    status = connection?.status;
+  useEffect(() => {
+    setRepositories([]);
+    setPage(1);
+    setQuery('');
+    setSelected(undefined);
+    setError('');
+  }, [id]);
+  useEffect(() => {
+    if (!id || !provider || status !== 'active' || form) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    void apiGet<RemoteRepositoryPage>('/api/v1/repositories', {
+      query: { provider, connectionId: id, page, perPage: 30 },
+      signal: controller.signal
+    })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setRepositories((current) =>
+          page === 1
+            ? result.repositories
+            : [
+                ...new Map(
+                  [...current, ...result.repositories].map((repo) => [repo.externalId, repo])
+                ).values()
+              ]
+        );
+        setHasMore(result.hasMore);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : '无法读取仓库');
+          setRepositories([]);
+          setHasMore(false);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [id, provider, status, page, reload, form]);
+  const namedRequest = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      namedRequest.current?.abort();
+    },
+    [id, form]
+  );
+  const direct = repositoryRefSchema.safeParse({
+    owner: query.trim().split('/')[0],
+    repo: query.trim().split('/')[1]
+  });
+  const openNamed = async () => {
+    if (!direct.success || !connection || loading) return;
+    namedRequest.current?.abort();
+    const controller = new AbortController();
+    namedRequest.current = controller;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await apiGet<{ repository: RemoteRepositoryView }>(
+        '/api/v1/repositories/entry',
+        {
+          query: {
+            provider: connection.connectorId,
+            connectionId: connection.connectionId,
+            ...direct.data
+          },
+          signal: controller.signal
+        }
+      );
+      if (!controller.signal.aborted) setSelected(result.repository);
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setError(cause instanceof Error ? cause.message : '无法读取仓库');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  };
+  if (form)
+    return (
+      <>
+        <Button onClick={() => setForm(null)}>
+          <ArrowLeft size={16} />
+          返回仓库
+        </Button>
+        <ConnectServiceForm
+          initialProvider={connection?.connectorId}
+          {...(form === 'update' && connection
+            ? {
+                connection: {
+                  connectionId: connection.connectionId,
+                  provider: connection.connectorId,
+                  accountLabel: connection.accountLabel
+                }
+              }
+            : {})}
+          onConnected={async () => {
+            await accounts.refetch();
+            setForm(null);
+            setReload((value) => value + 1);
+          }}
+        />
+      </>
+    );
+  if (selected && connection)
+    return (
+      <RepositoryDetail
+        key={`${id}:${selected.externalId}`}
+        repository={selected}
+        connection={connection}
+        onBack={() => setSelected(undefined)}
+      />
+    );
+  const filtered = repositories.filter((repo) =>
+    `${repo.fullName} ${repo.description}`
+      .toLocaleLowerCase()
+      .includes(query.trim().toLocaleLowerCase())
+  );
+  return (
+    <div className="repository-browser">
+      <div className="repository-browser-toolbar">
+        <Select
+          aria-label="仓库服务账号"
+          placeholder="选择已连接账号"
+          value={id}
+          loading={accounts.isPending}
+          disabled={loading}
+          options={accounts.data?.map((item) => ({
+            value: item.connectionId,
+            label: `${item.accountLabel}${item.status === 'active' ? '' : ' · 需要更新凭据'}`
+          }))}
+          onChange={(value) => {
+            setConnectionId(value);
+            setPage(1);
+          }}
+        />
+        <Button onClick={() => setForm('connect')}>
+          <Plus size={16} />
+          连接账号
+        </Button>
+      </div>
+      {connection && (
+        <div className="repository-browser-actions">
+          <Button
+            disabled={loading}
+            onClick={() => {
+              setPage(1);
+              setReload((value) => value + 1);
+            }}
+          >
+            刷新仓库
+          </Button>
+          <Button disabled={loading} onClick={() => setForm('update')}>
+            更新令牌
+          </Button>
+        </div>
+      )}
+      <Input
+        aria-label="筛选仓库"
+        placeholder="筛选已加载仓库，或输入 owner/repo"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {connection?.status !== 'active' && connection && (
+        <p role="alert">此连接当前不可用，请更新令牌后重试。</p>
+      )}
+      {accounts.isError && (
+        <p role="alert">
+          无法读取连接账号。<Button onClick={() => void accounts.refetch()}>重试</Button>
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="repository-browser-list" aria-label="可访问的仓库">
+        {filtered.map((repo) => (
+          <Button key={repo.externalId} onClick={() => setSelected(repo)}>
+            <GitBranch size={16} />
+            <span>
+              <strong>{repo.fullName}</strong>
+              <small>{repo.description || '暂无描述'}</small>
+            </span>
+            {repo.private && <LockKeyhole aria-label="私有仓库" size={14} />}
+            {repo.archived && <small>已归档</small>}
+          </Button>
+        ))}
+      </div>
+      {loading && <p role="status">正在读取仓库…</p>}
+      {!loading && !error && !accounts.isPending && !accounts.data?.length && (
+        <p>连接 GitHub 或 Gitee 账号后，在这里查看可访问的仓库。</p>
+      )}
+      {!loading && !error && connection?.status === 'active' && !filtered.length && (
+        <p>{query ? '已加载仓库中没有匹配项。' : '此账号当前没有可读取的仓库。'}</p>
+      )}
+      {direct.success && query.split('/').length === 2 && connection?.status === 'active' && (
+        <Button disabled={loading} onClick={() => void openNamed()}>
+          打开仓库 {query.trim()}
+        </Button>
+      )}
+      {hasMore && connection?.status === 'active' && (
+        <Button disabled={loading} onClick={() => setPage((value) => value + 1)}>
+          加载更多仓库
+        </Button>
+      )}
+    </div>
+  );
+}
+function RepositoryDetail({
+  repository,
+  connection,
+  onBack
+}: {
+  repository: RemoteRepositoryView;
+  connection: RepositoryConnection;
+  onBack(): void;
+}) {
+  const [page, setPage] = useState(1);
+  const branches = useQuery({
+    queryKey: ['repository-branches', connection.connectionId, repository.externalId, page],
+    retry: false,
+    queryFn: ({ signal }) =>
+      apiGet<RemoteBranchPage>('/api/v1/repositories/branches', {
+        query: {
+          provider: connection.connectorId,
+          connectionId: connection.connectionId,
+          owner: repository.owner,
+          repo: repository.name,
+          page,
+          perPage: 30
+        },
+        signal
+      })
+  });
+  return (
+    <div className="repository-browser">
+      <Button onClick={onBack}>
+        <ArrowLeft size={16} />
+        返回仓库
+      </Button>
+      <h3>{repository.fullName}</h3>
+      <p>{repository.description}</p>
+      <p>
+        {repository.private ? '私有仓库' : '公开仓库'}
+        {repository.archived ? ' · 已归档' : ''} · 默认分支：
+        {repository.defaultBranch ?? '尚无默认分支'}
+      </p>
+      <a href={repository.webUrl} target="_blank" rel="noreferrer">
+        在 {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'} 打开仓库
+      </a>
+      <RepositoryCloneControls repository={repository} connection={connection} />
+      <h4>分支</h4>
+      {branches.isPending && <p role="status">正在读取分支…</p>}
+      {branches.isError && (
+        <p role="alert">
+          {branches.error.message}
+          <Button onClick={() => void branches.refetch()}>重试</Button>
+        </p>
+      )}
+      <ul className="repository-browser-branches">
+        {branches.data?.branches.map((branch) => (
+          <li key={branch.name}>
+            <GitBranch size={14} />
+            <span>{branch.name}</span>
+            <small>
+              {branch.commit.slice(0, 8)}
+              {branch.protected ? ' · 受保护' : ''}
+            </small>
+          </li>
+        ))}
+      </ul>
+      {!branches.isError && branches.data && !branches.data.branches.length && (
+        <p>当前没有可读取的分支。</p>
+      )}
+      <div className="repository-browser-actions">
+        {page > 1 && (
+          <Button disabled={branches.isFetching} onClick={() => setPage((value) => value - 1)}>
+            上一页
+          </Button>
+        )}
+        {branches.data?.hasMore && (
+          <Button disabled={branches.isFetching} onClick={() => setPage((value) => value + 1)}>
+            下一页
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

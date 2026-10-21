@@ -72,6 +72,10 @@ export interface SessionAuthorityCeilingProvider {
 }
 
 export interface SessionRouteOptions {
+  nativeSources?: Pick<
+    import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+    'sources' | 'history'
+  >;
   personalCompanion?: import('@keeco/plugins/builtin/sessions').PgPersonalCompanion;
   projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
@@ -371,6 +375,42 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     }
     const body = parsed.data;
+    if (body.sessionId && options.nativeSources) {
+      const source = (
+        await options.nativeSources.sources(
+          { tenantId: tenantOf(actor), userId: actor.id },
+          'session',
+          [body.sessionId]
+        )
+      )[body.sessionId];
+      if (source && (!source.resumeSupported || source.provider !== body.externalAgent || !body.externalProjectGrantId))
+        return sendError(request, reply, {
+          status: 409,
+          code: 'native_session_resume_unavailable',
+          message: source.resumeSupported ? '请使用原智能体，并先在 KeeCo 授权访问原项目目录。' : '此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能发送。'
+        });
+    }
+    if (
+      body.projectId &&
+      body.externalAgent &&
+      !body.externalProjectGrantId &&
+      options.nativeSources
+    ) {
+      const source = (
+        await options.nativeSources.sources(
+          { tenantId: tenantOf(actor), userId: actor.id },
+          'project',
+          [body.projectId]
+        )
+      )[body.projectId];
+      if (source)
+        return sendError(request, reply, {
+          status: 409,
+          code: 'native_project_directory_required',
+          message:
+            '请先在 KeeCo 授权访问原项目目录。此智能体若尚未接通目录授权，则暂不能执行原项目任务。'
+        });
+    }
     const blocks = Array.isArray(body.content) ? body.content : [];
     // Interactions have their own owner and answer binding. An Input cannot
     // claim an unanswered response credential merely by carrying the block.
@@ -518,9 +558,15 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       tenantId: tenantOf(actor),
       userId: actor.id
     });
+    const nativeSources = await options.nativeSources?.sources(
+      { tenantId: tenantOf(actor), userId: actor.id },
+      'session',
+      page.sessions.map((s) => s.id)
+    );
     return reply.send({
       sessions: page.sessions.map((session) => ({
         personalCompanion: companion?.sessionId === session.id,
+        ...(nativeSources?.[session.id] ? { externalAgent: nativeSources[session.id] } : {}),
         id: session.id,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
@@ -571,13 +617,29 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       (await options.projects?.sessionProjects({ tenantId: tenantOf(actor), userId: actor.id }, [
         session.id
       ])) ?? {};
+    const nativeSource = (
+      await options.nativeSources?.sources(
+        { tenantId: tenantOf(actor), userId: actor.id },
+        'session',
+        [session.id]
+      )
+    )?.[session.id];
+    const nativeHistory = nativeSource
+      ? await options.nativeSources?.history(
+          { tenantId: tenantOf(actor), userId: actor.id },
+          session.id
+        )
+      : undefined;
     return reply.send({
       session: {
+        ...(nativeSource ? { externalAgent: nativeSource } : {}),
+        ...(nativeHistory ? { nativeHistory } : {}),
         personalCompanion: !!(await options.personalCompanion?.read(
           { tenantId: tenantOf(actor), userId: actor.id },
           session.id
         )),
         id: session.id,
+        lastTaskMode: ((await admission.listInputs(scope, sessionId, { afterSeq: session.nextInputSeq - 2, limit: 1 }))[0]?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null)?.executionOptions?.taskMode,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
         lifecycle: session.lifecycle,
@@ -617,6 +679,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       hasMoreInputs:
         inputs.length === (Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 100),
       inputs: inputs.map((input) => ({
+        taskMode: (input.authorityCeiling as { executionOptions?: { taskMode?: string } } | null)?.executionOptions?.taskMode,
         id: input.id,
         inputSeq: input.inputSeq,
         kind: input.kind,
@@ -637,6 +700,14 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       })),
       eventHead: await store.eventHead(scope, sessionId)
     });
+  });
+
+  app.get('/api/v1/sessions/:sessionId/plan-review', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return;
+    reply.header('Cache-Control', 'private, no-store');
+    const { sessionId } = request.params as { sessionId: string };
+    return { plan: await service.planForReview({ tenantId: tenantOf(actor) }, actor, sessionId) };
   });
 
   // Immutable inherited messages use the same backwards page size as the timeline.

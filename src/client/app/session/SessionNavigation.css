@@ -7,7 +7,7 @@
   container-type: inline-size;
 }
 .sess-timeline-frame:has(.sess-navigation) > .sess-scroll {
-  padding-inline-start: 32px;
+  padding-inline: var(--sess-timeline-inset, 24px);
 }
 .sess-navigation {
   position: absolute;
@@ -63,9 +63,6 @@
   }
   .sess-navigation-preview {
     left: 24px;
-  }
-  .sess-timeline-frame:has(.sess-navigation) > .sess-scroll {
-    padding-inline-start: 24px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

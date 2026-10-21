@@ -91,6 +91,14 @@ export function createTypographyCssVars(
     '--tlaic-font-family': fontFamily,
     '--tlaic-font-size': `${fontSizePx}px`,
     '--tlaic-font-size-scale': String(fontSizePx / appearanceFontSizePxMap[2]),
+    '--keeco-font-content': `${fontSizePx + 1}px`,
+    '--keeco-leading-content': `${fontSizePx + 12}px`,
+    '--keeco-font-control': `${fontSizePx}px`,
+    '--keeco-leading-control': `${fontSizePx + 6}px`,
+    '--keeco-font-process': `${Math.max(12, fontSizePx - 1)}px`,
+    '--keeco-leading-process': `${fontSizePx + 10}px`,
+    '--keeco-font-caption': `${Math.max(12, fontSizePx - 2)}px`,
+    '--keeco-leading-caption': `${Math.max(18, fontSizePx + 4)}px`,
     fontFamily,
     fontSize: `${fontSizePx}px`
   } as CSSProperties;

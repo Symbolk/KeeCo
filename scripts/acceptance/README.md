@@ -394,6 +394,10 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 服务器克隆账本与初始项目导入：构建当前 API／CLI 后，运行 `npx vitest run tests/repository-clone-store.pg.test.ts tests/project-tree-transfer.test.ts tests/project-file-tree.test.ts tests/project-tree-api.test.ts tests/project-files-isolated.pg.test.ts`。独立 TEST 临时 schema 验证双实例幂等接收、账号隔离、跨实例取消、租约失效不重跑，以及项目、文件和完成回执的同事务发布／回滚；本机文件 API 使用独立 SQLite。该入口未连接服务器下载执行器或 UI，不代表服务器克隆功能已开放。结束清理临时 schema、附件与目录。
 
+服务器克隆执行与项目发布：构建当前 API／CLI 后，运行 `npx vitest run tests/repository-clone-import.test.ts tests/repository-clones-owner.pg.test.ts tests/repository-clone-store.pg.test.ts tests/project-tree-transfer.test.ts`。真实容器 Git 下载到受信宿主按预留项目 ID 创建的独占目录，再由同一执行所有者导入文件并提交项目／完成记录；验证首次工作区访问保留提交历史、跨实例取消、执行中撤销、关闭期间入队、发布已提交但响应丢失时不重跑，以及失败保留目录但无半成品项目。下载地址映射到隔离临时 Git 源，授权撤销由显式宿主端口替身驱动，不代表公网 PAT 或真实连接授权链路已通过。目录、文件额度沿用现有文件系统；链接、子模块声明及内部控制路径明确拒绝，不静默遗漏。普通仓库目录包含的 `.vscode`、`build`、`dist` 等内容正常导入。尚未装配服务器连接器／HTTP／共享 UI，仍不开放服务器克隆；磁盘硬配额和残留目录恢复入口待完成。测试使用独立 TEST schema、附件和挂载目录，退出清理。
+
+已管理文件与生成目录过滤：构建当前 API／CLI 后，运行 `npx vitest run tests/project-workspace-regressions.test.ts tests/project-workspace-recovery.test.ts tests/repository-clone-import.test.ts tests/repository-clones-owner.pg.test.ts tests/project-workspace.pg.test.ts`。项目文件清单及 Git 当前索引中的路径不受生成目录默认过滤影响；真实临时 Git／Docker 验证克隆、编辑器保存到执行器、执行修改回写、显式暂存新文件、分支切换带入／移除文件，并核对未管理的缓存不进入项目文件库。恢复测试核对已管理文件与新增 Git 文件的中断结果，Git 索引不可读时保留待核对内容。文件系统／Git／数据库写入只在隔离临时目录与 TEST schema；不代表公网仓库、浏览器文件树或真实模型调用的新增验收。
+
 项目推送：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-push.mjs`。使用独立 personal-local SQLite、附件、cookie、密钥和临时 Git 工作副本／裸远端；通过受信测试端口注入提供方元数据与本地运输。覆盖项目仓库关联保存与关窗后身份核验恢复、关联设置收起／展开、源代码管理中的提交审阅、独立写授权、实际提交推送、响应丢失后的记录查询与关窗恢复、只读核验远端提交后保留原未知回执并重新审阅（不重发）、获取远端历史并核对确切提交差异及本地 HEAD／索引／工作文件保持原样，以及 390px、浅／深色和项目／会话导航。报告与截图在 `.local/repository-push-acceptance/`，结束关闭隔离宿主并清理数据。无真实外网写入，不替代真实提供方 HTTPS／PAT、服务器工作区及 Windows 验收。
 
 ### 编程技能目录与会话选择

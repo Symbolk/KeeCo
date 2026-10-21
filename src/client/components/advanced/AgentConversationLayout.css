@@ -18,12 +18,13 @@
 }
 .agent-conversation-layout__composer {
   flex: 0 0 auto;
-  width: min(880px, 100%);
+  box-sizing: border-box;
+  width: min(
+    calc(var(--keeco-conversation-width, 880px) + 2 * var(--keeco-conversation-gutter, 24px)),
+    100%
+  );
   margin-inline: auto;
-  padding: 10px 24px max(16px, env(safe-area-inset-bottom, 0px));
-}
-@media (max-width: 767px) {
-  .agent-conversation-layout__composer {
-    padding-inline: 12px;
-  }
+  padding: 12px
+    max(4px, calc(var(--keeco-conversation-gutter, 24px) - var(--keeco-composer-inset, 16px)))
+    max(16px, env(safe-area-inset-bottom, 0px));
 }

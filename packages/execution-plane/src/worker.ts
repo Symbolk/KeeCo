@@ -88,6 +88,7 @@ import {
 import { createProjectProcessToolsAccess } from './project-process-tools.js';
 import { ProjectWorkspaceManager } from './project-workspace.js';
 import { ProjectRepositories } from './project-repositories.js';
+import { ProjectRepositoryClones } from './repository-clones.js';
 import { createProjectToolsAccess } from './project-tools.js';
 import { WorkManagement } from '@keeco/plugins/builtin/work-management';
 import { currentLocationContributor } from './current-location-context.js';
@@ -997,6 +998,14 @@ async function composeExecutionWorkerWithPool(
     : null;
   if (projectRepositories)
     preparationReleases.push({ name: 'project-repositories', close: () => projectRepositories.dispose() });
+  const projectRepositoryClones = secretsBox && options.config.projects
+    ? new ProjectRepositoryClones(pool, { directory: options.config.projects.workspacesDirectory, image: options.config.projects.sandboxImage })
+    : null;
+  if (projectRepositoryClones)
+    preparationReleases.push({ name: 'project-repository-clones', close: () => projectRepositoryClones.dispose() });
+  const cloneOptions: Pick<RepositoryHostingOptions, 'cloneProject'> = projectRepositoryClones
+    ? { cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request }) }
+    : {};
   const connectionScope = budgetScope.isolate('credentials').isolate('connections');
   if (secretsBox) {
     const registrations = [
@@ -1020,6 +1029,7 @@ async function composeExecutionWorkerWithPool(
         name: '@keeco/plugins/builtin/connections/github',
         plugin: createGitHubConnectorPlugin({
           ...options.repositoryHosting?.github,
+          ...cloneOptions,
           submissions: new RepositorySubmissions(pool, 'postgres'),
           ...(projectRepositories ? { push: projectRepositories } : {})
         })
@@ -1028,6 +1038,7 @@ async function composeExecutionWorkerWithPool(
         name: '@keeco/plugins/builtin/connections/gitee',
         plugin: createGiteeConnectorPlugin({
           ...options.repositoryHosting?.gitee,
+          ...cloneOptions,
           submissions: new RepositorySubmissions(pool, 'postgres'),
           ...(projectRepositories ? { push: projectRepositories } : {})
         })
@@ -2483,6 +2494,7 @@ async function composeExecutionWorkerWithPool(
             [
               { name: 'capability-tools', close: retractTools },
               ...(projectRepositories ? [{ name: 'project-repositories', close: () => projectRepositories.dispose() }] : []),
+              ...(projectRepositoryClones ? [{ name: 'project-repository-clones', close: () => projectRepositoryClones.dispose() }] : []),
               ...[...connectionFibers].reverse().map((fiber, index) => ({
                 name: `connections-${index}`,
                 close: () => fiber.dispose()

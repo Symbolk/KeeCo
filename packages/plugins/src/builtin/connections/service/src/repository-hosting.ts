@@ -4,6 +4,8 @@ import {
   repositoryBranchesQuerySchema,
   repositorySegmentSchema,
   repositoryCloneRequestSchema,
+  repositoryProjectCloneRequestSchema,
+  type RepositoryProjectCloneRequest,
   type RepositoryCloneRequest,
   type RepositoryCloneView,
   type RepositoryProvider,
@@ -51,6 +53,11 @@ export interface RepositoryHostingOptions {
   /** Trusted desktop host port; omitted hosts do not advertise local clone support. */
   clone?: (input: {
     request: RepositoryCloneRequest; repository: RemoteRepositoryView; token: string; login: string;
+    authority: NonNullable<ConnectorInvokeContext['authority']>;
+  }) => Promise<RepositoryCloneView>;
+  /** Trusted project host; target directories are allocated by its file owner. */
+  cloneProject?: (input: {
+    request: RepositoryProjectCloneRequest; repository: RemoteRepositoryView; token: string; login: string;
     authority: NonNullable<ConnectorInvokeContext['authority']>;
   }) => Promise<RepositoryCloneView>;
 }
@@ -264,6 +271,9 @@ export function createRepositoryHostingConnector(
       ...(options.clone ? [{ id: 'clone', title: '克隆仓库到已选择的本机目录', effect: 'idempotent' as const, version: '1.0.0',
         description: 'Clone into a new child directory using a short-lived native folder selection. Returns a durable job; it never overwrites an existing directory.',
         inputSchema: { type: 'object', properties: { ...refProperties, directoryName: { type: 'string' }, selectionToken: { type: 'string' }, commandKey: { type: 'string' } }, required: ['owner', 'repo', 'directoryName', 'selectionToken', 'commandKey'], additionalProperties: false } }] : []),
+      ...(options.cloneProject ? [{ id: 'clone-project', title: '从仓库创建项目', effect: 'idempotent' as const, version: '1.0.0',
+        description: 'Clone a repository into a new managed project. The trusted host allocates its directory and returns a durable job. No client filesystem path is accepted.',
+        inputSchema: { type: 'object', properties: { ...refProperties, name: { type: 'string', minLength: 1, maxLength: 120 }, commandKey: { type: 'string', minLength: 8, maxLength: 160 } }, required: ['owner', 'repo', 'name', 'commandKey'], additionalProperties: false } }] : []),
       {
         id: 'repositories',
         title: '读取可访问的仓库',
@@ -374,6 +384,15 @@ export function createRepositoryHostingConnector(
           throw new ConnectorInvokeError('repository_invalid_input', '当前无法克隆仓库，请重新选择目标文件夹。');
         const result = await get(credential.token, `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`, context.signal);
         return { clone: await options.clone({ request: parsed.data, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }) };
+      }
+      if (operation === 'clone-project') {
+        const parsed = repositoryProjectCloneRequestSchema.safeParse(input);
+        if (!parsed.success || !options.cloneProject || !context.authority)
+          throw new ConnectorInvokeError('repository_invalid_input', '当前无法从仓库创建项目，请检查项目名称和连接授权。');
+        const result = await get(credential.token, `/repos/${encodeURIComponent(parsed.data.owner)}/${encodeURIComponent(parsed.data.repo)}`, context.signal);
+        context.signal?.throwIfAborted();
+        await context.authority.revalidate();
+        return { clone: await options.cloneProject({ request: parsed.data, repository: repository(provider, result.json), token: credential.token, login: credential.login, authority: context.authority }) };
       }
       const schema =
         operation === 'repositories'

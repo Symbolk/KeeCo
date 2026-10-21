@@ -11,6 +11,7 @@ import {
   type TextareaHTMLAttributes
 } from 'react';
 import './AgentComposer.css';
+import '../basic/foundations.css';
 
 function joinClassNames(...classNames: Array<string | undefined | false>) {
   return classNames.filter(Boolean).join(' ');

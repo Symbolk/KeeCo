@@ -1,0 +1,264 @@
+import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import type { Pool } from 'pg';
+import {
+  projectCreateSchema,
+  type RemoteRepositoryView,
+  type RepositoryCloneView
+} from '@keeco/contracts';
+import type { ConnectorInvokeContext } from '@keeco/connections';
+import type { RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
+import {
+  createImportedProject,
+  ProjectError,
+  type ProjectActor
+} from '@keeco/plugins/builtin/sessions';
+import { ContainerRepositoryCloneRunner } from './repository-clone-runtime.js';
+import { PgRepositoryCloneStore } from './repository-clone-store.js';
+import { readRepositoryCloneImport } from './repository-clone-import.js';
+import { projectWorkspaceDirectory } from './project-workspace.js';
+import { acquireProjectWorkspaceLock } from './project-workspace-lock.js';
+
+export interface ProjectRepositoryCloneStart {
+  name: string;
+  commandKey: string;
+  repository: RemoteRepositoryView;
+  token: string;
+  login: string;
+  authority: NonNullable<ConnectorInvokeContext['authority']>;
+}
+
+/** Long-lived server owner. A durable claim precedes all filesystem work;
+ * another instance can observe/cancel it but never automatically re-execute it. */
+export class ProjectRepositoryClones {
+  private readonly lifetime = new AbortController();
+  private readonly jobs = new Map<string, Promise<void>>();
+  private readonly admissions = new Set<Promise<RepositoryCloneView>>();
+  readonly store: PgRepositoryCloneStore;
+  constructor(
+    private readonly pool: Pool,
+    private readonly options: { directory: string; image?: string; runner?: RepositoryCloneRunner }
+  ) {
+    this.store = new PgRepositoryCloneStore(pool);
+  }
+  list(actor: ProjectActor) {
+    return this.store.list(actor);
+  }
+  get(actor: ProjectActor, id: string) {
+    return this.store.get(actor, id);
+  }
+  cancel(actor: ProjectActor, id: string) {
+    return this.store.cancel(actor, id);
+  }
+  async start(input: ProjectRepositoryCloneStart): Promise<RepositoryCloneView> {
+    this.lifetime.signal.throwIfAborted();
+    if (this.jobs.size + this.admissions.size >= 2)
+      throw new ProjectError('project_busy', '已有仓库正在克隆，请等待完成后再创建项目。');
+    const admission = this.admit(input);
+    this.admissions.add(admission);
+    try {
+      return await admission;
+    } finally {
+      this.admissions.delete(admission);
+    }
+  }
+  private async admit(input: ProjectRepositoryCloneStart): Promise<RepositoryCloneView> {
+    const fields = projectCreateSchema.parse({
+      name: input.name,
+      description: input.repository.description,
+      commandKey: input.commandKey
+    });
+    const actor = { tenantId: input.authority.tenantId, userId: input.authority.userId };
+    const claimed = await this.store.claim({
+      actor,
+      accountId: input.authority.accountId,
+      connectionId: input.authority.connectionId,
+      repository: input.repository,
+      commandKey: fields.commandKey,
+      name: fields.name,
+      validate: input.authority.revalidate
+    });
+    if (!claimed.created) return claimed.record;
+    const done = this.execute(
+      { ...input, name: fields.name },
+      actor,
+      claimed.projectId,
+      claimed.record
+    )
+      .catch(() => {
+        /* The persisted lease exposes uncertainty if the final write is unavailable. */
+      })
+      .finally(() => {
+        this.jobs.delete(claimed.record.id);
+      });
+    this.jobs.set(claimed.record.id, done);
+    return { ...claimed.record };
+  }
+  private async execute(
+    input: ProjectRepositoryCloneStart,
+    actor: ProjectActor,
+    projectId: string,
+    record: RepositoryCloneView
+  ) {
+    const cancel = new AbortController();
+    const signal = AbortSignal.any([cancel.signal, this.lifetime.signal, input.authority.lifetime]);
+    let requestedCancel = false,
+      refusal: string | undefined,
+      publishing = false;
+    let monitorWork: Promise<void> = Promise.resolve(),
+      monitoring = false;
+    let writes: Promise<void> = Promise.resolve();
+    const save = () => {
+      record.updatedAt = new Date().toISOString();
+      const value = { ...record };
+      writes = writes.then(() => this.store.save(value));
+      return writes;
+    };
+    const guard = async () => {
+      signal.throwIfAborted();
+      await input.authority.revalidate();
+      signal.throwIfAborted();
+    };
+    const heartbeat = async () => {
+      const state = await this.store.heartbeat(record.id);
+      if (state.canceled) {
+        requestedCancel = true;
+        cancel.abort();
+      }
+      await guard();
+    };
+    const timer = setInterval(() => {
+      if (monitoring || publishing || signal.aborted) return;
+      monitoring = true;
+      monitorWork = heartbeat()
+        .catch(() => {
+          if (!requestedCancel) refusal = '执行授权或任务归属已变化；请核对保留的下载内容。';
+          cancel.abort();
+        })
+        .finally(() => {
+          monitoring = false;
+        });
+    }, 1000);
+    const deadline = setTimeout(() => {
+      refusal = '克隆超过 10 分钟；下载内容已保留。';
+      cancel.abort();
+    }, 600_000);
+    let lock: Awaited<ReturnType<typeof acquireProjectWorkspaceLock>> = null;
+    try {
+      await heartbeat();
+      lock = await acquireProjectWorkspaceLock(
+        this.pool,
+        `keeco-project-workspace:${actor.tenantId}:${projectId}`,
+        { signal }
+      );
+      if (!lock) throw new ProjectError('project_unavailable', '项目执行资源不可用。');
+      const root = resolve(this.options.directory);
+      await mkdir(root, { recursive: true, mode: 0o700 });
+      if ((await realpath(root)) !== root)
+        throw new ProjectError('project_unavailable', '项目目录配置不是独立的实际目录。');
+      const directory = projectWorkspaceDirectory(root, actor.tenantId, projectId);
+      await mkdir(dirname(directory), { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EEXIST') throw error;
+      });
+      if ((await realpath(dirname(directory))) !== dirname(directory))
+        throw new ProjectError('project_conflict', '项目父目录已变化。');
+      // Exclusive creation: never reuse a prior download or overwrite another owner's files.
+      await mkdir(directory, { mode: 0o700 });
+      const identity = await lstat(directory);
+      const validate = async () => {
+        await guard();
+        const current = await lstat(directory);
+        if (
+          !current.isDirectory() ||
+          current.dev !== identity.dev ||
+          current.ino !== identity.ino ||
+          (await realpath(directory)) !== directory
+        )
+          throw new ProjectError('project_conflict', '克隆目标已变化。');
+      };
+      record.status = 'running';
+      await save();
+      await (
+        this.options.runner ??
+        new ContainerRepositoryCloneRunner(this.options.image ? { image: this.options.image } : {})
+      ).run({
+        repository: input.repository,
+        destination: directory,
+        login: input.login,
+        token: input.token,
+        signal,
+        validate,
+        progress: (phase, percent) => {
+          if (signal.aborted || (record.phase === phase && record.phasePercent === percent)) return;
+          record.phase = phase;
+          record.phasePercent = percent;
+          void save().catch(() => {
+            refusal = '无法保存克隆进度；下载内容已保留。';
+            cancel.abort();
+          });
+        }
+      });
+      await validate();
+      const snapshot = await readRepositoryCloneImport(directory, signal);
+      record.phase = 'binding';
+      record.phasePercent = null;
+      await save();
+      // Drain heartbeat before taking the publication row lock. No timer may
+      // wait behind our own transaction and then report its completion as a lost lease.
+      publishing = true;
+      await monitorWork;
+      await heartbeat();
+      await validate();
+      await this.store.publish(actor, record.id, async (db, reservedId) => {
+        await guard();
+        await createImportedProject(db, actor, {
+          id: reservedId,
+          name: input.name,
+          description: input.repository.description,
+          commandKey: `repository-clone:${record.id}`,
+          repository: {
+            provider: input.repository.provider,
+            connectionId: input.authority.connectionId,
+            externalId: input.repository.externalId,
+            owner: input.repository.owner,
+            repo: input.repository.name,
+            branch: input.repository.defaultBranch
+          },
+          snapshot
+        });
+        await validate();
+      });
+    } catch (error) {
+      await writes.catch(() => {});
+      // A lost COMMIT response may already have published everything. Read the
+      // authoritative receipt before attempting a terminal failure write.
+      const observed = await this.store.get(actor, record.id);
+      if (observed.status === 'completed' || observed.status === 'interrupted') return;
+      requestedCancel ||= observed.status === 'canceling';
+      record.status = this.lifetime.signal.aborted
+        ? 'interrupted'
+        : requestedCancel
+          ? 'canceled'
+          : 'failed';
+      record.error =
+        refusal ??
+        (requestedCancel
+          ? '克隆已取消；下载内容已保留。'
+          : error instanceof ProjectError
+            ? error.message
+            : '克隆未完成；请核对已保留的下载内容。');
+      record.updatedAt = new Date().toISOString();
+      await this.store.save(record);
+    } finally {
+      clearInterval(timer);
+      clearTimeout(deadline);
+      await monitorWork;
+      await lock?.release();
+    }
+  }
+  async dispose() {
+    this.lifetime.abort();
+    await Promise.allSettled([...this.admissions]);
+    await Promise.allSettled([...this.jobs.values()]);
+  }
+}

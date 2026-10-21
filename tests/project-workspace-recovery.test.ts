@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, symlink, link } from 'node:fs/
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ProjectWorkspaceRecovery } from '../packages/execution-plane/src/project-workspace-recovery.js';
+import { WORKSPACE_IGNORED_ENTRIES } from '../packages/execution-plane/src/project-workspace-paths.js';
 const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
@@ -133,6 +134,35 @@ it('retains the execution baseline when recovery publication fails and retries w
   expect((await recovery.review()).entries.map((entry) => entry.path)).toEqual(['new.txt']);
   expect(await recovery.hasExecution()).toBe(false);
 });
+it('recovers managed changes inside excluded directories without capturing generated siblings or internal control files', async () => {
+  const { directory, recovery, create } = await fixture();
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+  await recovery.beginExecution({
+    '.vscode': { kind: 'directory' },
+    '.vscode/settings.json': { digest: digest('original settings') },
+    '.vscode/gone.json': { digest: digest('deleted') },
+    '.vscode/same.json': { digest: digest('same') },
+    '.git': { kind: 'directory' },
+    '.git/config': { digest: digest('must never be synchronized') }
+  });
+  await mkdir(path.join(directory, '.vscode'));
+  await writeFile(path.join(directory, '.vscode/settings.json'), 'command result');
+  await writeFile(path.join(directory, '.vscode/same.json'), 'same');
+  await writeFile(path.join(directory, '.vscode/generated.json'), 'unmanaged');
+  await mkdir(path.join(directory, '.git'));
+  await writeFile(path.join(directory, '.git/config'), 'internal change');
+  await mkdir(path.join(directory, 'build'));
+  await writeFile(path.join(directory, 'build/cache'), 'unmanaged');
+  const restarted = create();
+  await restarted.recoverExecution((name) => WORKSPACE_IGNORED_ENTRIES.has(name));
+  expect((await restarted.review()).entries.map((entry) => entry.path).sort()).toEqual([
+    '.vscode/gone.json',
+    '.vscode/settings.json'
+  ]);
+  expect((await restarted.bytes('.vscode/settings.json')).toString()).toBe('command result');
+  await expect(restarted.requireResolved()).rejects.toMatchObject({ code: 'project_conflict' });
+  expect(await readFile(path.join(directory, '.git/config'), 'utf8')).toBe('internal change');
+});
 it('clears an interrupted read without inventing a file conflict', async () => {
   const { directory, recovery } = await fixture();
   await writeFile(path.join(directory, 'same.txt'), 'same');
@@ -142,6 +172,18 @@ it('clears an interrupted read without inventing a file conflict', async () => {
   await recovery.recoverExecution(() => false);
   expect(await recovery.hasExecution()).toBe(false);
   expect(await recovery.hasPending()).toBe(false);
+});
+it('includes newly tracked files under excluded roots after an interrupted Git operation', async () => {
+  const { directory, recovery } = await fixture();
+  await recovery.beginExecution({});
+  await mkdir(path.join(directory, 'build'));
+  await writeFile(path.join(directory, 'build/recipe.sh'), 'new tracked file');
+  await writeFile(path.join(directory, 'build/cache.bin'), 'unmanaged');
+  await recovery.recoverExecution((name) => WORKSPACE_IGNORED_ENTRIES.has(name), undefined, [
+    'build/recipe.sh'
+  ]);
+  expect((await recovery.review()).entries.map((entry) => entry.path)).toEqual(['build/recipe.sh']);
+  expect((await recovery.bytes('build/recipe.sh')).toString()).toBe('new tracked file');
 });
 
 it('keeps an unscanned subtree pending when an interrupted workspace exceeds the scan bound', async () => {

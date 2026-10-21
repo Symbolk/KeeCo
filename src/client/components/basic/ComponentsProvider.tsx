@@ -1,4 +1,5 @@
 import './PickerControls.css';
+import './foundations.css';
 import { ConfigProvider, type ConfigProviderProps } from 'antd';
 import { themeForeground } from '@keeco/shared/theme';
 
@@ -17,7 +18,7 @@ export function ComponentsProvider({
     ? themeForeground(theme.token.colorPrimary)
     : undefined;
   const controls = {
-    controlHeight: compact ? 32 : 38,
+    controlHeight: compact ? 32 : 36,
     controlHeightSM: 28,
     controlHeightLG: 40,
     borderRadius: 8,
@@ -72,7 +73,7 @@ export function ComponentsProvider({
           Mentions: fields,
           Button: {
             ...controls,
-            fontWeight: 600,
+            fontWeight: 500,
             defaultBg: 'transparent',
             defaultBorderColor: 'transparent',
             primaryShadow: 'none',

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { projectIdSchema } from './projects.js';
+import { projectCreateSchema, projectIdSchema } from './projects.js';
 
 export const repositoryProviderSchema = z.enum(['github', 'gitee']);
 export type RepositoryProvider = z.infer<typeof repositoryProviderSchema>;
@@ -115,6 +115,13 @@ export const repositoryCloneRequestSchema = repositoryRefSchema.extend({
   commandKey: z.string().min(8).max(160)
 });
 export type RepositoryCloneRequest = z.infer<typeof repositoryCloneRequestSchema>;
+export const repositoryProjectCloneRequestSchema = repositoryRefSchema
+  .extend({
+    name: projectCreateSchema.shape.name,
+    commandKey: z.string().min(8).max(160)
+  })
+  .strict();
+export type RepositoryProjectCloneRequest = z.infer<typeof repositoryProjectCloneRequestSchema>;
 export interface RepositoryCloneView {
   id: string;
   provider: RepositoryProvider;
@@ -280,15 +287,25 @@ export const repositoryCompareRequestSchema = repositoryFetchRequestSchema.exten
   remoteCommit: repositoryCommitSchema
 });
 export type RepositoryCompareRequest = z.infer<typeof repositoryCompareRequestSchema>;
-export const repositoryComparisonPathSchema = z.string().min(1).max(4096).refine(path =>
-  !path.includes('\0') && !path.includes('\\') && !path.startsWith('/') && path.split('/').every(part => part && part !== '.' && part !== '..')
-);
+export const repositoryComparisonPathSchema = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    (path) =>
+      !path.includes('\0') &&
+      !path.includes('\\') &&
+      !path.startsWith('/') &&
+      path.split('/').every((part) => part && part !== '.' && part !== '..')
+  );
 export const repositoryCompareFileSchema = repositoryCompareRequestSchema.extend({
   path: repositoryComparisonPathSchema,
   expectedRevision: z.string().regex(/^[a-f0-9]{64}$/)
 });
 export type RepositoryCompareFileRequest = z.infer<typeof repositoryCompareFileSchema>;
-export const repositoryComparisonReferenceSchema = repositoryConnectionSchema.extend(repositoryCompareRequestSchema.shape);
+export const repositoryComparisonReferenceSchema = repositoryConnectionSchema.extend(
+  repositoryCompareRequestSchema.shape
+);
 export type RepositoryComparisonReference = z.infer<typeof repositoryComparisonReferenceSchema>;
 export interface RepositoryComparisonFile {
   path: string;

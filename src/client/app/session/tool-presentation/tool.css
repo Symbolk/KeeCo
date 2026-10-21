@@ -22,10 +22,10 @@
   align-self: flex-start;
   max-width: 100%;
   min-height: 24px;
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: var(--keeco-font-process, 13px);
+  line-height: var(--keeco-leading-process, 24px);
   text-align: left;
-  color: #898b8e;
+  color: var(--tlaic-color-text-secondary, #5c5c5c);
   cursor: pointer;
 }
 .sess-tool-summary > svg {

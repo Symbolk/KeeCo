@@ -8,6 +8,27 @@
   --tlaic-label-size: 13px;
   --tlaic-caption-size: 12px;
   --tlaic-content-width: 1280px;
+  --keeco-font-content: 15px;
+  --keeco-leading-content: 26px;
+  --keeco-font-control: 14px;
+  --keeco-leading-control: 20px;
+  --keeco-font-process: 13px;
+  --keeco-leading-process: 24px;
+  --keeco-font-caption: 12px;
+  --keeco-leading-caption: 18px;
+  --keeco-space-1: 4px;
+  --keeco-space-2: 8px;
+  --keeco-space-3: 12px;
+  --keeco-space-4: 16px;
+  --keeco-space-6: 24px;
+  --keeco-space-8: 32px;
+  --keeco-conversation-width: 880px;
+  --keeco-conversation-gutter: 24px;
+  --keeco-composer-inset: 16px;
+  --keeco-composer-radius: 20px;
+  --keeco-composer-shadow:
+    0 0 0 1px var(--tlaic-color-split, #e5e5e5),
+    0 4px 16px color-mix(in srgb, var(--tlaic-color-text-body, #171717) 5%, transparent);
 }
 
 @media (max-width: 767px) {
@@ -15,5 +36,6 @@
     --tlaic-page-padding: 16px;
     --tlaic-section-gap: 16px;
     --tlaic-page-title-size: 22px;
+    --keeco-conversation-gutter: 20px;
   }
 }

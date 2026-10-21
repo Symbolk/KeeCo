@@ -1,4 +1,10 @@
 import { ProjectWorkspaceRecovery } from './project-workspace-recovery.js';
+import {
+  WORKSPACE_IGNORED_ENTRIES,
+  reservedWorkspacePath,
+  workspacePathFilter
+} from './project-workspace-paths.js';
+export { WORKSPACE_IGNORED_ENTRIES } from './project-workspace-paths.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -61,24 +67,6 @@ import {
  * model-facing file tools keep their own transactional safety.
  */
 
-/** Directory entries never materialized-from/synced-back-to the database. */
-export const WORKSPACE_IGNORED_ENTRIES: ReadonlySet<string> = new Set([
-  'node_modules',
-  'dist',
-  'build',
-  'out',
-  'coverage',
-  '__pycache__',
-  '.venv',
-  'venv',
-  '.cache',
-  '.next',
-  '.nuxt',
-  'target',
-  '.idea',
-  '.vscode',
-  '.DS_Store'
-]);
 /** Internal sidecar directory holding the materialization manifest. */
 const SIDECAR = '.keeco';
 const manifestPathFor = (directory: string) => `${directory}.manifest.json`;
@@ -255,12 +243,8 @@ function ignoredEntry(name: string): boolean {
   return name === '.git' || name === SIDECAR || WORKSPACE_IGNORED_ENTRIES.has(name);
 }
 
-/** True when any path segment is workspace-ignored: such paths are never
- *  materialized or synced, so a database file named e.g. node_modules/x is not
- *  misread as "deleted by the process" on the first command. */
-function ignoredPath(relative: string): boolean {
-  return relative.split('/').some((segment) => ignoredEntry(segment));
-}
+// Legacy command-writable manifests only contribute ordinary path inventory.
+const ignoredLegacyPath = workspacePathFilter([]);
 
 /** Workspace directory for one project; id segments are server-generated ids. */
 export function projectWorkspaceDirectory(
@@ -395,7 +379,7 @@ export class ProjectWorkspaceManager {
       await mkdir(directory, { recursive: true });
       await cleanupProjectSandboxes(await realpath(directory));
       signal?.throwIfAborted();
-      await this.recovery(directory).recoverExecution(ignoredEntry);
+      await this.recoverInterruptedWorkspace(directory);
       await this.recovery(directory).requireResolved();
       const manifest = await this.materialize(actor, projectId, directory);
       const session: WorkspaceSession = {
@@ -420,10 +404,7 @@ export class ProjectWorkspaceManager {
       const value = await work(session);
       const sync = await this.syncback(actor, projectId, directory, manifest);
       if (sync.scanTruncated)
-        await this.recovery(directory).recoverExecution(
-          ignoredEntry,
-          '执行结果未完整扫描，请核对文件变化'
-        );
+        await this.recoverInterruptedWorkspace(directory, '执行结果未完整扫描，请核对文件变化');
       else await this.recovery(directory).finishExecution();
       await this.refreshState(actor, projectId, session.lastCommand);
       return { value, sync };
@@ -436,7 +417,57 @@ export class ProjectWorkspaceManager {
     return new ProjectWorkspaceRecovery(directory, (target) => assertSafePath(directory, target));
   }
 
-  /** Recovery never materializes or runs a command before the owner decides. */
+  private async recoverInterruptedWorkspace(directory: string, reason?: string) {
+    const recovery = this.recovery(directory);
+    if (!(await recovery.hasExecution())) return;
+    let tracked: string[];
+    try {
+      tracked = await this.trackedWorkspacePaths(directory);
+    } catch {
+      // A damaged/unavailable index must not hide command results or prevent
+      // reviewing them. Preserve all bounded non-control content for a decision.
+      await recovery.recoverExecution(
+        () => false,
+        '执行中断且无法核验 Git 跟踪文件，请核对保留内容'
+      );
+      return;
+    }
+    await recovery.recoverExecution(ignoredEntry, reason, tracked);
+  }
+
+  /** Read the current index after a command: a merge, branch switch or explicit
+   * git add can introduce managed files absent from the database baseline. */
+  private async trackedWorkspacePaths(directory: string): Promise<string[]> {
+    try {
+      await lstat(path.join(directory, '.git'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+    const port = await this.gitPort({
+      directory,
+      lastCommand: null,
+      runCommand: (argv, options) =>
+        this.runCommand(directory, argv, {
+          timeoutMs: 30_000,
+          outputBytes: 1_048_577,
+          ...options,
+          record: false
+        })
+    });
+    const result = await port.run(['ls-files', '--cached', '-z']);
+    if (result.exitCode !== 0 || (result.text && !result.text.endsWith('\0')))
+      throw new ProjectError('project_unavailable', '无法完整核对 Git 跟踪文件，执行内容已保留。');
+    const paths = [...new Set(result.text.split('\0').filter(Boolean))];
+    if (paths.some((relative) => !projectFilePathSchema.safeParse(relative).success))
+      throw new ProjectError(
+        'project_file_invalid_path',
+        'Git 跟踪文件包含不支持的路径，执行内容已保留。'
+      );
+    return paths;
+  }
+
+  /** Recovery never materializes or executes project code before the owner decides. */
   private async withRecovery<T>(
     actor: ProjectActor,
     projectId: string,
@@ -463,7 +494,7 @@ export class ProjectWorkspaceManager {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      await this.recovery(directory).recoverExecution(ignoredEntry);
+      await this.recoverInterruptedWorkspace(directory);
       return await work(this.recovery(directory));
     } finally {
       await lock.release();
@@ -1114,7 +1145,7 @@ export class ProjectWorkspaceManager {
           throw new Error('project_manifest_too_large', { cause: error });
         const legacy = JSON.parse(await readFile(legacyPath, 'utf8')) as Record<string, unknown>;
         for (const key of Object.keys(legacy)) {
-          if (projectFilePathSchema.safeParse(key).success && !ignoredPath(key))
+          if (projectFilePathSchema.safeParse(key).success && !ignoredLegacyPath(key))
             manifest[key] = { version: 0, digest: '' };
         }
       } catch (legacyError) {
@@ -1130,6 +1161,7 @@ export class ProjectWorkspaceManager {
     // Remove only tracked nodes, children first. A nonempty directory cannot be
     // discarded recursively: it may contain unsynchronized command output.
     for (const tracked of Object.keys(manifest).sort((a, b) => pathDepth(b) - pathDepth(a))) {
+      if (reservedWorkspacePath(tracked)) continue;
       const entry = manifest[tracked]!;
       if (alive.get(tracked) === (isDirectoryEntry(entry) ? 'directory' : 'file')) continue;
       const resolved = resolveInside(directory, tracked);
@@ -1150,7 +1182,7 @@ export class ProjectWorkspaceManager {
       delete manifest[tracked];
     }
     for (const row of snapshot.directories.sort((a, b) => pathDepth(a.path) - pathDepth(b.path))) {
-      if (ignoredPath(row.path)) continue;
+      if (reservedWorkspacePath(row.path)) continue;
       const resolved = resolveInside(directory, row.path);
       if (!resolved) continue;
       await assertSafePath(directory, resolved.absolute);
@@ -1158,7 +1190,7 @@ export class ProjectWorkspaceManager {
       manifest[row.path] = { ...row, kind: 'directory' };
     }
     for (const row of snapshot.files) {
-      if (ignoredPath(row.path)) continue;
+      if (reservedWorkspacePath(row.path)) continue;
       const resolved = resolveInside(directory, row.path);
       if (!resolved) continue;
       const target = resolved.absolute;
@@ -1340,7 +1372,11 @@ export class ProjectWorkspaceManager {
     const root = await realpath(directory);
     const diskFiles: string[] = [];
     const diskDirectories: string[] = [];
-    await this.walk(root, '', diskFiles, diskDirectories, report);
+    const ignoredPath = workspacePathFilter([
+      ...Object.keys(manifest),
+      ...(await this.trackedWorkspacePaths(directory))
+    ]);
+    await this.walk(root, '', diskFiles, diskDirectories, report, ignoredPath);
     const dbVersions = await this.files.aliveVersions(actor, projectId);
     const onDisk = new Set(diskFiles);
     const blocked = new Set<string>();
@@ -1581,7 +1617,8 @@ export class ProjectWorkspaceManager {
     relative: string,
     files: string[],
     directories: string[],
-    report: WorkspaceSyncReport
+    report: WorkspaceSyncReport,
+    ignoredPath: (relative: string) => boolean
   ): Promise<void> {
     if (files.length + directories.length >= WALK_ENTRY_CAP) {
       report.scanTruncated = true;
@@ -1593,14 +1630,14 @@ export class ProjectWorkspaceManager {
         report.scanTruncated = true;
         return;
       }
-      if (ignoredEntry(entry.name)) {
+      const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
+      if (ignoredPath(childRelative)) {
         report.ignoredNew += 1;
         continue;
       }
-      const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         directories.push(childRelative);
-        await this.walk(root, childRelative, files, directories, report);
+        await this.walk(root, childRelative, files, directories, report, ignoredPath);
       } else if (entry.isFile()) files.push(childRelative);
       // Symlinks and other node types are skipped — never followed into.
     }

@@ -75,6 +75,34 @@ it('does not offer cloning without a host clone capability', async () => {
   await waitFor(() => expect(apiGet).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: '克隆到本机' })).toBeNull();
 });
+it('creates a managed project through the host capability without requesting a local folder', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    connectors: [{ connectorId: 'github', operations: [{ id: 'clone-project' }] }]
+  });
+  vi.mocked(apiCommand).mockResolvedValue({});
+  show(<RepositoryCloneControls repository={repository} connection={connection} />);
+  fireEvent.click(await screen.findByRole('button', { name: '克隆为项目' }));
+  expect(screen.queryByRole('button', { name: '选择保存位置' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '项目名称' }), {
+    target: { value: '代码项目 / 新版' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: /允许并开始克隆$/ }));
+  await screen.findByText(/克隆任务已创建/);
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  expect(apiCommand).toHaveBeenNthCalledWith(
+    1,
+    `/api/v1/connections/${connection.connectionId}/operations`,
+    { operations: ['clone-project'] }
+  );
+  expect(apiCommand).toHaveBeenNthCalledWith(2, '/api/v1/repository-clones', {
+    provider: 'github',
+    connectionId: connection.connectionId,
+    owner: 'owner',
+    repo: 'app',
+    name: '代码项目 / 新版',
+    commandKey: 'clone-ui-request'
+  });
+});
 function job(status: RepositoryCloneView['status']) {
   return {
     id: 'job',

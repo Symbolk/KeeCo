@@ -1,4 +1,5 @@
 import { PgProjects } from '@keeco/plugins/builtin/sessions';
+import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { RepositorySubmissions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
@@ -354,6 +355,7 @@ import {
   projectWorkspaceContributor,
   ProjectWorkspaceManager,
   ProjectRepositories,
+  ProjectRepositoryClones,
   createProjectToolsAccess,
   currentLocationContributor,
   createProjectFileToolsAccess,
@@ -857,6 +859,7 @@ function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
 type BuildAppOptions = {
   repositoryHosting?: Partial<Record<import('@keeco/contracts').RepositoryProvider, import('@keeco/connections').RepositoryHostingOptions>>;
   repositoryPushTransport?: import('@keeco/plugins/builtin/project-files').RepositoryPushTransportFactory;
+  repositoryCloneRunner?: import('@keeco/plugins/builtin/project-files').RepositoryCloneRunner;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
@@ -1076,6 +1079,7 @@ async function buildAppCore(
     '/api/v1/connections',
     '/api/v1/connectors',
     '/api/v1/repositories',
+    '/api/v1/repository-clones',
     '/api/v1/session-scenarios',
     '/api/v1/session-recommendations',
     '/api/v1/collaboration-runs',
@@ -4103,10 +4107,17 @@ async function buildAppCore(
         ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {})
       })
     : null;
+  const projectRepositoryClones = credentialStore && pool && config.projects
+    ? new ProjectRepositoryClones(pool, {
+        directory: config.projects.workspacesDirectory,
+        image: config.projects.sandboxImage,
+        ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
+      }) : null;
   if (credentialStore) {
-    const repositoryOptions = {
+    const repositoryOptions: import('@keeco/connections').RepositoryHostingOptions = {
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
-      ...(projectRepositories ? { push: projectRepositories } : {})
+      ...(projectRepositories ? { push: projectRepositories } : {}),
+      ...(projectRepositoryClones ? { cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request }) } : {})
     };
     await composition.mount({
       name: '@keeco/plugins/builtin/connections/github',
@@ -4813,6 +4824,7 @@ async function buildAppCore(
     keepAliveTimeout: 5000
   });
   if (projectRepositories) app.addHook('preClose', () => projectRepositories.dispose());
+  if (projectRepositoryClones) app.addHook('preClose', () => projectRepositoryClones.dispose());
   const streams = new Set<() => void>();
   // Single-flight execution pump (R09): interval ticks, HTTP submit/rewind
   // kicks and legacy-WS command kicks all funnel through one pass, so a slow
@@ -6663,7 +6675,7 @@ async function buildAppCore(
       // T6: connected external-service accounts — catalog, connect, list,
       // revoke, refresh. Every response is a presence view; credentials stay
       // sealed in the credential seam.
-      if (connectionService)
+      if (connectionService) {
         registerConnectorRoutes(app, {
           connections: connectionService,
           projects: new PgProjects(pool),
@@ -6675,6 +6687,9 @@ async function buildAppCore(
               : null;
           }
         });
+        if (projectRepositoryClones)
+          registerRepositoryCloneRoutes(app, connectionService, projectRepositoryClones, 'project');
+      }
       const sessionItemProjection = new SessionItemProjection({ store: unifiedSessionStore });
       registerSessionEventRoutes(app, {
         store: unifiedSessionStore,

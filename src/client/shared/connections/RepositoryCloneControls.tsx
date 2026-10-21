@@ -7,6 +7,7 @@ import { FolderOpen, Download } from 'lucide-react';
 import { apiCommand, apiGet, createClientIdempotencyKey } from '@keeco/shared/api';
 import {
   repositoryCloneDirectorySchema,
+  projectCreateSchema,
   type ManagedConnection,
   type RemoteRepositoryView,
   type RepositoryCloneView
@@ -21,13 +22,23 @@ export function useRepositoryCloneCapability(provider?: string) {
         '/api/v1/connectors'
       )
   });
-  return (
-    catalog.data?.connectors.some(
-      (connector) =>
-        (!provider || provider === connector.connectorId) &&
-        connector.operations?.some((operation) => operation.id === 'clone')
-    ) ?? false
-  );
+  const connectors =
+    catalog.data?.connectors.filter(
+      (connector) => !provider || provider === connector.connectorId
+    ) ?? [];
+  if (
+    connectors.some((connector) =>
+      connector.operations?.some((operation) => operation.id === 'clone')
+    )
+  )
+    return 'local';
+  if (
+    connectors.some((connector) =>
+      connector.operations?.some((operation) => operation.id === 'clone-project')
+    )
+  )
+    return 'project';
+  return null;
 }
 export function RepositoryCloneControls({
   repository,
@@ -37,6 +48,8 @@ export function RepositoryCloneControls({
   connection: ManagedConnection;
 }) {
   const available = useRepositoryCloneCapability(repository.provider);
+  const local = available === 'local';
+  const operation = local ? 'clone' : 'clone-project';
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ token: string; path: string }>();
@@ -46,8 +59,10 @@ export function RepositoryCloneControls({
   const [started, setStarted] = useState(false);
   const command = useRef('');
   const working = useRef(false);
-  const requiresGrant = !connection.grantedOperations.includes('clone');
-  const validName = repositoryCloneDirectorySchema.safeParse(name).success;
+  const requiresGrant = !connection.grantedOperations.includes(operation);
+  const validName = (
+    local ? repositoryCloneDirectorySchema : projectCreateSchema.shape.name
+  ).safeParse(name).success;
   async function choose() {
     if (working.current) return;
     working.current = true;
@@ -70,7 +85,7 @@ export function RepositoryCloneControls({
     }
   }
   async function clone() {
-    if (working.current || !selection || !validName) return;
+    if (working.current || !available || (local && !selection) || !validName) return;
     working.current = true;
     setBusy(true);
     setError('');
@@ -79,15 +94,16 @@ export function RepositoryCloneControls({
       if (requiresGrant)
         await apiCommand(
           `/api/v1/connections/${encodeURIComponent(connection.connectionId)}/operations`,
-          { operations: ['clone'] }
+          { operations: [operation] }
         );
       await apiCommand<{ clone: RepositoryCloneView }>('/api/v1/repository-clones', {
         provider: repository.provider,
         connectionId: connection.connectionId,
         owner: repository.owner,
         repo: repository.name,
-        directoryName: name.trim(),
-        selectionToken: selection.token,
+        ...(local
+          ? { directoryName: name.trim(), selectionToken: selection!.token }
+          : { name: name.trim() }),
         commandKey: command.current
       });
       setStarted(true);
@@ -115,21 +131,23 @@ export function RepositoryCloneControls({
           }}
         >
           <Download size={16} />
-          克隆到本机
+          {local ? '克隆到本机' : '克隆为项目'}
         </Button>
       ) : (
         <>
-          <h4>克隆到新文件夹</h4>
-          <Button disabled={busy} onClick={() => void choose()}>
-            <FolderOpen size={16} />
-            {selection ? '更换保存位置' : '选择保存位置'}
-          </Button>
-          {selection && <p className="repository-clone-path">{selection.path}</p>}
+          <h4>{local ? '克隆到新文件夹' : '从仓库创建项目'}</h4>
+          {local && (
+            <Button disabled={busy} onClick={() => void choose()}>
+              <FolderOpen size={16} />
+              {selection ? '更换保存位置' : '选择保存位置'}
+            </Button>
+          )}
+          {local && selection && <p className="repository-clone-path">{selection.path}</p>}
           <Input
-            aria-label="仓库文件夹名称"
+            aria-label={local ? '仓库文件夹名称' : '项目名称'}
             aria-invalid={!validName}
             value={name}
-            maxLength={100}
+            maxLength={local ? 100 : 120}
             disabled={busy}
             onChange={(event) => {
               setName(event.target.value);
@@ -138,16 +156,28 @@ export function RepositoryCloneControls({
           />
           {!validName && (
             <p role="alert">
-              请输入有效的文件夹名称，以文字、数字、下划线或连字符开头，不包含路径分隔符或系统保留名称。
+              {local
+                ? '请输入有效的文件夹名称，以文字、数字、下划线或连字符开头，不包含路径分隔符或系统保留名称。'
+                : '请输入 1–120 个字符的项目名称。'}
             </p>
           )}
-          {requiresGrant && <p>将允许此连接克隆仓库到你选择的本机目录。</p>}
-          <p>完成后创建项目。已有同名文件夹不会被覆盖。子模块和 Git LFS 内容需另行获取。</p>
+          {requiresGrant && (
+            <p>
+              {local
+                ? '将允许此连接克隆仓库到你选择的本机目录。'
+                : '将允许此连接下载仓库并创建你的项目。'}
+            </p>
+          )}
+          <p>
+            {local
+              ? '完成后创建项目。已有同名文件夹不会被覆盖。子模块和 Git LFS 内容需另行获取。'
+              : '文件保存在当前服务的项目目录。支持最多 2000 个文件、合计 32 MiB、单文件 1 MiB；暂不导入链接和子模块，Git LFS 内容需另行获取。'}
+          </p>
           {error && <p role="alert">{error}</p>}
           <div className="repository-browser-actions">
             <PrimaryActionButton
               loading={busy}
-              disabled={!selection || !validName}
+              disabled={(local && !selection) || !validName}
               onClick={() => void clone()}
             >
               {requiresGrant ? '允许并开始克隆' : '开始克隆'}
@@ -179,7 +209,7 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
   const [canceling, setCanceling] = useState('');
   const jobs = useQuery({
     queryKey: ['repository-clones'],
-    enabled: available,
+    enabled: available !== null,
     retry: false,
     queryFn: ({ signal }) =>
       apiGet<{ clones: RepositoryCloneView[] }>('/api/v1/repository-clones', { signal }),

@@ -1,11 +1,7 @@
 /* Component-owned appearance for the app/session/session.css host. Page CSS contains layout only. */
 .sess-root {
-  --keeco-message-surface: #f2f3f5;
-  --keeco-message-border: #eceef1;
-}
-.theme-dark .sess-root {
-  --keeco-message-surface: var(--tlaic-color-bg-fill, #252a35);
-  --keeco-message-border: var(--tlaic-color-split, #343a46);
+  --keeco-message-surface: var(--tlaic-color-bg-fill, #f7f7f7);
+  --keeco-message-border: transparent;
 }
 .sess-message[data-role='user'] .sess-message-bubble,
 .sess-round-pin-card {

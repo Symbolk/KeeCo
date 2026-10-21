@@ -28,6 +28,8 @@ afterEach(async () => {
 });
 
 type Internals = {
+  trackedWorkspacePaths(directory: string): Promise<string[]>;
+  recoverInterruptedWorkspace(directory: string): Promise<void>;
   files: {
     aliveVersions: ReturnType<typeof vi.fn>;
     remove: ReturnType<typeof vi.fn>;
@@ -58,6 +60,7 @@ function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
   // Container visibility is covered by the real Git acceptance; these tests
   // isolate manifest/CAS semantics without needing a Docker-shared directory.
   vi.spyOn(internal, 'verifyMaterializedFiles').mockResolvedValue();
+  vi.spyOn(internal, 'trackedWorkspacePaths').mockResolvedValue([]);
   internal.files = {
     aliveVersions: vi.fn().mockResolvedValue(versions),
     remove: vi.fn(),
@@ -75,6 +78,67 @@ function fixture(tree: string, versions = new Map([['source.txt', 1]])) {
 }
 
 describe('workspace review regressions', () => {
+  it('keeps interrupted results reviewable when Git tracking cannot be read', async () => {
+    const { tree } = await temporary();
+    const { internal } = fixture(tree);
+    await writeFile(`${tree}.execution.json`, '{}');
+    await mkdir(path.join(tree, 'build'));
+    await writeFile(path.join(tree, 'build/output.txt'), 'preserve output');
+    vi.mocked(internal.trackedWorkspacePaths).mockRejectedValue(new Error('broken Git index'));
+    await internal.recoverInterruptedWorkspace(tree);
+    const pending = JSON.parse(await readFile(`${tree}.recovery.json`, 'utf8'));
+    expect(pending).toEqual([
+      { path: 'build', reason: '执行中断且无法核验 Git 跟踪文件，请核对保留内容' }
+    ]);
+    expect(await readFile(path.join(tree, 'build/output.txt'), 'utf8')).toBe('preserve output');
+  });
+
+  it('materializes and synchronizes managed files in generated-content directories while leaving unmanaged siblings alone', async () => {
+    const { tree } = await temporary();
+    await mkdir(path.join(tree, '.git'));
+    const { internal } = fixture(
+      tree,
+      new Map([
+        ['.vscode/settings.json', 1],
+        ['build/recipe.sh', 1]
+      ])
+    );
+    internal.files.snapshotForWorkspace.mockResolvedValue({
+      files: [
+        { path: '.vscode/settings.json', content: Buffer.from('project settings'), version: 1 },
+        { path: 'build/recipe.sh', content: Buffer.from('project recipe'), version: 1 }
+      ],
+      directories: ['.vscode', 'build', 'build/empty'].map((path) => ({
+        path,
+        id: `directory:${path}`,
+        revision: 1
+      }))
+    });
+    const manifest = (await internal.materialize(actor, 'project', tree)) as Parameters<
+      Internals['syncback']
+    >[3];
+    expect(await readFile(path.join(tree, '.vscode/settings.json'), 'utf8')).toBe(
+      'project settings'
+    );
+    expect(await readFile(path.join(tree, 'build/recipe.sh'), 'utf8')).toBe('project recipe');
+    await writeFile(path.join(tree, '.vscode/settings.json'), 'updated by command');
+    await writeFile(path.join(tree, '.vscode/generated.json'), 'unmanaged');
+    await writeFile(path.join(tree, 'build/cache.bin'), 'unmanaged');
+    await rm(path.join(tree, 'build/recipe.sh'));
+    await rm(path.join(tree, 'build/empty'), { recursive: true });
+    await mkdir(path.join(tree, 'node_modules/pkg'), { recursive: true });
+    await writeFile(path.join(tree, 'node_modules/pkg/generated.js'), 'unmanaged');
+    const result = await internal.syncback(actor, 'project', tree, manifest);
+    expect(result.changed).toEqual(['.vscode/settings.json']);
+    expect(result.removed).toEqual(['build/recipe.sh']);
+    expect(result.removedDirectories).toEqual(['build/empty']);
+    expect(result.created).toEqual([]);
+    expect(internal.files.store).toHaveBeenCalledTimes(1);
+    expect(internal.files.store.mock.calls[0]![2].content.toString()).toBe('updated by command');
+    expect(await readFile(path.join(tree, 'build/cache.bin'), 'utf8')).toBe('unmanaged');
+    expect(await readFile(path.join(tree, '.vscode/generated.json'), 'utf8')).toBe('unmanaged');
+  });
+
   it('applies Git command limits after global options used by repository readers', async () => {
     const { tree } = await temporary();
     await mkdir(path.join(tree, '.git'));

@@ -7,6 +7,7 @@ import {
   type ProjectRecoveryReview
 } from '@keeco/contracts';
 import { ProjectError } from '@keeco/plugins/builtin/sessions';
+import { workspacePathFilter } from './project-workspace-paths.js';
 
 /** Runtime inventory for one project, outside the command-writable workspace.
  * Paths identify filesystem nodes; this does not allocate application entities. */
@@ -52,7 +53,8 @@ export class ProjectWorkspaceRecovery {
    * Never infer success, write the database, or replay the interrupted command. */
   async recoverExecution(
     ignored: (name: string) => boolean,
-    reason = '执行中断，文件变化尚未确认同步'
+    reason = '执行中断，文件变化尚未确认同步',
+    additionalManagedPaths: readonly string[] = []
   ) {
     if (!(await this.hasExecution())) return;
     if ((await lstat(this.executionJournal)).size > 16_777_216)
@@ -71,6 +73,20 @@ export class ProjectWorkspaceRecovery {
       )
         throw new Error('project_execution_baseline_invalid');
     const changed = new Set<string>();
+    // Preserve the original managed inventory as baseline entries are consumed.
+    // Generated-content exclusions must not hide an interrupted managed file.
+    const ignoredPath = workspacePathFilter(
+      [...baseline.keys(), ...additionalManagedPaths],
+      ignored
+    );
+    const addedParents = new Set<string>();
+    for (const relative of additionalManagedPaths) {
+      if (!projectFilePathSchema.safeParse(relative).success)
+        throw new Error('project_execution_path_invalid');
+      const parts = relative.split('/');
+      for (let count = 1; count < parts.length; count++)
+        addedParents.add(parts.slice(0, count).join('/'));
+    }
     let visited = 0;
     let hashedBytes = 0;
     const visit = async (relative: string, root: string): Promise<void> => {
@@ -92,9 +108,9 @@ export class ProjectWorkspaceRecovery {
       }
       const base = baseline.get(relative);
       baseline.delete(relative);
-      if (info.isDirectory() && base && 'kind' in base) {
+      if (info.isDirectory() && ((base && 'kind' in base) || addedParents.has(relative))) {
         for (const name of await readdir(target)) {
-          if (ignored(name)) continue;
+          if (ignoredPath(`${relative}/${name}`)) continue;
           await visit(`${relative}/${name}`, root);
           if (changed.has(root)) break;
         }
@@ -110,16 +126,13 @@ export class ProjectWorkspaceRecovery {
         if (hash(await readFile(target)) !== base.digest) changed.add(relative);
       } else changed.add(relative);
     };
-    const roots = (await readdir(this.directory)).filter((name) => !ignored(name));
+    const roots = (await readdir(this.directory)).filter((name) => !ignoredPath(name));
     if (roots.length > 5000) throw new Error('project_execution_inventory_too_large');
     for (const root of roots) await visit(root, root);
     // Anything not observed is missing or beneath a changed/truncated subtree.
     // Capture normalizes replaced ancestors without following their targets.
     for (const relative of baseline.keys())
-      if (
-        !relative.split('/').some(ignored) &&
-        ![...changed].some((parent) => contains(parent, relative))
-      )
+      if (!ignoredPath(relative) && ![...changed].some((parent) => contains(parent, relative)))
         changed.add(relative);
     await this.capture(
       [...changed].map((relative) => ({

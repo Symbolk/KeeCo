@@ -51,20 +51,15 @@
   --agent-home-blue: var(--app-primary, #7c3aed);
   --agent-home-blue-hover: var(--app-primary-hover, #6d28d9);
   --agent-home-violet: var(--app-ai, var(--app-primary, #7c3aed));
-  --agent-home-action-ink: #7652ad;
-  --agent-home-action-fill: #7652ad;
-  --agent-home-action-hover: #62418f;
-  --agent-home-plugin-ink: #b044be;
-  --agent-home-line: var(--app-border, #cbd5e1);
+  --agent-home-action-ink: var(--app-primary, #171717);
+  --agent-home-action-fill: var(--app-primary, #171717);
+  --agent-home-action-hover: var(--app-primary-hover, #333333);
+  --agent-home-plugin-ink: var(--app-text-secondary, #5c5c5c);
+  --agent-home-line: var(--app-border-soft, #e5e5e5);
   --agent-home-soft-line: var(--app-border-soft, #e2e8f0);
   --agent-home-muted: var(--app-muted, #64748b);
   width: 100%;
   min-width: 0;
-}
-
-.theme-dark .agent-home-composer-host {
-  --agent-home-action-ink: #bda1e3;
-  --agent-home-plugin-ink: #d68bde;
 }
 
 .agent-home-composer {
@@ -75,13 +70,11 @@
   width: 100%;
   min-height: 100px;
   margin-top: 0;
-  padding: 12px 13px 10px;
+  padding: 12px 8px 8px;
   background: var(--app-surface, #ffffff);
-  border: 1px solid var(--agent-home-line);
-  border-radius: 18px;
-  box-shadow:
-    0 6px 22px color-mix(in srgb, var(--app-heading, #0f172a) 7%, transparent),
-    0 1px 0 color-mix(in srgb, var(--app-surface, #ffffff) 80%, transparent) inset;
+  border: 0;
+  border-radius: var(--keeco-composer-radius, 20px);
+  box-shadow: var(--keeco-composer-shadow);
   transition:
     border-color 0.16s ease,
     border-radius 0.2s ease,
@@ -90,10 +83,9 @@
 }
 
 .agent-home-composer:focus-within {
-  border-color: color-mix(in srgb, var(--agent-home-blue) 36%, var(--agent-home-line));
   box-shadow:
-    0 7px 24px color-mix(in srgb, var(--app-heading, #0f172a) 8%, transparent),
-    0 0 0 3px color-mix(in srgb, var(--agent-home-blue) 12%, transparent);
+    var(--keeco-composer-shadow),
+    0 0 0 2px color-mix(in srgb, var(--agent-home-blue) 18%, transparent);
 }
 
 /* Shared shoulder: attachments sit inset behind the rounded input surface. */
@@ -119,8 +111,8 @@
 
 .agent-input-composer .agent-home-composer-host.is-attached .agent-home-composer,
 .agent-input-composer .agent-home-composer-host.is-attached .agent-home-composer:focus-within {
-  border-top-left-radius: 18px;
-  border-top-right-radius: 18px;
+  border-top-left-radius: var(--keeco-composer-radius, 20px);
+  border-top-right-radius: var(--keeco-composer-radius, 20px);
 }
 
 @media (max-width: 640px) {
@@ -191,19 +183,19 @@
 .agent-home-composer .agent-composer__tag-mirror {
   width: 100%;
   min-height: 34px;
-  padding: 7px 30px 4px 8px;
+  padding: 4px 30px 4px 8px;
   resize: none;
   color: var(--app-text, #334155);
   font: inherit;
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: var(--keeco-font-content, 15px);
+  line-height: var(--keeco-leading-content, 26px);
   background: transparent;
   border: 0;
   outline: none;
 }
 
 .agent-home-composer textarea::placeholder {
-  color: color-mix(in srgb, var(--agent-home-muted) 52%, transparent);
+  color: var(--agent-home-muted);
 }
 
 .agent-home-composer-palette {
@@ -1070,7 +1062,7 @@
 
 .agent-home-voice.active {
   --agent-home-violet: var(--agent-home-action-fill);
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: var(--agent-home-violet);
   border-color: var(--agent-home-violet);
   animation: agent-home-voice-pulse 1.8s ease-in-out infinite;
@@ -1122,13 +1114,13 @@
 .agent-home-send {
   width: 34px;
   height: 34px;
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: var(--agent-home-action-fill);
   border: 0;
 }
 
 .agent-home-send:hover:not(:disabled) {
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: var(--agent-home-action-hover);
   transform: translateY(-1px);
 }
@@ -1935,16 +1927,15 @@
   min-height: 76px;
   grid-template-rows: minmax(34px, 1fr) auto;
   gap: 4px;
-  padding: 9px 10px;
-  border-radius: 16px;
-  box-shadow: none;
+  padding: 8px;
+  border-radius: var(--keeco-composer-radius, 20px);
 }
 
 .agent-home-composer-host[data-density='compact'] .agent-home-composer textarea,
 .agent-home-composer-host[data-density='compact'] .agent-home-composer .agent-composer__tag-mirror {
   min-height: 34px;
   padding: 4px 8px 2px;
-  line-height: 1.45;
+  line-height: var(--keeco-leading-content, 26px);
 }
 
 .agent-home-composer-host[data-density='compact'] .agent-home-composer-input-stack {
@@ -1983,8 +1974,8 @@
 @container app-content (max-width: 45rem) {
   .agent-home-composer {
     margin-top: 0;
-    padding: 0.75rem;
-    border-radius: 1.125rem;
+    padding: 12px 8px 8px;
+    border-radius: var(--keeco-composer-radius, 20px);
   }
 
   .agent-home-permission-label,

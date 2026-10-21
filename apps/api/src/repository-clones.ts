@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   repositoryCloneRequestSchema,
+  repositoryProjectCloneRequestSchema,
   repositoryConnectionSchema,
   projectIdSchema
 } from '@keeco/contracts';
@@ -9,19 +10,29 @@ import { ProjectError, type ProjectActor } from '@keeco/plugins/builtin/sessions
 import type { LocalRepositoryClones } from '@keeco/plugins/builtin/project-files';
 import { z } from 'zod';
 
-/** Available only where the trusted local host actually owns a folder picker and clone executor. */
+/** Mounted only with an actual host owner; the host chooses the destination contract. */
 export function registerRepositoryCloneRoutes(
   app: FastifyInstance,
   connections: ConnectionsService,
-  clones: LocalRepositoryClones
+  clones: Pick<LocalRepositoryClones, 'list' | 'get' | 'cancel'>,
+  mode: 'local' | 'project' = 'local'
 ) {
   const actor = (request: FastifyRequest, write = false): ProjectActor => {
+    const user = request.sessionPrincipal?.user;
+    const owner =
+      mode === 'local'
+        ? request.localActor
+        : user
+          ? { tenantId: user.tenantId, userId: user.id }
+          : undefined;
     if (
-      !request.localActor ||
-      (write && request.headers.origin !== `${request.protocol}://${request.host}`)
+      !owner ||
+      (write &&
+        (mode === 'local' || request.headers.origin !== undefined) &&
+        request.headers.origin !== `${request.protocol}://${request.host}`)
     )
-      throw new ProjectError('project_denied', '请从本机应用操作仓库克隆。');
-    return request.localActor;
+      throw new ProjectError('project_denied', '当前无法操作此仓库克隆任务。');
+    return owner;
   };
   const use =
     (action: (request: FastifyRequest) => Promise<unknown>) =>
@@ -31,14 +42,12 @@ export function registerRepositoryCloneRoutes(
         return await action(request);
       } catch (error) {
         if (error instanceof z.ZodError)
-          return reply
-            .code(400)
-            .send({
-              error: {
-                code: 'repository_clone_invalid',
-                message: '请检查仓库、文件夹名称和选择状态。'
-              }
-            });
+          return reply.code(400).send({
+            error: {
+              code: 'repository_clone_invalid',
+              message: '请检查仓库、名称和保存位置。'
+            }
+          });
         if (error instanceof ProjectError)
           return reply
             .code(
@@ -55,14 +64,12 @@ export function registerRepositoryCloneRoutes(
                 : 409
             )
             .send({ error: { code: error.code, message: error.message } });
-        return reply
-          .code(503)
-          .send({
-            error: {
-              code: 'repository_clone_unavailable',
-              message: '仓库克隆暂时不可用，请稍后重试。'
-            }
-          });
+        return reply.code(503).send({
+          error: {
+            code: 'repository_clone_unavailable',
+            message: '无法确认克隆结果，请先查看任务状态并核对已有项目。'
+          }
+        });
       }
     };
   app.get(
@@ -91,14 +98,20 @@ export function registerRepositoryCloneRoutes(
     '/api/v1/repository-clones',
     use(async (request) => {
       const owner = actor(request, true);
+      const operation = mode === 'local' ? 'clone' : 'clone-project';
       const { provider, connectionId, ...input } = repositoryConnectionSchema
-        .extend(repositoryCloneRequestSchema.shape)
+        .extend(
+          mode === 'local'
+            ? repositoryCloneRequestSchema.shape
+            : repositoryProjectCloneRequestSchema.shape
+        )
+        .strict()
         .parse(request.body);
       return connections.invoke(
         owner.tenantId,
         owner.userId,
-        { connectorId: provider, connectionId, operations: ['clone'] },
-        'clone',
+        { connectorId: provider, connectionId, operations: [operation] },
+        operation,
         input
       );
     })

@@ -129,7 +129,7 @@ it('rejects URLs, traversal, unknown operations and malformed provider data befo
     await expect(f.adapter.invoke('repository', credential, input, {})).rejects.toMatchObject({
       code: 'repository_invalid_input'
     });
-  await expect(f.adapter.invoke('push', credential, {}, {})).rejects.toMatchObject({
+  await expect(f.adapter.invoke('unsupported-operation', credential, {}, {})).rejects.toMatchObject({
     code: 'repository_invalid_input'
   });
   expect(f.get).toHaveBeenCalledTimes(calls);

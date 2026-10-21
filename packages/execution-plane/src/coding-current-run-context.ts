@@ -20,7 +20,8 @@ const TOOLS = new Set([
   'project.git.status',
   'project.git.diff',
   'project.git.log',
-  'project.process.run'
+  'project.process.run',
+  'project.process.review'
 ]);
 type Runs = Pick<
   RunStore,
@@ -69,8 +70,23 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   if (evidence.tool === 'project.files.search') shrink(receipt, 'hits');
   if (evidence.tool === 'project.git.diff') shrink(receipt, 'patch');
   if (['project.git.log', 'project.git.status'].includes(evidence.tool)) shrink(receipt, 'entries');
-  for (const key of ['stdout', 'stderr'])
-    if (record(receipt[key])) shrink(receipt[key], 'text', `${key}.text`);
+  const shrinkOutput = (result: Record<string, unknown>, prefix = '') => {
+    for (const key of ['stdout', 'stderr'])
+      if (record(result[key])) shrink(result[key], 'text', `${prefix}${key}.text`);
+  };
+  shrinkOutput(receipt);
+  if (evidence.tool === 'project.process.run') {
+    // Local receipts are execution records; managed receipts also retain the
+    // command outcome at the top level for existing callers.
+    if (record(receipt.result)) shrinkOutput(receipt.result, 'result.');
+    if (record(receipt.execution) && record(receipt.execution.result))
+      shrinkOutput(receipt.execution.result, 'execution.result.');
+  }
+  if (evidence.tool === 'project.process.review' && Array.isArray(receipt.executions))
+    receipt.executions.forEach((execution: unknown, index: number) => {
+      if (record(execution) && record(execution.result))
+        shrinkOutput(execution.result, `executions[${index}].result.`);
+    });
   if (!omitted.length) return null;
   return JSON.stringify({
     ...receipt,

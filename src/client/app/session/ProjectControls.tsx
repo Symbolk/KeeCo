@@ -3,18 +3,8 @@ import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import type { ProjectCatalogView, ProjectView } from '@keeco/contracts';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Modal, Popover } from '@keeco/components/basic';
-import {
-  Check,
-  ChevronDown,
-  Folder,
-  FolderOpen,
-  GitBranch,
-  Monitor,
-  Plus,
-  Search,
-  X
-} from 'lucide-react';
+import { Modal, PickerPopover } from '@keeco/components/basic';
+import { Check, ChevronDown, Folder, FolderOpen, GitBranch, Monitor, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   announceProjectsChanged,
@@ -292,7 +282,8 @@ export function ProjectPicker({
   }
   return (
     <>
-      <Popover
+      <PickerPopover
+        overlaySize="compact"
         open={open && !disabled}
         onOpenChange={setOpen}
         trigger="click"
@@ -305,8 +296,8 @@ export function ProjectPicker({
             }}
           >
             <label className="sess-project-search">
-              <Search size={15} />
               <UnifiedSearchInput
+                variant="borderless"
                 autoFocus
                 aria-label="搜索项目"
                 placeholder="搜索项目"
@@ -337,10 +328,7 @@ export function ProjectPicker({
                   onClick={() => choose(project)}
                 >
                   <Folder size={16} />
-                  <span>
-                    <strong>{project.name}</strong>
-                    {project.description?.trim() ? <small>{project.description}</small> : null}
-                  </span>
+                  <span>{project.name}</span>
                   {project.id === projectId ? <Check size={16} /> : null}
                 </ControlButton>
               ))}
@@ -369,15 +357,16 @@ export function ProjectPicker({
                   新建项目
                 </ControlButton>
               ) : null}
-              <ControlButton
-                htmlType="button"
-                className="sess-project-option"
-                aria-pressed={!projectId}
-                onClick={() => choose(null)}
-              >
-                <X size={16} />
-                不使用项目{!projectId ? <Check size={16} /> : null}
-              </ControlButton>
+              {projectId ? (
+                <ControlButton
+                  htmlType="button"
+                  className="sess-project-option"
+                  onClick={() => choose(null)}
+                >
+                  <X size={16} />
+                  <span>清除项目选择</span>
+                </ControlButton>
+              ) : null}
             </div>
           </div>
         }
@@ -391,12 +380,10 @@ export function ProjectPicker({
           title={disabledReason}
         >
           <Folder size={16} />
-          <span>
-            {triggerLabel ?? (projectId ? (selected?.name ?? '项目不可用') : '不使用项目')}
-          </span>
+          <span>{triggerLabel ?? (projectId ? (selected?.name ?? '项目不可用') : '选择项目')}</span>
           <ChevronDown size={13} />
         </ControlButton>
-      </Popover>
+      </PickerPopover>
       {selected?.localFolder ? <LocalProjectContext project={selected} /> : null}
       <CreateProjectDialog
         open={creating}

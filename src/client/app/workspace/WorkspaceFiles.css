@@ -13,6 +13,18 @@
 .workspace-file-editor-body[hidden] {
   display: none;
 }
+.workspace-file-conflict {
+  flex: 0 1 auto;
+  min-height: 48px;
+  max-height: 45%;
+  overflow: auto;
+  border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.workspace-file-conflict > summary {
+  padding: 8px 20px;
+  cursor: pointer;
+  font-size: 13px;
+}
 .workspace-file-error,
 .workspace-file-notice {
   padding: 12px 20px;

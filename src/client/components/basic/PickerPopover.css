@@ -1,0 +1,25 @@
+.ant-popover.keeco-picker-popover-root {
+  filter: none;
+}
+
+.ant-popover .keeco-picker-popover {
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - 24px));
+  padding: 4px;
+  border: 1px solid var(--ant-color-border-secondary, #e8eaed);
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 10%);
+}
+
+.ant-popover .keeco-picker-popover-standard {
+  width: min(28rem, calc(100vw - 24px));
+}
+
+/* The menu search row owns the focus indicator instead of a nested field frame. */
+.keeco-picker-popover .tm-search-input.ant-input-affix-wrapper,
+.keeco-picker-popover .tm-search-input input {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}

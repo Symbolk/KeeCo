@@ -14,7 +14,14 @@ import { FileTextPreview, filePreviewKind } from './FileVisualPreview';
 import '../../shared/agent/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
 
-export type RegisterFileGuard = (key: string, guard?: () => boolean | Promise<boolean>, canReplacePreview?: () => boolean) => void;
+export type RegisterFileGuard = (
+  key: string,
+  guard?: () => boolean | Promise<boolean>,
+  canReplacePreview?: () => boolean
+) => void;
+const FileContentDiff = lazy(
+  () => import('@keeco/components/advanced/fileExplorer/FileContentDiff')
+);
 const OfficeCodeEditor = lazy(() =>
   import('../../shared/agent/OfficeCodeEditor').then((module) => ({
     default: module.OfficeCodeEditor
@@ -56,7 +63,7 @@ export function ProjectFileEditor({
   const [preview, setPreview] = useState(false);
   const [syncError, setSyncError] = useState('');
   const [syncing, setSyncing] = useState(false);
-  const [remoteText, setRemoteText] = useState<string>();
+  const [remote, setRemote] = useState<{ file: ProjectFileView; text: string }>();
   const [updateNotice, setUpdateNotice] = useState('');
   const editor = useRef<Parameters<OnMount>[0] | null>(null);
   const dirty = Boolean(file) && text !== saved;
@@ -97,9 +104,14 @@ export function ProjectFileEditor({
     );
   }, [modal, path, store, persist]);
   useEffect(() => {
-    registerGuard(tabKey, canLeave, () =>
-      recoveryReady.current && Boolean(current.current.file) &&
-      current.current.text === current.current.saved && !current.current.busy
+    registerGuard(
+      tabKey,
+      canLeave,
+      () =>
+        recoveryReady.current &&
+        Boolean(current.current.file) &&
+        current.current.text === current.current.saved &&
+        !current.current.busy
     );
     const beforeUnload = (event: BeforeUnloadEvent) => {
       persist();
@@ -120,7 +132,7 @@ export function ProjectFileEditor({
     recoveryReady.current = false;
     setSyncError('');
     setUpdateNotice('');
-    setRemoteText(undefined);
+    setRemote(undefined);
     setBusy(false);
     current.current.busy = false;
     setRecovered(false);
@@ -145,13 +157,18 @@ export function ProjectFileEditor({
         )
           throw new Error('本地草稿无法读取，恢复记录已保留。');
         if (draft && draft.text !== result.text) {
-          const sameContent = draft.file.digest === result.file.digest && draft.saved === result.text;
+          const sameContent =
+            draft.file.digest === result.file.digest && draft.saved === result.text;
           setFile(sameContent ? result.file : draft.file);
           setText(draft.text);
           setSaved(draft.saved);
           setRecovered(true);
-          if (!sameContent && (result.file.version !== draft.file.version || result.text !== draft.saved)) {
+          if (
+            !sameContent &&
+            (result.file.version !== draft.file.version || result.text !== draft.saved)
+          ) {
             setConflict(true);
+            setRemote({ file: result.file, text: result.text });
             setError(
               '已恢复未保存草稿，但服务器内容已有更新。草稿和原始版本均已保留，请核对后继续。'
             );
@@ -199,7 +216,7 @@ export function ProjectFileEditor({
         }
         if (current.current.text !== current.current.saved) {
           setConflict(true);
-          setRemoteText(latest.text);
+          setRemote({ file: latest.file, text: latest.text });
           setUpdateNotice('文件已有更新，未保存的修改已保留。请对照最新内容后继续。');
         } else {
           current.current = {
@@ -213,7 +230,7 @@ export function ProjectFileEditor({
           setSaved(latest.text);
           setText(latest.text);
           setConflict(false);
-          setRemoteText(undefined);
+          setRemote(undefined);
           setUpdateNotice('已载入文件的最新内容');
         }
       } catch {
@@ -275,7 +292,7 @@ export function ProjectFileEditor({
       setSaved(latest.text);
       setText(latest.text);
       setConflict(false);
-      setRemoteText(undefined);
+      setRemote(undefined);
       setError('');
       setSyncError('');
       setUpdateNotice('已载入文件的最新内容');
@@ -412,19 +429,18 @@ export function ProjectFileEditor({
           {updateNotice}
         </p>
       )}
-      {conflict && remoteText !== undefined && (
-        <details className="workspace-file-notice">
+      {conflict && remote && (
+        <details className="workspace-file-conflict" open>
           <summary>对照最新文件内容</summary>
-          <pre
-            style={{
-              whiteSpace: 'pre-wrap',
-              overflowWrap: 'anywhere',
-              maxHeight: 240,
-              overflow: 'auto'
-            }}
-          >
-            {remoteText}
-          </pre>
+          <Suspense fallback={<p role="status">加载差异视图…</p>}>
+            <FileContentDiff
+              path={path}
+              original={remote.text}
+              modified={text}
+              originalLabel="文件最新版本"
+              modifiedLabel="未保存草稿"
+            />
+          </Suspense>
         </details>
       )}
       {conflict && (
@@ -441,6 +457,16 @@ export function ProjectFileEditor({
               if (latest.formatClass === 'binary')
                 throw new Error('服务器文件已变为二进制，草稿已保留。');
               if (
+                !remote ||
+                latest.file.version !== remote.file.version ||
+                latest.file.digest !== remote.file.digest ||
+                latest.text !== remote.text
+              ) {
+                setRemote({ file: latest.file, text: latest.text });
+                setUpdateNotice('已更新对照内容，请核对最新差异后再保留草稿。');
+                return;
+              }
+              if (
                 !(await modal.confirm({
                   title: '以当前草稿继续编辑？',
                   content: '下次保存将用草稿替换服务器当前内容，请确认已核对差异。',
@@ -453,7 +479,7 @@ export function ProjectFileEditor({
               setFile(latest.file);
               setSaved(latest.text);
               setConflict(false);
-              setRemoteText(undefined);
+              setRemote(undefined);
               setUpdateNotice('');
               setError('已保留草稿，请核对内容后保存。');
             } catch (cause) {
@@ -467,7 +493,7 @@ export function ProjectFileEditor({
             }
           }}
         >
-          保留草稿并继续编辑
+          {remote ? '保留草稿并继续编辑' : '读取最新版本进行核对'}
         </Button>
       )}
       {recovered && !error && !recoveryError && <p role="status">已恢复未保存草稿</p>}

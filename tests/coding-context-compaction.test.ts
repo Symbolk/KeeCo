@@ -89,12 +89,93 @@ async function fixture(strategy = 'auto') {
 }
 
 describe('automatic recoverable Coding context', () => {
+  it.each(['local', 'managed', 'history'])(
+    'offloads nested %s logs while retaining source, sync and lookup metadata',
+    async (kind) => {
+      const execution = {
+        id: 'old-execution',
+        status: 'completed',
+        sourceCurrent: false,
+        sourceDigest: 'source-before-edit',
+        sourceSnapshotVersion: 'managed-code-tree-v1',
+        result: {
+          exitCode: 0,
+          timedOut: false,
+          canceled: false,
+          stdout: { text: 'large output'.repeat(1000), totalBytes: 12000, truncated: true },
+          stderr: { text: 'sync requires review', truncated: false },
+          workspace: {
+            conflicts: [{ path: 'src/a.ts', reason: 'version changed' }],
+            rejected: [],
+            scanTruncated: true
+          }
+        }
+      };
+      const value =
+        kind === 'local'
+          ? execution
+          : kind === 'managed'
+            ? { ...execution.result, execution }
+            : {
+                sourceDigest: 'current-source',
+                executions: [
+                  execution,
+                  { id: 'interrupted', status: 'interrupted', sourceCurrent: null, result: null }
+                ],
+                nextCursor: 'older-page'
+              };
+      const f = await fixture();
+      const source: RunToolEvidence = {
+        ...f.entries.get('ledger-0')!,
+        tool: kind === 'history' ? 'project.process.review' : 'project.process.run',
+        arguments: { content: '{}', encoding: 'stored-json' },
+        result: { content: JSON.stringify(value), encoding: 'stored-json' }
+      };
+      f.entries.set('ledger-0', source);
+      f.entries.set('read-0', source);
+      f.transcript[1]!.toolCalls![0] = { id: 'read-0', name: source.tool, arguments: '{}' };
+      f.transcript[2]!.content = source.result.content;
+      const output = await f.composer.projectHistory(f.request);
+      await f.composer.validateHistory(f.request, output.historyAdoption!);
+      const projected = JSON.parse(output.transcript[2]!.content);
+      const retained =
+        kind === 'local'
+          ? projected
+          : kind === 'managed'
+            ? projected.execution
+            : projected.executions[0];
+      expect(retained).toEqual({
+        ...execution,
+        ...(kind === 'local' ? { historicalEvidence: projected.historicalEvidence } : {}),
+        result: { ...execution.result, stdout: { totalBytes: 12000, truncated: true } }
+      });
+      expect(projected.historicalEvidence.read).toMatchObject({
+        callId: source.callId,
+        tool: 'agent.result',
+        expectedDigest: historyContentDigest(source.result.content)
+      });
+      if (kind === 'history') {
+        expect(projected.nextCursor).toBe('older-page');
+        expect(projected.executions[1]).toEqual({
+          id: 'interrupted',
+          status: 'interrupted',
+          sourceCurrent: null,
+          result: null
+        });
+      }
+      if (kind === 'managed') expect(projected.stdout.text).toBeUndefined();
+      expect(JSON.parse(source.result.content)).toEqual(value);
+    }
+  );
+
   it('shrinks only older output, preserving exact user instructions, calls and recent exchanges', async () => {
     const f = await fixture();
     const before = structuredClone(f.transcript);
     const output = await f.composer.projectHistory(f.request);
     expect(output.compactedEntryCount).toBe(2);
-    expect(Buffer.byteLength(JSON.stringify(output.transcript))).toBeLessThan(Buffer.byteLength(JSON.stringify(before)) * 0.6);
+    expect(Buffer.byteLength(JSON.stringify(output.transcript))).toBeLessThan(
+      Buffer.byteLength(JSON.stringify(before)) * 0.6
+    );
     expect(f.transcript).toEqual(before);
     expect(output.transcript[0]).toEqual(before[0]);
     expect(output.transcript.slice(-4)).toEqual(before.slice(-4));

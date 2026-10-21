@@ -14,6 +14,121 @@ function dragFile(name: string) {
   return { row, dataTransfer };
 }
 
+it.each(['folder', 'file'])(
+  'drops a %s into an empty folder without requiring a horizontal sorting gesture',
+  async (kind) => {
+    // jsdom has no layout/DragEvent. Give the real tree its actual indent and
+    // pointer positions; zero-width geometry hides the directory-drop failure.
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(16);
+    const destination = { key: 'archive', name: 'archive', folder: true };
+    const onMove = vi.fn(async () => {});
+    const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+      entries: parent?.key === folder.key ? [file] : parent ? [] : [folder, destination]
+    }));
+    try {
+      render(<FileNavigator label="项目文件" load={load} onOpen={vi.fn()} onMove={onMove} />);
+      fireEvent.click(await screen.findByText('source'));
+      await screen.findByText('readme.md');
+      const source = screen.getByRole('treeitem', {
+        name: kind === 'folder' ? 'source' : 'readme.md'
+      });
+      const target = screen.getByText('archive');
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 200,
+        bottom: 28,
+        width: 200,
+        height: 28,
+        toJSON() {}
+      });
+      const dataTransfer = { effectAllowed: 'all', dropEffect: 'none' };
+      const drag = (node: HTMLElement, type: string) => {
+        const event = new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: 100,
+          clientY: 14
+        });
+        Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+        fireEvent(node, event);
+      };
+      drag(source, 'dragstart');
+      drag(target, 'dragenter');
+      drag(target, 'dragover');
+      drag(target, 'drop');
+      drag(source, 'dragend');
+      await waitFor(() =>
+        expect(onMove).toHaveBeenCalledExactlyOnceWith(
+          kind === 'folder' ? folder : file,
+          destination
+        )
+      );
+    } finally {
+      width.mockRestore();
+    }
+  }
+);
+
+it('opens a hovered lazy directory and clears the target when the drag ends', async () => {
+  const destination = { key: 'archive', name: 'archive', folder: true };
+  const onMove = vi.fn(async () => {});
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries:
+      parent?.key === destination.key
+        ? [{ key: 'archive/nested', name: 'nested', folder: true }]
+        : parent
+          ? [file]
+          : [folder, destination]
+  }));
+  render(<FileNavigator label="项目文件" load={load} onOpen={vi.fn()} onMove={onMove} />);
+  await screen.findByText('archive');
+  vi.useFakeTimers();
+  try {
+    const { row, dataTransfer } = dragFile('source');
+    fireEvent.dragEnter(screen.getByText('archive'), { dataTransfer });
+    expect(screen.getByRole('treeitem', { name: 'archive' }).getAttribute('data-file-drop')).toBe(
+      'true'
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText('nested')).toBeTruthy();
+    fireEvent.dragEnd(row, { dataTransfer });
+    expect(screen.getByRole('treeitem', { name: 'archive' }).hasAttribute('data-file-drop')).toBe(
+      false
+    );
+    expect(onMove).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('rejects directory cycles, file targets, same-parent moves and external row drops', async () => {
+  const child = { key: 'source/child', name: 'child', folder: true };
+  const onMove = vi.fn(async () => {});
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [child, file] : [folder]
+  }));
+  render(<FileNavigator label="项目文件" load={load} onOpen={vi.fn()} onMove={onMove} />);
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByText('child');
+  const source = dragFile('source');
+  for (const name of ['child', 'source', 'readme.md']) {
+    fireEvent.dragOver(screen.getByText(name), { dataTransfer: source.dataTransfer });
+    expect(source.dataTransfer.dropEffect).toBe('none');
+  }
+  fireEvent.drop(screen.getByText('child'), { dataTransfer: source.dataTransfer });
+  fireEvent.dragEnd(source.row, { dataTransfer: source.dataTransfer });
+  const leaf = dragFile('readme.md');
+  fireEvent.drop(screen.getByText('source'), { dataTransfer: leaf.dataTransfer });
+  fireEvent.dragEnd(leaf.row, { dataTransfer: leaf.dataTransfer });
+  fireEvent.drop(screen.getByText('source'), { dataTransfer: leaf.dataTransfer });
+  expect(onMove).not.toHaveBeenCalled();
+});
+
 it.each(['header', 'blank area'])(
   'moves a nested file to the root via the %s without reopening it',
   async (target) => {

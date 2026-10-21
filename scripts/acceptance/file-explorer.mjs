@@ -239,7 +239,7 @@ try {
   await page.getByText(repository, { exact: true }).waitFor();
   await page.getByRole('dialog').locator('button').filter({ hasText: '创建并使用' }).click();
   await page.waitForURL(/project=/);
-  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await page.getByRole('tab', { name: '文件', exact: true }).click();
   const history = page.getByRole('navigation', { name: '会话历史' });
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());
   assert.equal(await history.getByRole('tree', { name: '项目文件' }).count(), 0);
@@ -304,7 +304,7 @@ try {
   await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).waitFor();
   await page.reload();
   // Session visits retain tabs but intentionally start with the conversation visible.
-  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await page.getByRole('tab', { name: '文件', exact: true }).click();
   await projectTree.waitFor();
   await projectTree.focus();
   await projectTree.press('Home');
@@ -418,6 +418,7 @@ try {
   await page.locator('.workspace-file-editor:visible .monaco-editor').getByText('Unsaved', { exact: false }).waitFor();
   assert.equal(await readFile(join(repository, 'src/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Hello</main>;\n');
   await projectTree.getByRole('treeitem', { name: 'ui', exact: true }).dragTo(projectTree.getByRole('treeitem', { name: 'archive', exact: true }));
+
   await page.waitForFunction(() => [...globalThis.document.querySelectorAll('[data-tab-key]')].some((element) => element.getAttribute('data-tab-key').endsWith(':src/archive/ui/App.tsx')));
   await page.getByRole('tab', { name: /^App\.tsx/ }).click();
   await page.locator('.workspace-file-editor:visible .monaco-editor').getByText('Unsaved', { exact: false }).waitFor();
@@ -648,7 +649,7 @@ try {
   await page.getByRole('button', {name: '选择项目', exact: true}).click();
   await page.locator('.sess-project-picker:visible').getByRole('button', {name: '跨项目复制验收', exact: true}).click();
   await page.waitForURL(url => url.searchParams.get('project') === copyTarget.id);
-  await page.getByRole('button', {name: '浏览项目文件', exact: true}).click();
+  await page.getByRole('tab', {name: '文件', exact: true}).click();
   await page.getByText('已复制 hello.txt（已保存内容）', {exact: true}).waitFor();
   await page.locator('.sess-tabs:visible .file-navigator-viewport:visible').click({button: 'right', position: {x: 8, y: 8}});
   await page.getByRole('menuitem', {name: /粘贴/}).click();
@@ -686,7 +687,7 @@ try {
     return route.fulfill({ json: body });
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
+  await page.getByRole('tab', { name: '文件', exact: true }).click();
   await page.locator('.project-recovery-notice:visible').getByRole('button', { name: '同步冲突', exact: true }).click();
   const recoveryDialog = page.getByRole('dialog', { name: '同步冲突' });
   await recoveryDialog.getByRole('treeitem', { name: 'results', exact: true }).click();
@@ -714,7 +715,7 @@ try {
   await recoveryDialog.getByRole('button', { name: '确认另存', exact: true }).click();
   await recoveryDialog.getByText('此项已处理，请继续核对剩余结果。').waitFor();
   assert.deepEqual(recoveryRequests, [{ path: 'results/answer.ts', revision: 'a'.repeat(64), action: 'save-copy', destination: 'saved/answer.ts' }]);
-  report.checks.push('Explicit recovery API fixtures render the shared tree and highlighted split comparison in the project tab, fit mobile, and require a named copy decision; real server behavior is tested separately in the isolated PostgreSQL/container suite');
+  report.checks.push('Explicit recovery API fixtures render the shared tree and highlighted comparison in the project tab, fit mobile, and require a named copy decision; real server behavior is tested separately in the isolated PostgreSQL/container suite');
   assert.deepEqual(errors, []);
   assert.deepEqual(report.uiWarnings.filter(({text}) => /same key|rc-virtual-list/.test(text)), [],
     'file navigation must not produce duplicate identities or scroll to missing nodes');

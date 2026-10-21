@@ -449,3 +449,9 @@ Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 
 共享命令执行记录：Node 24 构建 API／CLI 后运行 `npx vitest run tests/project-workspace.pg.test.ts`。仅使用 `.local/test-database.yaml` 的独立测试库、临时 schema／附件／cookie 和真实容器；覆盖重复调用的实际执行次数、源码改变／旧快照版本、运行中查询、宿主 SIGKILL、保留结果恢复及中断调用不重跑，结束清理自有进程、容器和临时数据。本机及完成依据运行 `tests/local-project-folders.test.ts`、`tests/session-goal-completion.test.ts`、`tests/project-workspace-regressions.test.ts`；客户端组件运行 `app/workspace/ProjectExecutionReview.test.tsx` 和 `app/workspace/ProjectGitWorkspace.test.tsx`，验证运行状态更新、取消旧请求、同步遗漏和无 Git 时的记录入口。组件测试不代替浏览器视觉验收或真实模型长程任务验收。
 
 执行记录分页：保持当前工作区 Vite 5173，构建 API 后运行 `node scripts/acceptance/project-execution-history.mjs`。独立 SQLite／附件／cookie／密钥及无 Git 临时目录，通过真实项目 API 与原生目录选择夹具建立项目；45 条历史记录为显式读取夹具，未执行对应命令。浏览器验证工作区标签与全局会话导航、三页切换、固定分页栏、当前源码变化、按 ID 查旧记录、未登录拒绝及 390px 布局，结束关闭宿主／浏览器并清理临时数据。报告与截图在 `.local/project-execution-history-acceptance/`。两端分页另由 `tests/local-project-folders.test.ts` 和 `tests/project-workspace.pg.test.ts` 覆盖，原库升级重启运行 `tests/local-execution-migration.test.ts`；不将这些结果替代实际模型长程任务验收。
+
+
+项目草稿冲突：构建当前 API 后执行 `node scripts/acceptance/project-file-conflicts.mjs`。使用独立 personal-local SQLite、附件、cookie、密钥、临时项目文件及当前源码私有 Vite；原生目录选择器为显式宿主夹具，其余文件读写使用实际 API。验证外部修改与未保存草稿的高亮差异、内联／并排、390px、取消不写入、确认后版本条件保存和刷新恢复，退出清理自有服务与目录。报告与截图在 `.local/project-file-conflicts-acceptance/`。这不替代综合文件树拖放、服务器项目及真实模型研发验收。
+
+
+文件目录拖放回归：`file-explorer.mjs --isolated-ui` 使用项目首页“文件”标签打开工作区，完整覆盖同一横向位置拖入空目录，以及目录重命名后携带未保存草稿移动／保存到新路径。客户端 `components/advanced/fileExplorer/FileNavigator.test.tsx` 提供真实缩进宽度与鼠标坐标，避免 jsdom 零布局漏检，并验证悬停展开、目标高亮、循环／同目录／外部拖入拒绝。验收仍遵循上述独立数据与清理约定。

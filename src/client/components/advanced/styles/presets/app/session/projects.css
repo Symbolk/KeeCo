@@ -15,6 +15,16 @@
   min-width: 0;
   width: 100%;
 }
+.sess-project-picker .sess-project-option {
+  border-radius: 12px;
+  font-weight: 400;
+}
+.sess-project-picker .sess-project-option > svg:first-child {
+  color: var(--tlaic-color-text-secondary);
+}
+.sess-project-picker .sess-project-search:focus-within {
+  border-bottom-color: var(--ant-color-primary);
+}
 @media (max-width: 720px) {
   .sess-project-tree-row,
   .sess-project-tree-name {

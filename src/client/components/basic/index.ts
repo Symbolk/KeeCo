@@ -62,6 +62,7 @@ export { SystemCard, type SystemCardProps } from './SystemCard';
 export { createComponentThemeStyle, type ComponentThemeStyle } from './themeStyle';
 export { UnifiedSearchInput, type UnifiedSearchInputProps } from './UnifiedSearchInput';
 export { SearchAutocomplete, type SearchAutocompleteProps } from './SearchAutocomplete';
+export { PickerPopover } from './PickerPopover';
 export { useThemeRevision } from './useThemeRevision';
 
 export {

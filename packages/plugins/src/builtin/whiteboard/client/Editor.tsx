@@ -206,6 +206,7 @@ export default function WhiteboardEditor({
           setSelected([created.id]);
         }
       }
+      return next;
     });
   const create = async () => {
     if (busy.current) return;
@@ -474,22 +475,26 @@ export default function WhiteboardEditor({
     <section
       className={`wb-editor${presentation === 'dialog' ? ' wb-editor-dialog' : ''}`}
       aria-label="白板编辑器"
-      onKeyDown={(e) => {
+      onKeyDownCapture={(e) => {
         if ((e.target as HTMLElement).matches('input,textarea,[contenteditable]') || blocked)
           return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
+          e.stopPropagation();
           act(remove);
         }
         if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
           e.preventDefault();
+          e.stopPropagation();
           act(duplicate);
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
           e.preventDefault();
+          e.stopPropagation();
           revert(e.shiftKey ? historyActions.redo : historyActions.undo);
         }
         if (e.key === 'Escape') {
+          e.stopPropagation();
           setSelected([]);
           setTool('select');
           setHistory(false);
@@ -505,6 +510,7 @@ export default function WhiteboardEditor({
           )[e.key.toLowerCase()];
           if (shortcut) {
             e.preventDefault();
+            e.stopPropagation();
             selectTool(shortcut);
           }
         }
@@ -768,10 +774,11 @@ export default function WhiteboardEditor({
             tool={tool}
             color={color}
             lineWidth={lineWidth}
-            busy={blocked}
+            busy={blocked && !interacting}
             commit={commit}
             onInteracting={setInteracting}
             onEdit={edit}
+            onError={setError}
           />
           <div className="wb-tools" role="toolbar" aria-label="绘图工具">
             {primaryTools

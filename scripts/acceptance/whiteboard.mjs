@@ -133,7 +133,8 @@ try {
   const canvas = page.getByRole('application', { name: '无限白板' });
   await canvas.waitFor();
   assert.equal(await page.getByText('从一个想法开始').count(), 0);
-  assert.equal(await canvas.locator('pattern').count(), 0);
+  assert.equal(await canvas.locator('.tl-grid').count(), 0);
+  assert.equal(await canvas.getAttribute('data-engine'), 'tldraw');
   await page.screenshot({ path: join(output, 'blank.png') });
   const rect = await canvas.boundingBox();
   const stroke = async (tool, x, y, dx, dy) => {
@@ -141,15 +142,23 @@ try {
       await page.getByRole('button', { name: '图形与图片' }).click();
       await page.getByRole('menuitem', { name: tool, exact: true }).click();
     } else await page.getByRole('button', { name: tool, exact: true }).click();
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && /\/whiteboards\/[^/]+$/.test(r.url())
+    );
     await page.mouse.move(rect.x + x, rect.y + y);
     await page.mouse.down();
     await page.mouse.move(rect.x + x + dx, rect.y + y + dy, { steps: 15 });
     await page.mouse.up();
+    assert.equal((await saved).status(), 200);
     await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   };
   await stroke('矩形', 180, 180, 200, 110);
   await page.getByRole('button', { name: '选择', exact: true }).click();
-  await canvas.locator('[data-object-id]').first().dblclick();
+  const firstShape = await canvas.locator('[data-object-id]').first().boundingBox();
+  await page.mouse.dblclick(
+    firstShape.x + firstShape.width / 2,
+    firstShape.y + firstShape.height / 2
+  );
   await page
     .getByRole('textbox', { name: '编辑文字', exact: true })
     .fill('需求：人和智能体共同创作\n最后整理成图文笔记');
@@ -163,6 +172,98 @@ try {
   await page.getByRole('button', { name: '重做', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
   checks.push('空画布无引导文案与网格；工具栏撤销和重做恢复真实对象');
+  const activeBoardId = await page.evaluate(() => window.__boardId);
+  const snapshot = () => root.whiteboard.read({ accountId, source: 'human' }, activeBoardId);
+  const waitMutation = () =>
+    page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith(`/whiteboards/${activeBoardId}`)
+    );
+  const beforeMove = await snapshot();
+  const box = beforeMove.objects.find((o) => o.kind === 'rect');
+  const ink = beforeMove.objects.find((o) => o.kind === 'stroke');
+  await page.getByRole('button', { name: '选择', exact: true }).click();
+  const moved = waitMutation();
+  await page.mouse.move(rect.x + box.x + 40 + 20, rect.y + box.y + 40 + 20);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + box.x + 40 + 80, rect.y + box.y + 40 + 50, { steps: 12 });
+  await page.mouse.up();
+  assert.equal((await moved).status(), 200);
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
+  const afterMove = await snapshot();
+  assert.equal(afterMove.objects.find((o) => o.id === box.id).x, box.x + 60);
+  assert.equal(afterMove.objects.find((o) => o.id === ink.id).version, ink.version);
+  const movedBox = afterMove.objects.find((o) => o.id === box.id);
+  await page.waitForFunction(() => !document.querySelector('button[aria-label="选择"]').disabled);
+  await page.mouse.click(rect.x + movedBox.x + 60, rect.y + movedBox.y + 60);
+  await page.getByRole('toolbar', { name: '选中对象' }).waitFor();
+  const resized = waitMutation();
+  await page.mouse.move(
+    rect.x + movedBox.x + 40 + movedBox.width,
+    rect.y + movedBox.y + 40 + movedBox.height
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    rect.x + movedBox.x + 80 + movedBox.width,
+    rect.y + movedBox.y + 60 + movedBox.height,
+    { steps: 12 }
+  );
+  await page.mouse.up();
+  assert.equal((await resized).status(), 200);
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
+  assert.equal((await snapshot()).objects.find((o) => o.id === box.id).width, movedBox.width + 40);
+  assert.equal(
+    (await snapshot()).objects.find((o) => o.id === box.id).height,
+    movedBox.height + 20
+  );
+  await page.getByRole('button', { name: '橡皮', exact: true }).click();
+  const erased = waitMutation();
+  await page.mouse.move(rect.x + box.x + 40 + 80, rect.y + box.y + 40 + 50);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + box.x + 40 + 100, rect.y + box.y + 40 + 60, { steps: 8 });
+  await page.mouse.up();
+  assert.equal((await erased).status(), 200);
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 1);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+  checks.push('tldraw 原生拖动、缩放对象与橡皮，后端撤销恢复；未编辑笔迹版本保持不变');
+  const rejectSave = (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: '临时保存失败' })
+        })
+      : route.continue();
+  const boardRoute = `**/api/v1/whiteboards/${activeBoardId}`;
+  for (const retry of [true, false]) {
+    await page.route(boardRoute, rejectSave);
+    await page.getByRole('button', { name: '画笔', exact: true }).click();
+    await page.mouse.move(rect.x + 650, rect.y + 580);
+    await page.mouse.down();
+    await page.mouse.move(rect.x + 760, rect.y + 610, { steps: 12 });
+    await page.mouse.up();
+    await page.getByRole('status', { name: '未保存', exact: true }).waitFor({ state: 'attached' });
+    assert.equal((await snapshot()).objects.length, 2);
+    assert.equal(await page.evaluate(() => window.__guard()), false);
+    await page.unroute(boardRoute, rejectSave);
+    if (retry) {
+      const retried = waitMutation();
+      await page.getByRole('button', { name: '重试原操作', exact: true }).click();
+      assert.equal((await retried).status(), 200);
+      await page
+        .getByRole('status', { name: '已保存', exact: true })
+        .waitFor({ state: 'attached' });
+      assert.equal((await snapshot()).objects.length, 3);
+      assert.ok(
+        (await snapshot()).objects.every((o) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(o.id)
+        )
+      );
+      await page.getByRole('button', { name: '撤销', exact: true }).click();
+    } else await page.getByRole('button', { name: '放弃未保存操作', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+  }
+  checks.push('保存失败保留预览并阻止关闭；重试只保存一次，放弃恢复后端；实体 ID 均为 UUID v7');
   const editorModule = [
     ...vite.environments.client.moduleGraph.getModulesByFile(
       resolve('packages/plugins/src/builtin/whiteboard/client/Editor.tsx')
@@ -331,14 +432,18 @@ try {
   const drawRect = await canvas.boundingBox();
   assert.ok(Math.abs(drawRect.width - drawRect.height) < 2, 'square drawing surface');
   assert.match(
-    await canvas.evaluate((el) => window.getComputedStyle(el).cursor),
+    await canvas.locator('.tl-canvas').evaluate((el) => window.getComputedStyle(el).cursor),
     /data:image\/svg/
   );
   await page.mouse.move(drawRect.x + 180, drawRect.y + 220);
+  const drawingSaved = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && /\/whiteboards\/[^/]+$/.test(r.url())
+  );
   await page.mouse.down();
   for (let i = 0; i < 60; i++)
     await page.mouse.move(drawRect.x + 180 + i * 5, drawRect.y + 220 + Math.sin(i / 8) * 50);
   await page.mouse.up();
+  assert.equal((await drawingSaved).status(), 200);
   await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   assert.match(await canvas.locator('[data-object-id] path').first().getAttribute('d'), /Q/);
   const drawingSnapshot = await root.whiteboard.read(

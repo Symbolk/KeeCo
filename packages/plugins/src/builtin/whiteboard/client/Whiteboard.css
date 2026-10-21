@@ -472,3 +472,30 @@
   border: 1px solid var(--border-color, #ddd);
   border-radius: 50%;
 }
+
+.wb-engine .tl-container {
+  --tl-color-background: var(--bg-primary, #fff);
+  outline: none;
+}
+.wb-engine[data-tool='stroke'] .tl-container {
+  --tl-cursor-cross: var(--wb-dot-cursor);
+  --tl-cursor-default: var(--wb-dot-cursor);
+}
+.wb-engine .tl-canvas {
+  outline: none;
+}
+.wb-engine .wb-viewport {
+  z-index: 2;
+}
+/* Floating controls belong to the shared editor, above the canvas engine. */
+.wb-tools,
+.wb-colors,
+.wb-line-width,
+.wb-done,
+.wb-context {
+  z-index: 3;
+}
+/* Keep the SDK's required license notice visible and interactive, clear of our controls. */
+.wb-engine .tl-watermark_SEE-LICENSE {
+  bottom: 112px;
+}

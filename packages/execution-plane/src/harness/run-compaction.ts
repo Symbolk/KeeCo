@@ -72,14 +72,39 @@ function receiptFacts(message: Message): unknown {
               'signal',
               'status',
               'version',
-              'digest'
+              'digest',
+              'id',
+              'sourceDigest',
+              'sourceSnapshotVersion',
+              'sourceCurrent',
+              'nextCursor',
+              'scanTruncated'
             ].includes(key) &&
             (item === null || ['string', 'number', 'boolean'].includes(typeof item))
           )
             return [[key, item]];
+          // Keep every execution's identity and outcome. A successful exit is
+          // not proof that the reviewed source or synchronized files are current.
+          if (key === 'executions' && Array.isArray(item))
+            return [[key, item.map((entry) => visit(entry, depth + 1) ?? null)]];
           if (
-            ['result', 'execution', 'process', 'stdout', 'stderr', 'file', 'sync'].includes(key)
+            ['conflicts', 'rejected', 'skippedOversized', 'skippedInvalid'].includes(key) &&
+            Array.isArray(item)
+          )
+            return [[`${key}Count`, item.length]];
+          if (
+            [
+              'result',
+              'execution',
+              'process',
+              'stdout',
+              'stderr',
+              'file',
+              'sync',
+              'workspace'
+            ].includes(key)
           ) {
+            if (item === null) return [[key, null]];
             const nested = visit(item, depth + 1);
             if (nested && Object.keys(nested).length) return [[key, nested]];
           }
@@ -88,7 +113,9 @@ function receiptFacts(message: Message): unknown {
       );
     };
     const facts = visit(value);
-    return facts && size(facts) <= 3_000 ? facts : null;
+    // The complete replacement has its own size gate. Never drop all factual
+    // warnings merely because a page contains many execution records.
+    return facts ?? null;
   } catch {
     return null;
   }

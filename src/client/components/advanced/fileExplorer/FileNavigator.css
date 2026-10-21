@@ -105,6 +105,11 @@
   outline: 1px solid var(--app-primary, #7c3aed);
   outline-offset: -1px;
 }
+.file-navigator [data-file-drop='true'] .ant-tree-node-content-wrapper {
+  background: var(--file-tree-selection);
+  outline: 1px solid var(--app-primary, #7c3aed);
+  outline-offset: -1px;
+}
 .file-navigator .ant-tree-treenode-selected .file-navigator-title > span:first-child {
   color: var(--app-heading, #243047);
 }

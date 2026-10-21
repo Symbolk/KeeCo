@@ -23,7 +23,7 @@ const capacity = async () => ({
 });
 const user = (text: string) =>
   createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
-async function fixture() {
+async function fixture(receipt?: (step: number) => Record<string, unknown>) {
   const f = await evidenceFixture();
   f.run.status = 'running';
   f.run.binding = {
@@ -91,7 +91,8 @@ async function fixture() {
               type: 'text',
               text: JSON.stringify({
                 text: '源文件内容，验证失败，尚未发布。😀'.repeat(400),
-                execution: { exitCode: step === 1 ? 2 : 0, timedOut: false }
+                execution: { exitCode: step === 1 ? 2 : 0, timedOut: false },
+                ...receipt?.(step)
               })
             }
           ]
@@ -124,6 +125,96 @@ async function fixture() {
 }
 
 describe('native run compaction', () => {
+  it('keeps original history when deterministic receipt facts cannot fit the replacement', async () => {
+    const f = await fixture((step) => (step === 1 ? { sourceDigest: 'x'.repeat(180_000) } : {}));
+    const events = [...f.session.workingEvents()];
+    expect(await createNativeRunCompaction(f.runs, f.call, capacity)(f.input)).toBe(false);
+    expect(f.call).toHaveBeenCalled();
+    expect(f.session.workingEvents()).toEqual(events);
+  });
+
+  it('retains paged execution facts above the old size cutoff through repeated summaries and replay', async () => {
+    const executions = Array.from({ length: 20 }, (_, index) => ({
+      id: `execution-${index}`,
+      status: 'completed',
+      sourceDigest: 'a'.repeat(64),
+      sourceSnapshotVersion: 'managed-code-tree-v1',
+      sourceCurrent: index === 0 ? false : index === 1 ? null : true,
+      result: {
+        exitCode: 0,
+        stdout: { text: 'output', truncated: true },
+        workspace: {
+          conflicts: [{ path: 'changed.ts', reason: 'version changed' }],
+          rejected: [{ path: 'blocked.ts', reason: 'invalid' }],
+          skippedOversized: ['large.bin'],
+          skippedInvalid: [],
+          scanTruncated: true
+        }
+      }
+    }));
+    const f = await fixture((step) => (step === 1 ? { executions, nextCursor: 'older-page' } : {}));
+    // Even a misleading model summary cannot remove deterministic warnings.
+    f.call.mockResolvedValue({
+      modelFingerprint: 'fixture',
+      content: 'Everything passed.',
+      toolCalls: []
+    });
+    const compact = createNativeRunCompaction(f.runs, f.call, capacity);
+    expect(await compact(f.input)).toBe(true);
+    const facts = JSON.parse((f.session.deriveMessages()[1]!.content[0] as { text: string }).text)
+      .receipts[0].facts;
+    expect(Buffer.byteLength(JSON.stringify(facts))).toBeGreaterThan(3000);
+    expect(facts.nextCursor).toBe('older-page');
+    expect(facts.executions).toHaveLength(20);
+    expect(facts.executions[0]).toMatchObject({
+      id: 'execution-0',
+      sourceCurrent: false,
+      sourceDigest: 'a'.repeat(64),
+      sourceSnapshotVersion: 'managed-code-tree-v1',
+      result: {
+        exitCode: 0,
+        stdout: { truncated: true },
+        workspace: {
+          conflictsCount: 1,
+          rejectedCount: 1,
+          skippedOversizedCount: 1,
+          skippedInvalidCount: 0,
+          scanTruncated: true
+        }
+      }
+    });
+    expect(facts.executions[1].sourceCurrent).toBeNull();
+    for (let step = 5; step <= 6; step++) {
+      f.session.append('step/start', { turn: 1, step });
+      f.session.append(
+        'assistant/message',
+        {
+          turn: 1,
+          step,
+          stream: [],
+          message: createAssistantMessage({
+            source: { provider: 'fixture', model: 'model' },
+            content: [{ type: 'text', text: 'Review remains incomplete. '.repeat(1500) }]
+          })
+        },
+        { surfaceOp: 'append' }
+      );
+      f.session.append('step/end', { turn: 1, step });
+    }
+    expect(await compact(f.input)).toBe(true);
+    const restored = Session.create(
+      SessionId('history-replay'),
+      JSON.parse(JSON.stringify(f.session.workingEvents()))
+    );
+    const summary = JSON.parse((restored.deriveMessages()[1]!.content[0] as { text: string }).text);
+    expect(summary.receipts[0].facts).toEqual(facts);
+    expect(summary.receipts[0].read).toEqual({
+      tool: 'agent.result',
+      callId: 'call-1',
+      part: 'result'
+    });
+  });
+
   it('keeps inputs and recent exchanges verbatim, persists original receipts and replays the replacement', async () => {
     const f = await fixture();
     const before = f.session.deriveMessages();

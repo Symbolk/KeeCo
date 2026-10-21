@@ -16,6 +16,8 @@ import {
 } from './connectors.js';
 import { createHttpRequestConnector } from './http-request.js';
 import { createConnectorPlugin } from './plugin.js';
+import { repositoryWriteOperations, invokeRepositoryWrite } from './repository-create.js';
+import type { RepositorySubmissions } from './repository-submissions.js';
 import { repositoryReviewOperations, invokeRepositoryReview } from './repository-reviews.js';
 
 const endpoints = {
@@ -33,6 +35,7 @@ const endpoints = {
   }
 } as const;
 export interface RepositoryHostingTransport {
+  post?(request: { url: string; token: string; body: Record<string, unknown>; signal?: AbortSignal }): Promise<{ status: number; json?: unknown; headers?: Record<string, unknown> }>;
   get(request: {
     url: string;
     token: string;
@@ -40,6 +43,7 @@ export interface RepositoryHostingTransport {
   }): Promise<{ status: number; json?: unknown; headers?: Record<string, unknown> }>;
 }
 export interface RepositoryHostingOptions {
+  submissions?: RepositorySubmissions;
   /** Trusted host test seam. No endpoint/transport override is accepted through HTTP or tool input. */
   transport?: RepositoryHostingTransport;
   /** Trusted desktop host port; omitted hosts do not advertise local clone support. */
@@ -163,6 +167,10 @@ export function createRepositoryHostingConnector(
     }
   });
   const transport: RepositoryHostingTransport = options.transport ?? {
+    async post({ url, token, body, signal }) {
+      const response = await http.invoke('post', { kind: 'bearer', token, audience: endpoint.origin }, { url, body }, signal ? { signal } : {});
+      return { status: Number(response.status), json: response.json };
+    },
     async get({ url, token, signal }) {
       const response = await http.invoke(
         'get',
@@ -209,6 +217,7 @@ export function createRepositoryHostingConnector(
     title: endpoint.title,
     operations: [
       ...repositoryReviewOperations,
+      ...(options.submissions && transport.post ? repositoryWriteOperations : []),
       ...(options.clone ? [{ id: 'clone', title: '克隆仓库到已选择的本机目录', effect: 'idempotent' as const, version: '1.0.0',
         description: 'Clone into a new child directory using a short-lived native folder selection. Returns a durable job; it never overwrites an existing directory.',
         inputSchema: { type: 'object', properties: { ...refProperties, directoryName: { type: 'string' }, selectionToken: { type: 'string' }, commandKey: { type: 'string' } }, required: ['owner', 'repo', 'directoryName', 'selectionToken', 'commandKey'], additionalProperties: false } }] : []),
@@ -279,6 +288,13 @@ export function createRepositoryHostingConnector(
     },
     async invoke(operation, value, input, context: ConnectorInvokeContext) {
       const credential = credentialOf(value, provider);
+      if (repositoryWriteOperations.some(item => item.id === operation)) {
+        if (!options.submissions || !transport.post) throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入远端提交。');
+        return invokeRepositoryWrite(provider, operation, input, context, options.submissions, async path => {
+          await context.authority?.revalidate();
+          return get(credential.token, path, context.signal);
+        }, async (path, body) => transport.post!({ url: `${endpoint.origin}${endpoint.prefix}${path}`, token: credential.token, body, ...(context.signal ? { signal: context.signal } : {}) }));
+      }
       if (repositoryReviewOperations.some(item => item.id === operation)) {
         const result = await invokeRepositoryReview(provider, operation, input, async path => {
           await context.authority?.revalidate();

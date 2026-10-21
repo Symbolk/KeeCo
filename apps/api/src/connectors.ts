@@ -1,4 +1,4 @@
-import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema } from '@keeco/contracts';
+import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema, repositoryPullCreateSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
@@ -97,7 +97,7 @@ export function registerConnectorRoutes(
       return;
     }
     if (error instanceof ConnectorInvokeError && error.code.startsWith('repository_')) {
-      if (error.code === 'repository_review_changed') {
+      if (['repository_review_changed', 'repository_command_changed'].includes(error.code)) {
         sendError(request, reply, 409, error.code, error.message); return;
       }
       const status = error.code === 'repository_token_invalid' ? 409 : error.code === 'repository_access_denied' ? 403 : error.code === 'repository_not_found' ? 404 : error.code === 'repository_rate_limited' ? 429 : ['repository_invalid_token', 'repository_invalid_input', 'repository_account_mismatch'].includes(error.code) ? 400 : 502;
@@ -189,6 +189,7 @@ export function registerConnectorRoutes(
     ['/api/v1/repositories', 'repositories', repositoryPageSchema],
     ['/api/v1/repositories/entry', 'repository', repositoryRefSchema],
     ['/api/v1/repositories/branches', 'branches', repositoryBranchesQuerySchema],
+    ['/api/v1/repositories/pull-submissions', 'pull-submissions', repositoryRefSchema],
     ['/api/v1/repositories/pulls', 'pull-requests', repositoryPullListSchema],
     ['/api/v1/repositories/pull', 'pull-request', repositoryPullRefSchema],
     ['/api/v1/repositories/pull-files', 'pull-files', repositoryPullFilesSchema]
@@ -217,6 +218,19 @@ export function registerConnectorRoutes(
       finally { reply.raw.off('close', closed); }
     });
   }
+
+  app.post('/api/v1/repositories/pulls', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const parsed = repositoryConnectionSchema.extend(repositoryPullCreateSchema.shape).safeParse(request.body);
+    if (!parsed.success) { sendError(request, reply, 400, 'invalid_request', '合并请求内容不合法。'); return reply; }
+    const { provider, connectionId, ...input } = parsed.data;
+    try {
+      // A disconnected browser is not proof that a remote write was cancelled.
+      // The connector owns its bounded dispatch and persists its observed outcome.
+      return await options.connections.invoke(actor.tenantId, actor.userId, { connectorId: provider, connectionId, operations: ['create-pull'] }, 'create-pull', input);
+    } catch (error) { mapConnectionError(request, reply, error); return reply; }
+  });
 
   /** Revoke (撤销传播): owner-only; every later resolution refuses. */
   app.post('/api/v1/connections/:connectionId/disconnect', async (request, reply) => {

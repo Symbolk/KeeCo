@@ -1,3 +1,4 @@
+import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
 import { createWhiteboardPlugin, createSqliteWhiteboardStore, whiteboardTools } from '@keeco/plugins/builtin/whiteboard';
@@ -1672,6 +1673,8 @@ export async function startPersonalLocal(
       plugin: createHttpRequestConnectorPlugin()
     });
   if (credentialStore) {
+    await database.migrate('repository-submissions', 1, [{ sql: repositorySubmissionsTable }]);
+    const submissions = new RepositorySubmissions(database, 'sqlite');
     const clone = options.hostKey?.chooseProjectDirectory ? async (input: import('@keeco/plugins/builtin/project-files').RepositoryCloneStart) => {
       try { return await runtime.context.localRepositoryClones.start(input); }
       catch (error) {
@@ -1679,8 +1682,8 @@ export async function startPersonalLocal(
         throw error;
       }
     } : undefined;
-    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, ...(clone ? { clone } : {}) }) });
-    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, ...(clone ? { clone } : {}) }) });
+    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, submissions, ...(clone ? { clone } : {}) }) });
+    await runtime.composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, submissions, ...(clone ? { clone } : {}) }) });
   }
   const connections = runtime.context.connections.service;
   const readConnectionToken = (request: FastifyRequest): string | null => {

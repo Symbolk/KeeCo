@@ -1,3 +1,4 @@
+import { RepositorySubmissions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from './goal-model-budget.js';
 import { automaticCodingContextStrategy } from './coding-current-run-context.js';
 import {
@@ -995,8 +996,8 @@ async function composeExecutionWorkerWithPool(
         name: '@keeco/plugins/builtin/connections/http-request',
         plugin: createHttpRequestConnectorPlugin()
       },
-      { name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin() },
-      { name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin() }
+      { name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin({ submissions: new RepositorySubmissions(pool, 'postgres') }) },
+      { name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin({ submissions: new RepositorySubmissions(pool, 'postgres') }) }
     ];
     for (const registration of registrations) {
       const fiber = options.mountCapability

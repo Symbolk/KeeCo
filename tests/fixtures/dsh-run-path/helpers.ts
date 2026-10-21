@@ -787,8 +787,8 @@ export class MemoryRunLedger implements RunLedgerPort {
     this.events.push(`receipt:${record.callId}`);
   }
 
-  async loadCorrelations(runId: string): Promise<readonly CallCorrelationRecord[]> {
-    return this.correlationsOf(runId);
+  async loadCorrelations(runId: string, callIds?: readonly string[]): Promise<readonly CallCorrelationRecord[]> {
+    return this.correlationsOf(runId).filter((call) => !callIds || callIds.includes(call.callId));
   }
 
   /**

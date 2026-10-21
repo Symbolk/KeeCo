@@ -31,7 +31,14 @@ let rejected = false;
 let reviewHead = 'a'.repeat(40), changeDuringFiles = false;
 const reviewBase = 'b'.repeat(40);
 const reviewPatch = '@@ -1 +1 @@\n-export const value = 1;\n+export const value = 2;\n';
+let createdPull = null;
+const writes = [];
 const transport = {
+  async post({ url, body }) {
+    writes.push({ url, body });
+    createdPull = { number: 13, title: body.title, body: body.body, draft: body.draft, state: 'open', user: { login: 'fixture-owner' }, head: { ref: body.head, sha: reviewHead }, base: { ref: body.base, sha: reviewBase } };
+    return { status: 201, json: createdPull };
+  },
   async get({ url, token }) {
     const target = new URL(url);
     const path = target.pathname.replace('/api/v5', '');
@@ -43,7 +50,8 @@ const transport = {
       };
     if (rejected) return { status: 403, json: { message: token } };
     const pull = { number: 12, title: '核对文件同步变更', body: '修复文件保存后的刷新行为。', state: 'open', user: { login: 'fixture-owner' }, head: { ref: 'feature/editor', sha: reviewHead }, base: { ref: 'main', sha: reviewBase } };
-    if (path.endsWith('/pulls')) return { status: 200, json: [pull] };
+    if (path.endsWith('/pulls')) return { status: 200, json: createdPull ? [createdPull, pull] : [pull] };
+    if (path.includes('/branches/')) return { status: 200, json: { commit: { sha: path.endsWith('/main') ? reviewBase : reviewHead } } };
     if (path.endsWith('/pulls/12')) return { status: 200, json: pull };
     if (path.endsWith('/pulls/12/files')) {
       if (changeDuringFiles) { reviewHead = 'c'.repeat(40); changeDuringFiles = false; }
@@ -67,8 +75,8 @@ const transport = {
       return {
         status: 200,
         json: [
-          { name: 'main', protected: true, commit: { sha: 'a'.repeat(40) } },
-          { name: 'feature/editor', protected: false, commit: { sha: 'b'.repeat(40) } }
+          { name: 'main', protected: true, commit: { sha: reviewBase } },
+          { name: 'feature/editor', protected: false, commit: { sha: reviewHead } }
         ]
       };
     return { status: 200, json: repository };
@@ -229,6 +237,28 @@ try {
   await dialog.getByRole('button', { name: '允许读取合并请求', exact: true }).click();
   await dialog.getByText('核对文件同步变更', { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'repository-pull-list.png'), animations: 'disabled' });
+  await dialog.getByRole('button', { name: '创建合并请求', exact: true }).click();
+  await dialog.getByRole('button', { name: '允许创建合并请求', exact: true }).click();
+  await dialog.getByRole('combobox', { name: '来源分支', exact: true }).click();
+  await page.getByTitle('feature/editor', { exact: true }).click();
+  await dialog.getByRole('textbox', { name: '合并请求标题', exact: true }).fill('完善文件保存回归');
+  await dialog.getByRole('textbox', { name: '合并请求说明', exact: true }).fill('修复保存后的刷新。已验证文件读写和差异显示。');
+  await page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)').waitFor({ state: 'hidden' });
+  await page.screenshot({ path: join(evidence, 'repository-create-pull.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+  await page.screenshot({ path: join(evidence, 'repository-create-pull-mobile.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await dialog.getByRole('button', { name: '创建草稿合并请求', exact: true }).click();
+  await dialog.getByRole('button', { name: '打开合并请求 #13', exact: true }).waitFor();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.draft, true);
+  await dialog.getByRole('button', { name: '刷新提交记录', exact: true }).click();
+  await dialog.getByRole('button', { name: '打开 #13', exact: true }).waitFor();
+  assert.equal(writes.length, 1);
+  await dialog.getByRole('button', { name: '收起创建表单', exact: true }).click();
+  report.checks.push('explicit write consent, source/base selection, draft creation, durable submission lookup and narrow-screen form; exactly one provider write');
   await dialog.getByText('核对文件同步变更', { exact: true }).click();
   await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
   await dialog.waitFor({ state: 'hidden' });

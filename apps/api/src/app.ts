@@ -1,3 +1,4 @@
+import { RepositorySubmissions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
 import { createCodingSkillsPlugin } from '@keeco/plugins/builtin/coding';
@@ -4083,8 +4084,8 @@ async function buildAppCore(
       )
     });
   if (credentialStore) {
-    await composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin() });
-    await composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin() });
+    await composition.mount({ name: '@keeco/plugins/builtin/connections/github', plugin: createGitHubConnectorPlugin(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}) });
+    await composition.mount({ name: '@keeco/plugins/builtin/connections/gitee', plugin: createGiteeConnectorPlugin(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}) });
   }
   const connectionService = credentialStore ? runtime.context.connections.service : null;
   const connectorTarget = new ConnectorToolTarget({

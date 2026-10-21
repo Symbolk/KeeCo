@@ -60,7 +60,9 @@ export const repositoryPullFilesSchema = repositoryPullRefSchema.extend({
   head: repositoryCommitSchema,
   base: repositoryCommitSchema
 });
-export const repositoryReviewReferenceSchema = repositoryConnectionSchema.extend(repositoryPullRefSchema.shape);
+export const repositoryReviewReferenceSchema = repositoryConnectionSchema.extend(
+  repositoryPullRefSchema.shape
+);
 export type RepositoryReviewReference = z.infer<typeof repositoryReviewReferenceSchema>;
 export interface RepositoryPullView {
   number: number;
@@ -126,4 +128,54 @@ export interface RepositoryCloneView {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+const repositoryBranchNameSchema = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine(
+    (value) =>
+      ![...value].some(
+        (character) =>
+          character.charCodeAt(0) <= 32 ||
+          character.charCodeAt(0) === 127 ||
+          '~^:?*[\\'.includes(character)
+      ) &&
+      !value.startsWith('-') &&
+      !value.startsWith('/') &&
+      !value.endsWith('/') &&
+      !value.endsWith('.') &&
+      !value.includes('..') &&
+      !value.includes('@{') &&
+      value !== '@' &&
+      value.split('/').every((part) => !!part && !part.startsWith('.') && !part.endsWith('.lock'))
+  );
+export const repositoryPullCreateSchema = repositoryRefSchema
+  .extend({
+    commandKey: z.string().min(8).max(160),
+    title: z.string().trim().min(1).max(256),
+    body: z.string().max(60_000).default(''),
+    head: repositoryBranchNameSchema,
+    base: repositoryBranchNameSchema,
+    headCommit: repositoryCommitSchema,
+    baseCommit: repositoryCommitSchema,
+    draft: z.boolean().default(true)
+  })
+  .refine((input) => input.head !== input.base, { message: '请选择不同的来源和目标分支。' });
+export type RepositoryPullCreate = z.infer<typeof repositoryPullCreateSchema>;
+export interface RepositoryPullSubmission {
+  id: string;
+  provider: RepositoryProvider;
+  connectionId: string;
+  owner: string;
+  repo: string;
+  title: string;
+  head: string;
+  base: string;
+  status: 'pending' | 'succeeded' | 'rejected' | 'unknown';
+  pull: RepositoryPullView | null;
+  revisionChanged: boolean;
+  message: string | null;
+  createdAt: string;
 }

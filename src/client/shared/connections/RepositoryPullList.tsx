@@ -1,3 +1,4 @@
+import { RepositoryPullCreate } from './RepositoryPullCreate';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -91,6 +92,7 @@ export function RepositoryPullList({
     );
   return (
     <section className="repository-browser" aria-label="合并请求">
+      <RepositoryPullCreate repository={repository} connection={connection} onOpen={open} />
       <div className="repository-browser-toolbar">
         <Select
           aria-label="合并请求状态"

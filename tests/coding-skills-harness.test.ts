@@ -7,6 +7,8 @@ import { expect, it, vi } from 'vitest';
 import { SessionGoalContinuation } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { SqliteDatabase } from '@keeco/storage';
+import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { confirmedContextOverflow, reducedContextRecoveryInput } from '../packages/execution-plane/src/harness/context-overflow.js';
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
@@ -522,6 +524,24 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       }
       const summaries = [...grouped.values()].filter((events) => events.some((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'));
       expect(summaries).toHaveLength(2);
+      const ledger = new SqliteRunLedgerPort(reopened);
+      for (const events of summaries) {
+        const summary = events.find((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary' && event.data.source.recovery);
+        if (summary?.type !== 'user/message' || summary.data.source.kind !== 'run-summary' || !summary.data.source.recovery) continue;
+        const link = summary.data.source.recovery;
+        const rows = (await reopened.query('SELECT run_id FROM agent_call_correlations WHERE call_id = ?', [link.callId])).rows;
+        expect(rows).toHaveLength(1);
+        const runId = String(rows[0]!.run_id);
+        const calls = await ledger.loadCorrelations(runId);
+        const failed = calls.find((call) => call.callId === link.callId)!;
+        expect(confirmedContextOverflow(failed, link.requestDigest)).toBe(true);
+        expect(failed.modelInput!.entry!.attempts).toBe(1);
+        // Reconstruct the actual persisted crash window before the successor intent.
+        const previousSeq = (failed.modelInput!.request.boundary as { seq: number }).seq;
+        const earlierCalls = calls.filter((call) => call.intentRecordedAt && Date.parse(call.intentRecordedAt) <= summary.time && (call.kind !== 'model' || (!!call.modelInput && Number((call.modelInput.request.boundary as { seq: number }).seq) <= previousSeq)));
+        expect(reducedContextRecoveryInput(events.filter((event) => event.seq <= summary.seq), earlierCalls, runId)).toEqual(failed.modelInput);
+      }
+
       expect(summaries.flat().some((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary' && event.data.source.recovery?.attempt === 1)).toBe(true);
       for (const events of summaries) {
       expect(events.filter((event) => event.type === 'tool/call' && event.data.name === 'project.files.read')).toHaveLength(4);

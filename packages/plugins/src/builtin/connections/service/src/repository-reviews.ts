@@ -86,7 +86,7 @@ function count(value: unknown): number | null {
   const number = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
   return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
-function pull(
+export function parseRepositoryPull(
   provider: RepositoryProvider,
   owner: string,
   repo: string,
@@ -229,14 +229,14 @@ export async function invokeRepositoryReview(
     const response = await get(`${root}?${query}`);
     if (!Array.isArray(response.json) || response.json.length > params.perPage) throw invalid();
     return {
-      pulls: response.json.map((row) => pull(provider, params.owner, params.repo, row)),
+      pulls: response.json.map((row) => parseRepositoryPull(provider, params.owner, params.repo, row)),
       page: params.page,
       hasMore: hasMore(provider, response, response.json.length, params.perPage)
     };
   }
   if (!('number' in params)) throw invalid();
   const read = async () => {
-    const result = pull(
+    const result = parseRepositoryPull(
       provider,
       params.owner,
       params.repo,

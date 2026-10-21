@@ -68,3 +68,18 @@
 .repository-clone-jobs article { padding-block: 8px; }
 .repository-clone-jobs article p { margin-block: 6px; }
 .repository-clone-path { display: block; overflow-wrap: anywhere; color: var(--app-text-secondary, #68758b); }
+
+.repository-pull-create, .repository-pull-form { display: flex; flex-direction: column; gap: 12px; }
+.repository-pull-form { padding-block: 8px 16px; border-bottom: 1px solid var(--app-border-soft, #e5e9f0); }
+.repository-pull-form label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.repository-pull-form .ant-checkbox-wrapper { flex-direction: row; align-items: center; }
+.repository-pull-branches { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 12px; }
+.repository-pull-branches > span { padding-bottom: 6px; }
+.repository-pull-revisions, .repository-submission small { color: var(--app-text-secondary, #68758b); overflow-wrap: anywhere; }
+.repository-submission { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 8px; }
+.repository-submission strong { overflow-wrap: anywhere; }
+.repository-submission > small:last-child { flex-basis: 100%; }
+@media (max-width: 480px) { .repository-pull-branches { grid-template-columns: minmax(0, 1fr); gap: 6px; } .repository-pull-branches > span { display: none; } }
+.repository-browser > h3, .repository-browser > p { margin: 0; }
+.repository-browser > .keeco-button { align-self: flex-start; }
+.repository-pull-form > .keeco-button { align-self: flex-end; }

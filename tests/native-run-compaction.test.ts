@@ -107,6 +107,7 @@ async function fixture() {
   };
   const call = vi.fn(
     async (_input: Parameters<Parameters<typeof createNativeRunCompaction>[1]>[0]) => ({
+      modelFingerprint: 'fixture',
       content: '仍需修复 source.ts，第一轮读取失败，后续读取完成。尚未发布。',
       toolCalls: []
     })
@@ -159,6 +160,7 @@ describe('native run compaction', () => {
       const call = vi.fn(async () => {
         if (kind === 'failure') throw new Error('provider unavailable');
         return {
+          modelFingerprint: 'fixture',
           content: kind === 'empty' ? '' : kind === 'oversized' ? 'x'.repeat(20000) : 'summary',
           toolCalls: kind === 'tools' ? [{ id: 'invented', name: 'danger', arguments: '{}' }] : []
         };
@@ -183,7 +185,7 @@ describe('native run compaction', () => {
     const before = f.session.deriveMessages();
     const call = async () => {
       f.session.append('user/message', user('改为只审阅，不要修改。'), { surfaceOp: 'append' });
-      return { content: 'old summary', toolCalls: [] };
+      return { modelFingerprint: 'fixture', content: 'old summary', toolCalls: [] };
     };
     expect(await createNativeRunCompaction(f.runs, call, capacity)(f.input)).toBe(false);
     expect(f.session.deriveMessages().slice(0, before.length)).toEqual(before);
@@ -197,10 +199,10 @@ describe('native run compaction', () => {
     try {
       const f = await fixture();
       const before = [...f.session.workingEvents()];
-      let resolve!: (value: { content: string; toolCalls: [] }) => void;
+      let resolve!: (value: { modelFingerprint: string; content: string; toolCalls: [] }) => void;
       const call = vi.fn(
         () =>
-          new Promise<{ content: string; toolCalls: [] }>((done) => {
+          new Promise<{ modelFingerprint: string; content: string; toolCalls: [] }>((done) => {
             resolve = done;
           })
       );
@@ -210,7 +212,7 @@ describe('native run compaction', () => {
       f.runs.revalidateSessionRun.mockResolvedValue({ ok: false } as never);
       await vi.advanceTimersByTimeAsync(1000);
       await rejected;
-      resolve({ content: 'late', toolCalls: [] });
+      resolve({ modelFingerprint: 'fixture', content: 'late', toolCalls: [] });
       await vi.advanceTimersByTimeAsync(0);
       expect(f.session.workingEvents()).toEqual(before);
       expect(vi.getTimerCount()).toBe(0);
@@ -272,12 +274,17 @@ describe('native run compaction', () => {
     vi.useFakeTimers();
     try {
       const f = await fixture();
-      let release!: (value: { content: string; toolCalls: [] }) => void;
+      let release!: (value: { modelFingerprint: string; content: string; toolCalls: [] }) => void;
       let held = false;
       const call = vi.fn(() => {
-        if (held) return Promise.resolve({ content: 'summary', toolCalls: [] });
+        if (held)
+          return Promise.resolve({
+            modelFingerprint: 'fixture',
+            content: 'summary',
+            toolCalls: []
+          });
         held = true;
-        return new Promise<{ content: string; toolCalls: [] }>((done) => {
+        return new Promise<{ modelFingerprint: string; content: string; toolCalls: [] }>((done) => {
           release = done;
         });
       });
@@ -285,7 +292,7 @@ describe('native run compaction', () => {
       await vi.advanceTimersByTimeAsync(1);
       f.runs.getRun.mockImplementationOnce(() => new Promise<never>(() => {}));
       await vi.advanceTimersByTimeAsync(1000);
-      release({ content: 'summary', toolCalls: [] });
+      release({ modelFingerprint: 'fixture', content: 'summary', toolCalls: [] });
       expect(await task).toBe(true);
       await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(0);

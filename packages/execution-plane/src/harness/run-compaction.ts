@@ -1,22 +1,34 @@
 import { isDeepStrictEqual } from 'node:util';
 import { newEntityId } from '@keeco/ids';
 import { historyContentDigest, type RunStore } from '@keeco/agent-runtime';
-import { createUserMessage, type Message, type RunContextRecovery } from '@keeco/harness/runtime/types';
+import {
+  createUserMessage,
+  type Message,
+  type RunContextRecovery
+} from '@keeco/harness/runtime/types';
 import type { Session, SessionSeq } from '@keeco/harness/runtime/session';
 import type { createGovernedAdHocModelCall } from '../model-governance.js';
 import { GoalModelBudgetError } from '../goal-model-budget.js';
 import { resolveNativeCapacity, type NativeCapacityResolver } from './context.js';
 
 export interface NativeRunCompaction {
-  (input: { runId: string; session: Session; signal: AbortSignal;
-    recovery?: RunContextRecovery; validateRecovery?: () => Promise<void> }): Promise<boolean>;
+  (input: {
+    runId: string;
+    session: Session;
+    signal: AbortSignal;
+    recovery?: RunContextRecovery;
+    validateRecovery?: () => Promise<void>;
+  }): Promise<boolean>;
 }
 
 const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
 const SUMMARY_KIND = 'run-summary';
 class SourceChanged extends Error {}
 const failedSources = new WeakMap<Session, string>();
-async function readWithin<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
+export async function readCompactionControl<T>(
+  signal: AbortSignal,
+  read: () => Promise<T>
+): Promise<T> {
   signal.throwIfAborted();
   let abort: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -89,7 +101,7 @@ export function selectRunCompaction(messages: readonly Message[], overflow = fal
   const assistants = messages.flatMap((message, index) =>
     message.role === 'assistant' ? [index] : []
   );
-  const keepFrom = overflow ? messages.length : assistants.at(-2) ?? 0;
+  const keepFrom = overflow ? messages.length : (assistants.at(-2) ?? 0);
   const spans: { start: number; end: number }[] = [];
   const seen = new Set<string>();
   let span: { start: number; end: number } | null = null;
@@ -127,7 +139,10 @@ export function selectRunCompaction(messages: readonly Message[], overflow = fal
     spans
       .filter((span) => {
         const source = messages.slice(span.start, span.end + 1);
-        return source.some((message) => message.role === 'assistant') && size(source) >= (overflow ? 1_024 : 8_192);
+        return (
+          source.some((message) => message.role === 'assistant') &&
+          size(source) >= (overflow ? 1_024 : 8_192)
+        );
       })
       .sort(
         (a, b) =>
@@ -161,11 +176,17 @@ export function createNativeRunCompaction(
   capacityOf: NativeCapacityResolver
 ): NativeRunCompaction {
   return async ({ runId, session, signal, recovery, validateRecovery }) => {
-    if (recovery && (!validateRecovery || recovery.kind !== 'context-overflow' ||
-      !Number.isSafeInteger(recovery.attempt) || recovery.attempt < 1 || recovery.attempt > 2))
+    if (
+      recovery &&
+      (!validateRecovery ||
+        recovery.kind !== 'context-overflow' ||
+        !Number.isSafeInteger(recovery.attempt) ||
+        recovery.attempt < 1 ||
+        recovery.attempt > 2)
+    )
       throw new Error('run_compaction_recovery_invalid');
     const read = (activeSignal = signal) =>
-      readWithin(activeSignal, async () => {
+      readCompactionControl(activeSignal, async () => {
         activeSignal.throwIfAborted();
         if (recovery) await validateRecovery!();
         const run = await runs.getRun(runId);
@@ -377,7 +398,12 @@ export function createNativeRunCompaction(
       await validate(active);
       active.throwIfAborted();
       const message = createUserMessage({
-        source: { kind: SUMMARY_KIND, sourceDigest, auditRequestIds: auditIds, ...(recovery ? { recovery } : {}) },
+        source: {
+          kind: SUMMARY_KIND,
+          sourceDigest,
+          auditRequestIds: auditIds,
+          ...(recovery ? { recovery } : {})
+        },
         content: [
           {
             type: 'text',

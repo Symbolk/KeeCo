@@ -1,3 +1,4 @@
+import { RepositoryIntegration } from './repository-integration.js';
 import { RepositoryComparisonReader } from './repository-comparison.js';
 import { RepositoryFetch, type RepositoryFetchTransport } from './repository-fetch.js';
 import type { Context, Plugin } from '@keeco/cordis';
@@ -150,6 +151,26 @@ export class LocalRepositoryPushes implements RepositoryPushHost {
       );
     });
   }
+  private integration<T>(input: Parameters<NonNullable<RepositoryPushHost['integrateReview']>>[0], work: (engine: RepositoryIntegration) => Promise<T>) {
+    return this.operation(() => this.db.coordinate(`local-code:${input.request.projectId}`, async () => {
+      const revoked = new AbortController();
+      const signal = AbortSignal.any([input.signal, input.authority.lifetime, this.lifetime.signal, revoked.signal]);
+      const access = this.recordAccess(input);
+      const validate = async () => { signal.throwIfAborted(); await access.validate(); };
+      await validate();
+      let checking: Promise<void> | undefined;
+      const monitor = setInterval(() => {
+        checking ??= validate().catch(error => revoked.abort(error)).finally(() => { checking = undefined; });
+      }, 500);
+      monitor.unref();
+      try {
+        return await this.folders.withGit({ tenantId: input.authority.tenantId, userId: input.authority.userId }, input.request.projectId,
+          source => work(new RepositoryIntegration(input.repository, source, validate)), signal);
+      } finally { clearInterval(monitor); await checking; }
+    }));
+  }
+  integrateReview(input: Parameters<NonNullable<RepositoryPushHost['integrateReview']>>[0]) { return this.integration(input, engine => engine.review(input.request)); }
+  integrate(input: Parameters<NonNullable<RepositoryPushHost['integrate']>>[0]) { return this.integration(input, engine => engine.integrate(input.request)); }
   private comparison<T>(input: Parameters<NonNullable<RepositoryPushHost['compare']>>[0], work: (reader: RepositoryComparisonReader) => Promise<T>) {
     return this.operation(async () => {
       const signal = AbortSignal.any([input.signal, input.authority.lifetime, this.lifetime.signal]);

@@ -1,8 +1,6 @@
-import { lookup } from 'node:dns/promises';
 import { lstat, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolvePublicAddress } from '@keeco/connections';
 import {
   repositoryBranchNameSchema,
   repositorySegmentSchema,
@@ -11,6 +9,7 @@ import {
 import { ProjectError, type ProjectGitIndexPort } from '../sessions/index.js';
 import { repositoryPushArguments, type RepositoryPushTransport } from './repository-push.js';
 import { runRepositoryGit } from './repository-git-process-client.js';
+import { resolveRepositoryAddress } from './repository-address.js';
 
 export interface NativeRepositoryPushInput {
   repository: RemoteRepositoryView;
@@ -55,16 +54,7 @@ export class NativeRepositoryPushTransport implements RepositoryPushTransport {
       [...input.login].some((character) => [0, 10, 13, 58].includes(character.charCodeAt(0)))
     )
       throw new ProjectError('project_denied', '仓库连接凭据无效。');
-    const resolving = AbortSignal.any([input.signal, AbortSignal.timeout(30_000)]);
-    const address = await new Promise<string>((resolve, reject) => {
-      const abort = () =>
-        reject(new ProjectError('project_unavailable', '仓库地址解析已停止或超时，请重试。'));
-      resolving.addEventListener('abort', abort, { once: true });
-      if (resolving.aborted) abort();
-      void resolvePublicAddress(host, (hostname) => lookup(hostname, { all: true, verbatim: true }))
-        .then(resolve, reject)
-        .finally(() => resolving.removeEventListener('abort', abort));
-    });
+    const address = await resolveRepositoryAddress(host, input.signal);
     input.signal.throwIfAborted();
     const control = await mkdtemp(join(tmpdir(), 'keeco-git-push-'));
     try {

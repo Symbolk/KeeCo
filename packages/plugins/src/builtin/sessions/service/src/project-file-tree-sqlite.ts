@@ -6,6 +6,7 @@ import {
   observeProjectTreeNode,
   planProjectDirectoryCreate,
   planProjectTreeMove,
+  planProjectTreeCopy,
   projectPathContains,
   projectPathParents,
   projectTreeNodes,
@@ -265,6 +266,50 @@ export class SqliteProjectFileTree {
       }
       await this.db.transaction(statements);
       return { path: input.path, kind: source.kind };
+    });
+  }
+
+  async copy(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.db.coordinate(`project-files:${id}`, async () => {
+      const guard = await this.guard(actor, id, true);
+      const state = await this.state(actor, id);
+      const plan = planProjectTreeCopy(state, input);
+      const statements: SessionSqlStatement[] = [
+        guard,
+        ...this.directories(actor, id, state, [
+          ...projectPathParents(input.destination),
+          ...plan.directoryPaths
+        ])
+      ];
+      for (const file of plan.files) {
+        const version = (await this.pathVersion(actor, id, file.destination)) + 1;
+        statements.push(
+          {
+            sql: `INSERT INTO project_files(id,tenant_id,project_id,path,version,content_digest,content,size_bytes,is_text,written_by,updated_at,deleted_at)
+            SELECT ?,tenant_id,project_id,?,?,content_digest,content,size_bytes,is_text,?,?,NULL
+            FROM project_files WHERE id=? AND tenant_id=? AND project_id=? AND version=? AND deleted_at IS NULL RETURNING id`,
+            params: [
+              newEntityId(),
+              file.destination,
+              version,
+              actor.userId,
+              Date.now(),
+              file.id,
+              actor.tenantId,
+              id,
+              file.version
+            ],
+            expectRows: 1
+          },
+          this.recordVersion(actor, id, file.destination, version)
+        );
+      }
+      await this.db.transaction(statements);
+      return { source: input.path, destination: input.destination, kind: plan.kind };
     });
   }
 }

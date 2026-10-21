@@ -112,6 +112,25 @@
   text-overflow: ellipsis;
   flex: 1;
 }
+.file-navigator [data-file-cut='true'] .file-navigator-title > span:first-child,
+.file-navigator [data-file-cut='true'] .ant-tree-iconEle {
+  opacity: 0.5;
+}
+.file-navigator-transfer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+.file-navigator-transfer > span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .file-navigator-badge {
   font-size: 11px;
   line-height: 18px;

@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process';
 import { ProjectError, type ProjectGitCommandResult } from '../sessions/index.js';
+import { repositoryWorkerEnvironment } from './repository-git-process-protocol.js';
 
 /** Private IPC process owns the whole Git process group, including transport helpers. */
 export async function runRepositoryGit(input: {
@@ -11,12 +12,16 @@ export async function runRepositoryGit(input: {
 }): Promise<ProjectGitCommandResult> {
   input.signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = fork(new URL('./repository-clone-process.js', import.meta.url), [], {
-      env: { ...input.env, KEECO_GIT_WORKER: '1' },
-      execArgv: [],
-      windowsHide: true,
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc']
-    });
+    const child = fork(
+      new URL('./repository-clone-process.js', import.meta.url),
+      ['--keeco-git-worker'],
+      {
+        env: repositoryWorkerEnvironment(input.env),
+        execArgv: [],
+        windowsHide: true,
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc']
+      }
+    );
     let result:
       { code?: number | null; stdout?: string; overflow?: boolean; timedOut?: boolean } | undefined;
     const abort = () => {
@@ -27,7 +32,13 @@ export async function runRepositoryGit(input: {
       if (input.signal.aborted) abort();
       else
         child.send(
-          { argv: input.args, cwd: input.cwd, capture: true, timeoutMs: input.timeoutMs },
+          {
+            argv: input.args,
+            cwd: input.cwd,
+            env: input.env,
+            capture: true,
+            timeoutMs: input.timeoutMs
+          },
           () => {}
         );
     });

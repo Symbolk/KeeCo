@@ -6,6 +6,7 @@ import {
   observeProjectTreeNode,
   planProjectDirectoryCreate,
   planProjectTreeMove,
+  planProjectTreeCopy,
   projectPathContains,
   projectPathParents,
   projectTreeNodes,
@@ -43,7 +44,7 @@ export class PgProjectFileTree {
       files: files.rows.map((file) => ({
         ...file,
         digest: file.content_digest,
-        sizeBytes: file.size_bytes
+        sizeBytes: Number(file.size_bytes)
       })),
       directories: directories.rows
     };
@@ -173,5 +174,34 @@ export class PgProjectFileTree {
         [entry.id]
       );
     return { path: input.path, kind: source.kind };
+  }
+  async copy(input: { path: string; destination: string; expectedRevision: string }) {
+    const state = await this.state();
+    const plan = planProjectTreeCopy(state, input);
+    await this.directories(state, [
+      ...projectPathParents(input.destination),
+      ...plan.directoryPaths
+    ]);
+    for (const file of plan.files) {
+      const version = await this.nextVersion(file.destination);
+      const inserted = await this.db.query(
+        `INSERT INTO project_files(id,tenant_id,project_id,path,version,content_digest,content,size_bytes,is_text,written_by)
+        SELECT $1,tenant_id,project_id,$2,$3,content_digest,content,size_bytes,is_text,$4
+        FROM project_files WHERE id=$5 AND tenant_id=$6 AND project_id=$7 AND version=$8 AND deleted_at IS NULL RETURNING id`,
+        [
+          newEntityId(),
+          file.destination,
+          version,
+          this.actor.userId,
+          file.id,
+          ...this.scope,
+          file.version
+        ]
+      );
+      if (inserted.rowCount !== 1)
+        throw new ProjectError('project_file_version_conflict', '源文件已变化，请重新复制。');
+      await this.recordVersion(file.destination, version);
+    }
+    return { source: input.path, destination: input.destination, kind: plan.kind };
   }
 }

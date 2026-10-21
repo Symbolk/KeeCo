@@ -207,6 +207,13 @@ export class PgProjectFiles {
   observeNode(actor: ProjectActor, id: string, path: string) {
     return this.treeOperation(actor, id, false, (tree) => tree.observe(path));
   }
+  copy(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.treeOperation(actor, id, true, (tree) => tree.copy(input));
+  }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
     return this.treeOperation(actor, id, true, (tree) => tree.createDirectory(input));
   }

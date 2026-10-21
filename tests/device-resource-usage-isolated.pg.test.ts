@@ -390,6 +390,7 @@ it.each([
           {
             quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
             usageMeter: null,
+            traceSink: null,
             goalBudget: async () => ({ tenantId: localActor.tenantId, goalId, maxTokens: 100079 })
           }
         );

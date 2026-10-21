@@ -7,6 +7,7 @@ export * from './tools.js';
 export * from './local-plugin.js';
 export * from './local-execution.js';
 export * from './local-files.js';
+export * from './local-changes.js';
 export * from './local-repository-clones.js';
 export * from './repository-clone-runner.js';
 export * from './repository-push.js';
@@ -18,3 +19,4 @@ export * from './repository-push-verification.js';
 export * from './repository-fetch.js';
 
 export * from './repository-comparison.js';
+export * from './repository-integration.js';

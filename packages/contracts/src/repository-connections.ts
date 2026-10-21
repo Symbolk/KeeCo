@@ -311,3 +311,26 @@ export interface RepositoryComparisonPatch {
   patch: string | null;
   unavailableReason: string | null;
 }
+
+export const repositoryIntegrateReviewSchema = repositoryCompareRequestSchema.extend({
+  expectedComparisonRevision: z.string().regex(/^[a-f0-9]{64}$/)
+});
+export type RepositoryIntegrateReviewRequest = z.infer<typeof repositoryIntegrateReviewSchema>;
+export const repositoryIntegrateSchema = repositoryIntegrateReviewSchema.extend({
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  confirm: z.literal(true)
+});
+export type RepositoryIntegrateRequest = z.infer<typeof repositoryIntegrateSchema>;
+export interface RepositoryIntegrateReview {
+  revision: string;
+  localBranch: string | null;
+  localCommit: string | null;
+  remoteCommit: string;
+  mode: 'fast-forward' | 'merge' | 'current' | 'unavailable';
+  affectedPaths: string[];
+  unavailableReason?: string;
+}
+export interface RepositoryIntegrateResult {
+  state: 'complete' | 'paused' | 'unknown';
+  notice: string;
+}

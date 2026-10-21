@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:f
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
-import { LocalProjectChanges } from '../packages/plugins/src/builtin/project-files/local-changes.js';
+import { LocalProjectChanges } from '@keeco/plugins/builtin/project-files';
 import { newEntityId } from '@keeco/ids';
 
 it('observes real nested file operations without following directory symlinks and closes on revocation', async () => {

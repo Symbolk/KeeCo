@@ -185,6 +185,12 @@ export class LocalCodeFiles {
                 await this.observe(id, path, null);
               }
           },
+          copying: async (nodes, destination) => {
+            const source = nodes[0]!.path;
+            for (const node of nodes)
+              if (node.kind === 'file')
+                await this.observe(id, destination + node.path.slice(source.length), null);
+          },
           removed: async (nodes) => {
             for (const node of nodes)
               if (node.kind === 'file') await this.observe(id, node.path, null);
@@ -216,6 +222,13 @@ export class LocalCodeFiles {
   }
   observeNode(actor: ProjectActor, id: string, path: string) {
     return this.treeOperation(actor, id, (tree) => tree.observe(path));
+  }
+  copy(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.treeOperation(actor, id, (tree) => tree.copy(input));
   }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
     return this.treeOperation(actor, id, (tree) => tree.createDirectory(input));

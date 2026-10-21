@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { ProjectFileMoveResult, ProjectFileNodeObservation } from '@keeco/contracts';
 import { ProjectError } from '../sessions/index.js';
@@ -14,6 +14,7 @@ interface Node {
   dev: number;
   ino: number;
   mtime: number;
+  mode: number;
   digest: string;
 }
 interface TreePort {
@@ -21,6 +22,7 @@ interface TreePort {
   allowed(path: string): boolean;
   bytes(access: LocalTreeAccess, path: string): Promise<{ bytes: Buffer } | null>;
   moving(nodes: Node[], destination: string): Promise<void>;
+  copying(nodes: Node[], destination: string): Promise<void>;
   removed(nodes: Node[]): Promise<void>;
 }
 const contains = (root: string, path: string) => root === path || path.startsWith(`${root}/`);
@@ -63,6 +65,7 @@ export class LocalCodeTree {
         dev: stat.dev,
         ino: stat.ino,
         mtime: stat.mtimeMs,
+        mode: stat.mode & 0o777,
         digest: ''
       };
       nodes.push(node);
@@ -168,5 +171,97 @@ export class LocalCodeTree {
       await this.port.removed([node]);
     }
     return { path: input.path, kind: captured.observation.kind };
+  }
+  async copy(input: { path: string; destination: string; expectedRevision: string }) {
+    const captured = await this.requireRevision(input.path, input.expectedRevision);
+    if (input.path === input.destination) throw occupied();
+    if (contains(input.path, input.destination))
+      throw new ProjectError('project_file_invalid_path', '不能将文件夹复制到自身内部。');
+    const contents = new Map<string, Buffer>();
+    for (const node of captured.nodes) {
+      if (!this.port.allowed(input.destination + node.path.slice(input.path.length)))
+        throw new ProjectError('project_file_invalid_path', '目标路径无效或超过目录深度上限。');
+      if (node.kind === 'file') {
+        const content = await this.port.bytes(this.access, node.path);
+        if (!content || createHash('sha256').update(content.bytes).digest('hex') !== node.digest)
+          throw conflict();
+        contents.set(node.path, content.bytes);
+      }
+    }
+    const target = await this.port.path(this.access, input.destination);
+    await this.requireAbsent(target);
+    const parent = await lstat(dirname(target));
+    await this.port.copying(captured.nodes, input.destination);
+    await this.requireRevision(input.path, input.expectedRevision);
+    const directories = new Map<string, { dev: number; ino: number }>([[dirname(target), parent]]);
+    let started = false;
+    try {
+      for (const node of captured.nodes) {
+        const path = input.destination + node.path.slice(input.path.length);
+        const absolute = await this.port.path(this.access, path);
+        const expectedParent = directories.get(dirname(absolute));
+        const currentParent = await lstat(dirname(absolute));
+        if (
+          !expectedParent ||
+          currentParent.dev !== expectedParent.dev ||
+          currentParent.ino !== expectedParent.ino
+        )
+          throw conflict();
+        await this.access.validate();
+        if (node.kind === 'directory') {
+          await mkdir(absolute);
+          started = true;
+          directories.set(absolute, await lstat(absolute));
+        } else {
+          // Exclusive creation never replaces an existing destination. The open
+          // handle owns writes even if another process later replaces the path.
+          const handle = await open(absolute, 'wx', node.mode);
+          started = true;
+          try {
+            await handle.writeFile(contents.get(node.path)!);
+            await handle.chmod(node.mode);
+            await handle.sync();
+            await this.port.path(this.access, path);
+            const current = await lstat(absolute),
+              written = await handle.stat();
+            if (current.dev !== written.dev || current.ino !== written.ino || current.nlink !== 1)
+              throw conflict();
+          } finally {
+            await handle.close();
+          }
+        }
+      }
+      const copied = await this.capture(input.destination);
+      if (
+        JSON.stringify(
+          copied.nodes.map((node) => [
+            node.path,
+            node.kind,
+            node.digest,
+            node.kind === 'file' ? node.mode : null
+          ])
+        ) !==
+        JSON.stringify(
+          captured.nodes.map((node) => [
+            input.destination + node.path.slice(input.path.length),
+            node.kind,
+            node.digest,
+            node.kind === 'file' ? node.mode : null
+          ])
+        )
+      )
+        throw conflict();
+      await this.access.validate();
+    } catch (reason) {
+      // Do not recursively erase a destination that another process may have
+      // edited during copying. The caller must inspect any retained partial tree.
+      if (started)
+        throw new ProjectError(
+          'project_conflict',
+          '复制未完成，目标位置中已创建的内容已保留；请检查后再操作。原文件未被移动或删除。'
+        );
+      throw reason;
+    }
+    return { source: input.path, destination: input.destination, kind: captured.observation.kind };
   }
 }

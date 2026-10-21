@@ -12,7 +12,7 @@ import {
   objectBody,
   boardSvg,
   type BoardActor
-} from '../packages/plugins/src/builtin/whiteboard/index.js';
+} from '@keeco/plugins/builtin/whiteboard';
 import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

@@ -1,12 +1,12 @@
 import { fork, execFile } from 'node:child_process';
-import { lookup } from 'node:dns/promises';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { resolvePublicAddress } from '@keeco/connections';
 import type { RemoteRepositoryView, RepositoryCloneView } from '@keeco/contracts';
 import { ProjectError } from '../sessions/index.js';
+import { resolveRepositoryAddress } from './repository-address.js';
+import { repositoryWorkerEnvironment } from './repository-git-process-protocol.js';
 
 export interface RepositoryCloneRunner {
   run(input: {
@@ -27,9 +27,9 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
     if (input.repository.cloneUrl !== expected)
       throw new ProjectError('project_denied', '仓库地址与提供方不一致。');
     input.signal.throwIfAborted();
-    const address = await resolvePublicAddress(host, (hostname) =>
-      lookup(hostname, { all: true, verbatim: true })
-    );
+    await input.validate();
+    const address = await resolveRepositoryAddress(host, input.signal);
+    input.signal.throwIfAborted();
     const control = await mkdtemp(join(tmpdir(), 'keeco-git-transfer-'));
     try {
       const config = join(control, 'config');
@@ -100,18 +100,23 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
         await input.validate();
         input.signal.throwIfAborted();
         await new Promise<void>((resolve, reject) => {
-          const child = fork(new URL('./repository-clone-process.js', import.meta.url), [], {
-            env: { ...env, KEECO_GIT_WORKER: '1' },
-            execArgv: [],
-            windowsHide: true,
-            stdio: ['ignore', 'ignore', 'ignore', 'ipc']
-          });
+          const child = fork(
+            new URL('./repository-clone-process.js', import.meta.url),
+            ['--keeco-git-worker'],
+            {
+              env: repositoryWorkerEnvironment(env),
+              execArgv: [],
+              windowsHide: true,
+              stdio: ['ignore', 'ignore', 'ignore', 'ipc']
+            }
+          );
           let result:
             | {
                 code?: number | null;
                 authenticationFailed?: boolean;
                 diskFull?: boolean;
                 spawnFailed?: boolean;
+                timedOut?: boolean;
               }
             | undefined;
           const abort = () => {
@@ -120,7 +125,11 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
           input.signal.addEventListener('abort', abort, { once: true });
           child.once('spawn', () => {
             if (input.signal.aborted) abort();
-            else child.send({ argv: [...flags, ...args], cwd: input.destination }, () => {});
+            else
+              child.send(
+                { argv: [...flags, ...args], cwd: input.destination, env, timeoutMs: 600_000 },
+                () => {}
+              );
           });
           child.on('message', (message: unknown) => {
             const value = message as {
@@ -142,6 +151,13 @@ export class NativeRepositoryCloneRunner implements RepositoryCloneRunner {
             if (input.signal.aborted)
               reject(
                 new ProjectError('project_unavailable', '克隆已停止，已下载内容保留在目标文件夹。')
+              );
+            else if (result?.timedOut)
+              reject(
+                new ProjectError(
+                  'project_unavailable',
+                  'Git 克隆超时，已下载内容保留在目标文件夹。'
+                )
               );
             else if (result?.code !== 0 || result.spawnFailed)
               reject(

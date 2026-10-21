@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ManagedConnection, RemoteRepositoryView } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api';
+import { FileOpenProvider } from '../../app/workspace/FileOpenContext';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
 vi.mock('@keeco/shared/api', () => ({ apiCommand: vi.fn() }));
 const project = { id: '0199af01-0000-7000-8000-000000000001', branch: 'main' };
@@ -19,6 +20,8 @@ const repository = {
   externalId: '42'
 } as RemoteRepositoryView;
 const fetched = {
+  provider: 'github',
+  externalRepositoryId: repository.externalId,
   branch: 'main',
   commit: 'a'.repeat(40),
   localCommit: 'b'.repeat(40),
@@ -29,12 +32,23 @@ const fetched = {
   commits: [{ commit: 'a'.repeat(40), subject: '更新项目说明' }],
   truncated: false
 };
-function show() {
+function show(open = vi.fn()) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MemoryRouter><RepositoryFetchControls repository={repository} connection={connection} project={project} />
+      <MemoryRouter>
+        <FileOpenProvider
+          openFile={() => true}
+          project={{ openGit: vi.fn(), openProjectFile: vi.fn(), openRepositoryComparison: open }}
+        >
+          <RepositoryFetchControls
+            repository={repository}
+            connection={connection}
+            project={project}
+          />
+        </FileOpenProvider>
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -105,4 +119,53 @@ it('shows unrelated history and read failures without reporting synchronization'
   fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
   await screen.findByText('读取权限已撤销');
   expect(screen.queryByText('更新项目说明')).toBeNull();
+});
+
+it('grants only comparison reads and opens the exact fetched commits in the current workspace', async () => {
+  vi.mocked(apiCommand).mockImplementation(async (path) =>
+    path.endsWith('/fetch') ? { fetched } : {}
+  );
+  const open = vi.fn();
+  show(open);
+  fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
+  fireEvent.click(await screen.findByRole('button', { name: '审阅文件变更' }));
+  await waitFor(() =>
+    expect(open).toHaveBeenCalledWith({
+      provider: 'github',
+      connectionId: connection.connectionId,
+      owner: repository.owner,
+      repo: repository.name,
+      projectId: project.id,
+      branch: fetched.branch,
+      expectedRepositoryId: fetched.externalRepositoryId,
+      localCommit: fetched.localCommit,
+      remoteCommit: fetched.commit
+    })
+  );
+  expect(apiCommand).toHaveBeenLastCalledWith(
+    `/api/v1/connections/${connection.connectionId}/operations`,
+    { operations: ['compare', 'compare-file'] },
+    expect.anything()
+  );
+});
+it('does not open a comparison after its dialog is closed during read authorization', async () => {
+  let finish!: (value: unknown) => void;
+  vi.mocked(apiCommand).mockImplementation(async (path, body) => {
+    if (path.endsWith('/fetch')) return { fetched };
+    if ((body as { operations?: string[] })?.operations?.includes('compare'))
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    return {};
+  });
+  const open = vi.fn(),
+    view = show(open);
+  fireEvent.click(screen.getByRole('button', { name: '获取远端更新' }));
+  fireEvent.click(await screen.findByRole('button', { name: '审阅文件变更' }));
+  await waitFor(() => expect(finish).toBeDefined());
+  view.unmount();
+  finish({});
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(open).not.toHaveBeenCalled();
 });

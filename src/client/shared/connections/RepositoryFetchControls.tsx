@@ -29,6 +29,7 @@ export function RepositoryFetchControls({
   const [result, setResult] = useState<RepositoryFetchResult>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   async function fetchBranch() {
@@ -75,21 +76,48 @@ export function RepositoryFetchControls({
     }
   }
   async function openComparison() {
-    if (!result || busy) return;
-    setBusy(true); setError('');
+    if (!result || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setOpening(true);
+    setError('');
     try {
       const operations = ['compare', 'compare-file'];
-      if (!operations.every(operation => connection.grantedOperations.includes(operation))) {
-        await apiCommand(`/api/v1/connections/${encodeURIComponent(connection.connectionId)}/operations`, { operations });
+      if (!operations.every((operation) => connection.grantedOperations.includes(operation))) {
+        await apiCommand(
+          `/api/v1/connections/${encodeURIComponent(connection.connectionId)}/operations`,
+          { operations },
+          { signal: controller.signal }
+        );
         void client.invalidateQueries({ queryKey: ['repository-connections'] });
       }
-      const reference = { provider: result.provider, connectionId: connection.connectionId, owner: repository.owner, repo: repository.name,
-        projectId: project.id, branch: result.branch, expectedRepositoryId: result.externalRepositoryId, localCommit: result.localCommit, remoteCommit: result.commit };
+      if (controller.signal.aborted) return;
+      const reference = {
+        provider: result.provider,
+        connectionId: connection.connectionId,
+        owner: repository.owner,
+        repo: repository.name,
+        projectId: project.id,
+        branch: result.branch,
+        expectedRepositoryId: result.externalRepositoryId,
+        localCommit: result.localCommit,
+        remoteCommit: result.commit
+      };
       if (workspace?.openRepositoryComparison) workspace.openRepositoryComparison(reference);
-      else navigate(`/session?project=${encodeURIComponent(project.id)}&comparison=${encodeURIComponent(JSON.stringify(reference))}`);
+      else
+        navigate(
+          `/session?project=${encodeURIComponent(project.id)}&comparison=${encodeURIComponent(JSON.stringify(reference))}`
+        );
       onOpen?.();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开文件审阅。'); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        setError(cause instanceof Error ? cause.message : '无法打开文件审阅。');
+    } finally {
+      pending.current = null;
+      setBusy(false);
+      setOpening(false);
+    }
   }
   return (
     <section className="repository-fetch" aria-label="获取项目远端更新">
@@ -111,14 +139,16 @@ export function RepositoryFetchControls({
           disabled={busy || !repositoryBranchNameSchema.safeParse(branch).success}
           onClick={() => void fetchBranch()}
         >
-          {busy ? '正在获取…' : '获取远端更新'}
+          {busy && !opening ? '正在获取…' : '获取远端更新'}
         </Button>
-        {busy && <Button onClick={() => pending.current?.abort()}>停止获取</Button>}
+        {busy && !opening && <Button onClick={() => pending.current?.abort()}>停止获取</Button>}
       </div>
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
-          <Button disabled={busy} onClick={() => void openComparison()}>审阅文件变更</Button>
+          <Button disabled={busy} onClick={() => void openComparison()}>
+            {opening ? '正在打开审阅…' : '审阅文件变更'}
+          </Button>
           <p role="status">
             已获取 {result.branch} · {result.commit.slice(0, 10)}
           </p>

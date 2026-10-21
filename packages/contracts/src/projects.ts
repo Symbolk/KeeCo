@@ -118,6 +118,7 @@ export const projectFileMoveSchema = z.strictObject({
   destination: projectFilePathSchema,
   expectedRevision: projectFileNodeRevisionSchema
 });
+export const projectFileCopySchema = z.strictObject(projectFileMoveSchema.shape);
 export const projectFileNodeRemoveSchema = z.strictObject({
   path: projectFilePathSchema,
   expectedRevision: projectFileNodeRevisionSchema
@@ -128,6 +129,11 @@ export interface ProjectFileNodeObservation {
   revision: string;
 }
 export interface ProjectFileMoveResult {
+  source: string;
+  destination: string;
+  kind: 'file' | 'directory';
+}
+export interface ProjectFileCopyResult {
   source: string;
   destination: string;
   kind: 'file' | 'directory';

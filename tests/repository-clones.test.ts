@@ -296,15 +296,19 @@ it('runs actual Git through the IPC worker and stops a worker whose host disconn
   const workerPath = resolve(
     'packages/plugins/dist/builtin/project-files/repository-clone-process.js'
   );
-  const worker = fork(workerPath, [], {
-    env: { PATH: process.env.PATH, KEECO_GIT_WORKER: '1' },
+  const worker = fork(workerPath, ['--keeco-git-worker'], {
+    env: { PATH: process.env.PATH },
     execArgv: [],
     stdio: ['ignore', 'ignore', 'ignore', 'ipc']
   });
   const messages: unknown[] = [];
   worker.on('message', (message) => messages.push(message));
   const exit = new Promise<number | null>((done) => worker.once('exit', done));
-  worker.send({ argv: ['clone', '--', source, join(parent, 'worker')], cwd: parent });
+  worker.send({
+    argv: ['clone', '--', source, join(parent, 'worker')],
+    cwd: parent,
+    env: { PATH: process.env.PATH }
+  });
   expect(await exit).toBe(0);
   expect(await readFile(join(parent, 'worker', 'hello.txt'), 'utf8')).toBe('repository content\n');
   expect(messages).toContainEqual(expect.objectContaining({ type: 'result', code: 0 }));
@@ -312,8 +316,8 @@ it('runs actual Git through the IPC worker and stops a worker whose host disconn
   const shim = join(root, 'bin');
   await mkdir(shim);
   await writeFile(join(shim, 'git'), '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o700 });
-  const running = fork(workerPath, [], {
-    env: { PATH: shim, KEECO_GIT_WORKER: '1' },
+  const running = fork(workerPath, ['--keeco-git-worker'], {
+    env: { PATH: shim },
     execArgv: [],
     stdio: ['ignore', 'ignore', 'ignore', 'ipc']
   });
@@ -324,14 +328,14 @@ it('runs actual Git through the IPC worker and stops a worker whose host disconn
       if (event.type === 'started') done(event.pid);
     })
   );
-  running.send({ argv: ['clone'], cwd: parent });
+  running.send({ argv: ['clone'], cwd: parent, env: { PATH: shim } });
   const pid = await spawned;
   expect(() => process.kill(pid, 0)).not.toThrow();
   running.disconnect();
   await runningExit;
   expect(() => process.kill(pid, 0)).toThrow();
-  const idle = fork(workerPath, [], {
-    env: { PATH: process.env.PATH, KEECO_GIT_WORKER: '1' },
+  const idle = fork(workerPath, ['--keeco-git-worker'], {
+    env: { PATH: process.env.PATH },
     execArgv: [],
     stdio: ['ignore', 'ignore', 'ignore', 'ipc']
   });

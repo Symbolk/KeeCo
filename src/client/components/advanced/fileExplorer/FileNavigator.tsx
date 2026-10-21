@@ -57,6 +57,9 @@ export interface FileNavigatorProps<T extends ExplorerEntry> {
   onRename?: (entry: T) => void;
   onDelete?: (entry: T) => void;
   onClipboard?: (action: 'copy' | 'cut' | 'paste', entry: T | null, parent: T | null) => void;
+  clipboardActions?: readonly ('copy' | 'cut' | 'paste')[];
+  onCancelClipboard?: () => void;
+  isCut?: (entry: T) => boolean;
   onMove?: (entry: T, parent: T | null) => Promise<void>;
   onRefresh?: () => void;
 }
@@ -82,6 +85,9 @@ export function FileNavigator<T extends ExplorerEntry>({
   onRename,
   onDelete,
   onClipboard,
+  clipboardActions = ['copy', 'cut', 'paste'],
+  onCancelClipboard,
+  isCut,
   onMove,
   onRefresh
 }: FileNavigatorProps<T>) {
@@ -274,6 +280,7 @@ export function FileNavigator<T extends ExplorerEntry>({
             'aria-label': entry.ariaLabel ?? entry.name,
             'data-file-key': entry.key,
             'data-file-folder': entry.folder ? 'true' : 'false',
+            'data-file-cut': isCut?.(entry) ? 'true' : undefined,
             isLeaf: !entry.folder,
             title: (
               <span className="file-navigator-title" title={entry.pathLabel ?? entry.name}>
@@ -328,7 +335,7 @@ export function FileNavigator<T extends ExplorerEntry>({
           };
         });
     return build(null) ?? [];
-  }, [directories, expanded, rowActions, menu]);
+  }, [directories, expanded, rowActions, menu, isCut]);
   const contextEntry = contextKey ? nodes.get(contextKey) : undefined;
   const isVisible = (key: string) => {
     let node = nodes.get(key);
@@ -433,6 +440,7 @@ export function FileNavigator<T extends ExplorerEntry>({
         open={contextOpen && (!contextKey || Boolean(contextEntry))}
         onOpenChange={setContextOpen}
         menu={{
+          onClick: () => setContextOpen(false),
           items:
             contextKey && !contextEntry
               ? []
@@ -467,6 +475,12 @@ export function FileNavigator<T extends ExplorerEntry>({
             }
             const activeEntry = nodes.get(String(activeKey ?? selected[0]))?.entry;
             const entry = activeEntry && isVisible(activeEntry.key) ? activeEntry : undefined;
+            if (event.key === 'Escape' && onCancelClipboard && !contextOpen) {
+              event.preventDefault();
+              event.stopPropagation();
+              onCancelClipboard();
+              return;
+            }
             if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && menu) {
               event.preventDefault();
               event.stopPropagation();
@@ -485,8 +499,18 @@ export function FileNavigator<T extends ExplorerEntry>({
             }
             if (
               (event.metaKey || event.ctrlKey) &&
+              !event.altKey &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
               onClipboard &&
-              ['c', 'x', 'v'].includes(event.key.toLowerCase())
+              ['c', 'x', 'v'].includes(event.key.toLowerCase()) &&
+              clipboardActions.includes(
+                event.key.toLowerCase() === 'c'
+                  ? 'copy'
+                  : event.key.toLowerCase() === 'x'
+                    ? 'cut'
+                    : 'paste'
+              )
             ) {
               event.preventDefault();
               event.stopPropagation();
@@ -564,6 +588,7 @@ export function FileNavigator<T extends ExplorerEntry>({
                 const entry = nodes.get(String(info.node.key))?.entry;
                 if (!entry || !isVisible(entry.key)) return;
                 setSelected(keys);
+                setActiveKey(entry.key);
                 if (entry.folder) {
                   if (!(
                     info.nativeEvent.shiftKey ||

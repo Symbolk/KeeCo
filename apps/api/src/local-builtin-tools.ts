@@ -77,7 +77,7 @@ export async function mountLocalBuiltinTools(input: {
   const localCoding = context.localCoding;
   type FileRepository = Pick<
     PgProjectFiles,
-    'list' | 'read' | 'search' | 'write' | 'edit' | 'remove' | 'observeNode' | 'createDirectory' | 'move' | 'removeNode'
+    'list' | 'read' | 'search' | 'write' | 'edit' | 'remove' | 'observeNode' | 'createDirectory' | 'move' | 'copy' | 'removeNode'
   >;
   const source = async (
     actor: { tenantId: string; userId: string },
@@ -88,6 +88,7 @@ export async function mountLocalBuiltinTools(input: {
     observeNode: async (actor, id, path) => (await source(actor, id)).observeNode(actor, id, path),
     createDirectory: async (actor, id, input) => (await source(actor, id)).createDirectory(actor, id, input),
     move: async (actor, id, input) => (await source(actor, id)).move(actor, id, input),
+    copy: async (actor, id, input) => (await source(actor, id)).copy(actor, id, input),
     removeNode: async (actor, id, input) => (await source(actor, id)).removeNode(actor, id, input),
     list: async (actor, id, prefix) => (await source(actor, id)).list(actor, id, prefix),
     read: async (actor, id, path, offset, version) =>

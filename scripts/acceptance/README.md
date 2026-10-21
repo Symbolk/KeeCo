@@ -361,7 +361,7 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 - `node scripts/acceptance/profile-resources.mjs`：Node 24、当前 API 构建与工作区 5173 Vite；独立临时 SQLite、附件、cookie、内存密钥和浏览器上下文。企业及资源目录使用明确的视觉替身，验证企业筛选、资源搜索、对应服务的 Token／费用链接、异常状态、旧地址回退及三种宽度／深色页面。退出清理临时数据，报告 `.local/profile-resources-acceptance/report.json` 须 `passed=true`、`cleaned=true`。不代表真实企业授权、费用结算、安装包或本地模型代理通过。范围见 [实现记录](../../docs/plans/2026-10-20-profile-enterprise-resources.md)。
 
-文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、复制/粘贴、拖放、未保存保护和窄屏导航。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
+文件资源管理器：保持当前工作区 5173 Vite 运行并构建后端后，执行 `node scripts/acceptance/file-explorer.mjs`。使用独立 SQLite、附件目录、cookie、临时 Git 仓库和真实 DOCX/XLSX/PPTX；验证个人目录与项目目录、编辑标签、重命名、个人文件复制/粘贴、项目目录剪切/取消/粘贴、拖放、未保存保护和窄屏导航。项目目录移动验证标签与草稿保留、保存到新路径及旧路径消失。浏览器自动化不会访问日常个人库；结束关闭服务和浏览器并删除临时目录，结果位于 `.local/file-explorer-acceptance/report.json`。该入口不验收真实模型或远端仓库。
 
 仓库服务连接：运行 `node scripts/acceptance/repository-connections.mjs`，使用当前 Vite、独立 SQLite／附件／cookie 和宿主注入的提供方协议替身。覆盖 GitHub/Gitee 账号验证、仓库／分支读取、加密存储、同账号令牌更新、跨账号拒绝和撤销；合并请求部分覆盖独立读取授权、工作区目录树与并排差异、刷新后恢复工作区、读取期间提交变化拒绝与重新读取、窄屏导航及缺失文本补丁提示。新账号的模型引导通过正常关闭操作跳过，不创建模型或调用模型。报告在 `.local/repository-connections-acceptance/report.json`。不使用真实 PAT，不代表真实远端网络、克隆、推送或发布审查评论验收。退出时关闭隔离宿主及浏览器并清理数据目录。
 
@@ -398,3 +398,7 @@ Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/accep
 `node scripts/acceptance/session-goal-launch.mjs` 验证首页与会话内 Goal 配置、刷新恢复、非执行 context 后的预算续行、时间线状态和窄屏弹窗，并覆盖模型授权撤销后的暂停／明确重试、实际工具回执驱动的目标完成及完成依据展示。新目标遇到前一轮尚未汇总的结果时，允许正常的 30 秒忙碌重试，不缩短产品调度间隔来通过测试。使用独立 personal-local SQLite、附件目录、cookie 及本地确定性 HTTP 模型协议服务；不消耗真实模型、不写日常库。先构建 API，保持当前工作区 Vite 5173 运行。报告及截图输出 `.local/session-goal-launch-acceptance/`，结束关闭宿主和浏览器并删除临时数据。该检查不替代真实模型长程任务质量验收。
 
 Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 `node scripts/acceptance/git-conflicts.mjs`。使用独立 SQLite、附件目录、cookie 和真实临时 Git 合并冲突，覆盖冲突专属目录组、来源版本切换／对照、共享文件标签编辑保存、剩余标记保护、明确暂存、继续合并、受影响路径确认后取消合并与窄屏导航。报告及截图位于 `.local/git-conflict-acceptance/`，退出时关闭隔离宿主／浏览器并清理临时目录。该入口使用原生 Git 验收合并的继续／取消；多步变基、单次拣选／还原和异常边界由真实临时仓库服务测试覆盖。签名、钩子、自动保存工作进度、复杂交互式变基、Windows 和远端推送未由该入口验收。
+
+远端获取后的文件审阅同样由 `node scripts/acceptance/repository-push.mjs` 覆盖：临时远端真实修改代码并增加中文目录文件，获取后打开共享审阅标签，检查实际差异、刷新后恢复、390px 文件抽屉及深色主题，并核验本地未保存文件、暂存区和 HEAD 保持原值。提供方认证与网络运输为显式测试替身；独立 SQLite／附件／cookie／Git 目录在结束时清理，不替代真实 HTTPS 或 Windows 验收。截图为 `.local/repository-push-acceptance/comparison-files*.png`。
+
+`repository-push.mjs` 另覆盖“合入本地”：先确认现有工作／暂存修改被保留并阻止写入，再仅清理该脚本创建的临时夹具修改，重新审阅后明确授权并快进到确切远端提交，检查中文文档／代码内容、本地 HEAD、未发生远端写入以及进入源代码管理。新增合入弹窗窄屏与深色截图；分叉后的暂停、继续、冲突取消和异常回执通过 `tests/repository-integration.test.ts` 的真实临时仓库测试覆盖，不将其标记为这条浏览器脚本已完成的交互验收。

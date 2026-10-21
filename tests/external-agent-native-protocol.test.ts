@@ -2,7 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { CodexNativeLibrary } from '../packages/plugins/src/builtin/external-agents/codex-library.js';
 import { DesktopExternalAgentLibrary } from '../packages/plugins/src/builtin/external-agents/library.js';
 
-function peer(handler: (method: string, params: Record<string, unknown>) => unknown) {
+function peer(
+  handler: (method: string, params: Record<string, unknown>) => Record<string, unknown>
+) {
   return {
     request: vi.fn(async (method, params) => handler(method, params)),
     notify: vi.fn(),

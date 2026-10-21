@@ -411,9 +411,37 @@ try {
   assert.equal(await readFile(join(repository, 'src/archive/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Unsaved</main>;');
   await page.screenshot({ path: join(evidence, 'project-folder-move-and-editor.png') });
   report.checks.push('folder create, rename and drag move update real paths and preserve an unsaved editor; save writes only the new path');
-  // Return the fixture to its original structure for the separate Git review checks.
-  await projectTree.getByText('ui', { exact: true }).dragTo(projectTree.getByText('src', { exact: true }));
+  // Cut/paste the directory with a new unsaved editor draft, using the same move authority.
+  await page.locator('.workspace-file-editor:visible .monaco-editor').click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('export const App = () => <main>Clipboard draft</main>;');
+  await page.locator('[data-tab-key$=":src/archive/ui/App.tsx"][data-dirty="true"]').waitFor();
+  await projectTree.locator('[data-file-key="src/archive/ui"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /剪切/ }).click();
+  await page.getByText('已剪切 ui', { exact: true }).waitFor();
+  assert.equal(await projectTree.locator('[data-file-key="src/archive/ui"]').getAttribute('data-file-cut'), 'true');
+  await page.getByRole('menu').waitFor({ state: 'hidden' });
+  await page.screenshot({ path: join(evidence, 'project-cut-folder.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: join(evidence, 'project-cut-folder-dark.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await projectTree.focus();
+  await projectTree.press('Escape');
+  await page.getByText('已剪切 ui', { exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await readFile(join(repository, 'src/archive/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Unsaved</main>;');
+  await projectTree.press('ControlOrMeta+X');
+  await page.getByText('已剪切 ui', { exact: true }).waitFor();
+  await projectTree.locator('[data-file-key="src"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /粘贴/ }).click();
   await page.waitForFunction(() => [...globalThis.document.querySelectorAll('[data-tab-key]')].some((element) => element.getAttribute('data-tab-key').endsWith(':src/ui/App.tsx')));
+  await page.getByText('已剪切 ui', { exact: true }).waitFor({ state: 'hidden' });
+  await page.locator('.workspace-file-editor:visible .monaco-editor').getByText('Clipboard draft', { exact: false }).waitFor();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await page.waitForFunction(() => !globalThis.document.querySelector('[data-tab-key$=":src/ui/App.tsx"][data-dirty="true"]'));
+  assert.equal(await readFile(join(repository, 'src/ui/App.tsx'), 'utf8'), 'export const App = () => <main>Clipboard draft</main>;');
+  await assert.rejects(readFile(join(repository, 'src/archive/ui/App.tsx'), 'utf8'), { code: 'ENOENT' });
+  report.checks.push('directory cut/paste supports keyboard, context menu and Escape; preserves the unsaved tab, clears cut state, and saves only at the moved path');
+  // Return the fixture to its original structure for the separate Git review checks.
   // Tab paths update before asynchronous directory refresh finishes. Target the moved row,
   // not the identically named exiting row at src/archive/ui.
   await projectTree.locator('[data-file-key="src/ui"]').click({ button: 'right' });

@@ -1688,6 +1688,8 @@ export async function startPersonalLocal(
       review: input => runtime.context.localRepositoryPushes.review(input),
       push: input => runtime.context.localRepositoryPushes.push(input),
       fetch: input => runtime.context.localRepositoryPushes.fetch(input),
+      integrateReview: input => runtime.context.localRepositoryPushes.integrateReview(input),
+      integrate: input => runtime.context.localRepositoryPushes.integrate(input),
       compare: input => runtime.context.localRepositoryPushes.compare(input),
       patch: input => runtime.context.localRepositoryPushes.patch(input),
       verify: input => runtime.context.localRepositoryPushes.verify(input),

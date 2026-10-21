@@ -18,7 +18,7 @@ import { createHttpRequestConnector } from './http-request.js';
 import { createConnectorPlugin } from './plugin.js';
 import { repositoryWriteOperations, invokeRepositoryWrite } from './repository-create.js';
 import type { RepositorySubmissions } from './repository-submissions.js';
-import { invokeRepositoryPush, repositoryPushOperations, repositoryFetchOperation, repositoryComparisonOperations, type RepositoryPushHost } from './repository-pushing.js';
+import { invokeRepositoryPush, repositoryPushOperations, repositoryFetchOperation, repositoryIntegrationOperations, repositoryComparisonOperations, type RepositoryPushHost } from './repository-pushing.js';
 import { repositoryReviewOperations, invokeRepositoryReview } from './repository-reviews.js';
 
 const endpoints = {
@@ -232,6 +232,7 @@ export function createRepositoryHostingConnector(
     },
     operations: [
       ...(options.push ? repositoryPushOperations : []),
+      ...(options.push?.integrate && options.push?.integrateReview ? repositoryIntegrationOperations : []),
       ...(options.push?.fetch ? [repositoryFetchOperation] : []),
       ...(options.push?.compare && options.push?.patch ? repositoryComparisonOperations : []),
       ...repositoryReviewOperations,
@@ -306,7 +307,7 @@ export function createRepositoryHostingConnector(
     },
     async invoke(operation, value, input, context: ConnectorInvokeContext) {
       const credential = credentialOf(value, provider);
-      if (repositoryPushOperations.some(item => item.id === operation) || operation === 'fetch' || repositoryComparisonOperations.some(item => item.id === operation)) {
+      if (repositoryIntegrationOperations.some(item => item.id === operation) || repositoryPushOperations.some(item => item.id === operation) || operation === 'fetch' || repositoryComparisonOperations.some(item => item.id === operation)) {
         if (!options.push) throw new ConnectorInvokeError('repository_unavailable', '当前宿主未接入项目推送。');
         return invokeRepositoryPush(operation, input, context, provider, options.push, async target => {
           const result = await get(credential.token, `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`, context.signal);

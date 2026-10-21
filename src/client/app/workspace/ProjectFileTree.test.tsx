@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectFileTree } from './ProjectFileTree';
 import { FileOpenProvider } from './FileOpenContext';
@@ -8,7 +8,9 @@ import {
   readProjectFile,
   writeProjectFile,
   removeProjectFile,
-  observeProjectFileNode, createProjectDirectory, moveProjectFileNode
+  observeProjectFileNode,
+  createProjectDirectory,
+  moveProjectFileNode
 } from '../session/projectApi';
 
 vi.mock('../session/projectApi', () => ({
@@ -17,7 +19,10 @@ vi.mock('../session/projectApi', () => ({
   readProjectFile: vi.fn(),
   writeProjectFile: vi.fn(),
   removeProjectFile: vi.fn(),
-  observeProjectFileNode: vi.fn(), createProjectDirectory: vi.fn(), moveProjectFileNode: vi.fn(), removeProjectFileNode: vi.fn()
+  observeProjectFileNode: vi.fn(),
+  createProjectDirectory: vi.fn(),
+  moveProjectFileNode: vi.fn(),
+  removeProjectFileNode: vi.fn()
 }));
 afterEach(() => {
   cleanup();
@@ -187,18 +192,43 @@ it('navigates directory hierarchy by keyboard and shows actual Git changes', asy
 
 it('creates actual folders and routes F2 renames through a fresh observation and dirty editor guard', async () => {
   prepareFiles();
-  vi.mocked(observeProjectFileNode).mockResolvedValue({ path: 'src', kind: 'directory', revision: 'source-revision' });
-  vi.mocked(createProjectDirectory).mockResolvedValue({ path: 'src/empty', kind: 'directory', revision: 'created-revision' });
-  vi.mocked(moveProjectFileNode).mockResolvedValue({ source: 'src', destination: 'lib', kind: 'directory' });
+  vi.mocked(observeProjectFileNode).mockResolvedValue({
+    path: 'src',
+    kind: 'directory',
+    revision: 'source-revision'
+  });
+  vi.mocked(createProjectDirectory).mockResolvedValue({
+    path: 'src/empty',
+    kind: 'directory',
+    revision: 'created-revision'
+  });
+  vi.mocked(moveProjectFileNode).mockResolvedValue({
+    source: 'src',
+    destination: 'lib',
+    kind: 'directory'
+  });
   const beforeFileChange = vi.fn().mockResolvedValue(false);
   const fileMoved = vi.fn();
-  render(<FileOpenProvider openFile={() => true} project={{ openProjectFile: vi.fn(), openGit: vi.fn(), beforeFileChange, fileMoved }}><ProjectFileTree projectId="project" selectedPath="src/main.ts" /></FileOpenProvider>);
+  render(
+    <FileOpenProvider
+      openFile={() => true}
+      project={{ openProjectFile: vi.fn(), openGit: vi.fn(), beforeFileChange, fileMoved }}
+    >
+      <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
+    </FileOpenProvider>
+  );
   await screen.findByRole('treeitem', { name: 'main.ts' });
   fireEvent.click(screen.getByRole('button', { name: '新建文件夹' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '文件夹名称' }), { target: { value: 'empty' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '文件夹名称' }), {
+    target: { value: 'empty' }
+  });
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await waitFor(() => expect(createProjectDirectory).toHaveBeenCalledWith('project', 'src/empty'));
-  await waitFor(() => expect((screen.getByRole('button', { name: '新建文件夹' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '新建文件夹' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
   fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }));
   const input = await screen.findByRole('textbox', { name: '新名称' });
@@ -206,9 +236,134 @@ it('creates actual folders and routes F2 renames through a fresh observation and
   fireEvent.click(screen.getByRole('button', { name: '重命名' }));
   await waitFor(() => expect(beforeFileChange).toHaveBeenCalledWith('project', 'src'));
   expect(moveProjectFileNode).not.toHaveBeenCalled();
-  await waitFor(() => expect((screen.getByRole('button', { name: '重命名' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '重命名' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
   beforeFileChange.mockResolvedValue(true);
   fireEvent.click(screen.getByRole('button', { name: '重命名' }));
-  await waitFor(() => expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'lib', 'source-revision'));
+  await waitFor(() =>
+    expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'lib', 'source-revision')
+  );
   expect(fileMoved).toHaveBeenCalledWith('project', 'src', 'lib');
+});
+
+async function cutFixture() {
+  prepareFiles();
+  vi.mocked(listProjectFiles).mockImplementation(async (_id, prefix) => ({
+    prefix: prefix ?? '',
+    truncated: false,
+    entries: !prefix
+      ? [
+          { name: 'src', kind: 'directory', version: null, sizeBytes: null },
+          { name: 'target', kind: 'directory', version: null, sizeBytes: null }
+        ]
+      : prefix === 'src'
+        ? [{ name: 'main.ts', kind: 'file', version: 7, sizeBytes: 4 }]
+        : []
+  }));
+  vi.mocked(observeProjectFileNode).mockResolvedValue({
+    path: 'src/main.ts',
+    kind: 'file',
+    revision: 'cut-revision'
+  });
+  vi.mocked(moveProjectFileNode).mockResolvedValue({
+    source: 'src/main.ts',
+    destination: 'target/main.ts',
+    kind: 'file'
+  });
+  const beforeFileChange = vi.fn().mockResolvedValue(true),
+    fileMoved = vi.fn();
+  render(
+    <FileOpenProvider
+      openFile={() => true}
+      project={{ openProjectFile: vi.fn(), openGit: vi.fn(), beforeFileChange, fileMoved }}
+    >
+      <ProjectFileTree projectId="project" selectedPath="src/main.ts" />
+    </FileOpenProvider>
+  );
+  await screen.findByRole('treeitem', { name: 'main.ts' });
+  return { tree: screen.getByRole('tree', { name: '项目文件' }), beforeFileChange, fileMoved };
+}
+it('cuts by keyboard and pastes into a folder using the captured revision and editor move guard', async () => {
+  const f = await cutFixture();
+  fireEvent.keyDown(f.tree, { key: 'x', ctrlKey: true });
+  await screen.findByText('已剪切 main.ts');
+  expect(screen.getByRole('treeitem', { name: 'main.ts' }).getAttribute('data-file-cut')).toBe(
+    'true'
+  );
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  await waitFor(() =>
+    expect(f.fileMoved).toHaveBeenCalledWith('project', 'src/main.ts', 'target/main.ts')
+  );
+  expect(moveProjectFileNode).toHaveBeenCalledWith(
+    'project',
+    'src/main.ts',
+    'target/main.ts',
+    'cut-revision'
+  );
+  expect(f.beforeFileChange).toHaveBeenCalledWith('project', 'src/main.ts');
+  await waitFor(() => expect(screen.queryByText('已剪切 main.ts')).toBeNull());
+});
+it('keeps a cut when the dirty editor guard cancels and clears it on an uncertain move failure', async () => {
+  const f = await cutFixture();
+  f.beforeFileChange.mockResolvedValue(false);
+  fireEvent.keyDown(f.tree, { key: 'x', metaKey: true });
+  await screen.findByText('已剪切 main.ts');
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  await waitFor(() => expect(f.beforeFileChange).toHaveBeenCalled());
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  expect(screen.getByText('已剪切 main.ts')).toBeTruthy();
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '取消剪切' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  f.beforeFileChange.mockResolvedValue(true);
+  vi.mocked(moveProjectFileNode).mockRejectedValue(new Error('文件已变化'));
+  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  await screen.findByText(/文件已变化；请刷新核对后重新剪切/);
+  expect(f.fileMoved).not.toHaveBeenCalled();
+  expect(screen.queryByText('已剪切 main.ts')).toBeNull();
+  fireEvent.keyDown(f.tree, { key: 'v', metaKey: true });
+  expect(moveProjectFileNode).toHaveBeenCalledTimes(1);
+});
+it('cancels a pending cut and ignores its late observation', async () => {
+  const f = await cutFixture();
+  let finish!: (value: { path: string; kind: 'file'; revision: string }) => void;
+  vi.mocked(observeProjectFileNode).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  fireEvent.keyDown(f.tree, { key: 'x', ctrlKey: true });
+  const signal = vi.mocked(observeProjectFileNode).mock.calls.at(-1)![2];
+  fireEvent.keyDown(f.tree, { key: 'Escape' });
+  expect(signal?.aborted).toBe(true);
+  expect((screen.getByRole('button', { name: '新建文件' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
+  await act(async () => finish({ path: 'src/main.ts', kind: 'file', revision: 'late' }));
+  expect(screen.queryByText('已剪切 main.ts')).toBeNull();
+  fireEvent.click(screen.getByText('target', { exact: true }));
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+});
+it('offers cut and paste in the menu and prevents moving a directory into itself', async () => {
+  const f = await cutFixture();
+  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'src' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /剪切/ }));
+  await screen.findByText('已剪切 src');
+  fireEvent.keyDown(f.tree, { key: 'v', ctrlKey: true });
+  expect(moveProjectFileNode).not.toHaveBeenCalled();
+  fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'target' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /粘贴/ }));
+  await waitFor(() =>
+    expect(moveProjectFileNode).toHaveBeenCalledWith('project', 'src', 'target/src', 'cut-revision')
+  );
 });

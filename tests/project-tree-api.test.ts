@@ -133,12 +133,113 @@ it('uses the same conditional tree API for real directories and persisted projec
         ).statusCode
       ).toBe(409);
       expect((await get(base + '/entry?path=src/a.ts')).json().text).toBe('new resource');
+      const copyRevision = await observe('lib');
+      const copy = await post(base + '/copy', {
+        path: 'lib',
+        destination: 'duplicate',
+        expectedRevision: copyRevision
+      });
+      expect(copy.statusCode, copy.body).toBe(200);
+      expect(copy.json()).toMatchObject({
+        source: 'lib',
+        destination: 'duplicate',
+        kind: 'directory'
+      });
+      expect((await get(base + '/entry?path=duplicate/a.ts')).json().text).toBe('original');
+      expect((await get(base + '?prefix=duplicate/empty')).json().entries).toEqual([]);
+      expect(await observe('lib')).toBe(copyRevision);
+      if (project.id === persisted.json().project.id) {
+        const db = runtime.runtime.context.sqliteDatabase;
+        const rows = (
+          await db.query(
+            "SELECT id,path FROM project_files WHERE project_id=? AND path IN ('lib/a.ts','duplicate/a.ts') AND deleted_at IS NULL",
+            [project.id]
+          )
+        ).rows;
+        expect(rows).toHaveLength(2);
+        expect(rows[0]!.id).not.toBe(rows[1]!.id);
+        for (const row of rows)
+          expect(row.id).toMatch(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+          );
+        await db.query(
+          "CREATE TEMP TRIGGER reject_copy BEFORE INSERT ON project_files WHEN NEW.path='failed-copy/a.ts' BEGIN SELECT RAISE(ABORT, 'isolated copy failure'); END"
+        );
+        try {
+          expect(
+            (
+              await post(base + '/copy', {
+                path: 'lib',
+                destination: 'failed-copy',
+                expectedRevision: copyRevision
+              })
+            ).statusCode
+          ).toBe(500);
+          expect((await get(base + '/node?path=failed-copy')).statusCode).toBe(404);
+          expect(
+            (
+              await db.query(
+                "SELECT id FROM project_directories WHERE project_id=? AND path LIKE 'failed-copy%'",
+                [project.id]
+              )
+            ).rows
+          ).toEqual([]);
+        } finally {
+          await db.query('DROP TRIGGER reject_copy');
+        }
+      }
+
+      expect(
+        (
+          await post(base + '/copy', {
+            path: 'lib',
+            destination: 'duplicate',
+            expectedRevision: copyRevision
+          })
+        ).statusCode
+      ).toBe(409);
+      expect(
+        (
+          await post(base + '/copy', {
+            path: 'lib',
+            destination: 'lib/nested',
+            expectedRevision: copyRevision
+          })
+        ).statusCode
+      ).toBe(400);
+      const duplicateVersion = (await get(base + '/entry?path=duplicate/a.ts')).json().file.version;
+      await post(base + '/remove', { path: 'duplicate/a.ts', expectedVersion: duplicateVersion });
+      const recopy = await post(base + '/copy', {
+        path: 'lib/a.ts',
+        destination: 'duplicate/a.ts',
+        expectedRevision: await observe('lib/a.ts')
+      });
+      expect(recopy.statusCode, recopy.body).toBe(200);
+      expect(
+        (
+          await post(base + '/write', {
+            path: 'duplicate/a.ts',
+            content: 'stale editor',
+            expectedVersion: duplicateVersion
+          })
+        ).statusCode
+      ).toBe(409);
       const beforeDelete = await observe('lib');
       await post(base + '/write', { path: 'lib/new.ts', content: 'later', expectedVersion: 0 });
       expect(
         (await post(base + '/remove-node', { path: 'lib', expectedRevision: beforeDelete }))
           .statusCode
       ).toBe(409);
+      expect(
+        (
+          await post(base + '/copy', {
+            path: 'lib',
+            destination: 'stale-copy',
+            expectedRevision: beforeDelete
+          })
+        ).statusCode
+      ).toBe(409);
+      expect((await get(base + '/node?path=stale-copy')).statusCode).toBe(404);
       const deleted = await post(base + '/remove-node', {
         path: 'lib',
         expectedRevision: await observe('lib')
@@ -170,6 +271,11 @@ it('uses the same conditional tree API for real directories and persisted projec
     );
     expect(again.statusCode, again.body).toBe(200);
     expect(again.json().text).toBe('new resource');
+    expect(
+      (
+        await get(`/api/v1/projects/${persisted.json().project.id}/files/entry?path=duplicate/a.ts`)
+      ).json().text
+    ).toBe('original');
   } finally {
     await runtime.close();
     await rm(root, { recursive: true, force: true });

@@ -11,14 +11,37 @@ const state = vi.hoisted(() => ({
   calls: [] as {
     options: { env: Record<string, string> };
     argv?: string[];
+    gitEnv?: Record<string, string>;
+    timeoutMs?: number;
     child: EventEmitter & {
       connected: boolean;
-      send: (message: { argv?: string[]; cancel?: boolean }, callback?: () => void) => void;
+      send: (
+        message: {
+          argv?: string[];
+          cancel?: boolean;
+          env?: Record<string, string>;
+          timeoutMs?: number;
+        },
+        callback?: () => void
+      ) => void;
     };
   }[],
-  wait: false
+  wait: false,
+  dnsBlocked: false,
+  dnsStarted: false,
+  finishDns: undefined as undefined | (() => void),
+  timedOut: false
 }));
-vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: state.address }] }));
+vi.mock('node:dns/promises', () => ({
+  lookup: async () => {
+    state.dnsStarted = true;
+    if (state.dnsBlocked)
+      await new Promise<void>((resolve) => {
+        state.finishDns = resolve;
+      });
+    return [{ address: state.address }];
+  }
+}));
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util');
   const { EventEmitter } = await import('node:events');
@@ -44,9 +67,15 @@ vi.mock('node:child_process', async () => {
       child.send = (message, callback) => {
         if (message.argv) {
           entry.argv = message.argv;
+          if (message.env !== undefined) entry.gitEnv = message.env;
+          if (message.timeoutMs !== undefined) entry.timeoutMs = message.timeoutMs;
           if (!state.wait)
             queueMicrotask(() => {
-              child.emit('message', { type: 'result', code: 0 });
+              child.emit('message', {
+                type: 'result',
+                code: state.timedOut ? 1 : 0,
+                timedOut: state.timedOut
+              });
               child.emit('close', 0);
             });
         }
@@ -67,6 +96,11 @@ afterEach(async () => {
   state.wait = false;
   state.missingHead = false;
   state.refs = '';
+  state.dnsBlocked = false;
+  state.dnsStarted = false;
+  state.finishDns?.();
+  state.finishDns = undefined;
+  state.timedOut = false;
 });
 async function input() {
   root = await mkdtemp(join(tmpdir(), 'keeco-clone-runner-'));
@@ -106,10 +140,13 @@ it('fixes DNS and HTTPS transport, isolates Git configuration, and keeps authent
   expect(clone.argv).toContain('--no-checkout');
   expect(clone.argv).toContain('--template=');
   expect(JSON.stringify(clone.argv)).not.toContain(request.token);
-  expect(clone.options.env['GIT_CONFIG_VALUE_0']).toBe(
+  expect(clone.gitEnv?.['GIT_CONFIG_VALUE_0']).toBe(
     `Authorization: Basic ${Buffer.from('owner:fixture-secret-token').toString('base64')}`
   );
-  expect(clone.options.env['GIT_CONFIG_NOSYSTEM']).toBe('1');
+  expect(clone.gitEnv?.['GIT_CONFIG_NOSYSTEM']).toBe('1');
+  expect(clone.timeoutMs).toBe(600_000);
+  expect(clone.options.env['GIT_CONFIG_VALUE_0']).toBeUndefined();
+  expect(clone.options.env['GIT_CONFIG_NOSYSTEM']).toBeUndefined();
   expect(clone.options.env['HTTPS_PROXY']).toBeUndefined();
   expect(clone.options.env['NODE_OPTIONS']).toBeUndefined();
   expect(state.calls[1]!.argv).toContain('--no-recurse-submodules');
@@ -153,4 +190,23 @@ it('accepts an empty repository but refuses a missing default branch when refs e
   expect(state.calls).toHaveLength(1);
   state.refs = 'refs/remotes/origin/main';
   await expect(new NativeRepositoryCloneRunner().run(request)).rejects.toThrow('默认分支不可用');
+});
+
+it('cancels unresolved DNS and never launches Git when its answer arrives late', async () => {
+  const request = await input();
+  state.dnsBlocked = true;
+  const controller = new AbortController();
+  const running = new NativeRepositoryCloneRunner().run({ ...request, signal: controller.signal });
+  const rejected = expect(running).rejects.toThrow('解析已停止');
+  await vi.waitFor(() => expect(state.dnsStarted).toBe(true));
+  controller.abort();
+  await rejected;
+  state.finishDns?.();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(state.calls).toHaveLength(0);
+});
+it('reports the worker timeout after the process closes', async () => {
+  state.timedOut = true;
+  await expect(new NativeRepositoryCloneRunner().run(await input())).rejects.toThrow('克隆超时');
+  expect(state.calls).toHaveLength(1);
 });

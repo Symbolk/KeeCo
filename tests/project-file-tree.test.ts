@@ -8,6 +8,7 @@ import {
   observeProjectTreeNode,
   planProjectDirectoryCreate,
   planProjectTreeMove,
+  planProjectTreeCopy,
   projectTreeNodes
 } from '../packages/plugins/src/builtin/sessions/service/src/project-file-tree.js';
 import { migrateProjectFileTree } from '../packages/plugins/src/builtin/sessions/service/src/project-file-tree-migration.js';
@@ -226,4 +227,62 @@ it('migrates existing SQLite files without changing identities or bytes, retaini
     await db.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('checks resulting copy quotas and includes implied and empty directories without mutating source', () => {
+  const sized = {
+    ...state,
+    files: [{ ...file, sizeBytes: 8 }],
+    directories: [...state.directories, { id: newEntityId(), path: 'src/empty', revision: 1 }]
+  };
+  const input = {
+    path: 'src',
+    destination: 'archive/copied',
+    expectedRevision: observeProjectTreeNode(sized, 'src').revision
+  };
+  expect(planProjectTreeCopy(sized, input).directoryPaths.sort()).toEqual([
+    'archive/copied',
+    'archive/copied/empty',
+    'archive/copied/nested'
+  ]);
+  expect(observeProjectTreeNode(sized, 'src').revision).toBe(input.expectedRevision);
+  const full = {
+    ...sized,
+    files: Array.from({ length: 2000 }, (_, index) => ({
+      ...file,
+      id: newEntityId(),
+      path: `files/${index}.txt`,
+      sizeBytes: 1
+    }))
+  };
+  expect(() =>
+    planProjectTreeCopy(full, {
+      path: 'files/0.txt',
+      destination: 'copied.txt',
+      expectedRevision: observeProjectTreeNode(full, 'files/0.txt').revision
+    })
+  ).toThrow('超过上限');
+  const large = { ...sized, files: [{ ...file, sizeBytes: 1024 * 1024 + 1 }] };
+  expect(() =>
+    planProjectTreeCopy(large, {
+      ...input,
+      expectedRevision: observeProjectTreeNode(large, 'src').revision
+    })
+  ).toThrow('超过上限');
+  const total = {
+    ...sized,
+    files: Array.from({ length: 32 }, (_, index) => ({
+      ...file,
+      id: newEntityId(),
+      path: `files/${index}.txt`,
+      sizeBytes: 1024 * 1024
+    }))
+  };
+  expect(() =>
+    planProjectTreeCopy(total, {
+      path: 'files/0.txt',
+      destination: 'copied.txt',
+      expectedRevision: observeProjectTreeNode(total, 'files/0.txt').revision
+    })
+  ).toThrow('超过上限');
 });

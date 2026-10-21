@@ -92,25 +92,127 @@ describePg('project file workspace: conditional writes, search and tool access',
         app.inject({ url: base + (query ? '?' + query : ''), headers });
 
       const node = async (path: string) => {
-        const response = await app.inject({ url: base + '/node?path=' + encodeURIComponent(path), headers: owner.headers });
+        const response = await app.inject({
+          url: base + '/node?path=' + encodeURIComponent(path),
+          headers: owner.headers
+        });
         expect(response.statusCode, response.body).toBe(200);
         return response.json().revision as string;
       };
-      const treeCommand = (suffix: string, payload: object) => app.inject({ method: 'POST', url: base + suffix, headers: owner.headers, payload });
+      const treeCommand = (suffix: string, payload: object) =>
+        app.inject({ method: 'POST', url: base + suffix, headers: owner.headers, payload });
       expect((await treeCommand('/directories', { path: 'empty/nested' })).statusCode).toBe(200);
       expect((await listing('prefix=empty/nested')).json().entries).toEqual([]);
       const before = await node('empty');
       await treeCommand('/directories', { path: 'empty/new' });
-      expect((await treeCommand('/move', { path: 'empty', destination: 'renamed', expectedRevision: before })).statusCode).toBe(409);
-      expect((await treeCommand('/move', { path: 'empty', destination: 'renamed', expectedRevision: await node('empty') })).statusCode).toBe(200);
-      const initialPath = await write({ path: 'renamed/a.ts', content: 'identity', expectedVersion: 0 });
+      expect(
+        (
+          await treeCommand('/move', {
+            path: 'empty',
+            destination: 'renamed',
+            expectedRevision: before
+          })
+        ).statusCode
+      ).toBe(409);
+      expect(
+        (
+          await treeCommand('/move', {
+            path: 'empty',
+            destination: 'renamed',
+            expectedRevision: await node('empty')
+          })
+        ).statusCode
+      ).toBe(200);
+      const initialPath = await write({
+        path: 'renamed/a.ts',
+        content: 'identity',
+        expectedVersion: 0
+      });
       expect(initialPath.statusCode, initialPath.body).toBe(200);
-      const oldId = (await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [project.id, 'renamed/a.ts'])).rows[0]!.id;
-      expect((await treeCommand('/move', { path: 'renamed/a.ts', destination: 'renamed/b.ts', expectedRevision: await node('renamed/a.ts') })).statusCode).toBe(200);
-      expect((await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [project.id, 'renamed/b.ts'])).rows[0]!.id).toBe(oldId);
+      const oldId = (
+        await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [
+          project.id,
+          'renamed/a.ts'
+        ])
+      ).rows[0]!.id;
+      expect(
+        (
+          await treeCommand('/move', {
+            path: 'renamed/a.ts',
+            destination: 'renamed/b.ts',
+            expectedRevision: await node('renamed/a.ts')
+          })
+        ).statusCode
+      ).toBe(200);
+      expect(
+        (
+          await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [
+            project.id,
+            'renamed/b.ts'
+          ])
+        ).rows[0]!.id
+      ).toBe(oldId);
       await write({ path: 'renamed/a.ts', content: 'new', expectedVersion: 0 });
-      expect((await write({ path: 'renamed/a.ts', content: 'stale', expectedVersion: initialPath.json().file.version })).statusCode).toBe(409);
-      expect((await treeCommand('/remove-node', { path: 'renamed', expectedRevision: await node('renamed') })).statusCode).toBe(200);
+      expect(
+        (
+          await write({
+            path: 'renamed/a.ts',
+            content: 'stale',
+            expectedVersion: initialPath.json().file.version
+          })
+        ).statusCode
+      ).toBe(409);
+      const copyRevision = await node('renamed');
+      const copied = await treeCommand('/copy', {
+        path: 'renamed',
+        destination: 'duplicate',
+        expectedRevision: copyRevision
+      });
+      expect(copied.statusCode, copied.body).toBe(200);
+      expect((await listing('prefix=duplicate/nested')).json().entries).toEqual([]);
+      expect((await readEntry('path=duplicate/b.ts')).json().text).toBe('identity');
+      const copiedId = (
+        await pool.query('SELECT id FROM project_files WHERE project_id=$1 AND path=$2', [
+          project.id,
+          'duplicate/b.ts'
+        ])
+      ).rows[0]!.id;
+      expect(copiedId).not.toBe(oldId);
+      expect(copiedId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+      );
+      expect(await node('renamed')).toBe(copyRevision);
+      expect(
+        (
+          await treeCommand('/copy', {
+            path: 'renamed',
+            destination: 'duplicate',
+            expectedRevision: copyRevision
+          })
+        ).statusCode
+      ).toBe(409);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: base + '/copy',
+            headers: other.headers,
+            payload: { path: 'renamed', destination: 'denied', expectedRevision: copyRevision }
+          })
+        ).statusCode
+      ).toBe(403);
+      await treeCommand('/remove-node', {
+        path: 'duplicate',
+        expectedRevision: await node('duplicate')
+      });
+      expect(
+        (
+          await treeCommand('/remove-node', {
+            path: 'renamed',
+            expectedRevision: await node('renamed')
+          })
+        ).statusCode
+      ).toBe(200);
       // Unauthenticated reads never reach the store.
       expect((await app.inject({ url: base })).statusCode).toBe(401);
 
@@ -139,7 +241,11 @@ describePg('project file workspace: conditional writes, search and tool access',
       ).toBe(200);
       expect(
         (
-          await write({ path: 'src/lib/util.ts', content: 'export const x = 1;\n', expectedVersion: 0 })
+          await write({
+            path: 'src/lib/util.ts',
+            content: 'export const x = 1;\n',
+            expectedVersion: 0
+          })
         ).statusCode
       ).toBe(200);
       const root = await listing();
@@ -166,7 +272,11 @@ describePg('project file workspace: conditional writes, search and tool access',
       const exists = await write({ path: 'README.md', content: 'other', expectedVersion: 0 });
       expect(exists.statusCode).toBe(409);
       expect(exists.json().error.code).toBe('project_file_exists');
-      const updated = await write({ path: 'README.md', content: '# 项目\n新说明', expectedVersion: 1 });
+      const updated = await write({
+        path: 'README.md',
+        content: '# 项目\n新说明',
+        expectedVersion: 1
+      });
       expect(updated.statusCode, updated.body).toBe(200);
       expect(updated.json().file).toMatchObject({ path: 'README.md', version: 2 });
       const stale = await write({ path: 'README.md', content: 'stale', expectedVersion: 1 });
@@ -182,7 +292,11 @@ describePg('project file workspace: conditional writes, search and tool access',
       ]);
       expect(concurrent.map((r) => r.statusCode).sort()).toEqual([200, 409]);
       // Per-file size cap.
-      const large = await write({ path: 'large.txt', content: 'x'.repeat(1_048_577), expectedVersion: 0 });
+      const large = await write({
+        path: 'large.txt',
+        content: 'x'.repeat(1_048_577),
+        expectedVersion: 0
+      });
       expect(large.statusCode).toBe(413);
 
       // Anchor edits: unique, ambiguous, replaceAll, no match, stale version.
@@ -243,10 +357,7 @@ describePg('project file workspace: conditional writes, search and tool access',
       // Search: case-insensitive, line/column, prefix scoping, literal %.
       await write({ path: 'notes.md', content: '进度 50% 完成\n', expectedVersion: 0 });
       const hits = await app.inject({
-        url:
-          base +
-          '/search?query=' +
-          encodeURIComponent('todo'),
+        url: base + '/search?query=' + encodeURIComponent('todo'),
         headers: owner.headers
       });
       expect(hits.statusCode, hits.body).toBe(200);
@@ -288,7 +399,11 @@ describePg('project file workspace: conditional writes, search and tool access',
         payload: { path: 'README.md', expectedVersion: 2 }
       });
       expect(removed.statusCode, removed.body).toBe(200);
-      expect(removed.json().file).toMatchObject({ path: 'README.md', lifecycle: 'deleted', version: 3 });
+      expect(removed.json().file).toMatchObject({
+        path: 'README.md',
+        lifecycle: 'deleted',
+        version: 3
+      });
       const removedAgain = await app.inject({
         method: 'POST',
         url: base + '/remove',
@@ -297,9 +412,9 @@ describePg('project file workspace: conditional writes, search and tool access',
       });
       expect(removedAgain.statusCode).toBe(200);
       expect((await readEntry('path=README.md')).statusCode).toBe(404);
-      expect(
-        (await listing()).json().entries.map((e: { name: string }) => e.name)
-      ).not.toContain('README.md');
+      expect((await listing()).json().entries.map((e: { name: string }) => e.name)).not.toContain(
+        'README.md'
+      );
       const recreated = await write({ path: 'README.md', content: '重建', expectedVersion: 0 });
       expect(recreated.json().file).toMatchObject({ version: 4, lifecycle: 'alive' });
 
@@ -311,9 +426,10 @@ describePg('project file workspace: conditional writes, search and tool access',
         prefix: 'src'
       });
       expect(toolList).toMatchObject({ projectId: project.id });
-      expect(
-        (toolList.entries as { name: string }[]).map((entry) => entry.name)
-      ).toEqual(['index.ts', 'lib']);
+      expect((toolList.entries as { name: string }[]).map((entry) => entry.name)).toEqual([
+        'index.ts',
+        'lib'
+      ]);
       const toolRead = await tools.read({
         actor: owner.actor,
         sessionId: currentSession,
@@ -322,7 +438,7 @@ describePg('project file workspace: conditional writes, search and tool access',
       });
       expect(toolRead).toMatchObject({ formatClass: 'text' });
       if (toolRead.formatClass !== 'text') throw new Error('Expected text file');
-      expect((toolRead.text as string)).toContain('const a = 2;');
+      expect(toolRead.text as string).toContain('const a = 2;');
       const toolWrite = await tools.write({
         actor: owner.actor,
         sessionId: currentSession,
@@ -344,14 +460,15 @@ describePg('project file workspace: conditional writes, search and tool access',
       await expect(
         tools.read({ actor: owner.actor, sessionId: unlinked, path: 'README.md', offset: 0 })
       ).rejects.toThrow('project_session_required');
-      await expect(
-        tools.list({ actor: other.actor, sessionId: currentSession })
-      ).rejects.toThrow('project_session_required');
+      await expect(tools.list({ actor: other.actor, sessionId: currentSession })).rejects.toThrow(
+        'project_session_required'
+      );
 
       // Ownership on the API surface: the second account sees nothing.
       expect((await listing('', other.headers)).statusCode).toBe(403);
       expect(
-        (await write({ path: 'their.txt', content: 'x', expectedVersion: 0 }, other.headers)).statusCode
+        (await write({ path: 'their.txt', content: 'x', expectedVersion: 0 }, other.headers))
+          .statusCode
       ).toBe(403);
 
       // Archived projects refuse writes but keep reads.

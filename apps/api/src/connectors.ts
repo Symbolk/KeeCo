@@ -1,5 +1,5 @@
 import { ProjectError, type ProjectRepository } from '@keeco/plugins/builtin/sessions';
-import { repositoryCompareRequestSchema, repositoryCompareFileSchema, repositoryFetchRequestSchema, projectIdSchema, projectRepositorySetSchema, type RemoteRepositoryView } from '@keeco/contracts';
+import { repositoryIntegrateReviewSchema, repositoryIntegrateSchema, repositoryCompareRequestSchema, repositoryCompareFileSchema, repositoryFetchRequestSchema, projectIdSchema, projectRepositorySetSchema, type RemoteRepositoryView } from '@keeco/contracts';
 import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema, repositoryPullCreateSchema, repositoryPushListSchema, repositoryPushLookupSchema, repositoryPushReviewSchema, repositoryPushRequestSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -220,6 +220,7 @@ export function registerConnectorRoutes(
   });
 
   for (const [path, operation, schema] of [
+    ['/api/v1/repositories/integrate-review', 'integrate-review', repositoryIntegrateReviewSchema],
     ['/api/v1/repositories/compare', 'compare', repositoryCompareRequestSchema],
     ['/api/v1/repositories/compare-file', 'compare-file', repositoryCompareFileSchema],
     ['/api/v1/repositories/push-review', 'push-review', repositoryPushReviewSchema],
@@ -297,6 +298,17 @@ export function registerConnectorRoutes(
       return await options.connections.invoke(actor.tenantId, actor.userId, { connectorId: provider, connectionId, operations: ['verify-push'] }, 'verify-push', input, { signal: controller.signal });
     } catch (error) { mapConnectionError(request, reply, error); return reply; }
     finally { reply.raw.off('close', closed); }
+  });
+
+  app.post('/api/v1/repositories/integrate', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if (!actor) return reply;
+    const parsed = repositoryConnectionSchema.extend(repositoryIntegrateSchema.shape).safeParse(request.body);
+    if (!parsed.success) { sendError(request, reply, 400, 'invalid_request', '合入请求内容不合法。'); return reply; }
+    const { provider, connectionId, ...input } = parsed.data;
+    try { return await options.connections.invoke(actor.tenantId, actor.userId,
+      { connectorId: provider, connectionId, operations: ['integrate'] }, 'integrate', input); }
+    catch (error) { mapConnectionError(request, reply, error); return reply; }
   });
 
   app.post('/api/v1/repositories/pushes', async (request, reply) => {

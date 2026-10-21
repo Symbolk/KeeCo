@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { projectFilePathSchema, type ProjectFileNodeObservation } from '@keeco/contracts';
 import { ProjectError } from './projects-pg.js';
+import {
+  PROJECT_FILE_MAX_BYTES,
+  PROJECT_FILE_MAX_FILES,
+  PROJECT_FILE_MAX_TOTAL_BYTES
+} from './project-files.js';
 
 export interface ProjectTreeFile {
   id: string;
@@ -124,4 +129,31 @@ export function planProjectDirectoryCreate(state: ProjectTreeState, path: string
     throw new ProjectError('project_file_exists', '父级路径是文件，无法创建文件夹。');
   const explicit = new Set(state.directories.map((entry) => entry.path));
   return paths.filter((entry) => !explicit.has(entry));
+}
+
+/** Copies receive new identities; source versions and bytes remain untouched. */
+export function planProjectTreeCopy(
+  state: Omit<ProjectTreeState, 'files'> & { files: (ProjectTreeFile & { sizeBytes: number })[] },
+  input: { path: string; destination: string; expectedRevision: string }
+) {
+  requireProjectTreePath(input.destination);
+  requireProjectTreeRevision(state, input.path, input.expectedRevision);
+  if (input.path === input.destination)
+    throw new ProjectError('project_file_exists', '目标位置已存在同名文件或文件夹。');
+  if (projectPathContains(input.path, input.destination))
+    throw new ProjectError('project_file_invalid_path', '不能将文件夹复制到自身内部。');
+  const plan = planProjectTreeMove(state, input);
+  const files = state.files.filter((file) => projectPathContains(input.path, file.path));
+  if (
+    files.some((file) => file.sizeBytes > PROJECT_FILE_MAX_BYTES) ||
+    state.files.length + files.length > PROJECT_FILE_MAX_FILES ||
+    [...state.files, ...files].reduce((total, file) => total + file.sizeBytes, 0) >
+      PROJECT_FILE_MAX_TOTAL_BYTES
+  )
+    throw new ProjectError('project_file_quota', '复制后项目文件数量或大小超过上限。');
+  const directories = [...projectTreeNodes(state)]
+    .filter(([path, kind]) => kind === 'directory' && projectPathContains(input.path, path))
+    .map(([path]) => input.destination + path.slice(input.path.length));
+  for (const path of directories) requireProjectTreePath(path);
+  return { ...plan, directoryPaths: directories };
 }

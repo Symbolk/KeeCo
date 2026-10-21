@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { Input, Modal } from '@keeco/components/basic';
-import { Copy, FilePlus, FolderPlus, GitBranch, Pencil, Search, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
+import { Button, Input, Modal } from '@keeco/components/basic';
+import {
+  ClipboardPaste,
+  Copy,
+  FilePlus,
+  FolderPlus,
+  GitBranch,
+  Pencil,
+  Scissors,
+  Search,
+  SquareArrowOutUpRight,
+  Trash2
+} from 'lucide-react';
 import { projectFilePathSchema, type ProjectGitChange } from '@keeco/contracts';
 import {
   FileNavigator,
@@ -48,19 +59,44 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [cut, setCut] = useState<{ entry: ExplorerEntry; revision: string }>();
+  const [cutLoading, setCutLoading] = useState(false);
+  const cutSequence = useRef(0);
+  const cutRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    ++cutSequence.current;
+    if (cutRequest.current) {
+      cutRequest.current.abort();
+      cutRequest.current = null;
+      working.current = false;
+      setBusy(false);
+      setCutLoading(false);
+    }
+    setCut(undefined);
+  }, [store.scope]);
   const working = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      cutRequest.current?.abort();
     };
   }, []);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
-        !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'p' ||
-        [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.getClientRects().length > 0)) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== 'p' ||
+        [...document.querySelectorAll('[role="dialog"]')].some(
+          (dialog) => dialog.getClientRects().length > 0
+        )
+      )
+        return;
       event.preventDefault();
       setQuickOpen(true);
     };
@@ -182,6 +218,76 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
       if (mounted.current) setBusy(false);
     }
   }
+  function cancelCut() {
+    ++cutSequence.current;
+    if (cutRequest.current) {
+      cutRequest.current.abort();
+      cutRequest.current = null;
+      working.current = false;
+      setBusy(false);
+      setCutLoading(false);
+    }
+    setCut(undefined);
+  }
+  async function prepareCut(entry: ExplorerEntry) {
+    if (working.current || !open?.beforeFileChange || !open.fileMoved) return;
+    const sequence = ++cutSequence.current;
+    const controller = new AbortController();
+    cutRequest.current = controller;
+    setCut(undefined);
+    setCutLoading(true);
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const observed = await observeProjectFileNode(projectId, entry.key, controller.signal);
+      if (mounted.current && sequence === cutSequence.current)
+        setCut({ entry, revision: observed.revision });
+    } catch (reason) {
+      if (mounted.current && sequence === cutSequence.current)
+        setError(reason instanceof Error ? reason.message : '无法剪切，请刷新文件列表');
+    } finally {
+      if (cutRequest.current === controller) {
+        cutRequest.current = null;
+        working.current = false;
+        if (mounted.current) {
+          setBusy(false);
+          setCutLoading(false);
+        }
+      }
+    }
+  }
+  const pastePath = (parent: string) =>
+    cut ? (parent ? `${parent}/${cut.entry.name}` : cut.entry.name) : '';
+  const canPaste = (parent: string) =>
+    Boolean(
+      cut &&
+      pastePath(parent) !== cut.entry.key &&
+      parent !== cut.entry.key &&
+      !(cut.entry.folder && parent.startsWith(`${cut.entry.key}/`))
+    );
+  async function paste(parent: string) {
+    if (working.current || !cut || !canPaste(parent)) return;
+    const pending = cut;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (await move(pending.entry.key, pastePath(parent), pending.revision))
+        setCut((current) => (current === pending ? undefined : current));
+    } catch (reason) {
+      if (mounted.current) {
+        setCut((current) => (current === pending ? undefined : current));
+        setError(
+          `${reason instanceof Error ? reason.message : '移动失败'}；请刷新核对后重新剪切。`
+        );
+      }
+    } finally {
+      changed();
+      working.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function submit() {
     if (!dialog || working.current) return;
     if (dialog.action !== 'delete' && !validName) return;
@@ -278,11 +384,36 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   }, [selectedPath]);
   return (
     <>
-      <ProjectFileQuickOpen projectId={projectId} open={quickOpen} onClose={() => setQuickOpen(false)} selectedPath={selectedPath} />
+      <ProjectFileQuickOpen
+        projectId={projectId}
+        open={quickOpen}
+        onClose={() => setQuickOpen(false)}
+        selectedPath={selectedPath}
+      />
       <FileNavigator
         label="项目文件"
-        expansionScope={store.scope ? JSON.stringify([store.scope, 'project', projectId]) : undefined}
-        notice={error && !dialog ? <p role="alert" className="file-navigator-error">{error}</p> : undefined}
+        expansionScope={
+          store.scope ? JSON.stringify([store.scope, 'project', projectId]) : undefined
+        }
+        notice={
+          <>
+            {(cut || cutLoading) && (
+              <div className="file-navigator-transfer" role="status">
+                <span title={cut?.entry.key}>
+                  {cut ? `已剪切 ${cut.entry.name}` : '正在准备剪切…'}
+                </span>
+                <Button type="text" size="small" disabled={busy && !cutLoading} onClick={cancelCut}>
+                  取消剪切
+                </Button>
+              </div>
+            )}
+            {error && !dialog && (
+              <p role="alert" className="file-navigator-error">
+                {error}
+              </p>
+            )}
+          </>
+        }
         load={load}
         revision={revision}
         selectedKey={selectedPath}
@@ -302,6 +433,23 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
             : undefined
         }
         onMove={open?.fileMoved ? drop : undefined}
+        isCut={(entry) =>
+          Boolean(
+            cut &&
+            (entry.key === cut.entry.key ||
+              (cut.entry.folder && entry.key.startsWith(`${cut.entry.key}/`)))
+          )
+        }
+        onCancelClipboard={(cut && !busy) || cutLoading ? cancelCut : undefined}
+        clipboardActions={['cut', 'paste']}
+        onClipboard={
+          open?.fileMoved && open.beforeFileChange
+            ? (action, entry, parent) => {
+                if (action === 'cut' && entry) void prepareCut(entry);
+                if (action === 'paste') void paste(entry?.folder ? entry.key : (parent?.key ?? ''));
+              }
+            : undefined
+        }
         onDelete={
           open?.beforeFileChange
             ? (entry) => {
@@ -311,7 +459,11 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         }
         toolbar={
           <>
-            <IconButton label="快速打开文件（Ctrl / ⌘ P）" icon={<Search size={15} />} onClick={() => setQuickOpen(true)} />
+            <IconButton
+              label="快速打开文件（Ctrl / ⌘ P）"
+              icon={<Search size={15} />}
+              onClick={() => setQuickOpen(true)}
+            />
             <IconButton
               label="新建文件"
               disabled={busy}
@@ -327,10 +479,17 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
           </>
         }
         menu={(entry, parent) => [
-          ...((entry && !entry.folder) ? [{
-            key: 'open', label: '打开并保留', icon: <SquareArrowOutUpRight size={15} />,
-            onClick: () => open?.openProjectFile(projectId, entry.key, { preview: false })
-          }, { type: 'divider' as const }] : []),
+          ...(entry && !entry.folder
+            ? [
+                {
+                  key: 'open',
+                  label: '打开并保留',
+                  icon: <SquareArrowOutUpRight size={15} />,
+                  onClick: () => open?.openProjectFile(projectId, entry.key, { preview: false })
+                },
+                { type: 'divider' as const }
+              ]
+            : []),
           {
             key: 'create',
             label: '新建文件',
@@ -345,6 +504,30 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
             disabled: busy,
             onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
           },
+          ...(open?.fileMoved && open.beforeFileChange
+            ? [
+                ...(entry
+                  ? [
+                      {
+                        key: 'cut',
+                        label: '剪切',
+                        icon: <Scissors size={15} />,
+                        extra: 'Ctrl / ⌘ X',
+                        disabled: busy,
+                        onClick: () => void prepareCut(entry)
+                      }
+                    ]
+                  : []),
+                {
+                  key: 'paste',
+                  label: '粘贴',
+                  icon: <ClipboardPaste size={15} />,
+                  extra: 'Ctrl / ⌘ V',
+                  disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
+                  onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
+                }
+              ]
+            : []),
           ...(entry
             ? [
                 { type: 'divider' as const },
@@ -392,7 +575,12 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
               ]
             : []),
           { type: 'divider' },
-          { key: 'git', label: '源代码管理', icon: <GitBranch size={15} />, onClick: () => open?.openGit(projectId) }
+          {
+            key: 'git',
+            label: '源代码管理',
+            icon: <GitBranch size={15} />,
+            onClick: () => open?.openGit(projectId)
+          }
         ]}
       />
       <Modal

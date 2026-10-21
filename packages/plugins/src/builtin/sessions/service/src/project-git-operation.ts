@@ -43,7 +43,12 @@ async function stat(path: string) {
 
 /** Git owns continuation/rollback; this boundary reviews scope and refuses executable metadata. */
 export class ProjectGitOperation {
-  constructor(private readonly port: ProjectGitIndexPort) {}
+  constructor(private readonly port: ProjectGitIndexPort) {
+    this.port = {
+      ...port,
+      run: (args, index, author) => port.run(['--no-replace-objects', ...args], index, author)
+    };
+  }
   private async command(args: string[]) {
     await this.port.validate();
     const result = await this.port.run(args);
@@ -143,7 +148,7 @@ export class ProjectGitOperation {
       }
     }
   }
-  private async capture() {
+  private async capture(prospectiveTarget?: string) {
     await this.port.validate();
     const index = new ProjectGitIndex(this.port);
     const before = await index.operationState();
@@ -203,12 +208,29 @@ export class ProjectGitOperation {
     const blocked = (reason: string) => {
       continueUnavailable = abortUnavailable = reason;
     };
-    const target = (
-      rebase ? files.get(`${rebase}/orig-head`) : (files.get('sequencer/head') ?? before.head)
-    )?.trim();
+    const target =
+      prospectiveTarget ??
+      (rebase
+        ? files.get(`${rebase}/orig-head`)
+        : (files.get('sequencer/head') ?? before.head)
+      )?.trim();
     const commits: string[] = [];
     const affectedPaths = new Set(changedPaths);
-    if (kind) {
+    if (kind || prospectiveTarget) {
+      if (prospectiveTarget) {
+        if (kind) blocked('请先完成或取消当前 Git 操作。');
+        if (!branch || !before.head) blocked('请先切换到已有提交的本地分支。');
+        if (changedPaths.length) blocked('请先提交或处理已有的工作文件与暂存修改。');
+        if (Object.keys(config).some((key) => /^branch\..*\.mergeoptions$/.test(key)))
+          blocked('分支配置了额外合并参数，请使用已配置的 Git 工具处理。');
+        if (config['extensions.refstorage'] && config['extensions.refstorage'] !== 'files')
+          blocked('当前合入尚不支持此引用存储格式。');
+        if (
+          config['merge.verifysignatures'] &&
+          !/^(false|no|off|0)$/i.test(config['merge.verifysignatures'])
+        )
+          blocked('仓库要求核验提交签名，请使用已配置的 Git 工具处理。');
+      }
       if (rebase && branchState?.exitCode !== 0)
         blocked('操作所属分支已不存在，无法核验，请使用已配置的 Git 工具处理。');
       if (conflicts.length) continueUnavailable = '请先解决并暂存所有冲突文件。';
@@ -241,6 +263,7 @@ export class ProjectGitOperation {
           blocked('Git 钩子目录不可核验。');
         else if (directory)
           for (const name of [
+            'pre-merge-commit',
             'pre-commit',
             'prepare-commit-msg',
             'commit-msg',
@@ -307,7 +330,7 @@ export class ProjectGitOperation {
         abortUnavailable = error.message;
       }
       try {
-        if (!continueUnavailable) await this.pathScope(affectedPaths, undefined, commits);
+        if (!continueUnavailable) await this.pathScope(affectedPaths, prospectiveTarget, commits);
       } catch (error) {
         if (!(error instanceof ProjectError)) throw error;
         continueUnavailable = error.message;
@@ -330,6 +353,7 @@ export class ProjectGitOperation {
     const review: ProjectGitOperationReview = {
       revision: digest([
         this.port.identity,
+        prospectiveTarget,
         before.revision,
         [...files],
         rawConfig,
@@ -353,6 +377,11 @@ export class ProjectGitOperation {
       ...(abortUnavailable ? { abortUnavailable } : {})
     };
     return review;
+  }
+  async prepareMerge(target: string) {
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(target))
+      throw unavailable('合入目标不是有效提交。');
+    return this.capture(target);
   }
   async review() {
     return this.capture();

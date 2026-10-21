@@ -461,6 +461,43 @@ it('fetches remote history through a separately authorized HTTP operation withou
     related: true,
     commits: [{ commit: next, subject: 'Remote advance' }]
   });
+  const comparisonInput = {
+    branch: 'main',
+    expectedRepositoryId: '2',
+    localCommit: local,
+    remoteCommit: next
+  };
+  expect((await query('compare', comparisonInput)).statusCode).toBe(403);
+  expect(
+    (await post(`/api/v1/connections/${connectionId}/operations`, { operations: ['compare'] }))
+      .statusCode
+  ).toBe(200);
+  const transportsBeforeRead = opened;
+  const compared = await query('compare', comparisonInput);
+  expect(compared.statusCode, compared.body).toBe(200);
+  expect(compared.json().comparison).toMatchObject({
+    mode: 'incoming',
+    baseCommit: local,
+    files: []
+  });
+  const fileInput = {
+    ...comparisonInput,
+    path: 'missing.ts',
+    expectedRevision: compared.json().comparison.revision
+  };
+  expect((await query('compare-file', fileInput)).statusCode).toBe(403);
+  expect(
+    (await post(`/api/v1/connections/${connectionId}/operations`, { operations: ['compare-file'] }))
+      .statusCode
+  ).toBe(200);
+  expect((await query('compare-file', fileInput)).statusCode).toBe(403);
+  expect((await query('compare', { ...comparisonInput, remoteCommit: local })).statusCode).toBe(
+    409
+  );
+  expect(
+    (await query('compare', { ...comparisonInput, projectId: newEntityId() })).statusCode
+  ).toBe(403);
+  expect(opened).toBe(transportsBeforeRead);
   expect((await git(['rev-parse', 'HEAD'])).text.trim()).toBe(local);
   expect(sends).toBe(2);
   expect(
@@ -469,6 +506,39 @@ it('fetches remote history through a separately authorized HTTP operation withou
   expect((await post('/api/v1/repositories/fetch', { ...input, path: '/tmp' })).statusCode).toBe(
     400
   );
+  const integrateInput = {
+    ...comparisonInput,
+    expectedComparisonRevision: compared.json().comparison.revision
+  };
+  expect((await query('integrate-review', integrateInput)).statusCode).toBe(403);
+  expect(
+    (
+      await post(`/api/v1/connections/${connectionId}/operations`, {
+        operations: ['integrate-review']
+      })
+    ).statusCode
+  ).toBe(200);
+  const integrateReview = await query('integrate-review', integrateInput);
+  expect(integrateReview.statusCode, integrateReview.body).toBe(200);
+  expect(integrateReview.json().review.mode).toBe('fast-forward');
+  const integrateCommand = {
+    ...input,
+    ...integrateInput,
+    expectedRevision: integrateReview.json().review.revision,
+    confirm: true
+  };
+  expect((await post('/api/v1/repositories/integrate', integrateCommand)).statusCode).toBe(403);
+  expect(
+    (await post(`/api/v1/connections/${connectionId}/operations`, { operations: ['integrate'] }))
+      .statusCode
+  ).toBe(200);
+  const integrated = await post('/api/v1/repositories/integrate', integrateCommand);
+  expect(integrated.statusCode, integrated.body).toBe(200);
+  expect(integrated.json().result.state).toBe('complete');
+  expect((await git(['rev-parse', 'HEAD'])).text.trim()).toBe(next);
+  expect((await post('/api/v1/repositories/integrate', integrateCommand)).statusCode).toBe(409);
+  expect(opened).toBe(transportsBeforeRead);
+  expect(sends).toBe(2);
 });
 it('stops a running transport when the connection is revoked and retains the uncertain receipt', async () => {
   const project = (await host.app.inject({ url: `/api/v1/projects/${projectId}`, headers })).json()

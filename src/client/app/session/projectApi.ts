@@ -208,10 +208,10 @@ export interface ProjectExecutionReview {
 export const getProjectExecutions = (id: string) =>
   apiGet<ProjectExecutionReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/executions`);
 
-export const observeProjectFileNode = (id: string, path: string) =>
+export const observeProjectFileNode = (id: string, path: string, signal?: AbortSignal) =>
   apiGet<import('@keeco/contracts').ProjectFileNodeObservation>(
     `/api/v1/projects/${encodeURIComponent(id)}/files/node`,
-    { query: { path } }
+    { query: { path }, ...(signal ? { signal } : {}) }
   );
 export const createProjectDirectory = (id: string, path: string) =>
   apiCommand<import('@keeco/contracts').ProjectFileNodeObservation>(

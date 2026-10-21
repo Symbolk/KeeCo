@@ -1,7 +1,8 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { isRepositoryGitEnvironment } from './repository-git-process-protocol.js';
 
 /** Private worker: losing the host IPC channel stops the entire Git process group. */
-if (process.send && process.env.KEECO_GIT_WORKER === '1') {
+if (process.send && process.argv[2] === '--keeco-git-worker') {
   let child: ChildProcess | undefined,
     stopping = false,
     launched = false;
@@ -42,6 +43,7 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
       cwd?: unknown;
       capture?: boolean;
       timeoutMs?: number;
+      env?: unknown;
     };
     if (input?.cancel) {
       stop();
@@ -56,9 +58,13 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
     )
       return;
     launched = true;
+    if (!isRepositoryGitEnvironment(input.env)) {
+      process.send?.({ type: 'result', code: null, spawnFailed: true }, () => process.exit(1));
+      return;
+    }
     child = spawn('git', input.argv as string[], {
       cwd: input.cwd,
-      env: process.env,
+      env: input.env,
       detached: process.platform !== 'win32',
       windowsHide: true,
       stdio: ['ignore', input.capture ? 'pipe' : 'ignore', 'pipe']
@@ -116,9 +122,9 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
     });
     child.once('error', () => send({ type: 'result', code: null, spawnFailed: true }));
     child.once('close', (code) => {
-      // The leader can exit before a transport helper. Reap the remaining group
-      // even when that helper ignored the initial graceful cancellation.
-      if (stopping) kill(true);
+      // The leader can exit before a transport helper, even on success. No
+      // helper may outlive this command's authority or keep its credentials.
+      kill(true);
       if (force) clearTimeout(force);
       if (timer) clearTimeout(timer);
       child = undefined;
@@ -127,7 +133,8 @@ if (process.send && process.env.KEECO_GIT_WORKER === '1') {
         code,
         authenticationFailed,
         diskFull,
-        ...(input.capture ? { stdout, overflow, timedOut } : {})
+        timedOut,
+        ...(input.capture ? { stdout, overflow } : {})
       };
       if (process.connected) process.send?.(result, () => process.exit(code === 0 ? 0 : 1));
       else process.exit(code === 0 ? 0 : 1);

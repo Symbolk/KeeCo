@@ -14,6 +14,7 @@ import {
   projectCreateSchema,
   projectDirectoryCreateSchema,
   projectFileMoveSchema,
+  projectFileCopySchema,
   projectFileNodeRemoveSchema,
   projectFileEditSchema,
   projectFilePathSchema,
@@ -70,6 +71,7 @@ export function registerProjectRoutes(
           | 'observeNode'
           | 'createDirectory'
           | 'move'
+          | 'copy'
           | 'removeNode'
         >;
       },
@@ -313,6 +315,10 @@ export function registerProjectRoutes(
     use(async (actor, request) =>
       requireFiles().move(actor, idOf(request), projectFileMoveSchema.parse(request.body))
     )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/copy',
+    use(async (actor, request) => requireFiles().copy(actor, idOf(request), projectFileCopySchema.parse(request.body)))
   );
   app.post(
     '/api/v1/projects/:projectId/files/remove-node',

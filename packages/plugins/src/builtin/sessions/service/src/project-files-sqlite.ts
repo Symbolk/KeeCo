@@ -100,6 +100,13 @@ export class SqliteProjectFiles implements Pick<
   observeNode(actor: ProjectActor, id: string, path: string) {
     return this.tree.observe(actor, id, path);
   }
+  copy(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string; destination: string; expectedRevision: string }
+  ) {
+    return this.tree.copy(actor, id, input);
+  }
   createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
     return this.tree.createDirectory(actor, id, input);
   }

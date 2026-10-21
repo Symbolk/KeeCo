@@ -301,9 +301,9 @@ it('stops transport helpers when the owning host disconnects', async () => {
       '../packages/plugins/dist/builtin/project-files/repository-clone-process.js',
       import.meta.url
     ),
-    [],
+    ['--keeco-git-worker'],
     {
-      env: { PATH: process.env.PATH, KEECO_GIT_WORKER: '1' },
+      env: { PATH: process.env.PATH },
       execArgv: [],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc']
     }
@@ -313,7 +313,13 @@ it('stops transport helpers when the owning host disconnects', async () => {
     if (worker.connected) worker.disconnect();
     await closed;
   });
-  worker.send({ argv: ['sleep-test'], cwd: f.root, capture: true, timeoutMs: 10000 });
+  worker.send({
+    argv: ['sleep-test'],
+    cwd: f.root,
+    env: { PATH: process.env.PATH },
+    capture: true,
+    timeoutMs: 10000
+  });
   let helperPid = 0;
   await vi.waitFor(async () => {
     helperPid = Number(await readFile(join(f.root, 'helper.pid'), 'utf8'));

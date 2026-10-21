@@ -388,3 +388,50 @@ it('does not restore the previous owner’s expanded entries while the new root 
   await act(async () => finish({ entries: [] }));
   expect(load.mock.calls.map(([parent]) => parent)).toEqual([null]);
 });
+
+it('handles only supported clipboard shortcuts and preserves modified or composing keys', async () => {
+  const clipboard = vi.fn(),
+    cancel = vi.fn();
+  render(
+    <FileNavigator
+      label="文件"
+      load={async () => ({ entries: [file] })}
+      onOpen={vi.fn()}
+      selectedKey={file.key}
+      onClipboard={clipboard}
+      clipboardActions={['cut', 'paste']}
+      onCancelClipboard={cancel}
+    />
+  );
+  await screen.findByText('readme.md');
+  const tree = screen.getByRole('tree');
+  expect(fireEvent.keyDown(tree, { key: 'c', ctrlKey: true })).toBe(true);
+  fireEvent.keyDown(tree, { key: 'x', ctrlKey: true, shiftKey: true });
+  fireEvent.keyDown(tree, { key: 'x', ctrlKey: true, altKey: true });
+  fireEvent.keyDown(tree, { key: 'x', ctrlKey: true, isComposing: true });
+  expect(clipboard).not.toHaveBeenCalled();
+  fireEvent.keyDown(tree, { key: 'x', metaKey: true });
+  expect(clipboard).toHaveBeenCalledWith('cut', file, null);
+  fireEvent.keyDown(tree, { key: 'Escape' });
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('dismisses the controlled context menu after an action without opening the file', async () => {
+  const action = vi.fn(),
+    onOpen = vi.fn();
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <FileNavigator
+        label="文件"
+        load={async () => ({ entries: [file] })}
+        onOpen={onOpen}
+        menu={() => [{ key: 'cut', label: '剪切', onClick: action }]}
+      />
+    </ConfigProvider>
+  );
+  fireEvent.contextMenu(await screen.findByRole('treeitem', { name: 'readme.md' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '剪切' }));
+  expect(action).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  expect(onOpen).not.toHaveBeenCalled();
+});

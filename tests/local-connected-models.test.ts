@@ -370,6 +370,7 @@ it('reserves and settles connected Goal calls against the local lifetime budget'
   const client = w.service.client(w.local, {
     quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
     usageMeter: null,
+    traceSink: null,
     goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 75, exhausted })
   });
   await client.generate(request);
@@ -399,6 +400,7 @@ it.each([undefined, 'unsupported-v2'])(
     const client = w.service.client(w.local, {
       quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
       usageMeter: null,
+      traceSink: null,
       goalBudget: async () => ({
         tenantId: w.principal.tenantId,
         goalId: newEntityId(),
@@ -421,6 +423,7 @@ it('retains the connected-call reservation when the response is missing', async 
   const client = w.service.client(w.local, {
     quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
     usageMeter: null,
+    traceSink: null,
     goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 100 })
   });
   w.respond(() =>
@@ -442,6 +445,7 @@ it('does not treat a local context count as a remote provider token bound', asyn
   const client = w.service.client(w.local, {
     quotaGuard: new QuotaGuard({ reservations, forTenant: () => new InMemoryRateWindow() }),
     usageMeter: null,
+    traceSink: null,
     goalBudget: async () => ({ tenantId: w.principal.tenantId, goalId, maxTokens: 59 })
   });
   const contextBudget = { count: { precision: 'exact', upperBound: 1 } } as unknown as NonNullable<

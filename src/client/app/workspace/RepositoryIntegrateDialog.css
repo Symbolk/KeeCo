@@ -1,0 +1,35 @@
+.repository-integrate {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  padding-top: 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.repository-integrate p {
+  margin: 0;
+}
+.repository-integrate-source {
+  color: var(--app-text-secondary);
+  font-size: 12px;
+}
+.repository-integrate-target {
+  font-weight: 600;
+}
+.repository-integrate details {
+  font-size: 13px;
+}
+.repository-integrate summary {
+  cursor: pointer;
+}
+.repository-integrate ul {
+  margin: 8px 0 0;
+  padding-inline-start: 24px;
+}
+.repository-integrate > button {
+  align-self: flex-start;
+}
+.repository-integrate [role='alert'] {
+  color: var(--app-danger, var(--app-text));
+}

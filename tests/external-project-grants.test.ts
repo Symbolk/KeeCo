@@ -6,7 +6,7 @@ import Fastify from 'fastify';
 import { registerExternalProjectRoutes } from '../apps/api/src/external-projects.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { ExternalProjectGrants } from '../packages/plugins/src/builtin/external-agents/project-grants.js';
+import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const f of cleanup.splice(0).reverse()) await f();

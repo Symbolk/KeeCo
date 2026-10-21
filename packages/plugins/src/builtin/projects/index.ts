@@ -7,9 +7,9 @@ import {
 import { projectContextTools, projectGitTools } from './tools.js';
 
 /**
- * Projects: fifteen operations — project CRUD, archive/restore and material
+ * Projects: project CRUD, archive/restore and material
  * management (shared management service), pinned material reads and related
- * session search, and the four `project.git.*` workspace read/commit calls.
+ * session search, and shared revision-bound Git workspace operations.
  */
 export const projectManagementSpecs = workManagementSpecsFor('project');
 
@@ -20,4 +20,5 @@ export function projectManagementTools(
 }
 
 export { projectContextTools, projectGitTools };
+export type { ProjectGitWorkbenchPort } from './git-workbench-tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';

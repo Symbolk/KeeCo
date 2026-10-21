@@ -347,6 +347,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
 }
 
 export interface LocalSessionRouteOptions {
+  readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
   readonly compactAutomatically?: import('./sessions.js').SessionRouteOptions['compactAutomatically'];
   readonly context?: import('./sessions.js').SessionRouteOptions['context'];
   readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
@@ -395,6 +396,7 @@ export function mountLocalSessionRoutes(
     workspaceId: options.workspaceId,
     resolveActor: (request) => request.localActor,
     ...(options.context ? { context: options.context } : {}),
+    ...(options.commandPlugins ? { commandPlugins: options.commandPlugins } : {}),
     ...(options.compactAutomatically ? { compactAutomatically: options.compactAutomatically } : {}),
     ...(options.titles ? { titles: options.titles } : {}),
     ...(options.projects ? { projects: options.projects } : {}),

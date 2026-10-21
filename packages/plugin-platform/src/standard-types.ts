@@ -44,7 +44,7 @@ export interface StandardAssetRecord {
 }
 export interface StandardComponent {
   id: string;
-  kind: 'agent-skill' | 'mcp-server' | 'trusted-service';
+  kind: 'agent-skill' | 'mcp-server' | 'trusted-service' | 'session-command';
   name: string;
   assetPaths: string[];
   descriptor: Record<string, unknown>;

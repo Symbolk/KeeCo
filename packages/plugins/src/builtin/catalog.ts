@@ -118,7 +118,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'projects',
     entrypoint: '@keeco/plugins/builtin/projects',
-    operationCount: 15,
+    operationCount: 21,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/projects',
     capabilities: [
@@ -136,7 +136,13 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.git.status',
       'project.git.diff',
       'project.git.log',
-      'project.git.commit'
+      'project.git.commit',
+      'project.git.review',
+      'project.git.index_update',
+      'project.git.commit_staged',
+      'project.git.branch_change',
+      'project.git.conflict_resolve',
+      'project.git.operation'
     ],
     load: lazy(() => import('./projects/index.js'))
   },

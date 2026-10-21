@@ -134,14 +134,15 @@ export const repositoryCloneRecoverSchema = repositoryCloneLookupSchema.extend({
   expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
   confirm: z.literal(true)
 });
-export interface RepositoryCloneRecoveryReview {
+export type RepositoryCloneRecoveryReview = {
   jobId: string;
   projectName: string;
   revision: string | null;
-  fileCount: number;
-  totalBytes: number;
   unavailableReason: string | null;
-}
+} & (
+  | { destinationKind: 'local-folder'; fileCount: null; totalBytes: null }
+  | { destinationKind?: undefined; fileCount: number; totalBytes: number }
+);
 export interface RepositoryCloneView {
   id: string;
   provider: RepositoryProvider;

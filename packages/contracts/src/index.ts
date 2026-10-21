@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './session-commands.js';
 export * from './research.js';
 export * from './execution-options.js';
 export * from './session-office-scenario.js';

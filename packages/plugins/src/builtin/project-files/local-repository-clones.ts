@@ -5,10 +5,11 @@ import type { ConnectorInvokeContext } from '@keeco/connections';
 import type {
   RemoteRepositoryView,
   RepositoryCloneRequest,
+  RepositoryCloneRecoveryReview,
   RepositoryCloneView
 } from '@keeco/contracts';
 import { ProjectError, type ProjectActor, type SqliteProjects } from '../sessions/index.js';
-import type { LocalProjectFolders } from '../projects/local-folders.js';
+import type { LocalProjectFolders, LocalCloneDirectoryReceipt } from '../projects/local-folders.js';
 import {
   NativeRepositoryCloneRunner,
   type RepositoryCloneRunner
@@ -26,9 +27,10 @@ export interface RepositoryCloneStart {
 /** Durable job ownership; secrets and live cancellation handles are deliberately not persisted. */
 export class LocalRepositoryClones {
   private readonly lifetime = new AbortController();
+  private readonly recoveries = new Set<Promise<unknown>>();
   private readonly jobs = new Map<
     string,
-    { cancel: AbortController; done: Promise<void>; record: RepositoryCloneView }
+    { cancel: AbortController; done: Promise<void>; record: RepositoryCloneView; settled?: boolean }
   >();
   constructor(
     private readonly db: SqliteDatabase,
@@ -43,6 +45,10 @@ export class LocalRepositoryClones {
       id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, account_id TEXT NOT NULL REFERENCES identity_accounts(id),
       command_key TEXT NOT NULL, digest TEXT NOT NULL, record TEXT NOT NULL, UNIQUE(tenant_id,user_id,command_key))`
       }
+    ]);
+    await this.db.migrate('repository-clone-recovery', 1, [
+      { sql: 'ALTER TABLE repository_clones ADD COLUMN repository_metadata TEXT' },
+      { sql: 'ALTER TABLE repository_clones ADD COLUMN download_receipt TEXT' }
     ]);
     for (const row of (
       await this.db.query(
@@ -62,7 +68,7 @@ export class LocalRepositoryClones {
   private async owned(actor: ProjectActor, id?: string) {
     await this.projects.list(actor);
     return this.db.query(
-      `SELECT c.id,c.record FROM repository_clones c
+      `SELECT c.id,c.record,c.repository_metadata,c.download_receipt FROM repository_clones c
       JOIN identity_accounts a ON a.id=c.account_id AND a.status='active'
       JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
       WHERE c.tenant_id=? AND c.user_id=? AND u.id=? AND u.tenant_id=? ${id ? 'AND c.id=?' : ''} ORDER BY c.id DESC LIMIT 50`,
@@ -91,6 +97,165 @@ export class LocalRepositoryClones {
       // The durable terminal state is written only after the worker has stopped.
     }
     return job ? { ...job.record } : this.get(actor, id);
+  }
+  private recovery<T>(
+    id: string,
+    authority: Authority,
+    work: (actor: ProjectActor, validate: () => Promise<void>) => Promise<T>
+  ) {
+    const signal = AbortSignal.any([
+      this.lifetime.signal,
+      authority.lifetime,
+      AbortSignal.timeout(30_000)
+    ]);
+    const actor = { tenantId: authority.tenantId, userId: authority.userId };
+    const validate = async () => {
+      signal.throwIfAborted();
+      await authority.revalidate();
+      signal.throwIfAborted();
+    };
+    const result = this.db.coordinate(`repository-clone-recovery:${id}`, async () => {
+      await validate();
+      const job = await this.get(actor, id);
+      if (job.connectionId !== authority.connectionId)
+        throw new ProjectError('project_denied', '克隆任务不存在或不可访问。');
+      return work(actor, validate);
+    });
+    this.recoveries.add(result);
+    void result.finally(() => this.recoveries.delete(result)).catch(() => {});
+    return result;
+  }
+  private async candidate(actor: ProjectActor, id: string) {
+    const live = this.jobs.get(id);
+    if (live && !live.settled)
+      throw new ProjectError('project_unavailable', '任务正在结束，请稍候再检查。');
+    const row = (await this.owned(actor, id)).rows[0]!;
+    const record = await this.get(actor, id);
+    if (!['failed', 'canceled', 'interrupted'].includes(record.status))
+      throw new ProjectError('project_unavailable', '此任务尚在执行或已完成，请查看原项目。');
+    if (!row.repository_metadata || !row.download_receipt)
+      throw new ProjectError(
+        'project_unavailable',
+        '未记录完整下载结果，不能自动绑定；请检查保留的目录。'
+      );
+    return {
+      record,
+      repository: JSON.parse(String(row.repository_metadata)) as RemoteRepositoryView,
+      receipt: JSON.parse(String(row.download_receipt)) as LocalCloneDirectoryReceipt
+    };
+  }
+  private revision(id: string, receipt: LocalCloneDirectoryReceipt) {
+    return createHash('sha256')
+      .update(JSON.stringify([id, receipt]))
+      .digest('hex');
+  }
+  async reviewRecovery(id: string, authority: Authority): Promise<RepositoryCloneRecoveryReview> {
+    return this.recovery(id, authority, async (actor, validate) => {
+      const review: RepositoryCloneRecoveryReview = {
+        jobId: id,
+        projectName: '',
+        revision: null,
+        fileCount: null,
+        totalBytes: null,
+        destinationKind: 'local-folder',
+        unavailableReason: null
+      };
+      try {
+        const candidate = await this.candidate(actor, id);
+        review.projectName = candidate.repository.name;
+        await this.folders.recoverClone(actor, candidate.receipt);
+        review.revision = this.revision(id, candidate.receipt);
+      } catch (error) {
+        if (!(error instanceof ProjectError) || error.code === 'project_denied') throw error;
+        review.unavailableReason = error.message;
+      }
+      await validate();
+      return review;
+    });
+  }
+  async recover(id: string, expectedRevision: string, authority: Authority) {
+    return this.recovery(id, authority, async (actor, validate) => {
+      const current = await this.get(actor, id);
+      if (current.status === 'completed' && current.projectId) {
+        await this.folders.access(actor, current.projectId);
+        await validate();
+        return current;
+      }
+      const candidate = await this.candidate(actor, id);
+      if (expectedRevision !== this.revision(id, candidate.receipt))
+        throw new ProjectError('project_conflict', '下载记录已变化，请重新检查。');
+      const completed = await this.publish(
+        candidate.record,
+        candidate.repository,
+        candidate.receipt,
+        authority,
+        validate
+      );
+      this.jobs.delete(id);
+      return completed;
+    });
+  }
+  private async publish(
+    record: RepositoryCloneView,
+    repository: RemoteRepositoryView,
+    receipt: LocalCloneDirectoryReceipt,
+    authority: Authority,
+    validateAuthority: () => Promise<void>
+  ) {
+    const actor = { tenantId: authority.tenantId, userId: authority.userId };
+    const access = await this.folders.recoverClone(actor, receipt);
+    const row = (await this.owned(actor, record.id)).rows[0]!;
+    let completed: RepositoryCloneView | undefined;
+    try {
+      await this.projects.create(
+        actor,
+        {
+          name: repository.name,
+          description: repository.description.slice(0, 12000),
+          commandKey: `repository-clone:${record.id}`
+        },
+        access.folder,
+        {
+          repository: {
+            provider: repository.provider,
+            connectionId: authority.connectionId,
+            externalId: repository.externalId,
+            owner: repository.owner,
+            repo: repository.name,
+            branch: repository.defaultBranch
+          },
+          validate: async () => {
+            await validateAuthority();
+            await access.validate();
+          },
+          statements: (projectId) => {
+            completed = {
+              ...record,
+              projectId,
+              status: 'completed',
+              phase: 'finished',
+              phasePercent: null,
+              error: null,
+              updatedAt: new Date().toISOString()
+            };
+            return [
+              {
+                sql: 'UPDATE repository_clones SET record=? WHERE id=? AND record=? AND account_id=? RETURNING id',
+                params: [JSON.stringify(completed), record.id, row.record!, authority.accountId],
+                expectRows: 1
+              }
+            ];
+          }
+        }
+      );
+      return completed!;
+    } catch (error) {
+      // A response can fail after COMMIT. Read the durable receipt before reporting failure.
+      const saved = (await this.owned(actor, record.id)).rows[0];
+      const result = saved && (JSON.parse(String(saved.record)) as RepositoryCloneView | undefined);
+      if (result?.status === 'completed' && result.projectId) return result;
+      throw error;
+    }
   }
   async start(input: RepositoryCloneStart): Promise<RepositoryCloneView> {
     const { authority, request, repository } = input;
@@ -143,7 +308,7 @@ export class LocalRepositoryClones {
         updatedAt: at
       };
       await this.db.query(
-        'INSERT INTO repository_clones(id,tenant_id,user_id,account_id,command_key,digest,record) VALUES(?,?,?,?,?,?,?)',
+        'INSERT INTO repository_clones(id,tenant_id,user_id,account_id,command_key,digest,record,repository_metadata) VALUES(?,?,?,?,?,?,?,?)',
         [
           record.id,
           actor.tenantId,
@@ -151,7 +316,8 @@ export class LocalRepositoryClones {
           authority.accountId,
           request.commandKey,
           digest,
-          JSON.stringify(record)
+          JSON.stringify(record),
+          JSON.stringify(repository)
         ]
       );
       const cancel = new AbortController();
@@ -166,6 +332,8 @@ export class LocalRepositoryClones {
           record.status = 'interrupted';
           record.error = '执行已结束，但最终状态未能保存。请检查项目与目标目录；不会自动重复克隆。';
           record.updatedAt = new Date().toISOString();
+          const job = this.jobs.get(record.id);
+          if (job) job.settled = true;
         }
       );
       this.jobs.set(record.id, { cancel, done, record });
@@ -184,7 +352,10 @@ export class LocalRepositoryClones {
       record.updatedAt = new Date().toISOString();
       const serialized = JSON.stringify(record);
       const save = () =>
-        this.db.query('UPDATE repository_clones SET record=? WHERE id=?', [serialized, record.id]);
+        this.db.query(
+          "UPDATE repository_clones SET record=? WHERE id=? AND json_extract(record,'$.status')<>'completed'",
+          [serialized, record.id]
+        );
       writes = writes.then(save, save);
       return writes;
     };
@@ -241,27 +412,19 @@ export class LocalRepositoryClones {
         }
       });
       await guard();
+      const receipt = await folder.receipt();
+      await guard();
+      await this.db.query('UPDATE repository_clones SET download_receipt=? WHERE id=?', [
+        JSON.stringify(receipt),
+        record.id
+      ]);
       record.phase = 'binding';
       record.phasePercent = null;
       await persist();
-      const project = await folder.bind({
-        name: input.repository.name,
-        description: input.repository.description.slice(0, 12000),
-        commandKey: `repository-clone:${record.id}`
-      });
-      record.projectId = project.id;
-      await guard();
-      await this.projects.setRepository(actorFor(input), project.id, project.revision, {
-        provider: input.repository.provider,
-        connectionId: input.authority.connectionId,
-        externalId: input.repository.externalId,
-        owner: input.repository.owner,
-        repo: input.repository.name,
-        branch: input.repository.defaultBranch
-      });
-      record.status = 'completed';
-      record.phase = 'finished';
-      record.error = null;
+      Object.assign(
+        record,
+        await this.publish(record, input.repository, receipt, input.authority, guard)
+      );
     } catch (error) {
       record.status = this.lifetime.signal.aborted
         ? 'interrupted'
@@ -274,16 +437,19 @@ export class LocalRepositoryClones {
           ? error.message
           : signal.aborted
             ? '克隆已停止；已下载内容保留在目标文件夹。'
-            : '克隆未完成，请检查仓库、网络和目标目录；已有内容保留。');
+            : record.phase === 'binding'
+              ? '仓库已下载，但项目创建未完成。可检查保留的下载后恢复。'
+              : '克隆未完成，请检查仓库、网络和目标目录；已有内容保留。');
     } finally {
       clearInterval(monitor);
       clearTimeout(deadline);
-      await persist();
+      if (record.status !== 'completed') await persist();
     }
   }
   async dispose() {
     this.lifetime.abort();
     await Promise.allSettled([...this.jobs.values()].map((job) => job.done));
+    await Promise.allSettled([...this.recoveries]);
   }
 }
 
@@ -313,8 +479,4 @@ export function createLocalRepositoryClonesPlugin(options: {
       ctx.provide('localRepositoryClones', clones);
     }
   };
-}
-
-function actorFor(input: RepositoryCloneStart): ProjectActor {
-  return { tenantId: input.authority.tenantId, userId: input.authority.userId };
 }

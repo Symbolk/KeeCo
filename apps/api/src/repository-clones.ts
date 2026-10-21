@@ -15,7 +15,8 @@ import { z } from 'zod';
 export function registerRepositoryCloneRoutes(
   app: FastifyInstance,
   connections: ConnectionsService,
-  clones: Pick<LocalRepositoryClones, 'list' | 'get' | 'cancel'>,
+  clones: Pick<LocalRepositoryClones, 'list' | 'get' | 'cancel'> &
+    Partial<Pick<LocalRepositoryClones, 'reviewRecovery' | 'recover'>>,
   mode: 'local' | 'project' = 'local'
 ) {
   const actor = (request: FastifyRequest, write = false): ProjectActor => {
@@ -124,7 +125,7 @@ export function registerRepositoryCloneRoutes(
       );
     })
   );
-  if (mode === 'project') {
+  if (mode === 'project' || (clones.reviewRecovery && clones.recover)) {
     for (const action of ['recovery-review', 'recover'] as const) {
       app.post(
         `/api/v1/repository-clones/:id/${action}`,

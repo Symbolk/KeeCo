@@ -23,6 +23,7 @@ const within = (root: string, path: string) => {
 const unavailable = () =>
   new ProjectError('project_unavailable', '本地目录不可用或已被替换，请检查原文件夹。');
 type Folder = { path: string; device: string; inode: string };
+export type LocalCloneDirectoryReceipt = { parent: Folder; folder: Folder; gitIdentity: string };
 type Selection = { actor: string; folder: Folder; expiresAt: number };
 
 /** Desktop authority: HTTP/model arguments cannot supply a filesystem root. */
@@ -142,12 +143,36 @@ export class LocalProjectFolders {
         await validateParent();
         const folder = await this.identify(path);
         const validate = async () => { await validateParent(); await this.validate(folder); };
-        return { path, validate, bind: async (input: z.infer<typeof projectCreateSchema>) => {
-          await validate();
-          return this.projects.create(actor, input, folder);
-        } };
+        return {
+          path,
+          validate,
+          receipt: async (): Promise<LocalCloneDirectoryReceipt> => {
+            await validate();
+            const metadata = await localGitMetadata(path, (root) => this.identify(root));
+            if (!metadata) throw unavailable();
+            return { parent, folder, gitIdentity: metadata.identity };
+          },
+          bind: async (input: z.infer<typeof projectCreateSchema>) => {
+            await validate();
+            return this.projects.create(actor, input, folder);
+          }
+        };
       }
     };
+  }
+  /** Only a durable receipt recorded by this host can restore a chooser-authorized directory. */
+  async recoverClone(actor: ProjectActor, receipt: LocalCloneDirectoryReceipt) {
+    const validate = async () => {
+      await this.projects.list(actor);
+      await this.validate(receipt.parent);
+      await this.validate(receipt.folder);
+      if (join(receipt.parent.path, basename(receipt.folder.path)) !== receipt.folder.path)
+        throw unavailable();
+      const metadata = await localGitMetadata(receipt.folder.path, (root) => this.identify(root));
+      if (!metadata || metadata.identity !== receipt.gitIdentity) throw unavailable();
+    };
+    await validate();
+    return { folder: receipt.folder, validate };
   }
   async has(actor: ProjectActor, id: string) {
     if (!this.active) throw unavailable();

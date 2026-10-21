@@ -107,3 +107,26 @@ it('clears a stale review and checks the original job after an uncertain publica
   expect(screen.queryByRole('button', { name: '允许并恢复项目' })).toBeNull();
   expect(apiCommand).not.toHaveBeenCalledWith('/api/v1/repository-clones', expect.anything());
 });
+it('describes native recovery as binding the existing directory without inventing file counts', async () => {
+  catalog();
+  vi.mocked(apiCommand).mockImplementation(async (path) =>
+    path.endsWith('/recovery-review')
+      ? {
+          recovery: {
+            ...review,
+            destinationKind: 'local-folder',
+            fileCount: null,
+            totalBytes: null
+          }
+        }
+      : {}
+  );
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '检查保留的下载' }));
+  fireEvent.click(screen.getByRole('button', { name: '允许并检查下载' }));
+  await screen.findByText(/已核对原本地仓库目录/);
+  expect(screen.queryByText(/0 个文件/)).toBeNull();
+  expect(
+    (screen.getByRole('button', { name: '允许并恢复项目' }) as HTMLButtonElement).disabled
+  ).toBe(false);
+});

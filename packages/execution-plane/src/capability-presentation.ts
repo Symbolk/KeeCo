@@ -64,6 +64,12 @@ const copy: Record<string, readonly [string, string]> = {
     '移除指定项目文件；实际执行仍受文件权限和任务确认约束。'
   ],
   'project.git.commit': ['提交项目代码', '将选定的代码变更保存为一次版本提交。'],
+  'project.git.review': ['检查 Git 操作', '读取暂存区、提交范围、分支、冲突或进行中操作的最新状态。'],
+  'project.git.index_update': ['调整暂存区', '按已核对的版本暂存或取消暂存指定文件。'],
+  'project.git.commit_staged': ['提交已暂存内容', '按已核对的暂存范围和身份创建提交，不自动暂存或推送。'],
+  'project.git.branch_change': ['创建与切换分支', '按已核对的状态创建或切换本地分支，保留未提交修改。'],
+  'project.git.conflict_resolve': ['确认冲突处理', '核对已保存文件并将指定冲突标记为解决。'],
+  'project.git.operation': ['继续或取消 Git 操作', '按最新状态继续或明确取消合并、变基等进行中的操作。'],
   'project.git.diff': ['查看代码变更', '比较文件修改前后的差异。'],
   'project.git.log': ['查看提交历史', '查阅项目的版本提交记录。'],
   'project.git.status': ['查看代码状态', '了解项目中已修改、已暂存和未跟踪的文件。'],

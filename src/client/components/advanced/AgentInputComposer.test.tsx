@@ -13,6 +13,11 @@ import {
   type AgentInputComposerPermissionMode
 } from './AgentInputComposer';
 
+vi.mock('./ComposerCommandCatalog', () => ({
+  useComposerCommandCatalog: () => [{ id: 'permission', command: '/permission', name: '权限',
+    description: '切换操作批准方式', plugin: 'command-permission', version: '0.1.0', action: { type: 'permission' } }]
+}));
+
 function ComposerHarness({
   onSubmit = vi.fn(),
   onFilesSelected,
@@ -73,7 +78,7 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '权限' }));
+    fireEvent.click(screen.getByRole('option', { name: /^权限/ }));
     expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
     expect(onValueChange).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
@@ -122,7 +127,7 @@ describe('AgentInputComposer', () => {
     const props = { value: '草稿', onValueChange, onSubmit, commands: [command] };
     const { rerender } = render(<AgentInputComposer {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '压缩' }));
+    fireEvent.click(screen.getByRole('option', { name: /^压缩/ }));
     expect(onExecute).toHaveBeenCalledTimes(1);
     expect(onValueChange).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
@@ -336,9 +341,9 @@ describe('AgentInputComposer', () => {
       render(<ComposerHarness onFilesSelected={vi.fn()} />);
       fireEvent.click(screen.getByRole('button', { name: '输入选项' }));
       fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-      const palette = screen.getByRole('menu', { name: '添加内容' });
+      const palette = screen.getByRole('listbox', { name: '添加内容' });
       expect(palette.parentElement).toBe(document.body);
-      expect(within(palette).getByRole('menuitem', { name: '附件' })).toBeTruthy();
+      expect(within(palette).getByRole('option', { name: /^附件/ })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
       const permission = screen.getByRole('menu', { name: '执行权限' });
       expect(permission.closest('.agent-home-composer')).toBeNull();
@@ -819,15 +824,8 @@ describe('AgentInputComposer', () => {
     render(<ComposerHarness onSubmit={onSubmit} onFilesSelected={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    const panel = screen.getByRole('menu', { name: '添加内容' });
-    expect(
-      within(panel)
-        .getAllByRole('menuitem')
-        .map((item) => item.getAttribute('aria-label'))
-    ).toEqual(['附件', '智能体', '技能', '权限']);
-    expect(within(panel).queryByRole('option', { name: /顺序执行/ })).toBeNull();
-
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '技能' }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    expect(within(panel).getByRole('option', { name: /^权限/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('option', { name: /\/总结/ }));
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       '/总结 '
@@ -857,23 +855,23 @@ describe('AgentInputComposer', () => {
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     input.setSelectionRange(2, 2);
     const trigger = screen.getByRole('button', { name: '打开扩展菜单' });
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     fireEvent.click(trigger);
-    const file = screen.getByRole('menuitem', { name: '附件' });
+    const file = screen.getByRole('option', { name: /^附件/ });
     expect(document.activeElement).toBe(file);
     expect(input.value).toBe(draft);
     expect(input.selectionStart).toBe(2);
     fireEvent.keyDown(file, { key: 'ArrowDown' });
     expect(document.activeElement).not.toBe(file);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
     fireEvent.click(trigger);
     fireEvent.click(trigger);
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     fireEvent.click(trigger);
     fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect(input.value).toBe(draft);
     expect(onValueChange).not.toHaveBeenCalled();
   });
@@ -882,9 +880,9 @@ describe('AgentInputComposer', () => {
     render(<ComposerHarness onFilesSelected={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    expect(screen.getByRole('menu', { name: '添加内容' })).toBeTruthy();
+    expect(screen.getByRole('listbox', { name: '添加内容' })).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       ''
     );
@@ -904,9 +902,9 @@ describe('AgentInputComposer', () => {
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]');
     expect(fileInput).toBeTruthy();
     const openPicker = vi.spyOn(fileInput as HTMLInputElement, 'click');
-    fireEvent.click(screen.getByRole('menuitem', { name: '附件' }));
+    fireEvent.click(screen.getByRole('option', { name: /^附件/ }));
     expect(openPicker).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect(screen.queryByRole('listbox', { name: '附件' })).toBeNull();
   });
 
@@ -920,14 +918,11 @@ describe('AgentInputComposer', () => {
     render(<ComposerHarness commands={[command]} onCommandSelect={onCommandSelect} />);
 
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    const panel = screen.getByRole('menu', { name: '添加内容' });
-    expect(within(panel).getByRole('menuitem', { name: '指令' })).toBeTruthy();
-    fireEvent.mouseEnter(within(panel).getByRole('menuitem', { name: '指令' }));
-    const commands = screen.getByRole('listbox', { name: '指令' });
-    fireEvent.click(within(commands).getByRole('option', { name: /压缩\/compact/ }));
+    const panel = screen.getByRole('listbox', { name: '添加内容' });
+    fireEvent.click(within(panel).getByRole('option', { name: /压缩\/compact/ }));
 
     expect(onCommandSelect).not.toHaveBeenCalled();
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       '/压缩 '
     );
@@ -1024,7 +1019,7 @@ describe('AgentInputComposer', () => {
       within(palette)
         .getAllByRole('region')
         .map((section) => section.getAttribute('aria-label'))
-    ).toEqual(['指令', '执行机制', '技能']);
+    ).toEqual(['指令', '智能体', '执行机制', '技能']);
     expect(
       within(palette).getByRole('option', { name: /ReAct/ }).getAttribute('aria-selected')
     ).toBe('true');
@@ -1163,7 +1158,7 @@ describe('AgentInputComposer', () => {
       (screen.getByRole('button', { name: '当前模型：草稿模型' }) as HTMLButtonElement).disabled
     ).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    expect(screen.getByRole('menuitem', { name: '附件' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /^附件/ })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: '执行机制' })).toBeNull();
   });
 
@@ -1966,7 +1961,6 @@ describe('AgentInputComposer capabilities', () => {
   it('inserts skills from + and retains independent tool selections', () => {
     render(<CapabilityHarness onOpen={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '技能' }));
     fireEvent.click(screen.getByRole('option', { name: /Word processor/ }));
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     expect(input.value).toBe('/Word processor ');

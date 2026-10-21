@@ -1,3 +1,4 @@
+import { SessionCommandPlugins } from './session-command-plugins.js';
 import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
@@ -1296,6 +1297,7 @@ export async function startPersonalLocal(
   // (model_unavailable) instead of converging a failure receipt at dispatch:
   // both honest, the former stricter (A04 二十二轮 behavior note).
   let identityDirectory: SqliteIdentityStore | undefined;
+  const commandPlugins = new SessionCommandPlugins();
   let localData: Awaited<ReturnType<typeof mountLocalDataChat>> | undefined;
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
@@ -1690,7 +1692,9 @@ export async function startPersonalLocal(
     const cloneJobs: import('@keeco/connections').RepositoryHostingOptions['cloneJobs'] = clone ? {
       list: actor => runtime.context.localRepositoryClones.list(actor),
       get: (actor, id) => runtime.context.localRepositoryClones.get(actor, id),
-      cancel: (actor, id) => runtime.context.localRepositoryClones.cancel(actor, id)
+      cancel: (actor, id) => runtime.context.localRepositoryClones.cancel(actor, id),
+      reviewRecovery: (id, authority) => runtime.context.localRepositoryClones.reviewRecovery(id, authority),
+      recover: (id, revision, authority) => runtime.context.localRepositoryClones.recover(id, revision, authority)
     } : undefined;
     const push: import('@keeco/connections').RepositoryPushHost | undefined = options.hostKey?.chooseProjectDirectory ? {
       review: input => runtime.context.localRepositoryPushes.review(input),
@@ -1744,6 +1748,7 @@ export async function startPersonalLocal(
     ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
+  app.addHook('onClose', () => commandPlugins.close());
   const readPerformance = createLocalPerformanceReader(layout);
   app.get('/api/v1/system/local-performance', async (request, reply) => {
     if (!request.localActor?.accountId) return reply.code(401).send();
@@ -2093,13 +2098,9 @@ export async function startPersonalLocal(
       extractAttachmentText: localDocuments.extractAttachmentText,
       runs: runs.store,
       permissions: localPermissions,
-      ...(localMcp
-        ? {
-            standardOwners: { 'mcp-server': localMcp.owner },
-            standardCatalogAvailable: true,
-            standardReady: (service) => localMcp!.setService(service)
-          }
-        : {}),
+      standardOwners: { 'session-command': commandPlugins, ...(localMcp ? { 'mcp-server': localMcp.owner } : {}) },
+      standardCatalogAvailable: true,
+      standardReady: (service) => { commandPlugins.setService(service); localMcp?.setService(service); },
       workspaceId: config.runtime.workspaceId,
       publishCapabilities: (target) => {
         releaseDataCatalog?.();
@@ -2576,6 +2577,7 @@ export async function startPersonalLocal(
     const owner = await resolveActor();
     if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
       throw new Error('local_plugin_actor_mismatch');
+    if (localData) await commandPlugins.ensure({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
     const documents = bundledPluginCatalog(runtime.composition.snapshot()).map((document) => ({
       ...document,
       context: { ...document.context, kind: 'public' as const }
@@ -2964,7 +2966,7 @@ export async function startPersonalLocal(
   app.addHook('preHandler', async (request) => {
     const pathname = request.url.split('?')[0] ?? request.url;
     if (
-      !/^\/api\/v1\/(sessions(?:\/|$)|session-drafts(?:\/|$)|session-inputs(?:\/|$)|session-submissions(?:\/|$))/.test(
+      !/^\/api\/v1\/(sessions(?:\/|$)|session-drafts(?:\/|$)|session-inputs(?:\/|$)|session-submissions(?:\/|$)|session-commands(?:\/|$))/.test(
         pathname
       )
     )
@@ -3349,6 +3351,7 @@ export async function startPersonalLocal(
     });
   const sessionService = mountLocalSessionRoutes(app, {
     context: sessionContext,
+    ...(localData ? { commandPlugins } : {}),
     ...(secrets ? { compactAutomatically: createRequestedSessionCompaction({
       store: sessions.store, admission: sessions.admission, context: sessionContext,
       workspaceId: config.runtime.workspaceId,

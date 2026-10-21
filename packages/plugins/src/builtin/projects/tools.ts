@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
+import { projectGitWorkbenchTools, type ProjectGitWorkbenchPort } from './git-workbench-tools.js';
 
 /**
  * Project-scoped reads and git operations. Every call re-resolves the trusted
@@ -25,6 +26,7 @@ export interface ProjectToolsPort {
 }
 
 export interface ProjectProcessToolsPort {
+  gitWorkbench?: ProjectGitWorkbenchPort;
   gitStatus(input: ProjectCall): Promise<Record<string, unknown>>;
   gitDiff(
     input: ProjectCall & { path?: string; staged?: boolean }
@@ -94,7 +96,7 @@ export function projectContextTools(
   ];
 }
 
-/** The four `project.git.*` operations over the project workspace. */
+/** Git reads, compatibility commit and revision-bound workspace operations. */
 export function projectGitTools(
   resolve: () => ProjectProcessToolHost | null
 ): BuiltinToolContribution[] {
@@ -106,6 +108,7 @@ export function projectGitTools(
     return { ctx, process: host.projectProcess };
   };
   return [
+    ...projectGitWorkbenchTools(() => resolve()?.projectProcess?.gitWorkbench ?? null),
     {
       id: 'project.git.status',
       description:

@@ -1,0 +1,30 @@
+import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { SessionCommandDefinition } from '@keeco/contracts';
+import { apiGet } from '@keeco/shared/api';
+import { queryKeys } from '../../shared/hooks/queryKeys';
+import { useAuth } from '@keeco/shared/auth';
+import { ComposerCommandCatalog } from '@keeco/components/advanced/ComposerCommandCatalog';
+
+export default function SessionCommandCatalog({ children }: { children: ReactNode }) {
+  const { user, status } = useAuth();
+  const query = useQuery({
+    queryKey: [...queryKeys.sessionPluginCatalog.current, 'commands', user?.accountId ?? user?.id],
+    queryFn: ({ signal }) =>
+      apiGet<{ commands: SessionCommandDefinition[]; reservedCommands: string[] }>('/api/v1/session-commands/standard', {
+        signal
+      }),
+    enabled: status === 'authenticated' && Boolean(user),
+    staleTime: 0,
+    refetchInterval: 3_000,
+    retry: false
+  });
+  return (
+    <ComposerCommandCatalog
+      commands={status === 'authenticated' && !query.isError ? query.data?.commands ?? [] : []}
+      reservedCommands={query.data?.reservedCommands ?? []}
+    >
+      {children}
+    </ComposerCommandCatalog>
+  );
+}

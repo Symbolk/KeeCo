@@ -1,4 +1,5 @@
 /** Isolated UI + real local Git; provider authentication and chooser are explicit host fixtures. */
+/* global document, window */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -34,6 +35,7 @@ let host,
   browser,
   page,
   release,
+  cloneStarts = 0,
   mode = 'complete',
   runnerStopped = false;
 try {
@@ -109,6 +111,7 @@ try {
       },
       repositoryCloneRunner: {
         run: async (input) => {
+          cloneStarts++;
           await input.validate();
           input.progress('receiving', 42);
           runnerStopped = false;
@@ -122,7 +125,7 @@ try {
             if (input.signal.aborted) stop();
             else input.signal.addEventListener('abort', stop, { once: true });
           });
-          assert.equal(mode, 'complete');
+          assert.ok(['complete', 'recover'].includes(mode));
           await execute('git', ['clone', '--', source, input.destination], {
             signal: input.signal
           });
@@ -197,13 +200,16 @@ try {
   }
   await page
     .locator('.sess-project-context:visible')
-    .getByRole('button', { name: '浏览项目文件' })
+    .getByRole('button', { name: '选择项目', exact: true })
     .click();
+  await page.getByRole('button', { name: '浏览项目文件', exact: true }).click();
   const history = page.getByRole('navigation', { name: '会话历史' });
   assert.ok(await history.getByRole('link', { name: '新会话', exact: true }).isVisible());
   assert.equal(await history.getByRole('tree', { name: '项目文件' }).count(), 0);
   await page.getByRole('tab', { name: / · 文件$/ }).waitFor();
-  const tree = page.locator('.sess-tabs .file-navigation-rail').getByRole('tree', { name: '项目文件' });
+  const tree = page
+    .locator('.sess-tabs .file-navigation-rail')
+    .getByRole('tree', { name: '项目文件' });
   await tree.getByText('src', { exact: true }).click();
   await tree.getByText('app.ts', { exact: true }).click();
   await page.getByRole('tab', { name: 'app.ts', exact: true }).waitFor();
@@ -251,6 +257,70 @@ try {
   );
   report.checks.push(
     'cancel remains pending until the runner stops, preserves incomplete files, creates no extra project, and the shared dialog fits a narrow viewport'
+  );
+  await page.setViewportSize({ width: 1512, height: 982 });
+  const database = host.runtime.context.sqliteDatabase;
+  const transaction = database.transaction.bind(database);
+  database.transaction = async (statements) => {
+    if (
+      mode === 'recover' &&
+      statements.some((statement) =>
+        statement.sql.startsWith('UPDATE repository_clones SET record=')
+      )
+    )
+      return transaction([
+        ...statements,
+        { sql: 'SELECT id FROM projects WHERE 0', expectRows: 1 }
+      ]);
+    return transaction(statements);
+  };
+  mode = 'recover';
+  await dialog.getByRole('button', { name: '克隆到本机', exact: true }).click();
+  await dialog.getByRole('button', { name: /^(选择|更换)保存位置$/ }).click();
+  await dialog.getByLabel('仓库文件夹名称', { exact: true }).fill('recover-app');
+  await dialog.getByRole('button', { name: '开始克隆', exact: true }).click();
+  await dialog.getByText('接收对象 · 42%', { exact: true }).waitFor();
+  release();
+  const retained = dialog.locator('article').filter({ hasText: join(parent, 'recover-app') });
+  await retained.getByText('克隆失败', { exact: true }).waitFor();
+  mode = 'complete';
+  database.transaction = transaction;
+  assert.equal(
+    (await (await context.request.get(`${origin}/api/v1/projects`)).json()).projects.length,
+    1
+  );
+  await writeFile(
+    join(parent, 'recover-app', 'src', 'app.ts'),
+    'export const message = "retained user edit";\n'
+  );
+  await retained.getByRole('button', { name: '检查保留的下载', exact: true }).click();
+  const recovery = page.getByRole('dialog', { name: '恢复仓库项目', exact: true });
+  await recovery.getByRole('button', { name: '允许并检查下载', exact: true }).click();
+  await recovery.getByText(/已核对原本地仓库目录/).waitFor();
+  await page.screenshot({ path: join(evidence, 'clone-recovery.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: join(evidence, 'clone-recovery-mobile.png'),
+    animations: 'disabled'
+  });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1),
+    false
+  );
+  await recovery.getByRole('button', { name: '允许并恢复项目', exact: true }).click();
+  await recovery.waitFor({ state: 'hidden' });
+  await retained.getByRole('link', { name: '打开项目', exact: true }).waitFor();
+  assert.equal(cloneStarts, 3);
+  assert.equal(
+    (await (await context.request.get(`${origin}/api/v1/projects`)).json()).projects.length,
+    2
+  );
+  assert.equal(
+    await readFile(join(parent, 'recover-app', 'src', 'app.ts'), 'utf8'),
+    'export const message = "retained user edit";\n'
+  );
+  report.checks.push(
+    'failed native publication rolls back its project, shared recovery binds the original directory without another clone and preserves user edits; desktop and narrow recovery dialogs fit'
   );
   assert.deepEqual(errors, []);
   report.passed = true;

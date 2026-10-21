@@ -174,6 +174,17 @@ describe('personal-local HTTP base', () => {
     expect([403, 404]).toContain(forbidden.statusCode);
   });
 
+  it('exposes the mounted standard command catalog only to authenticated callers', async () => {
+    const url = '/api/v1/session-commands/standard';
+    expect((await app.inject({ method: 'GET', url, headers: { host: HOST } })).statusCode).toBe(401);
+    const response = await app.inject({ method: 'GET', url, headers: { host: HOST, cookie: `${COOKIE}=${TOKEN}` } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().commands.map((command: { command: string }) => command.command)).toEqual([
+      '/ask', '/plan', '/execute', '/goal', '/compact', '/permission'
+    ]);
+    expect(response.json().commands[0].action).toEqual({ type: 'task-mode', mode: 'ask' });
+  });
+
   it('routes authenticated automatic compaction by selected model and refuses client-supplied summaries', async () => {
     const sessionId = newEntityId();
     await store.createSession({

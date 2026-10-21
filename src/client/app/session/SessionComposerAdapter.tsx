@@ -1517,7 +1517,7 @@ export default function SessionComposerAdapter({
             />
           )}
           <SessionComposerInput
-            features={{ model: !externalProvider }}
+            features={{ model: !externalProvider, runtimeModes: false }}
             voiceDisabledReason={
               meeting?.recording || meeting?.busy
                 ? '会议正在使用麦克风，暂停录音后可使用语音输入'
@@ -1647,29 +1647,19 @@ export default function SessionComposerAdapter({
             submitLabel={
               busy || waitingToStart ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'
             }
-            commands={[
-              ...(commands ?? []).filter((command) => !['compact', 'permission'].includes(command.id)).map((command) => ({
-                ...command,
-                placement: 'leading' as const
-              })),
-              {
-                id: 'compact',
-                command: '/compact',
-                name: '压缩',
-                description: !existingSession
-                  ? '开始会话后可压缩上下文'
-                  : busy || hasPendingSessionInput(session.state)
-                    ? '任务结束后可压缩上下文'
-                    : !compactModelId ? '请选择用于压缩的模型' : '由模型自动总结此前的对话上下文',
-                pending: compaction.pending,
-                pendingName: '正在压缩…',
-                disabled: !compactModelId || !existingSession || !signedIn || Boolean(locked) ||
-                  existingSession.lifecycle !== 'open' || busy || hasPendingSessionInput(session.state) ||
-                  session.submitting || session.state.role !== 'owner' ||
-                  session.state.eventHead < 0 || Boolean(externalProvider),
-                onExecute: () => { void compaction.start(); }
-              }
-            ]}
+            commands={(commands ?? []).map((command) => ({ ...command, placement: 'leading' as const }))}
+            compact={{
+              pending: compaction.pending,
+              disabledReason: !signedIn ? '登录后可压缩上下文'
+                : !existingSession ? '开始会话后可压缩上下文'
+                : locked || existingSession.lifecycle !== 'open' ? '当前会话不可操作'
+                : busy || hasPendingSessionInput(session.state) || session.submitting ? '任务结束后可压缩上下文'
+                : session.state.role !== 'owner' ? '只有会话所有者可压缩上下文'
+                : externalProvider ? '外部智能体会话暂不支持压缩'
+                : session.state.eventHead < 0 ? '暂无可压缩的历史'
+                : !compactModelId ? '请选择用于压缩的模型' : undefined,
+              onExecute: () => { void compaction.start(); }
+            }}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
               compaction.pending || Boolean(locked) ||

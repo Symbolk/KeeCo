@@ -1,4 +1,5 @@
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
+import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { readHostBridge } from '../../shared/host/hostBridge';
@@ -35,6 +36,8 @@ import {
   Pause,
   Pencil,
   Play,
+  MessageCircle,
+  Target,
   Plus,
   Presentation,
   ShieldAlert,
@@ -82,7 +85,7 @@ import { AgentComposer, AgentComposerInput, AgentComposerToolbar } from './Agent
 import { AgentFullAccessConfirmation } from './AgentFullAccessConfirmation';
 import './AgentInputComposer.css';
 import { RuntimeModeMenu, type RuntimeModeControl } from './RuntimeModeMenu';
-import { TaskModeMenu, type TaskModeSelection } from './TaskModeControl';
+import type { TaskModeSelection } from './TaskModeControl';
 import {
   AGENT_COMPOSER_FILE_ACCEPT,
   composerAttachmentKind,
@@ -147,7 +150,6 @@ interface ComposerTrigger {
   end: number;
 }
 
-type PlusCascadeKey = 'agent' | 'skill' | 'command' | `capability:${string}`;
 
 const collaborationPermissionLabels: Record<AgentInputComposerPermissionMode, string> = {
   always_ask: '请求批准',
@@ -269,6 +271,7 @@ export interface AgentInputComposerAttachment {
 export interface AgentInputComposerAgent {
   iconUrl?: string;
   badge?: string;
+  tags?: readonly string[];
   aliases?: readonly string[];
   disabled?: boolean;
   actionLabel?: string;
@@ -331,6 +334,7 @@ export interface AgentInputComposerCommand {
   disabled?: boolean;
   pending?: boolean;
   pendingName?: string;
+  selected?: boolean;
   icon?: LucideIcon;
   /** Local UI action: execute without admitting a human message. */
   onExecute?: () => void;
@@ -339,9 +343,7 @@ export interface AgentInputComposerCommand {
 }
 
 function composerHostCommandDescription(command: AgentInputComposerCommand): string {
-  return command.nameEn
-    ? `${command.command ?? composerCommandToken(command.id)} · ${command.nameEn} · ${command.description}`
-    : command.description;
+  return `${command.command ?? composerCommandToken(command.id)} · ${command.nameEn ? command.nameEn + ' · ' : ''}${command.description}`;
 }
 
 export interface AgentInputComposerExtensionAction {
@@ -463,6 +465,7 @@ export interface AgentInputComposerProps {
   collaborationMode?: AgentInputComposerCollaborationMode;
   runtimeModes?: RuntimeModeControl;
   taskMode?: TaskModeSelection;
+  compact?: { disabledReason?: string; pending?: boolean; onExecute(): void };
   onCollaborationModeChange?: (mode: AgentInputComposerCollaborationMode) => void;
   permission?: AgentInputComposerPermissionMode;
   /** The current run is persisting a permission change. */
@@ -568,6 +571,7 @@ export function AgentInputComposer({
   onPermissionChange = () => undefined,
   permissionPending = false,
   taskMode,
+  compact,
   onSelectedParticipantsChange,
   onSuggestionSelect,
   onSpeedChange = () => undefined,
@@ -605,36 +609,57 @@ export function AgentInputComposer({
   const caretRef = useRef(0);
   const fileDragDepthRef = useRef(0);
   const [fileDropActive, setFileDropActive] = useState(false);
-  const [plusCascadeKey, setPlusCascadeKey] = useState<PlusCascadeKey | null>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [permissionOpen, setPermissionOpen] = useState(false);
   const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const catalog = useComposerCommandCatalog();
+  const reservedCommands = useReservedComposerCommands();
   const commands: readonly AgentInputComposerCommand[] = [
-    ...suppliedCommands.filter((command) => command.id !== 'permission'),
-    ...(enabled.permission
-      ? [
-          {
-            id: 'permission',
-            command: '/permission',
-            name: '权限',
-            description: '切换操作批准方式',
-            icon: ShieldCheck,
-            disabled: inputDisabled || permissionPending,
-            onExecute: () => {
-              if (mobile) setMobileOptionsOpen(true);
-              setPermissionOpen(true);
-            }
-          }
-        ]
-      : [])
+    ...catalog.map((definition): AgentInputComposerCommand => {
+      const action = definition.action;
+      let disabledReason: string | undefined;
+      let selected = false;
+      let pending = false;
+      let icon: LucideIcon = TerminalSquare;
+      let execute: () => void = () => {};
+      if (action.type === 'task-mode') {
+        disabledReason = taskMode ? taskMode.disabledReason : '当前输入不支持切换任务方式';
+        selected = !taskMode?.goal?.active && taskMode?.value === action.mode;
+        icon = action.mode === 'ask' ? MessageCircle : action.mode === 'plan' ? ListTodo : Play;
+        execute = () => taskMode?.onChange(action.mode);
+      } else if (action.type === 'goal') {
+        disabledReason = taskMode?.goal ? taskMode.disabledReason ?? taskMode.goal.disabledReason : '当前输入不支持持续目标';
+        selected = Boolean(taskMode?.goal?.active);
+        icon = Target;
+        execute = () => taskMode?.goal?.onSelect();
+      } else if (action.type === 'compact') {
+        disabledReason = compact ? compact.disabledReason : '当前输入没有可压缩的会话历史';
+        pending = Boolean(compact?.pending);
+        icon = LoaderCircle;
+        execute = () => compact?.onExecute();
+      } else if (action.type === 'permission') {
+        disabledReason = !enabled.permission ? '当前输入不支持权限设置' : permissionPending ? '正在更新权限' : undefined;
+        icon = ShieldCheck;
+        execute = () => {
+          if (mobile) setMobileOptionsOpen(true);
+          setPermissionOpen(true);
+        };
+      }
+      return { ...definition, icon, selected, pending, pendingName: '正在压缩…',
+        disabled: inputDisabled || Boolean(disabledReason),
+        description: disabledReason ?? definition.description, onExecute: execute };
+    }),
+    ...suppliedCommands.filter((command) => !catalog.some((entry) => entry.id === command.id))
   ];
   const localCommand = commands.find(
     (command) =>
       command.onExecute && value.trim() === (command.command ?? composerCommandToken(command.id))
   );
+  const unavailableCommand = reservedCommands.includes(value.trim()) && !localCommand;
   function onSubmit() {
+    if (unavailableCommand) return;
     if (localCommand) {
       selectComposerCommand(localCommand);
       return;
@@ -1024,7 +1049,7 @@ export function AgentInputComposer({
     detectedComposerTrigger?.kind === 'plus' ? undefined : detectedComposerTrigger;
   const composerPaletteKind = plusMenuOpen && enabled.extensions ? 'plus' : composerTrigger?.kind;
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
-  const plusCascadeOpen = composerPaletteKind === 'plus' && !normalizedTriggerQuery;
+  const shortcutPanelOpen = composerPaletteKind === 'plus' || composerPaletteKind === 'slash';
   useComposerOverlayPosition(paletteRef, Boolean(composerPaletteKind));
   const mentionSuggestions = enabled.agents
     ? agents.filter((agent) =>
@@ -1088,7 +1113,7 @@ export function AgentInputComposer({
   const fileOptionVisible =
     enabled.files &&
     Boolean(onFilesSelected) &&
-    matchesComposerQuery(normalizedTriggerQuery, '文件', '文件夹', '上传', '附件');
+    matchesComposerQuery(normalizedTriggerQuery, '文件', '文件夹', '上传', '附件', 'file');
   const orchestrationModeSuggestions = (
     runtimeModes || !enabled.runtimeModes ? [] : collaborationModeOptions
   ).filter((option) =>
@@ -1200,28 +1225,7 @@ export function AgentInputComposer({
       return;
     }
     if (composerPaletteKind !== 'slash') return;
-    for (const group of capabilities) {
-      const item = group.items.find(
-        (candidate) =>
-          capabilityPickable(group, candidate) &&
-          matchesComposerQuery(
-            normalizedTriggerQuery,
-            candidate.name,
-            candidate.description,
-            candidate.group
-          )
-      );
-      if (item) {
-        pickCapability(group, item, true);
-        return;
-      }
-    }
-    const command = commandSuggestions.find((entry) => !entry.disabled && !entry.pending);
-    if (command) {
-      selectComposerCommand(command);
-      return;
-    }
-    if (skillCommandSuggestions[0]) selectQuickCommand(skillCommandSuggestions[0]);
+    paletteRef.current?.querySelector<HTMLButtonElement>('button[role="option"]:not(:disabled)')?.click();
   }
 
   function rememberComposerCaret() {
@@ -1273,12 +1277,6 @@ export function AgentInputComposer({
   }, [composerInputRef, composerTrigger, onValueChange, value, plusMenuOpen]);
 
   useEffect(() => {
-    if (composerPaletteKind !== 'plus' || normalizedTriggerQuery) {
-      setPlusCascadeKey(null);
-    }
-  }, [composerPaletteKind, normalizedTriggerQuery]);
-
-  useEffect(() => {
     if (!composerPaletteKind) return;
     function onPointerDown(event: globalThis.PointerEvent) {
       const target = event.target;
@@ -1313,7 +1311,6 @@ export function AgentInputComposer({
       return;
     }
     rememberComposerCaret();
-    setPlusCascadeKey(null);
     setPlusMenuOpen(true);
   }
 
@@ -1394,7 +1391,6 @@ export function AgentInputComposer({
 
   function closeRuntimeModeMenu() {
     dismissComposerTrigger();
-    setPlusCascadeKey(null);
     if (plusMenuOpen) plusTriggerRef.current?.focus();
   }
 
@@ -1409,7 +1405,6 @@ export function AgentInputComposer({
         }
       }
       setPlusMenuOpen(false);
-      setPlusCascadeKey(null);
       command.onExecute();
       return;
     }
@@ -1434,7 +1429,6 @@ export function AgentInputComposer({
       onValueChange(next);
       setPlusMenuOpen(false);
       focusComposerAt(next, next.length);
-      setPlusCascadeKey(null);
       return;
     }
     applyComposerToken(command.command ?? composerCommandToken(command.id));
@@ -1480,6 +1474,7 @@ export function AgentInputComposer({
       return;
     }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (unavailableCommand) { event.preventDefault(); return; }
     if (localCommand) {
       event.preventDefault();
       selectComposerCommand(localCommand);
@@ -1565,6 +1560,7 @@ export function AgentInputComposer({
   const normalSubmitDisabled = localCommand
     ? Boolean(inputDisabled || submitPending || localCommand.disabled || localCommand.pending)
     : Boolean(
+        unavailableCommand ||
         unavailableSelectedAgent ||
         loadingAgentMention ||
         unresolvedAgentMention ||
@@ -2473,7 +2469,7 @@ export function AgentInputComposer({
       )}
     </button>
   ) : null;
-  const composerSubmitControls = localCommand ? (
+  const composerSubmitControls = localCommand || unavailableCommand ? (
     normalSubmitControl
   ) : actionLayout === 'single' ? (
     singleSubmitControl
@@ -2487,7 +2483,7 @@ export function AgentInputComposer({
   ) : (
     normalSubmitControl
   );
-  const mobileSubmitControl = localCommand
+  const mobileSubmitControl = localCommand || unavailableCommand
     ? normalSubmitControl
     : actionLayout === 'single'
       ? singleSubmitControl
@@ -2953,7 +2949,7 @@ export function AgentInputComposer({
                 <div
                   ref={paletteRef}
                   onKeyDown={(event) => {
-                    if (!plusCascadeOpen || event.defaultPrevented) return;
+                    if (!shortcutPanelOpen || event.defaultPrevented) return;
                     if (
                       event.key === 'ArrowRight' &&
                       event.target instanceof HTMLButtonElement &&
@@ -2981,8 +2977,8 @@ export function AgentInputComposer({
                             buttons.length;
                     buttons[next]?.focus();
                   }}
-                  className={`agent-home-composer-palette${plusCascadeOpen ? ' is-cascade' : ''}`}
-                  role={plusCascadeOpen ? 'menu' : 'listbox'}
+                  className={`agent-home-composer-palette${shortcutPanelOpen ? ' is-cascade' : ''}`}
+                  role="listbox"
                   aria-label={
                     composerPaletteKind === 'plus'
                       ? '添加内容'
@@ -2991,28 +2987,9 @@ export function AgentInputComposer({
                         : '选择快捷指令'
                   }
                 >
-                  {plusCascadeOpen ? null : (
-                    <header>
-                      <strong>
-                        {composerPaletteKind === 'plus'
-                          ? '+ 添加内容'
-                          : composerPaletteKind === 'mention'
-                            ? '@ 指定智能体'
-                            : '/ 快捷指令'}
-                      </strong>
-                      <span>
-                        {composerPaletteKind === 'plus'
-                          ? capabilities.length
-                            ? '添加文件，选择技能、工具、智能体或执行机制'
-                            : '添加文件、图片，指定智能体，或选择执行机制'
-                          : composerPaletteKind === 'mention'
-                            ? '将请求交给明确的执行者'
-                            : capabilities.length
-                              ? '按名称搜索技能、工具与执行机制，回车选择第一项'
-                              : '选择执行机制，或插入常用任务模板'}
-                      </span>
-                    </header>
-                  )}
+                  {composerPaletteKind === 'mention' ? (
+                    <header><strong>@ 指定智能体</strong><span>将请求交给明确的执行者</span></header>
+                  ) : null}
                   {composerPaletteKind === 'mention' ? (
                     mentionSuggestions.length ? (
                       <div className="agent-home-palette-options">
@@ -3030,35 +3007,9 @@ export function AgentInputComposer({
                     ) : (
                       <p className="agent-home-palette-empty">没有匹配的智能体</p>
                     )
-                  ) : plusCascadeOpen ? (
-                    <ComposerPlusCascade
-                      taskMode={taskMode}
-                      extensionActions={extensionActions}
-                      onSelectExtension={(action) => {
-                        dismissComposerTrigger();
-                        action.onSelect();
-                      }}
-                      fileVisible={fileOptionVisible}
-                      capabilities={capabilities}
-                      onPickCapability={(group, item) => pickCapability(group, item, false)}
-                      agentsEnabled={enabled.agents}
-                      agentsLoading={agentsLoading}
-                      agents={agents}
-                      selectedParticipants={selectedParticipants}
-                      skillsEnabled={enabled.quickCommands}
-                      onCloseMode={closeRuntimeModeMenu}
-                      commands={commands}
-                      openKey={plusCascadeKey}
-                      onOpenKeyChange={setPlusCascadeKey}
-                      onAttach={handleAttachmentSelect}
-                      onSelectAgent={selectMention}
-                      onSelectCommand={selectComposerCommand}
-                      onSelectSkill={selectQuickCommand}
-                    />
                   ) : (
                     <div className="agent-home-palette-groups">
-                      {composerPaletteKind === 'plus'
-                        ? extensionActions
+                      {extensionActions
                             .filter((action) =>
                               matchesComposerQuery(
                                 normalizedTriggerQuery,
@@ -3078,9 +3029,8 @@ export function AgentInputComposer({
                                   action.onSelect();
                                 }}
                               />
-                            ))
-                        : null}
-                      {composerPaletteKind === 'plus' && fileOptionVisible ? (
+                            ))}
+                      {fileOptionVisible ? (
                         <section aria-label="附件">
                           <div className="agent-home-palette-options compact">
                             <ComposerPaletteOption
@@ -3092,7 +3042,30 @@ export function AgentInputComposer({
                           </div>
                         </section>
                       ) : null}
-                      {composerPaletteKind === 'plus' && enabled.agents ? (
+                      {commandSuggestions.length ? (
+                        <section aria-label="指令">
+                          <h3>指令</h3>
+                          <div className="agent-home-palette-options compact">
+                            {commandSuggestions.map((command) => (
+                              <ComposerPaletteOption
+                                key={command.id}
+                                icon={command.icon ?? TerminalSquare}
+                                selected={command.selected}
+                                checkable={command.selected !== undefined}
+                                name={
+                                  command.pending
+                                    ? command.pendingName || command.nameZh || command.name
+                                    : (command.nameZh ?? command.name)
+                                }
+                                description={composerHostCommandDescription(command)}
+                                disabled={command.disabled || command.pending}
+                                onSelect={() => selectComposerCommand(command)}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      ) : null}
+                      {enabled.agents ? (
                         <section aria-label="智能体">
                           <h3>智能体</h3>
                           {agentsLoading ? (
@@ -3138,27 +3111,6 @@ export function AgentInputComposer({
                           </section>
                         ) : null
                       )}
-                      {composerPaletteKind === 'slash' && commandSuggestions.length ? (
-                        <section aria-label="指令">
-                          <h3>指令</h3>
-                          <div className="agent-home-palette-options compact">
-                            {commandSuggestions.map((command) => (
-                              <ComposerPaletteOption
-                                key={command.id}
-                                icon={TerminalSquare}
-                                name={
-                                  command.pending
-                                    ? command.pendingName || command.nameZh || command.name
-                                    : (command.nameZh ?? command.name)
-                                }
-                                description={composerHostCommandDescription(command)}
-                                disabled={command.disabled || command.pending}
-                                onSelect={() => selectComposerCommand(command)}
-                              />
-                            ))}
-                          </div>
-                        </section>
-                      ) : null}
                       {enabled.runtimeModes && runtimeModes ? (
                         <section aria-label="执行机制">
                           <RuntimeModeMenu
@@ -3442,280 +3394,6 @@ export function AgentInputComposer({
   );
 }
 
-function ComposerPlusCascade({
-  taskMode,
-  extensionActions,
-  onSelectExtension,
-  fileVisible,
-  capabilities,
-  onPickCapability,
-  agentsEnabled,
-  agentsLoading,
-  agents,
-  selectedParticipants,
-  skillsEnabled,
-  onCloseMode,
-  commands,
-  openKey,
-  onOpenKeyChange,
-  onAttach,
-  onSelectAgent,
-  onSelectCommand,
-  onSelectSkill
-}: {
-  taskMode?: TaskModeSelection;
-  extensionActions: readonly AgentInputComposerExtensionAction[];
-  onSelectExtension: (action: AgentInputComposerExtensionAction) => void;
-  fileVisible: boolean;
-  capabilities: readonly AgentInputComposerCapabilityGroup[];
-  onPickCapability: (
-    group: AgentInputComposerCapabilityGroup,
-    item: AgentInputComposerCapabilityItem
-  ) => void;
-  agentsEnabled: boolean;
-  agentsLoading: boolean;
-  agents: AgentInputComposerAgent[];
-  selectedParticipants: AgentInputComposerParticipant[];
-  skillsEnabled: boolean;
-  onCloseMode: () => void;
-  commands: readonly AgentInputComposerCommand[];
-  openKey: PlusCascadeKey | null;
-  onOpenKeyChange: (key: PlusCascadeKey | null) => void;
-  onAttach: () => void;
-  onSelectAgent: (agent: AgentInputComposerAgent) => void;
-  onSelectCommand: (command: AgentInputComposerCommand) => void;
-  onSelectSkill: (command: (typeof composerQuickCommands)[number]) => void;
-}) {
-  const authoringCommands = commands.filter((command) => !command.onExecute);
-  const actionCommands = commands.filter((command) => command.onExecute);
-  return (
-    <div className="agent-home-palette-cascade">
-      <p className="agent-home-palette-section-label">添加</p>
-      {fileVisible ? (
-        <ComposerPlusCategory
-          icon={Paperclip}
-          label="附件"
-          description="添加文件或图片"
-          onHover={() => onOpenKeyChange(null)}
-          onSelect={onAttach}
-        />
-      ) : null}
-      {extensionActions.map((action) => (
-        <ComposerPlusCategory
-          key={action.id}
-          icon={action.icon}
-          label={action.label}
-          description={action.description}
-          disabled={action.disabled}
-          onHover={() => onOpenKeyChange(null)}
-          onSelect={() => onSelectExtension(action)}
-        />
-      ))}
-      {capabilities.length ? (
-        <div className="agent-home-palette-separator" role="separator" />
-      ) : null}
-      {capabilities.map((group) => {
-        const key = `capability:${group.id}` as const;
-        const count = group.items.filter((item) => item.selected).length;
-        return (
-          <ComposerPlusCategory
-            key={key}
-            icon={group.icon}
-            label={group.label}
-            description={group.description}
-            count={count}
-            multiselectable
-            open={openKey === key}
-            onHover={() => onOpenKeyChange(key)}
-          >
-            <header className="agent-home-palette-flyout-head">
-              <strong>{group.label}</strong>
-              <span>
-                {group.limit ? `已选 ${count}/${group.limit} · ` : count ? `已选 ${count} · ` : ''}
-                {group.description}
-              </span>
-            </header>
-            <ComposerCapabilityList
-              group={group}
-              onPick={(item) => onPickCapability(group, item)}
-            />
-          </ComposerPlusCategory>
-        );
-      })}
-      {capabilities.length ? (
-        <div className="agent-home-palette-separator" role="separator" />
-      ) : null}
-      {agentsEnabled ? (
-        <ComposerPlusCategory
-          icon={Bot}
-          label="智能体"
-          description="选择负责处理请求的智能体"
-          open={openKey === 'agent'}
-          onHover={() => onOpenKeyChange('agent')}
-        >
-          {agentsLoading ? (
-            <p className="agent-home-palette-empty">正在加载…</p>
-          ) : agents.length === 0 ? (
-            <p className="agent-home-palette-empty">暂无可用的智能体</p>
-          ) : (
-            <div className="agent-home-palette-options compact">
-              {agents.map((agent) => (
-                <ComposerAgentOption
-                  key={agent.id}
-                  agent={agent}
-                  selected={selectedParticipants.some(
-                    (item) => item.kind === 'agent' && item.id === agent.id
-                  )}
-                  onSelect={() => onSelectAgent(agent)}
-                />
-              ))}
-            </div>
-          )}
-        </ComposerPlusCategory>
-      ) : null}
-      {skillsEnabled ? (
-        <ComposerPlusCategory
-          icon={Sparkles}
-          label="技能"
-          description="为这次请求添加技能"
-          open={openKey === 'skill'}
-          onHover={() => onOpenKeyChange('skill')}
-        >
-          <div className="agent-home-palette-options compact">
-            {composerQuickCommands.map((command) => (
-              <ComposerPaletteOption
-                key={command.id}
-                icon={Sparkles}
-                name={`/${command.name}`}
-                description={command.description}
-                onSelect={() => onSelectSkill(command)}
-              />
-            ))}
-          </div>
-        </ComposerPlusCategory>
-      ) : null}
-      {authoringCommands.length ? (
-        <ComposerPlusCategory
-          icon={TerminalSquare}
-          label="指令"
-          description="使用会话快捷操作"
-          open={openKey === 'command'}
-          onHover={() => onOpenKeyChange('command')}
-        >
-          <div className="agent-home-palette-options compact">
-            {authoringCommands.map((command) => (
-              <ComposerPaletteOption
-                key={command.id}
-                icon={Sparkles}
-                name={
-                  command.pending
-                    ? command.pendingName || command.nameZh || command.name
-                    : (command.nameZh ?? command.name)
-                }
-                description={composerHostCommandDescription(command)}
-                disabled={command.disabled || command.pending}
-                onSelect={() => onSelectCommand(command)}
-              />
-            ))}
-          </div>
-        </ComposerPlusCategory>
-      ) : null}
-      {taskMode ? (
-        <TaskModeMenu control={taskMode} onClose={onCloseMode} autoFocus={false} />
-      ) : null}
-      {actionCommands.length ? (
-        <>
-          <p className="agent-home-palette-section-label">指令</p>
-          {actionCommands.map((command) => (
-            <ComposerPlusCategory
-              key={command.id}
-              icon={command.icon ?? TerminalSquare}
-              label={command.nameZh ?? command.name}
-              description={`${command.command ?? composerCommandToken(command.id)} · ${command.description}`}
-              disabled={command.disabled || command.pending}
-              onHover={() => onOpenKeyChange(null)}
-              onSelect={() => onSelectCommand(command)}
-            />
-          ))}
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-function ComposerPlusCategory({
-  children,
-  icon: Icon,
-  label,
-  description,
-  count = 0,
-  multiselectable = false,
-  open = false,
-  runtimeModeMenu = false,
-  disabled,
-  onHover,
-  onSelect
-}: {
-  children?: ReactNode;
-  icon: LucideIcon;
-  label: string;
-  description?: string;
-  count?: number;
-  multiselectable?: boolean;
-  open?: boolean;
-  runtimeModeMenu?: boolean;
-  disabled?: boolean;
-  onHover?: () => void;
-  onSelect?: () => void;
-}) {
-  const hasMenu = children != null;
-  const flyoutRef = useRef<HTMLDivElement>(null);
-  useComposerOverlayPosition(flyoutRef, hasMenu && open);
-  return (
-    <div
-      className={`agent-home-palette-cascade-item${open ? ' is-open' : ''}`}
-      onMouseEnter={onHover}
-    >
-      <button
-        type="button"
-        role="menuitem"
-        aria-label={label}
-        disabled={disabled}
-        aria-haspopup={hasMenu ? (runtimeModeMenu ? 'menu' : 'listbox') : undefined}
-        aria-expanded={hasMenu ? open : undefined}
-        onClick={hasMenu ? onHover : onSelect}
-      >
-        <Icon size={16} aria-hidden />
-        <span>
-          {label}
-          {description ? (
-            <small className="agent-home-palette-category-description">{description}</small>
-          ) : null}
-          {count ? (
-            <em className="agent-home-palette-count" aria-label={`已选 ${count} 项`}>
-              {count}
-            </em>
-          ) : null}
-        </span>
-        {hasMenu ? (
-          <ChevronRight className="agent-home-palette-cascade-chevron" size={14} aria-hidden />
-        ) : null}
-      </button>
-      {hasMenu && open ? (
-        <div
-          ref={flyoutRef}
-          className={`agent-home-palette-flyout${runtimeModeMenu ? ' is-runtime-mode' : ''}`}
-          role={runtimeModeMenu ? undefined : 'listbox'}
-          aria-label={runtimeModeMenu ? undefined : label}
-          aria-multiselectable={multiselectable || undefined}
-        >
-          {children}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function ComposerAgentOption({
   agent,
   selected,
@@ -3731,6 +3409,7 @@ function ComposerAgentOption({
       name={agent.name}
       iconUrl={agent.iconUrl}
       badge={agent.badge}
+      tags={agent.tags}
       enterpriseProvided={agent.enterpriseProvided}
       description={agent.description ?? '指定此智能体完成请求'}
       disabled={agent.disabled}
@@ -3741,7 +3420,15 @@ function ComposerAgentOption({
   return agent.disabled && agent.onUnavailable ? (
     <div className="agent-home-unavailable-agent">
       {option}
-      <button type="button" onClick={agent.onUnavailable}>
+      <button
+        type="button"
+        aria-label={
+          agent.actionLabel === '连接' || agent.actionLabel === '授权'
+            ? `${agent.actionLabel} ${agent.name}`
+            : undefined
+        }
+        onClick={agent.onUnavailable}
+      >
         {agent.actionLabel ?? '查看启用条件'}
       </button>
     </div>
@@ -3758,6 +3445,7 @@ function ComposerPaletteOption({
   icon: Icon,
   iconUrl,
   badge,
+  tags,
   name,
   selected = false,
   title,
@@ -3770,6 +3458,7 @@ function ComposerPaletteOption({
   icon: LucideIcon;
   iconUrl?: string | undefined;
   badge?: string | undefined;
+  tags?: readonly string[] | undefined;
   name: string;
   selected?: boolean;
   title?: string;
@@ -3780,7 +3469,7 @@ function ComposerPaletteOption({
       type="button"
       role="option"
       aria-selected={selected}
-      className={checkable ? 'is-checkable' : undefined}
+      className={`agent-home-palette-option${checkable ? ' is-checkable' : ''}`}
       disabled={disabled}
       title={title}
       onClick={onSelect}
@@ -3790,10 +3479,15 @@ function ComposerPaletteOption({
       ) : (
         <Icon size={17} aria-hidden />
       )}
-      <span>
-        <b>{name}</b>
-        {badge && <small>{badge}</small>}
-        {description ? <small>{description}</small> : null}
+      <span className="agent-home-palette-option-copy">
+        <span className="agent-home-palette-option-heading">
+          <b>{name}</b>
+          {badge && <span className="agent-home-palette-option-tag">{badge}</span>}
+          {tags?.map((tag) => (
+            <span key={tag} className="agent-home-palette-option-tag">{tag}</span>
+          ))}
+        </span>
+        {description ? <small title={description}>{description}</small> : null}
       </span>
       <EnterpriseResourceMark enterprise={enterpriseProvided} />
       {checkable ? (

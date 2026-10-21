@@ -151,6 +151,7 @@ vi.mock('@keeco/components/advanced', () => ({
     contextControls,
     extensionActions,
     commands,
+    compact,
     capabilities = [],
     pluginControl,
     runtimeModes: runtimeModeControl,
@@ -180,6 +181,7 @@ vi.mock('@keeco/components/advanced', () => ({
     commands?: readonly import('../../components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
+    compact?: { disabledReason?: string; pending?: boolean; onExecute(): void };
     capabilities?: readonly {
       id: string;
       label: string;
@@ -201,6 +203,7 @@ vi.mock('@keeco/components/advanced', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
+      {compact ? <button disabled={Boolean(compact.disabledReason || compact.pending)} onClick={compact.onExecute}>压缩</button> : null}
       {commands?.filter((command) => command.onExecute).map((command) => (
         <button key={command.id} disabled={command.disabled} onClick={command.onExecute}>{command.name}</button>
       ))}

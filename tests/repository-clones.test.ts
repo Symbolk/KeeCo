@@ -60,20 +60,7 @@ async function request(name: string) {
     commandKey: `clone-command-${name}`
   };
 }
-beforeAll(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-clone-tests-')));
-  parent = join(root, 'clones');
-  source = join(root, 'source');
-  await mkdir(parent);
-  await mkdir(source);
-  await execute('git', ['init', '-b', 'main'], { cwd: source });
-  await writeFile(join(source, 'hello.txt'), 'repository content\n');
-  await execute('git', ['add', '.'], { cwd: source });
-  await execute(
-    'git',
-    ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial'],
-    { cwd: source }
-  );
+async function openHost() {
   host = await startPersonalLocal(
     configSchema.parse({
       identity: {
@@ -142,6 +129,22 @@ beforeAll(async () => {
       }
     }
   );
+}
+beforeAll(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-clone-tests-')));
+  parent = join(root, 'clones');
+  source = join(root, 'source');
+  await mkdir(parent);
+  await mkdir(source);
+  await execute('git', ['init', '-b', 'main'], { cwd: source });
+  await writeFile(join(source, 'hello.txt'), 'repository content\n');
+  await execute('git', ['add', '.'], { cwd: source });
+  await execute(
+    'git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial'],
+    { cwd: source }
+  );
+  await openHost();
   const bootstrap = await host.accounts.localDefault({
     ip: '127.0.0.1',
     userAgent: 'isolated-clone'
@@ -278,7 +281,7 @@ it('stops after the destination directory is replaced without touching the repla
   expect(job.projectId).toBeNull();
   expect(stopped).toBe(true);
 });
-it('keeps a visible unconfirmed state when persisting the final job result fails', async () => {
+it('publishes project and success receipt atomically without a separate final state write', async () => {
   mode = 'clone';
   const db = host.runtime.context.sqliteDatabase;
   const original = db.query.bind(db);
@@ -293,8 +296,9 @@ it('keeps a visible unconfirmed state when persisting the final job result fails
   try {
     const result = await post('/api/v1/repository-clones', await request('persist-failure'));
     const job = await terminal(result.json().clone.id);
-    expect(job.status).toBe('interrupted');
-    expect(job.error).toContain('最终状态未能保存');
+    expect(job.status).toBe('completed');
+    expect(job.projectId).toBeTruthy();
+    expect(job.error).toBeNull();
     expect(await readFile(join(parent, 'persist-failure', 'hello.txt'), 'utf8')).toBe(
       'repository content\n'
     );
@@ -302,6 +306,134 @@ it('keeps a visible unconfirmed state when persisting the final job result fails
     spy.mockRestore();
     mode = 'wait';
   }
+});
+it('recovers a complete retained native download after reopening the host, without redownloading or leaving partial projects', async () => {
+  mode = 'clone';
+  const count = starts;
+  const priorProjects = (await get('/api/v1/projects')).json().projects.length;
+  let db = host.runtime.context.sqliteDatabase;
+  const original = db.transaction.bind(db);
+  const rollback = vi.spyOn(db, 'transaction').mockImplementation(async (statements) => {
+    if (
+      statements.some((statement) =>
+        statement.sql.startsWith('UPDATE repository_clones SET record=')
+      )
+    )
+      return original([...statements, { sql: 'SELECT id FROM projects WHERE 0', expectRows: 1 }]);
+    return original(statements);
+  });
+  let id: string;
+  try {
+    const response = await post('/api/v1/repository-clones', await request('recover'));
+    expect(response.statusCode, response.body).toBe(200);
+    id = response.json().clone.id;
+    const job = await terminal(id);
+    expect(job.status).toBe('failed');
+    expect(job.projectId).toBeNull();
+    expect((await get('/api/v1/projects')).json().projects).toHaveLength(priorProjects);
+    const receipt = (
+      await db.query(
+        'SELECT download_receipt,repository_metadata FROM repository_clones WHERE id=?',
+        [id]
+      )
+    ).rows[0]!;
+    expect(receipt.download_receipt).toBeTruthy();
+    expect(JSON.stringify(receipt)).not.toContain(token);
+  } finally {
+    rollback.mockRestore();
+  }
+  expect(starts).toBe(count + 1);
+  // Close and reopen the SQLite owner and all plugins. No chooser capability survives.
+  await host.close();
+  await openHost();
+  db = host.runtime.context.sqliteDatabase;
+  expect((await get(`/api/v1/repository-clones/${id!}`)).json().clone.status).toBe('failed');
+  const url = `/api/v1/repository-clones/${id!}`;
+  expect((await post(`${url}/recovery-review`, {})).statusCode).toBe(403);
+  expect(
+    (
+      await post(`/api/v1/connections/${connectionId}/operations`, {
+        operations: ['review-clone-recovery', 'recover-clone']
+      })
+    ).statusCode
+  ).toBe(200);
+  expect(
+    (await post(`${url}/recovery-review`, {}, { ...headers, origin: 'https://other.invalid' }))
+      .statusCode
+  ).toBe(403);
+  const response = await post(`${url}/recovery-review`, {});
+  expect(response.statusCode, response.body).toBe(200);
+  const review = response.json().recovery;
+  expect(review).toMatchObject({
+    jobId: id!,
+    destinationKind: 'local-folder',
+    projectName: 'source',
+    unavailableReason: null
+  });
+  expect(review.revision).toMatch(/^[a-f0-9]{64}$/);
+  const confirmation = { expectedRevision: review.revision, confirm: true };
+  expect(
+    (await post(`${url}/recover`, { ...confirmation, expectedRevision: 'f'.repeat(64) })).statusCode
+  ).toBe(409);
+  expect((await post(`${url}/recover`, { ...confirmation, path: source })).statusCode).toBe(400);
+  await rename(join(parent, 'recover'), join(parent, 'retained-original'));
+  await mkdir(join(parent, 'recover'));
+  await writeFile(join(parent, 'recover', 'mine.txt'), 'keep');
+  expect((await post(`${url}/recovery-review`, {})).json().recovery.revision).toBeNull();
+  expect((await post(`${url}/recover`, confirmation)).statusCode).toBe(409);
+  expect(await readFile(join(parent, 'recover', 'mine.txt'), 'utf8')).toBe('keep');
+  await rm(join(parent, 'recover'), { recursive: true });
+  await rename(join(parent, 'retained-original'), join(parent, 'recover'));
+  const configPath = join(parent, 'recover', '.git', 'config');
+  const originalConfig = await readFile(configPath, 'utf8');
+  await writeFile(configPath, originalConfig + '\n# changed repository configuration\n');
+  expect((await post(`${url}/recovery-review`, {})).json().recovery.revision).toBeNull();
+  expect((await post(`${url}/recover`, confirmation)).statusCode).toBe(409);
+  await writeFile(configPath, originalConfig);
+  // Native binding retains edits made by the user after the download; it does not re-import files.
+  await writeFile(join(parent, 'recover', 'hello.txt'), 'my local changes\n');
+  const transaction = db.transaction.bind(db);
+  const lostResponse = vi.spyOn(db, 'transaction').mockImplementation(async (statements) => {
+    const result = await transaction(statements);
+    if (
+      statements.some((statement) =>
+        statement.sql.startsWith('UPDATE repository_clones SET record=')
+      )
+    )
+      throw new Error('isolated post-commit response loss');
+    return result;
+  });
+  let recovered: RepositoryCloneView;
+  try {
+    const [result, repeated] = await Promise.all([
+      post(`${url}/recover`, confirmation),
+      post(`${url}/recover`, confirmation)
+    ]);
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().projectReady).toBe(true);
+    recovered = result.json().clone;
+    expect(recovered!.status).toBe('completed');
+    expect(repeated.statusCode, repeated.body).toBe(200);
+    expect(repeated.json().clone.projectId).toBe(recovered!.projectId);
+    expect((await post(`${url}/recover`, confirmation)).json().clone.projectId).toBe(
+      recovered!.projectId
+    );
+  } finally {
+    lostResponse.mockRestore();
+  }
+  expect((await get('/api/v1/projects')).json().projects).toHaveLength(priorProjects + 1);
+  const project = (await get(`/api/v1/projects/${recovered!.projectId}`)).json().project;
+  expect(project.localFolder.path).toBe(join(parent, 'recover'));
+  expect(project.repository).toMatchObject({ connectionId, owner: 'fixture', repo: 'source' });
+  expect(await readFile(join(parent, 'recover', 'hello.txt'), 'utf8')).toBe('my local changes\n');
+  expect(starts).toBe(count + 1);
+  const incomplete = (await get('/api/v1/repository-clones'))
+    .json()
+    .clones.find((job: RepositoryCloneView) => job.status === 'canceled');
+  expect(
+    (await post(`/api/v1/repository-clones/${incomplete.id}/recovery-review`, {})).json().recovery
+  ).toMatchObject({ revision: null, unavailableReason: expect.stringContaining('未记录完整下载') });
+  mode = 'wait';
 });
 it('stops an in-flight clone when its connection is revoked, keeping the incomplete directory', async () => {
   const count = starts;

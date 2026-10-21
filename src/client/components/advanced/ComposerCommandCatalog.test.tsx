@@ -1,0 +1,119 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import type { SessionCommandDefinition } from '@keeco/contracts';
+import { ComposerCommandCatalog } from './ComposerCommandCatalog';
+import { AgentInputComposer } from './AgentInputComposer';
+
+afterEach(cleanup);
+const commands: SessionCommandDefinition[] = [
+  {
+    id: 'ask',
+    command: '/ask',
+    name: '问答',
+    description: '读取资料',
+    action: { type: 'task-mode', mode: 'ask' }
+  },
+  {
+    id: 'plan',
+    command: '/plan',
+    name: '计划',
+    description: '先制定方案',
+    action: { type: 'task-mode', mode: 'plan' }
+  },
+  {
+    id: 'execute',
+    command: '/execute',
+    name: '执行',
+    description: '实施并验证',
+    action: { type: 'task-mode', mode: 'execute' }
+  },
+  { id: 'goal', command: '/goal', name: '目标', description: '持续实施', action: { type: 'goal' } },
+  {
+    id: 'compact',
+    command: '/compact',
+    name: '压缩',
+    description: '自动总结历史',
+    action: { type: 'compact' }
+  },
+  {
+    id: 'permission',
+    command: '/permission',
+    name: '权限',
+    description: '调整批准方式',
+    action: { type: 'permission' }
+  }
+].map((command) => ({
+  ...command,
+  plugin: 'test-command-' + command.id,
+  version: '0.1.0'
+})) as SessionCommandDefinition[];
+
+it('uses identical commands, selection and unavailable reasons in slash and Add', () => {
+  const onChange = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState('');
+    return (
+      <ComposerCommandCatalog commands={commands}>
+        <AgentInputComposer
+          value={value}
+          onValueChange={setValue}
+          onSubmit={vi.fn()}
+          features={{ files: false, agents: false, quickCommands: false, runtimeModes: false }}
+          taskMode={{
+            value: 'plan',
+            onChange,
+            goal: { active: false, disabledReason: '目标暂不可用', onSelect: vi.fn() }
+          }}
+          compact={{ disabledReason: '任务结束后可压缩', onExecute: vi.fn() }}
+        />
+      </ComposerCommandCatalog>
+    );
+  }
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  const plus = screen.getByRole('listbox', { name: '添加内容' });
+  const snapshot = (root: HTMLElement) =>
+    within(root)
+      .getAllByRole('option')
+      .map((item) => [
+        item.textContent,
+        (item as HTMLButtonElement).disabled,
+        item.getAttribute('aria-selected')
+      ]);
+  const expected = snapshot(plus);
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '消息输入' }), { target: { value: '/' } });
+  expect(snapshot(screen.getByRole('listbox', { name: '选择快捷指令' }))).toEqual(expected);
+  fireEvent.click(screen.getByRole('option', { name: /^问答/ }));
+  expect(onChange).toHaveBeenCalledWith('ask');
+  expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe('');
+});
+
+it.each(['/ask', '/plan', '/execute', '/goal', '/compact'])(
+  'executes %s without submitting a message',
+  (command) => {
+    const mode = vi.fn(),
+      goal = vi.fn(),
+      compact = vi.fn(),
+      submit = vi.fn(),
+      draft = vi.fn();
+    render(
+      <ComposerCommandCatalog commands={commands}>
+        <AgentInputComposer
+          value={command}
+          onValueChange={draft}
+          onSubmit={submit}
+          taskMode={{ value: 'execute', onChange: mode, goal: { active: false, onSelect: goal } }}
+          compact={{ onExecute: compact }}
+        />
+      </ComposerCommandCatalog>
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(submit).not.toHaveBeenCalled();
+    expect(draft).toHaveBeenCalledWith('');
+    if (command === '/goal') expect(goal).toHaveBeenCalledOnce();
+    else if (command === '/compact') expect(compact).toHaveBeenCalledOnce();
+    else expect(mode).toHaveBeenCalledWith(command.slice(1));
+  }
+);

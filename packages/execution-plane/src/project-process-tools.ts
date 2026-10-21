@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { projectFilePathSchema } from '@keeco/contracts';
+import type { ProjectGitWorkbenchPort } from '@keeco/plugins/builtin/projects';
 import {
   ProjectWorkspaceManager,
   type CommandOutcome,
@@ -24,6 +25,7 @@ export interface ProjectProcessCall {
 }
 
 export interface ProjectProcessToolsAccess {
+  gitWorkbench: ProjectGitWorkbenchPort;
   run(
     input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
   ): Promise<ReturnType<typeof outcomeJson>>;
@@ -85,6 +87,43 @@ export function createProjectProcessToolsAccess(
 ): ProjectProcessToolsAccess {
   const manager = new ProjectWorkspaceManager(pool, options);
   return {
+    gitWorkbench: {
+      async review(input) {
+        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+        switch (input.view) {
+          case 'index':
+            return manager.gitIndexReview(input.actor, projectId, input.signal);
+          case 'commit':
+            return manager.gitCommitPreview(input.actor, projectId, input.signal);
+          case 'branches':
+            return manager.gitBranches(input.actor, projectId, input.signal);
+          case 'operation':
+            return manager.gitOperationReview(input.actor, projectId, input.signal);
+          case 'conflict':
+            return manager.gitConflict(input.actor, projectId, input.path, input.signal);
+        }
+      },
+      async updateIndex(input) {
+        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+        return manager.gitIndexUpdate(input.actor, projectId, input, input.signal);
+      },
+      async commitStaged(input) {
+        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+        return manager.gitCommitStaged(input.actor, projectId, input, input.signal);
+      },
+      async changeBranch(input) {
+        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+        return manager.gitBranchChange(input.actor, projectId, input, input.signal);
+      },
+      async resolveConflict(input) {
+        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+        return manager.gitResolveConflict(input.actor, projectId, input, input.signal);
+      },
+      async operate(input) {
+        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+        return manager.gitOperate(input.actor, projectId, input, input.signal);
+      }
+    },
     async run(input) {
       const project = await manager.resolveOwnedProject(input.actor, input.sessionId);
       const { value, sync } = await manager.withWorkspace(

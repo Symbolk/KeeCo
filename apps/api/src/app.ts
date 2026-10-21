@@ -1,3 +1,4 @@
+import { SessionCommandPlugins } from './session-command-plugins.js';
 import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { PgProjects } from '@keeco/plugins/builtin/sessions';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
@@ -2293,6 +2294,8 @@ async function buildAppCore(
     pool && artifacts && skills && (config.database?.maxConnections ?? 0) >= 2
       ? new StandardSkillOwner(pool, artifacts, skills)
       : null;
+  const commandPlugins = new SessionCommandPlugins();
+  startupCleanup.borrow('session-command-plugins', () => commandPlugins.close());
   const standardPlugins =
     standardPluginStore &&
     artifacts &&
@@ -2302,12 +2305,14 @@ async function buildAppCore(
           artifacts,
           authority: standardAuthority,
           owners: {
+            'session-command': commandPlugins,
             ...(installedMcp ? { 'mcp-server': installedMcp } : {}),
             ...(standardSkillOwner ? { 'agent-skill': standardSkillOwner } : {})
           }
         })
       : null;
   standardPluginsRef.current = standardPlugins;
+  if (standardPlugins) commandPlugins.setService(standardPlugins);
   // MCP executors (P25d, round-22): one executor per operator-declared served
   // package (config.mcp.servedPackages), registered BEFORE createPluginTarget
   // snapshots the registry below. Operations are a live projection of
@@ -2789,6 +2794,7 @@ async function buildAppCore(
     });
   }
   const readCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
+    if (standardPlugins) await commandPlugins.ensure({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
     if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
     const unavailable =
       channelCredentialsReader && !options.channelAdapters
@@ -6625,6 +6631,7 @@ async function buildAppCore(
         runtime.context.h2h
       );
       registerSessionRoutes(app, {
+        ...(standardPlugins ? { commandPlugins } : {}),
         personalCompanion,
         // Material pinning resolves documents through the mounted document
         // authority; without it the material routes honestly report 503.

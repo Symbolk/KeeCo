@@ -388,7 +388,7 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 
 文件树视觉与交互验收还覆盖行内菜单与 Esc 关闭、文件图标和名称对齐、200px 工具栏不重叠、系统深色主题，以及工作区标签页内的目录位置。Git 行内动作先将指针移到对应文件／目录，模拟真实可见操作，不通过透明按钮点击。
 
-仓库克隆：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-clone.mjs`。使用完整隔离 personal-local 宿主、独立 SQLite/附件/cookie/密钥、提供方协议及目录选择替身、真实临时 Git 源仓库，验证授权、克隆任务、关窗继续、项目树打开代码、取消退出确认和窄屏。报告在 `.local/repository-clone-acceptance/report.json`，结束清理数据与目录。不使用真实 PAT，不代表真实提供方私有仓库认证或 Windows 安装版验收。
+仓库克隆：Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/repository-clone.mjs`。使用完整隔离 personal-local 宿主、独立 SQLite/附件/cookie/密钥、提供方协议及目录选择替身、真实临时 Git 源仓库，验证授权、克隆任务、关窗继续、项目树打开代码、取消退出确认和窄屏；另以真实 SQLite 事务回滚模拟完整下载后的项目创建失败，通过共享检查／确认界面恢复原目录，核对下载次数不增加、本地修改保留且只新增一个项目。报告在 `.local/repository-clone-acceptance/report.json`，结束清理数据与目录。不使用真实 PAT，不代表真实提供方私有仓库认证或 Windows 安装版验收。
 
 克隆容器执行适配：Node 24 构建 API／CLI 并准备项目运行镜像后，执行 `npx vitest run tests/repository-clone-runtime.test.ts tests/repository-clone-runner.test.ts tests/repository-git-runtime.test.ts tests/repository-clones.test.ts`。新增运行器使用真实容器和隔离目录，提供方 URL 到本地源仓库的映射为受信测试替身；验证下载／无网络检出、凭据不进入检出环境、历史与文件保留、空仓库、取消、默认分支异常和目标目录并发变化。测试退出删除临时目录与容器。本入口只验证执行适配；完整服务器入口另见下文的连接授权与共享页面验收。
 
@@ -441,3 +441,5 @@ Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 
 ### 外部智能体共享会话展示
 
 构建当前工作区 API 并保持 Vite 5173 运行，分别执行 `node scripts/acceptance/codex-presentation.mjs` 和 `node scripts/acceptance/codex-presentation.mjs --claude-code`。两者使用显式协议夹具与真实独立 personal-local 后端／浏览器，验证实时步骤、工具输出、最终答复去重、刷新和宿主重启恢复、窄屏及未认证隔离，结束清理临时 SQLite、附件、cookie 与宿主。报告在 `.local/<provider>-presentation-acceptance/`。其余提供方的协议、连接和持久化矩阵见 [共享会话展示验收](../../docs/reviews/2026-10-21-external-agent-session-presentation.md)；不能将这些夹具验收称为八个原生应用连接真实模型的全面验收。
+
+桌面克隆进程崩溃恢复：Node 24 构建当前 API 后运行 `npx vitest run tests/repository-clone-process-recovery.test.ts`。测试逐场景启动独立 Node 宿主子进程和 SQLite／附件／cookie／密钥／Git 目录，在下载未确认、下载已确认但项目未提交、项目事务已提交但调用未返回三个边界以 SIGKILL 终止宿主，再由全新进程打开同一隔离数据目录。验证 SQLite 完整性、原任务状态、完整下载凭据、恢复／重复确认、唯一项目和原 ID、本地修改保留及零重复下载；结束等待子进程退出并清理临时目录。故障门仅存在于 `tests/fixtures/repository-clone-host.mjs`，无生产配置开关。该测试覆盖开发宿主进程，不等于 Electron 安装包、Windows 或真实提供方认证验收。

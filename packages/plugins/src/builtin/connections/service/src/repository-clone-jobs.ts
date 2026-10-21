@@ -82,7 +82,7 @@ export const repositoryCloneRecoveryOperations: ConnectorOperation[] = [
     version: '1.0.0',
     timeoutMs: 45_000,
     description:
-      'Review an existing failed/canceled/interrupted clone. A revision confirms the retained complete download is importable. This never downloads again or creates a project. Read unavailableReason when no revision is returned.',
+      'Review an existing failed/canceled/interrupted clone. A revision confirms the retained download can be used to create the project. Server reviews inspect importable content; local-folder reviews verify the original directory and Git identity, retain current user edits, and return null file counts. This never downloads again or creates a project. Read unavailableReason when no revision is returned.',
     inputSchema: {
       type: 'object',
       properties: { jobId },

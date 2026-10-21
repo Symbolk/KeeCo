@@ -157,6 +157,39 @@ export async function mountLocalBuiltinTools(input: {
   const localGitTools = localFolders
     ? projectGitTools(() => ({
         projectProcess: {
+          ...(localCoding ? { gitWorkbench: {
+            async review(input) {
+              input.signal?.throwIfAborted();
+              const target = await files.target(input.actor, input.sessionId);
+              switch (input.view) {
+                case 'index': return localCoding.git.indexReview(input.actor, target.projectId, input.signal);
+                case 'commit': return localCoding.git.commitReview(input.actor, target.projectId, input.signal);
+                case 'branches': return localCoding.git.branches(input.actor, target.projectId, input.signal);
+                case 'operation': return localCoding.git.operationReview(input.actor, target.projectId, input.signal);
+                case 'conflict': return localCoding.git.conflict(input.actor, target.projectId, input.path, input.signal);
+              }
+            },
+            async updateIndex(input) {
+              const target = await files.target(input.actor, input.sessionId);
+              return localCoding.git.updateIndex(input.actor, target.projectId, input, input.signal);
+            },
+            async commitStaged(input) {
+              const target = await files.target(input.actor, input.sessionId);
+              return localCoding.git.commit(input.actor, target.projectId, input, input.signal);
+            },
+            async changeBranch(input) {
+              const target = await files.target(input.actor, input.sessionId);
+              return localCoding.git.changeBranch(input.actor, target.projectId, input, input.signal);
+            },
+            async resolveConflict(input) {
+              const target = await files.target(input.actor, input.sessionId);
+              return localCoding.git.resolveConflict(input.actor, target.projectId, input, input.signal);
+            },
+            async operate(input) {
+              const target = await files.target(input.actor, input.sessionId);
+              return localCoding.git.operate(input.actor, target.projectId, input, input.signal);
+            }
+          } satisfies import('@keeco/plugins/builtin/projects').ProjectGitWorkbenchPort } : {}),
           async gitStatus(input) {
             input.signal?.throwIfAborted();
             const target = await files.target(input.actor, input.sessionId);

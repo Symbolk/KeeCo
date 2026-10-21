@@ -3,6 +3,8 @@ import {
   readingPositionOf,
   type ReadingPosition
 } from '@keeco/plugins/builtin/sessions';
+import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
+import { StandardPluginError } from '@keeco/plugin-platform';
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { SkillService } from '@keeco/plugins/builtin/skills';
@@ -80,6 +82,7 @@ export interface SessionRouteOptions {
   projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
+  commandPlugins?: import('./session-command-plugins.js').SessionCommandPlugins;
   compactAutomatically?: ReturnType<typeof import('./session-context-compaction.js').createRequestedSessionCompaction>;
   /** Title writer that announces renames to other readers; absent = silent store rename. */
   titles?: SessionTitles;
@@ -112,6 +115,15 @@ interface RouteFailure {
 
 export function registerSessionRoutes(app: FastifyInstance, options: SessionRouteOptions): void {
   const { service, store, admission, resolveActor, workspaceId } = options;
+  app.get('/api/v1/session-commands/standard', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return;
+    const principal = resolveActor(request)!;
+    return {
+      commands: await options.commandPlugins?.list({ tenantId: principal.tenantId, subjectId: principal.userId, subjectKind: 'user' }) ?? [],
+      reservedCommands: sessionCommandDefinitions.map((d) => d.command)
+    };
+  });
 
   const actorOf = (request: FastifyRequest): SessionActorRef | RouteFailure | null => {
     const principal = resolveActor(request);
@@ -269,8 +281,11 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     const disconnect = () => { if (!reply.raw.writableFinished) controller.abort(); };
     reply.raw.once('close', disconnect);
     try {
-      return await options.compactAutomatically({ ...principal, sessionId, modelId: parsed.data.modelId, signal: controller.signal });
+      if (!options.commandPlugins) throw new StandardPluginError('unauthorized', 'session_command_unavailable');
+      return await options.commandPlugins.execute('compact', { ...principal, sessionId, modelId: parsed.data.modelId, signal: controller.signal }, { compact: options.compactAutomatically });
     } catch (error) {
+      if (error instanceof StandardPluginError)
+        return sendError(request, reply, { status: 409, code: 'session_command_unavailable', message: '压缩指令已停用或不可用，请在插件管理中检查状态。' });
       if (error instanceof SessionError)
         return sendError(request, reply, { status: error.code === 'permission_denied' ? 403 : 409, code: error.code, message: error.message });
       request.log.warn({ err: error, sessionId }, 'session_context.compaction_failed');

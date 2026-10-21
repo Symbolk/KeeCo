@@ -39,6 +39,7 @@ import { readHostBridge } from '../shared/host/hostBridge';
 import { useCompactViewport } from '../shared/hooks/useCompactViewport';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
+import SessionCommandCatalog from './session/SessionCommandCatalog';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
 
@@ -292,7 +293,7 @@ export default function AppRoot() {
             <div className={shellClassName} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <Suspense fallback={<BrandLoading />}>
-                  <Outlet />
+                  <SessionCommandCatalog><Outlet /></SessionCommandCatalog>
                   <ModelSetupGuide />
                 </Suspense>
               </AuthChallengeProvider>

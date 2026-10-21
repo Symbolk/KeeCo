@@ -50,7 +50,7 @@ export interface StandardPluginServiceOptions {
   artifacts: StandardArtifactPort;
   authority: StandardAuthority;
   /** Explicit component owners; this service never evaluates package code or claims state-only activation. */
-  owners?: Partial<Record<'agent-skill' | 'mcp-server' | 'trusted-service', StandardResourceOwner>>;
+  owners?: Partial<Record<'agent-skill' | 'mcp-server' | 'trusted-service' | 'session-command', StandardResourceOwner>>;
   now?: () => Date;
 }
 export class StandardPluginService {
@@ -327,7 +327,7 @@ export class StandardPluginService {
       if (
         !component.id ||
         ids.has(component.id) ||
-        !['agent-skill', 'mcp-server', 'trusted-service'].includes(component.kind) ||
+        !['agent-skill', 'mcp-server', 'trusted-service', 'session-command'].includes(component.kind) ||
         component.assetPaths.some((path) => !paths.has(path))
       )
         fail('invalid_package', 'Invalid component mapping');
@@ -463,7 +463,7 @@ export class StandardPluginService {
       })
     );
   }
-  private owner(kind: 'agent-skill' | 'mcp-server' | 'trusted-service'): StandardResourceOwner {
+  private owner(kind: 'agent-skill' | 'mcp-server' | 'trusted-service' | 'session-command'): StandardResourceOwner {
     return (
       this.options.owners?.[kind] ??
       fail('owner_unavailable', `External ${kind} owner is not configured`)

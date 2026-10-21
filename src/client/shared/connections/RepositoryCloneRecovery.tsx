@@ -99,9 +99,16 @@ export function RepositoryCloneRecovery({
         {review?.unavailableReason && <p role="status">{review.unavailableReason}</p>}
         {review?.revision && (
           <p role="status">
-            已核对 {review.fileCount} 个文件，共{' '}
-            {(review.totalBytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })}{' '}
-            KiB。恢复后项目名称为“{review.projectName}”。
+            {review.destinationKind === 'local-folder' ? (
+              <>已核对原本地仓库目录。现有文件及修改会直接保留，</>
+            ) : (
+              <>
+                已核对 {review.fileCount} 个文件，共{' '}
+                {(review.totalBytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })}{' '}
+                KiB。
+              </>
+            )}
+            恢复后项目名称为“{review.projectName}”。
           </p>
         )}
         {error && <p role="alert">{error}</p>}

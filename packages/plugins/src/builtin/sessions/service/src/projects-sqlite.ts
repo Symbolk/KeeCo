@@ -128,14 +128,27 @@ export class SqliteProjects implements ProjectRepository {
     actor: ProjectActor,
     input: Parameters<PgProjects['create']>[1],
     /** Trusted host binding only; never parsed from the normal create request. */
-    folder?: { path: string; device: string; inode: string }
+    folder?: { path: string; device: string; inode: string },
+    /** Trusted clone owner: publish the project, link and receipt in one transaction. */
+    publication?: {
+      repository: ProjectRepositoryLink;
+      statements: (projectId: string) => SessionSqlStatement[];
+      validate: () => Promise<void>;
+    }
   ) {
     return this.database.coordinate(
       `project-create:${actor.tenantId}:${actor.userId}`,
       async () => {
         const account = await this.account(actor);
         const digest = createHash('sha256')
-          .update(JSON.stringify([input.name, input.description, ...(folder ? [folder] : [])]))
+          .update(
+            JSON.stringify([
+              input.name,
+              input.description,
+              ...(folder ? [folder] : []),
+              ...(publication ? [publication.repository] : [])
+            ])
+          )
           .digest('hex');
         const prior = (
           await this.database.query(
@@ -146,7 +159,15 @@ export class SqliteProjects implements ProjectRepository {
         if (prior) {
           if (prior.digest !== digest)
             throw new ProjectError('project_conflict', '这次创建请求的内容已变化。');
-          return this.get(actor, String(prior.project_id));
+          const project = await this.get(actor, String(prior.project_id));
+          if (publication) {
+            if (JSON.stringify(project.repository) !== JSON.stringify(publication.repository))
+              throw new ProjectError('project_conflict', '项目的仓库关联已变化，请核对原项目。');
+            const guard = await this.accessGuard(actor, project.id, project.revision, true);
+            await publication.validate();
+            await this.database.transaction([guard, ...publication.statements(project.id)]);
+          }
+          return project;
         }
         if (folder) {
           const existing = (
@@ -156,6 +177,11 @@ export class SqliteProjects implements ProjectRepository {
             )
           ).rows[0];
           if (existing) {
+            if (publication)
+              throw new ProjectError(
+                'project_conflict',
+                '目标目录已经关联另一个项目，请打开已有项目。'
+              );
             const project = await this.get(actor, String(existing.id));
             if (project.lifecycle !== 'active')
               throw new ProjectError('project_archived', '此文件夹的项目已归档，请先恢复项目。');
@@ -164,9 +190,15 @@ export class SqliteProjects implements ProjectRepository {
         }
         const id = newEntityId(),
           now = Date.now();
+        await publication?.validate();
         await this.database.transaction([
           {
-            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode) VALUES(?,?,?,?,?,?,1,?,?,?,?,?)',
+            sql: `SELECT id FROM (${owner}) WHERE id=?`,
+            params: [actor.tenantId, actor.userId, account],
+            expectRows: 1
+          },
+          {
+            sql: 'INSERT INTO projects(id,tenant_id,owner_account_id,owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?)',
             params: [
               id,
               actor.tenantId,
@@ -178,13 +210,15 @@ export class SqliteProjects implements ProjectRepository {
               now,
               folder?.path ?? null,
               folder?.device ?? null,
-              folder?.inode ?? null
+              folder?.inode ?? null,
+              publication ? JSON.stringify(publication.repository) : null
             ]
           },
           {
             sql: 'INSERT INTO project_commands VALUES(?,?,?,?,?)',
             params: [actor.tenantId, actor.userId, input.commandKey, digest, id]
-          }
+          },
+          ...(publication?.statements(id) ?? [])
         ]);
         return this.get(actor, id);
       }

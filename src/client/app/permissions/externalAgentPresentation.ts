@@ -2,6 +2,28 @@ import type { ExternalAgentAvailability } from '@keeco/contracts';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 
+const agentDescriptions: Record<ExternalAgentAvailability['provider'], string> = {
+  codex: '编写代码、修复问题与运行测试',
+  'claude-code': '理解代码库、开发功能与排查问题',
+  opencode: '编写代码、修改项目与运行命令',
+  zcode: '辅助编码、项目开发与问题排查',
+  workbuddy: '处理文件、整理资料与协助办公',
+  'deepseek-harness': '编写代码、执行任务与验证结果',
+  openclaw: '处理日常任务与自动化工作',
+  'hermes-agent': '检索资料、使用工具与执行任务'
+};
+
+const agentStateLabels: Record<ExternalAgentAvailability['state'], string> = {
+  'not-installed': '未安装',
+  disabled: '已停用',
+  unsupported: '暂不支持',
+  'connection-required': '待连接',
+  'configuration-required': '待配置',
+  'login-required': '待登录',
+  'authorization-required': '待授权',
+  available: '可委托'
+};
+
 /** One presentation for home and session mention pickers. IDs are UI keys only. */
 export function externalAgentOptions(
   agents: readonly ExternalAgentAvailability[],
@@ -12,11 +34,18 @@ export function externalAgentOptions(
     name: agent.name,
     aliases: agent.aliases,
     iconUrl: externalAgentIcons[agent.provider],
-    badge: agent.installed ? '本地扫描' : '未安装',
-    description: agent.installed ? agent.message : '',
+    tags: [
+      ...(agent.installed ? ['本机'] : []),
+      agent.available && agent.authentication === 'signed-in'
+        ? '已登录'
+        : agent.available && agent.authentication === 'configured'
+          ? '已配置'
+          : agentStateLabels[agent.state]
+    ],
+    description: agentDescriptions[agent.provider],
     disabled: !agent.available,
     actionLabel:
-      agent.state === 'authorization-required' ? `授权 ${agent.name}` : `连接 ${agent.name}`,
+      agent.state === 'authorization-required' ? '授权' : '连接',
     onUnavailable: () => onUnavailable(agent)
   }));
 }

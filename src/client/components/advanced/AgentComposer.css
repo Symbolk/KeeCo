@@ -126,7 +126,7 @@
 }
 
 .agent-composer__action[data-tone='primary'] {
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: var(--agent-composer-accent);
   border-color: var(--agent-composer-accent);
 }

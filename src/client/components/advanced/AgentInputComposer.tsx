@@ -623,6 +623,7 @@ export function AgentInputComposer({
   const [openDraftActionId, setOpenDraftActionId] = useState<string>();
   const voiceBaseValueRef = useRef('');
   const [voiceHelpOpen, setVoiceHelpOpen] = useState(false);
+  const [agentHelpOpen, setAgentHelpOpen] = useState(false);
   const handleVoiceTranscript = useCallback(
     (committed: string, interim: string) => {
       const suffix = `${committed}${interim}`.trim();
@@ -1498,8 +1499,8 @@ export function AgentInputComposer({
   // Admission retains the submitted draft until the server accepts it. That
   // retained content must not hide cancellation while the request is pending.
   const interruptAction = Boolean(execution?.busy && (submitPending || !hasComposerContent));
-  const unavailableSelectedAgent = selectedParticipants.some(
-    (item) => agents.find((agent) => agent.id === item.id)?.disabled
+  const unavailableSelectedAgent = agents.find(
+    (agent) => agent.disabled && selectedParticipants.some((item) => item.id === agent.id)
   );
   const normalSubmitDisabled = Boolean(
     unavailableSelectedAgent ||
@@ -1518,7 +1519,7 @@ export function AgentInputComposer({
       Boolean(execution.stop.disabled || execution.stop.pending)
     : normalSubmitDisabled;
   const appendDisabled =
-    unavailableSelectedAgent ||
+    Boolean(unavailableSelectedAgent) ||
     loadingAgentMention ||
     unresolvedAgentMention ||
     Boolean(execution?.append?.disabled) ||
@@ -2455,6 +2456,19 @@ export function AgentInputComposer({
       onDrop={handleComposerDrop}
     >
       {pluginControl?.panel}
+      <Modal
+        title={`${unavailableSelectedAgent?.name ?? '智能体'} 状态`}
+        overlaySize="compact"
+        centered
+        open={agentHelpOpen && !!unavailableSelectedAgent}
+        onCancel={() => setAgentHelpOpen(false)}
+        footer={null}
+      >
+        <p>
+          {unavailableSelectedAgent?.description ||
+            '此智能体暂时无法接收任务，请在智能体列表中检查状态或选择其他智能体。'}
+        </p>
+      </Modal>
       {enabled.suggestions && suggestions.length > 0 ? (
         <div className="agent-input-composer-suggestions" aria-label="建议提示词">
           {suggestions.map((suggestion, index) => (
@@ -3101,11 +3115,6 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
-            {unavailableSelectedAgent && (
-              <div role="alert" className="agent-home-model-error">
-                所选智能体当前不可用，请重新扫描或检查授权。
-              </div>
-            )}
             {loadingAgentMention ? (
               <div className="agent-home-model-error" role="status">
                 正在加载智能体，请稍候…
@@ -3163,6 +3172,20 @@ export function AgentInputComposer({
               }
               end={
                 <>
+                  {unavailableSelectedAgent && (
+                    <Button
+                      type="text"
+                      title={unavailableSelectedAgent.description}
+                      onClick={() =>
+                        unavailableSelectedAgent.onUnavailable
+                          ? unavailableSelectedAgent.onUnavailable()
+                          : setAgentHelpOpen(true)
+                      }
+                    >
+                      {unavailableSelectedAgent.actionLabel ??
+                        `查看 ${unavailableSelectedAgent.name} 状态`}
+                    </Button>
+                  )}
                   {mobile || settingsPlacement === 'start' ? null : composerSettingsControls}
                   {composerVoiceControl}
                   {mobile ? mobileSubmitControl : composerSubmitControls}

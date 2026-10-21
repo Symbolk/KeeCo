@@ -2,7 +2,7 @@
 /* Desktop content layout; composer positioning is owned by shared components. */
 html .desktop-workspace .os-desktop.os-desktop-guest,
 .os-desktop.os-desktop-guest {
-  background: linear-gradient(135deg, #f8faff, #f0f4fa 55%, #f5f3fa);
+  background: var(--tlaic-color-bg-fill);
 }
 html.theme-dark .desktop-workspace .os-desktop.os-desktop-guest,
 html.theme-dark .os-desktop.os-desktop-guest {
@@ -135,7 +135,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 }
 .os-brand small {
   font-size: 10px;
-  color: #576893;
+  color: var(--tlaic-color-text-secondary);
   padding-left: 37px;
   letter-spacing: 0.02em;
 }
@@ -179,13 +179,13 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   font-family: 'STKaiti', 'KaiTi', serif;
   font-size: 30px;
   letter-spacing: 0.1em;
-  color: #365598;
+  color: var(--tlaic-color-text-secondary);
   margin: 0;
   transform: rotate(-4deg);
 }
 .os-greeting span {
   font-size: 11px;
-  color: #49638f;
+  color: var(--tlaic-color-text-secondary);
   line-height: 1.5;
 }
 .os-desktop-grid {
@@ -228,15 +228,15 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   border-radius: 5px;
 }
 .os-card-open:hover {
-  background: #7777c914;
+  background: var(--tlaic-color-bg-fill);
   color: var(--os-accent) !important;
 }
 .os-card-content {
   padding: 0 16px 14px;
 }
 .os-window .os-card-heading {
-  background: #f0f3fd77;
-  border-bottom: 1px solid #a6b6d522;
+  background: var(--tlaic-color-bg-fill);
+  border-bottom: 1px solid var(--tlaic-color-border);
   margin-bottom: 8px;
   padding-top: 10px;
 }
@@ -252,7 +252,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   padding: 5px 9px;
 }
 .os-card-tabs > span {
-  color: #654bfb;
+  color: var(--tlaic-color-text-secondary);
   font-weight: 600;
 }
 .os-card-footer {
@@ -263,7 +263,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: var(--os-accent) !important;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid #68789d18;
+  border-top: 1px solid var(--tlaic-color-border);
 }
 .os-app-icon {
   width: 44px;
@@ -327,7 +327,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-task-ring {
   width: 15px;
   height: 15px;
-  border: 1.5px solid #8890b1;
+  border: 1.5px solid var(--tlaic-color-border);
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -357,7 +357,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 .os-loading i {
   height: 12px;
   border-radius: 4px;
-  background: #c5cde538;
+  background: var(--tlaic-color-bg-fill);
 }
 .os-clock {
   background: var(--os-surface);
@@ -377,7 +377,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
 }
 .os-clock small {
   font-size: 11px;
-  color: #405683;
+  color: var(--tlaic-color-text-secondary);
 }
 .os-files-toolbar {
   display: flex;
@@ -425,10 +425,10 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   height: 31px;
   border-radius: 4px;
   margin: 5px 0 8px;
-  background: linear-gradient(#93baff, #588dec);
+  background: var(--tlaic-color-bg-fill);
   box-shadow:
     inset 0 1px 1px #fff9,
-    0 3px 5px #2965aa12;
+    0 3px 5px #00000012;
 }
 .os-folder::before {
   content: '';
@@ -438,7 +438,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   width: 22px;
   height: 7px;
   border-radius: 4px 6px 0 0;
-  background: #7c9eee;
+  background: var(--tlaic-color-primary);
 }
 .os-folder-grid strong {
   font-size: 11px;
@@ -530,16 +530,9 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  background: radial-gradient(
-    circle at 28% 22%,
-    #e1d9ff,
-    #ae98ff 24%,
-    #6e4af0 55%,
-    #8f83fd 68%,
-    #d2e4ff 80%
-  );
+  background: var(--tlaic-color-bg-fill);
   box-shadow:
-    0 6px 20px #694fff28,
+    0 6px 20px #00000028,
     0 0 0 10px #fff8;
   flex-shrink: 0;
 }
@@ -669,7 +662,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   padding: 17px 20px;
   width: 42%;
   flex-shrink: 0;
-  background: #f4f7ffbd;
+  background: var(--tlaic-color-bg-fill);
 }
 .os-mobile .os-clock time {
   font-size: 35px;
@@ -708,8 +701,8 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   border-radius: var(--os-radius);
   padding: 22px;
   margin-top: 16px;
-  color: white !important;
-  background: #4563dd;
+  color: var(--tlaic-color-on-primary) !important;
+  background: var(--tlaic-color-primary);
   font-size: 17px;
 }
 .os-mobile-banner small {
@@ -725,7 +718,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   left: 0;
   right: 0;
   bottom: 0;
-  background: #f9fbfff0;
+  background: var(--tlaic-color-bg-fill);
   backdrop-filter: blur(20px);
   border-top: 1px solid #fff;
   padding: 10px 10px max(10px, env(safe-area-inset-bottom));
@@ -736,7 +729,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  color: #7f8cad;
+  color: var(--tlaic-color-text-secondary);
   font-size: 10px;
   padding: 5px 0;
   max-width: 110px;
@@ -829,7 +822,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
     width: 39px;
     height: 39px;
     box-shadow:
-      0 4px 12px #694fff28,
+      0 4px 12px #00000028,
       0 0 0 6px #fff8;
   }
   .os-capabilities {
@@ -912,7 +905,7 @@ html.theme-dark .os-brand img {
 html.theme-dark .os-greeting p,
 html.theme-dark .os-greeting span,
 html.theme-dark .os-brand small {
-  color: #c1d4f2;
+  color: var(--tlaic-color-text-secondary);
 }
 html.theme-dark .os-window .os-card-heading,
 html.theme-dark .os-files-body nav {
@@ -925,7 +918,7 @@ html.theme-dark .os-clock small {
   color: var(--os-muted);
 }
 html.theme-dark .os-mobile-navigation {
-  background: #1e2b43f0;
+  background: var(--tlaic-color-bg-fill);
 }
 /* Reference composition: application windows and compact widgets share one desktop. */
 .os-folder-artwork {

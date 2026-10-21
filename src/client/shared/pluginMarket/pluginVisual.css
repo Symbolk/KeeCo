@@ -1,5 +1,5 @@
 .plugin-avatar {
-  --plugin-glyph-color: #65748b;
+  --plugin-glyph-color: var(--tlaic-color-text-secondary);
   display: inline-grid;
   width: 42px;
   height: 42px;
@@ -14,26 +14,26 @@
 .plugin-avatar[data-kind='office'],
 .plugin-avatar[data-kind='artifact'],
 .plugin-avatar[data-kind='presentation'] {
-  --plugin-glyph-color: #4c73ad;
+  --plugin-glyph-color: var(--tlaic-color-text-secondary);
 }
 .plugin-avatar[data-kind='search'],
 .plugin-avatar[data-kind='channel'],
 .plugin-avatar[data-kind='interaction'] {
-  --plugin-glyph-color: #36857d;
+  --plugin-glyph-color: var(--tlaic-color-text-secondary);
 }
 .plugin-avatar[data-kind='memory'],
 .plugin-avatar[data-kind='knowledge'] {
-  --plugin-glyph-color: #a37938;
+  --plugin-glyph-color: var(--tlaic-color-text-secondary);
 }
 .plugin-avatar[data-kind='workflow'],
 .plugin-avatar[data-kind='orchestrator'],
 .plugin-avatar[data-kind='planner'] {
-  --plugin-glyph-color: #7770a8;
+  --plugin-glyph-color: var(--tlaic-color-text-secondary);
 }
 .plugin-avatar[data-kind='agent'],
 .plugin-avatar[data-kind='model'],
 .plugin-avatar[data-kind='skill'] {
-  --plugin-glyph-color: #8d6997;
+  --plugin-glyph-color: var(--tlaic-color-text-secondary);
 }
 .plugin-avatar img {
   width: 100%;

@@ -459,6 +459,7 @@ function renderWithProps(
   session: UseSessionViewResult,
   props: {
     renderSurface?: import('react').ComponentProps<typeof SessionComposerAdapter>['renderSurface'];
+    attachedTop?: import('react').ReactNode;
     projectContext?: {
       projectId: string | null;
       onChange: (id: string | null) => void;
@@ -486,6 +487,7 @@ function renderWithProps(
         <MemoryRouter>
           <SessionComposerAdapter
             renderSurface={props.renderSurface}
+            attachedTop={props.attachedTop}
             showStart={props.showStart}
             scope={scope}
             session={session}
@@ -508,6 +510,7 @@ function renderWithProps(
             <MemoryRouter>
               <SessionComposerAdapter
                 renderSurface={next.renderSurface}
+                attachedTop={next.attachedTop}
                 showStart={next.showStart}
                 scope={next.scope ?? scope}
                 session={session}
@@ -1737,6 +1740,39 @@ it('keeps project selection above an existing session composer without a direct 
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
 });
 
+it('shows the waiting panel instead of the project strip and restores the same project and draft afterward', async () => {
+  const submit = okSubmit();
+  const session = hookWith(submit, {
+    session: {
+      id: 'existing-session',
+      title: '已有会话',
+      projectId: 'target-project',
+      lifecycle: 'open'
+    }
+  });
+  const props = { scope: 'session:existing-session' as const };
+  const view = renderWithProps(session, props);
+  await screen.findByText('目标项目');
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的草稿' } });
+
+  view.rerenderWith({
+    ...props,
+    attachedTop: <section aria-label="待你处理">希望以哪种格式交付？</section>
+  });
+  expect(screen.getByRole('region', { name: '待你处理' })).toBeTruthy();
+  expect(screen.queryByLabelText('项目上下文')).toBeNull();
+  expect(screen.queryByRole('button', { name: '选择项目' })).toBeNull();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
+
+  view.rerenderWith({ ...props, attachedTop: null });
+  await screen.findByText('目标项目');
+  expect(screen.getByLabelText('项目上下文')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '待你处理' })).toBeNull();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
+  expect(session.state.session?.projectId).toBe('target-project');
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it('switches a new draft with restored attachments and keeps the target draft recoverable', async () => {
   const draft = await import('./sessionDraft');
   draft.saveSessionAttachmentRefs('user', 'new', [
@@ -2006,4 +2042,27 @@ it('home actions edit the shared draft and use the same submission path', async 
   expect(message.value).toBe('');
   const { loadSessionDraft } = await import('./sessionDraft');
   expect(loadSessionDraft('user', 'new')).toBe('');
+});
+
+it('opens combined consent for a native conversation instead of showing a directory error or sending the draft', async () => {
+  externalCatalog.agents = [{
+    provider: 'codex', name: 'Codex', aliases: [], installed: true, available: true,
+    state: 'available', message: '', installationUrl: '', authentication: 'signed-in'
+  }];
+  command.mockResolvedValue({ grant: { id: 'grant', path: '/test/work', state: 'pending' } });
+  const submit = vi.fn();
+  renderWithProps(hookWith(submit, {
+    session: {
+      id: 'native-session', title: '原生会话', projectId: null, lifecycle: 'active',
+      externalAgent: { provider: 'codex', resumeSupported: true, projectPath: '/test/work', sessionRef: 'native-reference' }
+    }
+  }), { scope: 'session:native-session', agentId: 'external:codex' });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '@Codex 继续处理' } });
+  fireEvent.click(screen.getByText('send'));
+  await screen.findByRole('dialog', { name: 'Codex 使用授权' });
+  await screen.findByText('/test/work');
+  expect(screen.queryByText('请使用原智能体，并先授权访问原项目目录。')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('@Codex 继续处理');
+  expect(command).toHaveBeenCalledWith('/api/v1/external-agents/codex/projects/choose', { sessionId: 'native-session' });
 });

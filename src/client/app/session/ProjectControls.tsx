@@ -339,7 +339,7 @@ export function ProjectPicker({
                   <Folder size={16} />
                   <span>
                     <strong>{project.name}</strong>
-                    <small>{project.description || '项目'}</small>
+                    {project.description?.trim() ? <small>{project.description}</small> : null}
                   </span>
                   {project.id === projectId ? <Check size={16} /> : null}
                 </ControlButton>

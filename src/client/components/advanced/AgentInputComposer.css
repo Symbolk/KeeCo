@@ -51,11 +51,20 @@
   --agent-home-blue: var(--app-primary, #7c3aed);
   --agent-home-blue-hover: var(--app-primary-hover, #6d28d9);
   --agent-home-violet: var(--app-ai, var(--app-primary, #7c3aed));
+  --agent-home-action-ink: #7652ad;
+  --agent-home-action-fill: #7652ad;
+  --agent-home-action-hover: #62418f;
+  --agent-home-plugin-ink: #b044be;
   --agent-home-line: var(--app-border, #cbd5e1);
   --agent-home-soft-line: var(--app-border-soft, #e2e8f0);
   --agent-home-muted: var(--app-muted, #64748b);
   width: 100%;
   min-width: 0;
+}
+
+.theme-dark .agent-home-composer-host {
+  --agent-home-action-ink: #bda1e3;
+  --agent-home-plugin-ink: #d68bde;
 }
 
 .agent-home-composer {
@@ -749,7 +758,7 @@
 .agent-home-attachment-progress {
   display: grid;
   place-items: center;
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 38%, transparent);
 }
 
@@ -1012,7 +1021,13 @@
 
 .agent-home-circle-action.agent-home-plugin-control,
 .agent-home-circle-action.agent-home-plugin-control:hover:not(:disabled) {
-  color: #c026d3;
+  color: var(--agent-home-plugin-ink);
+}
+
+.agent-home-circle-action.agent-home-voice:not(.active),
+.agent-home-model-config,
+.agent-home-model-config:hover {
+  color: var(--agent-home-action-ink);
 }
 
 .agent-home-permission.danger,
@@ -1054,6 +1069,7 @@
 }
 
 .agent-home-voice.active {
+  --agent-home-violet: var(--agent-home-action-fill);
   color: #ffffff;
   background: var(--agent-home-violet);
   border-color: var(--agent-home-violet);
@@ -1107,13 +1123,13 @@
   width: 34px;
   height: 34px;
   color: #ffffff;
-  background: var(--agent-home-blue);
+  background: var(--agent-home-action-fill);
   border: 0;
 }
 
 .agent-home-send:hover:not(:disabled) {
   color: #ffffff;
-  background: var(--agent-home-blue-hover);
+  background: var(--agent-home-action-hover);
   transform: translateY(-1px);
 }
 
@@ -2172,13 +2188,13 @@
 }
 
 .agent-home-voice-hold .agent-home-voice-hold-done {
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: var(--agent-home-violet);
   border-color: var(--agent-home-violet);
 }
 
 .agent-home-voice-hold .agent-home-voice-hold-done:hover {
-  color: #ffffff;
+  color: var(--app-on-primary, #ffffff);
   background: var(--agent-home-violet);
   opacity: 0.92;
 }

@@ -21,9 +21,9 @@ describe('app chrome surfaces', () => {
   it('keeps sidebar and page backgrounds white instead of the shared lavender wash', () => {
     expect(appSiteStyle['--app-bg']).toBe('#ffffff');
     expect(appSiteStyle['--app-surface']).toBe('#ffffff');
-    expect(appSiteStyle['--tlaic-color-bg-layout']).toBe('#f7f8fa');
-    expect(appSiteStyle['--admin-color-bg-layout']).toBe('#f7f8fa');
-    expect(appSiteStyle['--aurora-soft']).toBe('#f8fafc');
+    expect(appSiteStyle['--tlaic-color-bg-layout']).toBe('#ffffff');
+    expect(appSiteStyle['--admin-color-bg-layout']).toBe('#ffffff');
+    expect(appSiteStyle['--aurora-soft']).toBe('#f7f7f7');
     expect(JSON.stringify(appSiteStyle)).not.toMatch(lavenderWash);
   });
 
@@ -33,18 +33,18 @@ describe('app chrome surfaces', () => {
 
     const chrome = createAppChromeStyle(appThemePalette, 'light');
     expect(chrome['--app-bg']).toBe('#ffffff');
-    expect(chrome['--tlaic-color-bg-layout']).toBe('#f7f8fa');
-    expect(chrome['--admin-color-bg-layout']).toBe('#f7f8fa');
-    expect(chrome['--aurora-soft']).toBe('#f8fafc');
+    expect(chrome['--tlaic-color-bg-layout']).toBe('#ffffff');
+    expect(chrome['--admin-color-bg-layout']).toBe('#ffffff');
+    expect(chrome['--aurora-soft']).toBe('#f7f7f7');
     expect(chrome['--aurora-soft']).not.toMatch(/124,\s*58,\s*237/);
   });
 
-  it('uses slate surfaces in dark mode instead of purple-black chrome', () => {
+  it('uses neutral surfaces in dark mode', () => {
     const chrome = createAppChromeStyle(appThemePalette, 'dark');
     expect(chrome['--app-bg']).toBe(appDarkSiteStyle['--app-bg']);
-    expect(chrome['--tlaic-color-bg-layout']).toBe('#0f172a');
-    expect(chrome['--tlaic-color-bg-container']).toBe('#111827');
-    expect(chrome['--aurora-soft']).toBe('#182235');
+    expect(chrome['--tlaic-color-bg-layout']).toBe('#171717');
+    expect(chrome['--tlaic-color-bg-container']).toBe('#1c1c1c');
+    expect(chrome['--aurora-soft']).toBe('#262626');
     expect(chrome['--app-bg']).not.toMatch(lavenderWash);
     expect(chrome['--tlaic-color-bg-layout']).not.toMatch(lavenderWash);
   });
@@ -68,6 +68,6 @@ describe('app chrome surfaces', () => {
       createThemeCssVars('deepsea', 'light')['--tlaic-color-primary-hover']
     );
     expect(chrome['--app-bg']).toBe('#ffffff');
-    expect(chrome['--tlaic-color-bg-layout']).toBe('#f7f8fa');
+    expect(chrome['--tlaic-color-bg-layout']).toBe('#ffffff');
   });
 });

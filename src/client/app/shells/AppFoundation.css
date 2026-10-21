@@ -1,25 +1,24 @@
-
 @theme {
   --color-app-bg: #ffffff;
   --color-app-surface: #ffffff;
-  --color-app-surface-soft: #f8fafc;
-  --color-app-border: #cbd5e1;
-  --color-app-border-soft: #e2e8f0;
-  --color-app-heading: #0f172a;
-  --color-app-text: #334155;
-  --color-app-muted: #64748b;
-  --color-app-subtle: #94a3b8;
-  --color-app-primary: #7c3aed;
-  --color-app-primary-soft: #f3e8ff;
+  --color-app-surface-soft: #f7f7f7;
+  --color-app-border: #d4d4d4;
+  --color-app-border-soft: #e5e5e5;
+  --color-app-heading: #171717;
+  --color-app-text: #171717;
+  --color-app-muted: #5c5c5c;
+  --color-app-subtle: #707070;
+  --color-app-primary: #171717;
+  --color-app-primary-soft: #ebebeb;
   --color-app-success: #22c55e;
   --color-app-warning: #fa8c16;
   --color-app-error: #f5222d;
-  --color-app-ai: #722ed1;
-  --color-app-runtime: #13c2c2;
+  --color-app-ai: #171717;
+  --color-app-runtime: #171717;
   --radius-app-card: 8px;
   --radius-app-control: 8px;
-  --shadow-app-card: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 24px rgb(15 23 42 / 6%);
-  --shadow-app-float: 0 16px 40px rgb(15 23 42 / 12%);
+  --shadow-app-card: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 6%);
+  --shadow-app-float: 0 16px 40px rgb(0 0 0 / 12%);
 }
 
 html,
@@ -46,7 +45,7 @@ body {
 .self-theme {
   min-height: 100vh;
   --app-accent: var(--app-primary);
-  --app-on-primary: #ffffff;
+  --app-on-primary: var(--tlaic-color-on-primary, #ffffff);
   --app-surface-muted: var(--app-surface-soft);
   --app-text-secondary: var(--app-muted);
   --app-text-tertiary: var(--app-subtle);
@@ -69,7 +68,7 @@ body {
   padding: 16px 24px;
   background: var(--aurora-panel);
   border-bottom: 1px solid var(--aurora-border);
-  box-shadow: 0 8px 22px rgba(16, 94, 145, 0.08);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
 }
 
 .self-header h3,
@@ -88,7 +87,7 @@ body {
   background: var(--aurora-panel);
   border: 1px solid var(--aurora-border);
   border-radius: 8px;
-  box-shadow: 0 8px 22px rgba(16, 94, 145, 0.08);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.08);
 }
 
 :where(.self-theme) .panel {
@@ -274,7 +273,7 @@ body {
   background: color-mix(in srgb, var(--app-surface) 74%, transparent);
   border: 1px solid var(--app-border-soft);
   border-radius: 8px;
-  box-shadow: 0 10px 26px rgba(24, 93, 126, 0.09);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.09);
 }
 
 .app-site-nav-link {

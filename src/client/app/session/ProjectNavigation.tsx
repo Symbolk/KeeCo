@@ -225,8 +225,8 @@ export function ProjectNavigation({
                       onClick={onOpen}
                     >
                       <Pin size={14} />
+                      <NativeAgentBadge iconOnly source={project.externalAgent} />
                       <span>{project.name}</span>
-                      <NativeAgentBadge source={project.externalAgent} />
                     </SidebarLink>
                     <div className="sess-project-hover-actions">{menuTrigger}</div>
                   </div>
@@ -622,8 +622,8 @@ function ProjectTreeRow({
               title={project.name}
             >
               <Folder size={15} />
+              <NativeAgentBadge iconOnly source={project.externalAgent} />
               <span>{project.name}</span>
-              <NativeAgentBadge source={project.externalAgent} />
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
             </SidebarLink>
             <div className="sess-project-hover-actions">
@@ -705,8 +705,8 @@ function ProjectTreeRow({
                 aria-current={session.id === activeId ? 'page' : undefined}
                 title={session.title || '未命名会话'}
               >
+                <NativeAgentBadge iconOnly source={session.externalAgent} />
                 <span>{session.title || '未命名会话'}</span>
-                <NativeAgentBadge source={session.externalAgent} />
               </SidebarLink>
             </SessionProjectMenu>
           ))}

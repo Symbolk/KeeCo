@@ -16,11 +16,7 @@
   text-decoration: none;
   line-height: 1.5;
   border-radius: 16px;
-  background: linear-gradient(
-    110deg,
-    color-mix(in srgb, var(--tlaic-color-primary, #7861ac) 9%, transparent),
-    color-mix(in srgb, var(--tlaic-color-primary, #7861ac) 3%, transparent)
-  );
+  background: var(--tlaic-color-bg-fill);
 }
 .personal-companion-invite:hover {
   color: var(--tlaic-color-text-heading, #282538);

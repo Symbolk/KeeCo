@@ -416,8 +416,8 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                                 if (mobile) setHistoryOpen(false);
                               }}
                             >
+                              <NativeAgentBadge iconOnly source={entry.externalAgent} />
                               <span>{entry.title || '未命名会话'}</span>
-                              <NativeAgentBadge source={entry.externalAgent} />
                               {entry.lifecycle === 'archived' ? <small>归档</small> : null}
                             </SidebarLink>
                           </SessionProjectMenu>

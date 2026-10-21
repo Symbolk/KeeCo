@@ -24,6 +24,7 @@ import {
   FileType,
   Presentation,
   GitBranch,
+  GitPullRequest,
   Maximize2,
   Minimize2,
   Plus,
@@ -275,6 +276,8 @@ export function WorkspaceTabs({
                     ? tab.resourceKind === 'browser'
                       ? Globe
                       : Monitor
+                    : tab.kind === 'repository-review'
+                      ? GitPullRequest
                     : tab.kind === 'project-files'
                       ? FolderTree
                       : tab.kind === 'start'

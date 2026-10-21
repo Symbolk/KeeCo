@@ -346,7 +346,9 @@ try {
     nextWake: new Date().toISOString(), quota: { maxWakes: 1, maxTokens: 200000, maxElapsedMs: 60000 }
   }, 201);
   let completed;
-  const completionDeadline = Date.now() + 20000;
+  // A new goal can observe the previous run before its settlement is projected.
+  // The scheduler deliberately waits 30 seconds before retrying a busy session.
+  const completionDeadline = Date.now() + 60000;
   while (Date.now() < completionDeadline) {
     completed = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(entry => entry.id === completing.id);
     if (completed.status === 'complete') break;

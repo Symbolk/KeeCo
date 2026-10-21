@@ -123,6 +123,10 @@ export function FileNavigator<T extends ExplorerEntry>({
           cache.current = { ...cache.current, [key]: result };
           setDirectories(cache.current);
         })
+        .catch((reason) => {
+          // A previous owner's request must not surface an error in the new tree.
+          if (!signal.aborted) throw reason;
+        })
         .finally(() => {
           if (pending.current.get(key) === request) pending.current.delete(key);
         });

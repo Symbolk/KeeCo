@@ -37,7 +37,7 @@ const idleRuns: SessionAdmissionRunPort = {
   sessionHasLiveRuns: async () => false
 };
 
-async function fixture(kind: 'memory' | 'sqlite') {
+async function fixture(kind: 'memory' | 'sqlite', maxElapsedMs = 60_000) {
   const core = createMemorySessionCore();
   let database: SqliteDatabase | undefined;
   if (kind === 'sqlite') {
@@ -105,12 +105,13 @@ async function fixture(kind: 'memory' | 'sqlite') {
     actor,
     objective: 'Complete the implementation and verify it',
     stopEpoch: 0,
-    quota: { maxWakes: 3, maxElapsedMs: 60_000 },
+    quota: { maxWakes: 3, maxElapsedMs },
     continuationPolicy: { intervalMs: 1000 },
     nextWake: now(),
     now: now()
   });
   return {
+    core,
     store,
     admission,
     engine,
@@ -130,6 +131,36 @@ async function fixture(kind: 'memory' | 'sqlite') {
 
 for (const kind of ['memory', 'sqlite'] as const)
   describe(`${kind} goal admission fence`, () => {
+    it('waits for terminal input projection before admitting the next automatic wake', async () => {
+      const f = await fixture(kind, 120_000);
+      f.release();
+      expect(await f.engine.wakeDue()).toEqual([{ goalId: f.goal.id, outcome: 'woken' }]);
+      const [input] = await f.admission.listInputs(scope, f.sessionId);
+      expect(input!.status).toBe('runtime_received');
+      f.core.runs.observe((input!.claim as { claimedByRun: string }).claimedByRun, 'succeeded');
+      // The execution port is idle, but its committed finish has not yet
+      // converged. Admitting another wake now would invalidate that report.
+      f.advance(1000);
+      expect(await f.engine.wakeDue()).toEqual([
+        { goalId: f.goal.id, outcome: 'waiting_for_idle' }
+      ]);
+      expect(f.submitRun).toHaveBeenCalledTimes(1);
+      expect(
+        await f.admission.markInputEvidence(scope, f.sessionId, input!.id, 'applied', {}, f.now())
+      ).toBe(true);
+      f.advance(30000);
+      expect(await f.engine.wakeDue()).toEqual([
+        { goalId: f.goal.id, outcome: 'waiting_for_idle' }
+      ]);
+      expect(f.submitRun).toHaveBeenCalledTimes(1);
+      expect(
+        await f.admission.markInputEvidence(scope, f.sessionId, input!.id, 'processed', {}, f.now())
+      ).toBe(true);
+      f.advance(30000);
+      expect(await f.engine.wakeDue()).toEqual([{ goalId: f.goal.id, outcome: 'woken' }]);
+      expect(f.submitRun).toHaveBeenCalledTimes(2);
+    });
+
     it.each([
       'paused',
       'complete',

@@ -1,4 +1,6 @@
 import type { SessionTab } from './useWorkspaceTabs';
+import { repositoryReviewReferenceSchema } from '@keeco/contracts';
+import { repositoryReviewTab } from './repositoryReviewTab';
 
 export type WorkspaceLayout = {
   tabs: SessionTab[];
@@ -16,6 +18,10 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  if (kind === 'repository-review') {
+    const reference = repositoryReviewReferenceSchema.safeParse(value.reference);
+    return reference.success ? repositoryReviewTab(reference.data) : undefined;
+  }
   if (kind === 'whiteboard' && (value.boardId === undefined || text(value.boardId, 100)))
     return { key, title, kind, ...(typeof value.boardId === 'string' ? { boardId: value.boardId } : {}) };
   // Legacy file-manager tabs are retired; resource tabs remain recoverable.

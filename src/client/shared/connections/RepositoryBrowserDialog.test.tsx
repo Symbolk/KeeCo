@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { RepositoryBrowserDialog } from './RepositoryBrowserDialog';
 import { ConnectServiceForm } from './ConnectServiceForm';
 import { apiGet, apiCommand } from '@keeco/shared/api';
+import { MemoryRouter } from 'react-router-dom';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
 const connection = {
   kind: 'service',
@@ -40,7 +41,7 @@ function show(node: React.ReactNode) {
         })
       }
     >
-      {node}
+      <MemoryRouter>{node}</MemoryRouter>
     </QueryClientProvider>
   );
 }

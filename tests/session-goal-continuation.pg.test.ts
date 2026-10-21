@@ -266,6 +266,15 @@ describePg('US06 goal continuation', () => {
     expect(
       (await eventsOf(c, sessionId)).filter((event) => event.type === 'goal.woken')
     ).toHaveLength(1);
+    // Terminal execution alone does not mean its finish receipt was projected.
+    await c.pool.query("UPDATE agent_runs SET status='succeeded' WHERE session_id=$1", [sessionId]);
+    c.advanceClock(30_000);
+    expect(await c.continuation.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'waiting_for_idle' }]);
+    const wake = (await c.admission.listInputs(scope, sessionId)).find(row => row.actorId === 'goal-continuation')!;
+    expect(await c.admission.markInputEvidence(scope, sessionId, wake.id, 'applied', {}, new Date(BASE_MS + 61_000))).toBe(true);
+    expect(await c.admission.markInputEvidence(scope, sessionId, wake.id, 'processed', {}, new Date(BASE_MS + 61_000))).toBe(true);
+    c.advanceClock(30_000);
+    expect(await c.continuation.wakeDue()).toEqual([{ goalId: goal.id, outcome: 'woken' }]);
   });
 
   it('expires at the original deadline even while every wake waits for idle', async () => {

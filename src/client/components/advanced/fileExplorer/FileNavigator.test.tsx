@@ -52,6 +52,43 @@ it('rejects late results from a previous file owner', async () => {
   expect(screen.getByText('current.txt')).toBeTruthy();
 });
 
+it('retries an expanded directory whose first read failed without requiring a collapse', async () => {
+  let fail = true;
+  const load = vi.fn(async (parent: ExplorerEntry | null) => {
+    if (parent && fail) throw new Error('文件夹读取失败');
+    return { entries: parent ? [file] : [folder] };
+  });
+  render(<FileNavigator label="文件" load={load} onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByText('source'));
+  await screen.findByRole('alert');
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByText('readme.md');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('treeitem', { name: 'source' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+});
+
+it('does not show a previous owner’s delayed folder error in the current tree', async () => {
+  let reject!: (reason: Error) => void;
+  const oldLoad = vi.fn((parent: ExplorerEntry | null) =>
+    parent
+      ? new Promise<ExplorerDirectory<ExplorerEntry>>((_resolve, fail) => {
+          reject = fail;
+        })
+      : Promise.resolve({ entries: [folder] })
+  );
+  const view = render(<FileNavigator label="文件" load={oldLoad} onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByText('source'));
+  const load = vi.fn(async () => ({ entries: [{ ...file, name: 'current.md' }] }));
+  view.rerender(<FileNavigator label="文件" load={load} onOpen={vi.fn()} />);
+  await screen.findByText('current.md');
+  await act(async () => reject(new Error('previous folder unavailable')));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('current.md')).toBeTruthy();
+});
+
 it('reveals an active nested file, opens with Enter, and uses the focused entry for file commands', async () => {
   const load = vi.fn(async (parent: ExplorerEntry | null) => ({
     entries: parent ? [file] : [folder]

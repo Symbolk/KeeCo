@@ -48,6 +48,56 @@ export interface RemoteBranchPage {
   hasMore: boolean;
 }
 
+export const repositoryPullListSchema = repositoryBranchesQuerySchema.extend({
+  state: z.enum(['open', 'closed', 'all']).default('open')
+});
+export const repositoryPullRefSchema = repositoryRefSchema.extend({
+  number: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)
+});
+const repositoryCommitSchema = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+export const repositoryPullFilesSchema = repositoryPullRefSchema.extend({
+  ...repositoryPageSchema.shape,
+  head: repositoryCommitSchema,
+  base: repositoryCommitSchema
+});
+export const repositoryReviewReferenceSchema = repositoryConnectionSchema.extend(repositoryPullRefSchema.shape);
+export type RepositoryReviewReference = z.infer<typeof repositoryReviewReferenceSchema>;
+export interface RepositoryPullView {
+  number: number;
+  title: string;
+  body: string;
+  bodyTruncated: boolean;
+  state: 'open' | 'closed' | 'merged';
+  draft: boolean;
+  author: string;
+  webUrl: string;
+  updatedAt: string | null;
+  head: { ref: string; sha: string | null };
+  base: { ref: string; sha: string | null };
+}
+export interface RepositoryPullPage {
+  pulls: RepositoryPullView[];
+  page: number;
+  hasMore: boolean;
+}
+export interface RepositoryPullFile {
+  path: string;
+  previousPath: string | null;
+  status: 'added' | 'modified' | 'removed' | 'renamed' | 'copied' | 'changed';
+  additions: number | null;
+  deletions: number | null;
+  patch: string | null;
+  patchIncomplete: boolean;
+}
+export interface RepositoryPullFiles {
+  files: RepositoryPullFile[];
+  page: number;
+  hasMore: boolean;
+  incomplete: boolean;
+  head: string;
+  base: string;
+}
+
 export const repositoryCloneDirectorySchema = z
   .string()
   .trim()

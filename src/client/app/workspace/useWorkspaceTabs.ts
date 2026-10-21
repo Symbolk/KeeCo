@@ -4,6 +4,7 @@ import type { PreviewFile } from '../../shared/agent/OfficePreview';
 import type { FileEntry } from './FileEntries';
 import { fileEntryKey, projectFileTabKey } from './FileOpenContext';
 import type { EditorScopeContinuation } from '../../shared/agent/editorDraftStorage';
+import type { RepositoryReviewReference } from '@keeco/contracts';
 
 export type SessionTool =
   'changes' | 'goals' | 'participants' | 'fork' | 'interaction' | 'browser' | 'computer';
@@ -12,6 +13,7 @@ export interface PersonalFilesView {
   layout: 'grid' | 'list';
 }
 export type SessionTab =
+  | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
   | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
   | { key: string; kind: SessionTool | 'start' | 'meeting'; title: string }
   | {

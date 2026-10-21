@@ -1,4 +1,4 @@
-import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema } from '@keeco/contracts';
+import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
@@ -97,6 +97,9 @@ export function registerConnectorRoutes(
       return;
     }
     if (error instanceof ConnectorInvokeError && error.code.startsWith('repository_')) {
+      if (error.code === 'repository_review_changed') {
+        sendError(request, reply, 409, error.code, error.message); return;
+      }
       const status = error.code === 'repository_token_invalid' ? 409 : error.code === 'repository_access_denied' ? 403 : error.code === 'repository_not_found' ? 404 : error.code === 'repository_rate_limited' ? 429 : ['repository_invalid_token', 'repository_invalid_input', 'repository_account_mismatch'].includes(error.code) ? 400 : 502;
       sendError(request, reply, status, error.code, error.message);
       return;
@@ -185,7 +188,10 @@ export function registerConnectorRoutes(
   for (const [path, operation, schema] of [
     ['/api/v1/repositories', 'repositories', repositoryPageSchema],
     ['/api/v1/repositories/entry', 'repository', repositoryRefSchema],
-    ['/api/v1/repositories/branches', 'branches', repositoryBranchesQuerySchema]
+    ['/api/v1/repositories/branches', 'branches', repositoryBranchesQuerySchema],
+    ['/api/v1/repositories/pulls', 'pull-requests', repositoryPullListSchema],
+    ['/api/v1/repositories/pull', 'pull-request', repositoryPullRefSchema],
+    ['/api/v1/repositories/pull-files', 'pull-files', repositoryPullFilesSchema]
   ] as const) {
     app.get(path, async (request, reply) => {
       const actor = requireActor(request, reply);
@@ -195,6 +201,7 @@ export function registerConnectorRoutes(
       const selection = repositoryConnectionSchema.safeParse({ provider, connectionId });
       if ('page' in input) input.page = Number(input.page);
       if ('perPage' in input) input.perPage = Number(input.perPage);
+      if ('number' in input) input.number = Number(input.number);
       const parsed = schema.safeParse(input);
       if (!selection.success || !parsed.success) {
         sendError(request, reply, 400, 'invalid_request', '仓库请求参数不合法。'); return reply;

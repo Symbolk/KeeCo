@@ -549,7 +549,7 @@ export class SessionAdvance {
           failure: run.failure
         };
         await this.reconcileGoal(scope, sessionId, run);
-      const result = await this.projection.projectRunSettlement(
+        const result = await this.projection.projectRunSettlement(
           scope,
           sessionId,
           facts,
@@ -738,7 +738,17 @@ export class SessionAdvance {
   }
 
   private async reconcileGoal(scope: { tenantId: string }, sessionId: string, run: RunFacts) {
-    if (this.goals) await reconcileSessionGoalCompletion({ store: this.store, goals: this.goals, admission: this.admission, scope, sessionId, run, now: this.now() });
+    if (this.goals)
+      await reconcileSessionGoalCompletion({
+        store: this.store,
+        goals: this.goals,
+        admission: this.admission,
+        ...(this.delegations ? { delegations: this.delegations } : {}),
+        scope,
+        sessionId,
+        run,
+        now: this.now()
+      });
   }
 
   private async projectCalls(

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { historyContentDigest } from '@keeco/agent-runtime';
+import { historyContentDigest, type CallRecord } from '@keeco/agent-runtime';
 import {
   createMemorySessionCore,
   InMemorySessionStore,
@@ -13,6 +13,7 @@ import {
   SqliteSessionAdmission,
   SessionService,
   SessionGoalContinuation,
+  type SessionDelegationRecord,
   type SessionAdmissionRunPort
 } from '@keeco/session';
 import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
@@ -89,7 +90,7 @@ async function fixture(sqlite = false) {
   const evidence = [
     {
       callId: 'tool:check',
-      tool: 'project.command',
+      tool: 'project.process.run',
       resultDigest: historyContentDigest(JSON.stringify(result))
     }
   ];
@@ -102,7 +103,7 @@ async function fixture(sqlite = false) {
   const run: RunFacts = {
     runId,
     runRole: 'root',
-    executionKind: 'native',
+    executionKind: 'harness',
     status: 'succeeded',
     failure: null,
     output: '完成',
@@ -110,15 +111,19 @@ async function fixture(sqlite = false) {
     sourceInputSeq: 1,
     nativeCalls: [
       {
-        runId, attemptId: 'attempt', kind: 'tool',
+        runId,
+        attemptId: 'attempt',
+        kind: 'tool',
         callId: 'tool:check',
-        providerOrTool: 'project.command',
+        providerOrTool: 'project.process.run',
         dispatchState: 'completed',
         receiptRecordedAt: at,
         receipt: { outcome: 'succeeded', result: { value: result } }
       },
       {
-        runId, attemptId: 'attempt', kind: 'tool',
+        runId,
+        attemptId: 'attempt',
+        kind: 'tool',
         callId: 'tool:finish',
         providerOrTool: 'agent.finish',
         dispatchState: 'completed',
@@ -192,7 +197,9 @@ it.each([false, true])(
       await f.db.close();
       const reopened = await SqliteDatabase.open(f.path);
       try {
-        const store = new SqliteSessionStore(reopened, { bindSessionRun: async () => ({ outcome: 'bound' }) });
+        const store = new SqliteSessionStore(reopened, {
+          bindSessionRun: async () => ({ outcome: 'bound' })
+        });
         await store.initialize();
         expect(await store.getGoal(f.scope, f.sessionId, f.goal.id)).toEqual(completed);
       } finally {
@@ -263,6 +270,114 @@ it.each([
   expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.status).not.toBe('complete');
 });
 
+it.each(['alias', 'ambiguous_alias', 'failed_exact', 'foreign_run'])(
+  'resolves legacy completion evidence with ledger identity rules: %s',
+  async (condition) => {
+    const f = await fixture();
+    const run = structuredClone(f.run);
+    const calls: CallRecord[] = run.nativeCalls!.map((call) => ({
+      id: newEntityId(),
+      runId: run.runId,
+      taskId: newEntityId(),
+      kind: 'tool',
+      status: 'succeeded',
+      capabilityId: call.providerOrTool,
+      capabilityVersion: '1',
+      input: { toolCallId: call.callId.replace('tool:', '') },
+      idempotencyKey: call.callId,
+      generation: 1,
+      attemptCount: 1,
+      sideEffect: 'none',
+      deadlineAt: null,
+      result: (call.receipt!.result as { value: Record<string, unknown> }).value,
+      error: null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }));
+    const finish = calls[1]!.result as { goalCompletion: { evidence: typeof f.evidence } };
+    finish.goalCompletion.evidence[0]!.callId = calls[0]!.id;
+    if (condition === 'ambiguous_alias') calls.push({ ...calls[0]!, id: newEntityId() });
+    if (condition === 'failed_exact') calls.push({ ...calls[0]!, id: 'check', status: 'failed' });
+    if (condition === 'foreign_run') calls[0]!.runId = newEntityId();
+    await f.reconcile({ ...run, executionKind: 'legacy', nativeCalls: [], calls });
+    expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.status).toBe(
+      condition === 'alias' ? 'complete' : 'budget_exhausted'
+    );
+  }
+);
+
+it('does not bypass an unsuccessful native exact identity through the tool prefix', async () => {
+  const f = await fixture();
+  const calls = [
+    ...f.run.nativeCalls!,
+    {
+      ...f.run.nativeCalls![0]!,
+      callId: 'check',
+      receipt: { outcome: 'failed' as const }
+    }
+  ];
+  await f.reconcile({ ...f.run, nativeCalls: calls });
+  expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.status).toBe('budget_exhausted');
+});
+
+it.each(['pending', 'dispatched', 'waiting_question', 'awaiting_resolution', 'settled'] as const)(
+  'does not complete while a descendant delegation remains %s',
+  async (state) => {
+    const f = await fixture();
+    const childId = newEntityId();
+    const base: SessionDelegationRecord = {
+      id: newEntityId(),
+      tenantId: f.scope.tenantId,
+      sessionId: f.sessionId,
+      parentRunId: f.run.runId,
+      childRunId: childId,
+      kind: 'task',
+      taskPrompt: '核对结果',
+      resultSchema: { type: 'object' },
+      context: { taskPrompt: '核对结果', inputs: {} },
+      recoveryCapability: null,
+      depth: 1,
+      resourceKeys: [],
+      waitFor: [],
+      state: 'settled',
+      result: {},
+      resultDigest: null,
+      resultValid: true,
+      failure: null,
+      createdByType: 'human',
+      createdById: f.actor.id,
+      authorityCeiling: {},
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    await reconcileSessionGoalCompletion({
+      store: f.store,
+      goals: f.store,
+      admission: f.admission,
+      scope: f.scope,
+      sessionId: f.sessionId,
+      run: f.run,
+      now: new Date(),
+      delegations: {
+        listDelegations: async () => [
+          {
+            ...base,
+            id: newEntityId(),
+            parentRunId: childId,
+            childRunId: newEntityId(),
+            depth: 2,
+            state
+          },
+          base
+        ]
+      }
+    });
+    expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.status).toBe(
+      state === 'settled' ? 'complete' : 'budget_exhausted'
+    );
+  }
+);
+
 it('retries atomic completion before settling the input after a database failure', async () => {
   const f = await fixture(true);
   const advance = new SessionAdvance({
@@ -318,5 +433,48 @@ it.each(['agent.plan', 'agent.result', 'agent.capabilities', 'session.evidence.r
         result: { content: '{}', encoding: 'stored-json' }
       }))
     ).rejects.toThrow('goal_completion_evidence_required');
+  }
+);
+
+it.each([
+  { status: 'completed', result: { exitCode: 1 }, passes: false },
+  { status: 'completed', result: { exitCode: 0, timedOut: true }, passes: false },
+  { status: 'completed', result: { exitCode: 0, canceled: true }, passes: false },
+  { status: 'completed', result: { exitCode: null }, passes: false },
+  { status: 'interrupted', result: { exitCode: 0 }, passes: false },
+  { status: 'running', result: null, passes: false },
+  { status: 'completed', result: { exitCode: 0 }, sourceCurrent: false, passes: false },
+  {
+    status: 'completed',
+    result: { exitCode: 0, signal: null, timedOut: false, canceled: false },
+    passes: true
+  }
+])(
+  'checks the actual desktop command receipt before accepting completion (%j)',
+  async ({ passes, ...value }) => {
+    const f = await fixture();
+    const checked = goalCompletionEvidence(f.report, async () => ({
+      callId: 'check',
+      tool: 'project.process.run',
+      arguments: null,
+      result: { content: JSON.stringify(value), encoding: 'stored-json' }
+    }));
+    if (passes) await expect(checked).resolves.toHaveLength(1);
+    else await expect(checked).rejects.toThrow('goal_completion_evidence_failed');
+  }
+);
+
+it.each(['not a command result', 'null', '{}'])(
+  'rejects an unstructured or incomplete command receipt (%s)',
+  async (content) => {
+    const f = await fixture();
+    await expect(
+      goalCompletionEvidence(f.report, async () => ({
+        callId: 'check',
+        tool: 'project.process.run',
+        arguments: null,
+        result: { content, encoding: 'stored-json' }
+      }))
+    ).rejects.toThrow('goal_completion_evidence_failed');
   }
 );

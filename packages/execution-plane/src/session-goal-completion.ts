@@ -12,7 +12,8 @@ import {
   goalCompletionEvidence,
   type SessionStore,
   type SessionGoalStore,
-  type SessionAdmissionStore
+  type SessionAdmissionStore,
+  type SessionDelegationStore
 } from '@keeco/plugins/builtin/sessions';
 import type { RunFacts } from './session-advance.js';
 
@@ -22,6 +23,7 @@ export async function reconcileSessionGoalCompletion(options: {
   store: SessionStore;
   goals: SessionGoalStore;
   admission: SessionAdmissionStore;
+  delegations?: Pick<SessionDelegationStore, 'listDelegations'>;
   scope: { tenantId: string };
   sessionId: string;
   run: RunFacts;
@@ -100,15 +102,26 @@ export async function reconcileSessionGoalCompletion(options: {
     afterSeq = batch.lastSeq;
   }
   if (!woke) throw new Error('goal_wake_receipt_pending');
-  const receipts = new Map<string, RunToolEvidence>();
+  const receipts = new Map<string, RunToolEvidence | null>();
+  const aliases = new Map<string, RunToolEvidence | null>();
   const finishes: { callId: string; value: unknown; at: string }[] = [];
   for (const call of run.calls ?? []) {
+    if ((run.executionKind != null && run.executionKind !== 'legacy') || call.runId !== run.runId)
+      continue;
+    // Preserve unsuccessful/non-tool exact identities too: aliases cannot
+    // bypass the ledger's authoritative identity resolution.
+    receipts.set(call.id, null);
     if (call.kind !== 'tool' || call.status !== 'succeeded') continue;
-    receipts.set(call.id, legacyToolEvidence(call));
+    const evidence = legacyToolEvidence(call);
+    receipts.set(call.id, evidence);
+    const alias = call.input['toolCallId'];
+    if (typeof alias === 'string') aliases.set(alias, aliases.has(alias) ? null : evidence);
     if (call.capabilityId === 'agent.finish')
       finishes.push({ callId: call.id, value: call.result, at: call.updatedAt.toISOString() });
   }
   for (const call of run.nativeCalls ?? []) {
+    if (run.executionKind !== 'harness' || call.runId !== run.runId) continue;
+    receipts.set(call.callId, null);
     if (
       call.kind !== 'tool' ||
       call.dispatchState !== 'completed' ||
@@ -133,14 +146,30 @@ export async function reconcileSessionGoalCompletion(options: {
   if (!parsed.success || parsed.data.objective !== goal.objective) return;
   let evidence;
   try {
-    evidence = await goalCompletionEvidence(
-      parsed.data,
-      async (id) => receipts.get(id) ?? receipts.get(`tool:${id}`) ?? null
-    );
+    evidence = await goalCompletionEvidence(parsed.data, async (id) => {
+      if (receipts.has(id)) return receipts.get(id) ?? null;
+      return run.executionKind === 'harness'
+        ? (receipts.get(`tool:${id}`) ?? null)
+        : (aliases.get(id) ?? null);
+    });
   } catch {
     return;
   }
   if (JSON.stringify(evidence) !== JSON.stringify(value.goalCompletion?.evidence)) return;
+  // A root's finish does not settle work delegated to children or descendants.
+  const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];
+  const descendants = new Set([run.runId]);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const task of delegated) {
+      if (!descendants.has(task.parentRunId)) continue;
+      if (!['settled', 'failed', 'canceled'].includes(task.state)) return;
+      if (task.childRunId && !descendants.has(task.childRunId)) {
+        descendants.add(task.childRunId);
+        changed = true;
+      }
+    }
+  }
   const completion: SessionGoalCompletion = {
     kind: 'agent_reported',
     runId: run.runId,

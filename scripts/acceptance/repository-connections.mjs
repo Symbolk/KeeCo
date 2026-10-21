@@ -28,6 +28,9 @@ const report = {
 let host, browser, page;
 const seen = [];
 let rejected = false;
+let reviewHead = 'a'.repeat(40), changeDuringFiles = false;
+const reviewBase = 'b'.repeat(40);
+const reviewPatch = '@@ -1 +1 @@\n-export const value = 1;\n+export const value = 2;\n';
 const transport = {
   async get({ url, token }) {
     const target = new URL(url);
@@ -39,6 +42,16 @@ const transport = {
         json: { id: token === 'another-account-token' ? 2 : 1, login: 'fixture-owner' }
       };
     if (rejected) return { status: 403, json: { message: token } };
+    const pull = { number: 12, title: '核对文件同步变更', body: '修复文件保存后的刷新行为。', state: 'open', user: { login: 'fixture-owner' }, head: { ref: 'feature/editor', sha: reviewHead }, base: { ref: 'main', sha: reviewBase } };
+    if (path.endsWith('/pulls')) return { status: 200, json: [pull] };
+    if (path.endsWith('/pulls/12')) return { status: 200, json: pull };
+    if (path.endsWith('/pulls/12/files')) {
+      if (changeDuringFiles) { reviewHead = 'c'.repeat(40); changeDuringFiles = false; }
+      return { status: 200, json: [
+        { filename: 'src/sync.ts', status: 'modified', additions: 1, deletions: 1, patch: reviewPatch },
+        { filename: 'assets/preview.png', status: 'added', additions: 0, deletions: 0 }
+      ] };
+    }
     const repository = {
       id: 120,
       owner: { login: 'fixture-owner' },
@@ -206,6 +219,47 @@ try {
   report.checks.push(
     'Gitee uses its own provider endpoint and revoked connections cannot read repositories'
   );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await dialog.getByRole('button', { name: '刷新仓库', exact: true }).click();
+  await dialog.getByText('fixture-owner/desktop-app', { exact: true }).click();
+  await dialog.getByRole('tab', { name: '合并请求', exact: true }).click();
+  const readsBeforeConsent = seen.filter(item => item.path.includes('/pulls')).length;
+  await dialog.getByRole('button', { name: '允许读取合并请求', exact: true }).waitFor();
+  assert.equal(readsBeforeConsent, 0);
+  await dialog.getByRole('button', { name: '允许读取合并请求', exact: true }).click();
+  await dialog.getByText('核对文件同步变更', { exact: true }).waitFor();
+  await page.screenshot({ path: join(evidence, 'repository-pull-list.png'), animations: 'disabled' });
+  await dialog.getByText('核对文件同步变更', { exact: true }).click();
+  await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
+  const review = page.getByRole('region', { name: '合并请求审阅', exact: true });
+  await review.locator('.project-diff-renderer').waitFor();
+  const history = page.getByRole('navigation', { name: '会话历史' });
+  assert.ok(await history.isVisible());
+  assert.equal(await history.getByRole('tree').count(), 0);
+  await review.getByRole('button', { name: '并排查看', exact: true }).click();
+  assert.equal(await review.getByRole('region', { name: 'Git 差异' }).getAttribute('data-layout'), 'split');
+  await page.screenshot({ path: join(evidence, 'repository-review-split.png'), animations: 'disabled' });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('tab', { name: 'desktop-app #12', exact: true }).waitFor();
+  await review.locator('.project-diff-renderer').waitFor();
+  report.checks.push('explicit review read consent opens a shared workspace tab with directory tree and rendered split diff; global session navigation and refresh restoration remain intact');
+  changeDuringFiles = true;
+  await review.getByRole('button', { name: '刷新审阅', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: '提交已变化' }).waitFor();
+  assert.equal(await page.locator('.repository-review .project-diff-renderer').count(), 0);
+  await page.getByRole('button', { name: '重新读取详情和差异', exact: true }).click();
+  await review.locator('.project-diff-renderer').waitFor();
+  await review.getByText('cccccccc', { exact: true }).waitFor();
+  report.checks.push('a commit change during file retrieval rejects the stale diff; explicit reload reads the new revision');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await review.getByRole('button', { name: '浏览文件', exact: true }).click();
+  const files = page.getByRole('dialog', { name: '文件', exact: true });
+  await files.getByText('assets', { exact: true }).click();
+  await files.getByText('preview.png', { exact: true }).click();
+  await review.getByText(/提供方未返回可显示的文本差异/).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
+  await page.screenshot({ path: join(evidence, 'repository-review-mobile.png'), animations: 'disabled' });
+  report.checks.push('mobile review reuses the file navigation drawer and missing binary patches are not presented as empty complete diffs');
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

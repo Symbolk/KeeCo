@@ -1,4 +1,7 @@
 import { ProjectFileUpdates } from '../workspace/ProjectFileUpdates';
+import { RepositoryReviewWorkspace } from '../workspace/RepositoryReviewWorkspace';
+import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
+import type { RepositoryReviewReference } from '@keeco/contracts';
 import { WhiteboardSurface } from '@keeco/plugins/builtin/whiteboard/client';
 import { apiCommand as whiteboardCommand } from '../../shared/api/client';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
@@ -306,6 +309,14 @@ function SessionPageContent() {
   const latestOffice = useRef(office);
   latestOffice.current = office;
   const { open: openTab, openTool, close: closeTab, hideIfActive } = tabs;
+  useEffect(() => {
+    const reference = repositoryReviewFromSearch(location.search);
+    if (!reference) return;
+    openTab(repositoryReviewTab(reference));
+    const search = new URLSearchParams(location.search);
+    search.delete('review');
+    navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
+  }, [location.pathname, location.search, navigate, openTab]);
   const [openDocument, setOpenDocument] = useState(false);
   useEffect(() => setOpenDocument(false), [workspaceScope]);
   const workspaceGuards = useWorkspaceGuards();
@@ -332,6 +343,7 @@ function SessionPageContent() {
       },
       openGit: (id: string) =>
         openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' }),
+      openRepositoryReview: (reference: RepositoryReviewReference) => openTab(repositoryReviewTab(reference)),
       beforeFileChange: async (id: string, path: string) => {
         for (const tab of latestTabs.current.tabs) if (tab.kind === 'project-file' && tab.projectId === id && (!path || tab.path === path || tab.path.startsWith(path + '/')) && !(await workspaceGuards.canClose(tab.key))) return false;
         return true;
@@ -863,6 +875,7 @@ function SessionPageContent() {
       );
     if (tab.kind === 'git')
       return <ProjectGitWorkspace projectId={tab.projectId} actionsContainer={actionsContainer} />;
+    if (tab.kind === 'repository-review') return <RepositoryReviewWorkspace reference={tab.reference} />;
     if (tab.kind === 'start')
       return (
         <SessionTabStart

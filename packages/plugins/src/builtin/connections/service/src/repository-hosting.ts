@@ -16,6 +16,7 @@ import {
 } from './connectors.js';
 import { createHttpRequestConnector } from './http-request.js';
 import { createConnectorPlugin } from './plugin.js';
+import { repositoryReviewOperations, invokeRepositoryReview } from './repository-reviews.js';
 
 const endpoints = {
   github: {
@@ -207,6 +208,7 @@ export function createRepositoryHostingConnector(
     id: provider,
     title: endpoint.title,
     operations: [
+      ...repositoryReviewOperations,
       ...(options.clone ? [{ id: 'clone', title: '克隆仓库到已选择的本机目录', effect: 'idempotent' as const, version: '1.0.0',
         description: 'Clone into a new child directory using a short-lived native folder selection. Returns a durable job; it never overwrites an existing directory.',
         inputSchema: { type: 'object', properties: { ...refProperties, directoryName: { type: 'string' }, selectionToken: { type: 'string' }, commandKey: { type: 'string' } }, required: ['owner', 'repo', 'directoryName', 'selectionToken', 'commandKey'], additionalProperties: false } }] : []),
@@ -277,6 +279,14 @@ export function createRepositoryHostingConnector(
     },
     async invoke(operation, value, input, context: ConnectorInvokeContext) {
       const credential = credentialOf(value, provider);
+      if (repositoryReviewOperations.some(item => item.id === operation)) {
+        const result = await invokeRepositoryReview(provider, operation, input, async path => {
+          await context.authority?.revalidate();
+          return get(credential.token, path, context.signal);
+        });
+        await context.authority?.revalidate();
+        return result;
+      }
       if (operation === 'clone') {
         const parsed = repositoryCloneRequestSchema.safeParse(input);
         if (!parsed.success || !options.clone || !context.authority)

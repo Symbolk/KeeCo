@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
-import { Input, Modal, Select } from '@keeco/components/basic';
+import { Input, Modal, Select, Tabs } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { ArrowLeft, GitBranch, LockKeyhole, Plus } from 'lucide-react';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@keeco/contracts';
 import { RepositoryCloneControls, RepositoryCloneJobs } from './RepositoryCloneControls';
 import { ConnectServiceForm } from './ConnectServiceForm';
+import { RepositoryPullList } from './RepositoryPullList';
 import './RepositoryBrowserDialog.css';
 
 type RepositoryConnection = ManagedConnection & { connectorId: RepositoryProvider };
@@ -30,14 +31,14 @@ export function RepositoryBrowserDialog({ open, onClose }: { open: boolean; onCl
     >
       {open && (
         <>
-          <RepositoryBrowser />
+          <RepositoryBrowser onOpenReview={onClose} />
           <RepositoryCloneJobs onOpenProject={onClose} />
         </>
       )}
     </Modal>
   );
 }
-function RepositoryBrowser() {
+function RepositoryBrowser({ onOpenReview }: { onOpenReview(): void }) {
   const [connectionId, setConnectionId] = useState('');
   const [form, setForm] = useState<'connect' | 'update' | null>(null);
   const [query, setQuery] = useState('');
@@ -179,6 +180,7 @@ function RepositoryBrowser() {
         repository={selected}
         connection={connection}
         onBack={() => setSelected(undefined)}
+        onOpenReview={onOpenReview}
       />
     );
   const filtered = repositories.filter((repo) =>
@@ -276,11 +278,13 @@ function RepositoryBrowser() {
 function RepositoryDetail({
   repository,
   connection,
-  onBack
+  onBack,
+  onOpenReview
 }: {
   repository: RemoteRepositoryView;
   connection: RepositoryConnection;
   onBack(): void;
+  onOpenReview(): void;
 }) {
   const [page, setPage] = useState(1);
   const branches = useQuery({
@@ -316,7 +320,7 @@ function RepositoryDetail({
         在 {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'} 打开仓库
       </a>
       <RepositoryCloneControls repository={repository} connection={connection} />
-      <h4>分支</h4>
+      <Tabs items={[{ key: 'branches', label: '分支', children: <>
       {branches.isPending && <p role="status">正在读取分支…</p>}
       {branches.isError && (
         <p role="alert">
@@ -351,6 +355,7 @@ function RepositoryDetail({
           </Button>
         )}
       </div>
+      </> }, { key: 'pulls', label: '合并请求', children: <RepositoryPullList repository={repository} connection={connection} onOpen={onOpenReview} /> }]} />
     </div>
   );
 }

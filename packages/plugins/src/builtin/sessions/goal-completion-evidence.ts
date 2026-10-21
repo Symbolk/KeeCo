@@ -25,8 +25,27 @@ export async function goalCompletionEvidence(
     } catch {
       /* Plain text is retained as evidence. */
     }
+    if (receipt.tool === 'project.process.run' && (!value || typeof value !== 'object'))
+      throw new Error('goal_completion_evidence_failed');
     if (value && typeof value === 'object') {
       const data = value as Record<string, unknown>;
+      if (receipt.tool === 'project.process.run') {
+        // Desktop commands return a durable execution record; server commands
+        // return the command result directly. Both need a successful exit.
+        const result = data.result === undefined ? data : data.result;
+        const command =
+          result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
+        if (
+          !command ||
+          command.exitCode !== 0 ||
+          command.timedOut === true ||
+          command.canceled === true ||
+          command.signal != null ||
+          data.sourceCurrent === false ||
+          (data.result !== undefined && data.status !== 'completed')
+        )
+          throw new Error('goal_completion_evidence_failed');
+      }
       if (
         data.ok === false ||
         data.success === false ||
@@ -34,7 +53,7 @@ export async function goalCompletionEvidence(
         data.canceled === true ||
         data.cancelled === true ||
         (data.exitCode !== undefined && data.exitCode !== 0) ||
-        ['failed', 'canceled', 'cancelled', 'error'].includes(String(data.status))
+        ['failed', 'canceled', 'cancelled', 'error', 'interrupted'].includes(String(data.status))
       )
         throw new Error('goal_completion_evidence_failed');
     }

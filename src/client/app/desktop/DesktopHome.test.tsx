@@ -10,6 +10,8 @@ import DesktopHome from './DesktopHome';
 // SessionComposerAdapter.test.tsx; browser acceptance covers this composition.
 const mocks = vi.hoisted(() => ({
   adapter: vi.fn(),
+  whiteboardGet: vi.fn(),
+  whiteboardCreate: vi.fn(),
   preparePrompt: vi.fn(),
   addFiles: vi.fn(),
   startFresh: vi.fn(() => true),
@@ -19,6 +21,20 @@ const mocks = vi.hoisted(() => ({
   attachmentNames: [] as string[],
   recent: vi.fn(),
   login: vi.fn()
+}));
+vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api/client')>()),
+  apiGet: mocks.whiteboardGet,
+  apiCommand: mocks.whiteboardCreate
+}));
+vi.mock('../../../../packages/plugins/src/builtin/whiteboard/client/Editor', () => ({
+  default: (props: import('@keeco/plugins/builtin/whiteboard/client').WhiteboardEditorProps) => (
+    <button
+      onClick={() => props.onAsk('', [new File(['drawing'], '草图.png', { type: 'image/png' })])}
+    >
+      添加测试草图
+    </button>
+  )
 }));
 vi.mock('../session/SessionComposerAdapter', () => ({
   default: (props: ComponentProps<typeof SessionComposerAdapter>) => {
@@ -53,7 +69,12 @@ vi.mock('../../shared/hooks/useCompactViewport', () => ({ useCompactViewport: ()
 
 function Destination() {
   const location = useLocation();
-  return <output aria-label="目标地址">{location.pathname + location.search}</output>;
+  return (
+    <>
+      <output aria-label="目标地址">{location.pathname + location.search}</output>
+      <output aria-label="白板导航">{JSON.stringify(location.state?.whiteboard)}</output>
+    </>
+  );
 }
 function setup(unified = true, withDock = false) {
   return render(
@@ -80,6 +101,8 @@ function adapterProps() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.whiteboardGet.mockResolvedValue({ available: true });
+  mocks.whiteboardCreate.mockResolvedValue({ id: 'server-board', title: '未命名白板' });
   localStorage.clear();
   mocks.value = '';
   mocks.ready = true;
@@ -156,4 +179,25 @@ it('keeps recent sessions outside the composer on the desktop surface', () => {
   expect(container.querySelector('.os-session-compose .os-recent-sessions')).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: '已有会话' }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/session/recent');
+});
+
+it('opens a drawing dialog on home and returns an attachment without navigating or sending', async () => {
+  mocks.value = '原有草稿';
+  setup();
+  await waitFor(() =>
+    expect(adapterProps().workspaceCommands?.some((c) => c.id === 'whiteboard')).toBe(true)
+  );
+  const { act } = await import('@testing-library/react');
+  await act(async () =>
+    adapterProps().workspaceCommands!.find((c) => c.id === 'whiteboard')!.onExecute!()
+  );
+  await screen.findByRole('dialog', { name: '白板' });
+  expect(screen.queryByLabelText('目标地址')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '添加测试草图' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(adapterProps().prefill?.files?.[0]?.name).toBe('草图.png');
+  expect(adapterProps().prefill?.text).toBe('');
+  expect(mocks.value).toBe('原有草稿');
+  expect(mocks.startFresh).not.toHaveBeenCalled();
+  expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });

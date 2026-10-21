@@ -726,6 +726,19 @@ describe('builtin authoring command bindings', () => {
 });
 
 describe('builtin project workspace tools', () => {
+  it('reads execution history with the trusted project session without running a command', async () => {
+    const review = vi.fn(async () => ({ sourceDigest: 'current', executions: [], executionPolicy: 'isolated' }));
+    const run = vi.fn();
+    const tool = projectProcessNativeTools(() => ({ projectProcess: { run, review } })).find(entry => entry.id === 'project.process.review')!;
+    await expect(tool.run({}, sessionRunRecord(), undefined, { callId: 'history' })).resolves.toMatchObject({ executions: [] });
+    expect(review).toHaveBeenCalledWith({ actor: { tenantId: 'tenant-1', userId: 'user-1' }, sessionId: 'session-1' });
+    await expect(tool.run({ projectId: 'foreign' }, sessionRunRecord(), undefined, { callId: 'history' })).rejects.toThrow();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(tool.run({}, sessionRunRecord(), controller.signal, { callId: 'history' })).rejects.toThrow();
+    expect(review).toHaveBeenCalledOnce();
+    expect(run).not.toHaveBeenCalled();
+  });
   it('keeps project-workspace operations and declares every mutation side effect', () => {
     const tools = [...projectFileNativeTools(() => null), ...projectProcessNativeTools(() => null)];
     expect(tools.map((entry) => entry.id)).toEqual([
@@ -740,6 +753,7 @@ describe('builtin project workspace tools', () => {
       'project.files.move',
       'project.files.copy',
       'project.files.remove_node',
+      'project.process.review',
       'project.process.run'
     ]);
     expect(tools.map((entry) => entry.sideEffect)).toEqual([
@@ -754,6 +768,7 @@ describe('builtin project workspace tools', () => {
       'external-unknown',
       'external-unknown',
       'external-unknown',
+      'none',
       'external-unknown'
     ]);
   });
@@ -765,7 +780,7 @@ describe('builtin project workspace tools', () => {
     await expect(files[0]!.run({}, runRecord())).rejects.toThrow('session_tool_context_required');
     expect(list).not.toHaveBeenCalled();
     const process = projectProcessNativeTools(() => ({ projectProcess: { run } }) as never);
-    await expect(process[0]!.run({ command: ['true'] }, runRecord())).rejects.toThrow(
+    await expect(process.find(tool => tool.id === 'project.process.run')!.run({ command: ['true'] }, runRecord())).rejects.toThrow(
       'session_tool_context_required'
     );
     expect(run).not.toHaveBeenCalled();
@@ -778,7 +793,7 @@ describe('builtin project workspace tools', () => {
     ).rejects.toThrow('project_file_tools_unavailable');
     const process = projectProcessNativeTools(() => ({}));
     await expect(
-      process[0]!.run({ command: ['true'] }, sessionRunRecord(), undefined, {
+      process.find(tool => tool.id === 'project.process.run')!.run({ command: ['true'] }, sessionRunRecord(), undefined, {
         callId: 'call-process'
       })
     ).rejects.toThrow('project_process_tools_unavailable');

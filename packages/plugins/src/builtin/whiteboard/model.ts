@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getStroke } from 'perfect-freehand';
 
 export const entityId = z.uuidv7().regex(/^[0-9a-f-]+$/);
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
@@ -23,6 +24,8 @@ export const objectBody = z.strictObject({
   stroke: color.default('#334155'),
   fill: color.default('none'),
   lineWidth: z.number().min(0.5).max(24).default(2),
+  // Absent on existing boards: preserve their original polyline rendering.
+  brush: z.enum(['pen', 'mouse']).optional(),
   fontSize: z.number().min(10).max(120).default(18),
   points: z
     .array(z.tuple([coordinate, coordinate, z.number().min(0).max(1)]))
@@ -171,7 +174,27 @@ export function arrowEnds(o: BoardObject, objects: readonly BoardObject[]) {
 export function objectSvg(o: BoardObject, objects: readonly BoardObject[]) {
   const style = `stroke="${escapeXml(o.stroke)}" fill="${escapeXml(o.fill)}" stroke-width="${o.lineWidth}"`;
   let shape = '';
-  if (o.kind === 'stroke')
+  if (o.kind === 'stroke' && o.brush) {
+    const outline = getStroke(o.points, {
+      size: o.lineWidth,
+      thinning: 0.35,
+      smoothing: 0.6,
+      streamline: 0.35,
+      simulatePressure: o.brush === 'mouse',
+      last: true
+    });
+    const first = outline[0];
+    if (first) {
+      const path = outline
+        .map(([x, y], i) => {
+          const next = outline[(i + 1) % outline.length]!;
+          return `Q${o.x + x!} ${o.y + y!} ${o.x + (x! + next[0]!) / 2} ${o.y + (y! + next[1]!) / 2}`;
+        })
+        .join(' ');
+      const last = outline[outline.length - 1]!;
+      shape = `<path d="M${o.x + (first[0]! + last[0]!) / 2} ${o.y + (first[1]! + last[1]!) / 2} ${path}Z" fill="${escapeXml(o.stroke)}"/>`;
+    }
+  } else if (o.kind === 'stroke')
     shape = `<path d="${o.points.map(([x, y], i) => `${i ? 'L' : 'M'}${o.x + x} ${o.y + y}`).join(' ')}" ${style} stroke-linecap="round" stroke-linejoin="round"/>`;
   else if (o.kind === 'arrow') {
     const { x1, y1, x2, y2 } = arrowEnds(o, objects);

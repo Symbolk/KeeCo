@@ -14,6 +14,7 @@ import {
 } from './AgentInputComposer';
 
 vi.mock('./ComposerCommandCatalog', () => ({
+  useReservedComposerCommands: () => ['/permission'],
   useComposerCommandCatalog: () => [{ id: 'permission', command: '/permission', name: '权限',
     description: '切换操作批准方式', plugin: 'command-permission', version: '0.1.0', action: { type: 'permission' } }]
 }));

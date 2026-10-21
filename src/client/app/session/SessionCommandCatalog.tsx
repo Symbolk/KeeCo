@@ -11,9 +11,12 @@ export default function SessionCommandCatalog({ children }: { children: ReactNod
   const query = useQuery({
     queryKey: [...queryKeys.sessionPluginCatalog.current, 'commands', user?.accountId ?? user?.id],
     queryFn: ({ signal }) =>
-      apiGet<{ commands: SessionCommandDefinition[]; reservedCommands: string[] }>('/api/v1/session-commands/standard', {
-        signal
-      }),
+      apiGet<{ commands: SessionCommandDefinition[]; reservedCommands: string[] }>(
+        '/api/v1/session-commands/standard',
+        {
+          signal
+        }
+      ),
     enabled: status === 'authenticated' && Boolean(user),
     staleTime: 0,
     refetchInterval: 3_000,
@@ -21,7 +24,7 @@ export default function SessionCommandCatalog({ children }: { children: ReactNod
   });
   return (
     <ComposerCommandCatalog
-      commands={status === 'authenticated' && !query.isError ? query.data?.commands ?? [] : []}
+      commands={status === 'authenticated' && !query.isError ? (query.data?.commands ?? []) : []}
       reservedCommands={query.data?.reservedCommands ?? []}
     >
       {children}

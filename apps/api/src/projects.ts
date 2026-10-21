@@ -151,11 +151,14 @@ export function registerProjectRoutes(
     };
   const idOf = (request: FastifyRequest) =>
     projectIdSchema.parse((request.params as { projectId: string }).projectId);
-  if (localCoding)
-    app.get(
-      '/api/v1/projects/:projectId/workspace/executions',
-      use(async (actor, request) => localCoding.execution.review(actor, idOf(request)))
-    );
+  app.get('/api/v1/projects/:projectId/workspace/executions', use(async (actor, request, reply) => {
+    const projectId = idOf(request);
+    if (localCoding && localFolders && await localFolders.has(actor, projectId))
+      return localCoding.execution.review(actor, projectId);
+    if (workspace) return workspace.executionReview(actor, projectId);
+    await projects.get(actor, projectId);
+    return reply.code(503).send({ error: { code: 'project_workspace_unavailable', message: '项目执行环境尚未配置。' } });
+  }));
   app.get(
     '/api/v1/projects',
     use(async (actor, request) => {

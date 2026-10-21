@@ -99,13 +99,15 @@ function unboundCatalogDisplay(value: unknown): unknown {
 
 function installedSibling(
   revision: StandardRevision,
-  installations: StandardMarketSnapshot[]
+  installations: StandardMarketSnapshot[],
+  userId: string
 ): StandardMarketSnapshot | null {
   return (
     installations.find(
       (item) =>
         item.revision.packageKey === revision.packageKey &&
-        item.installation.scopeKind === 'tenant' &&
+        (item.installation.scopeKind === 'tenant' ||
+          (item.installation.scopeKind === 'user' && item.installation.scopeId === userId)) &&
         item.installation.observedState !== 'tombstoned'
     ) ?? null
   );
@@ -138,7 +140,19 @@ function catalogDisplay(
       revision.components.some((component) => component.kind !== 'mcp-server'))
   )
     revision = null;
-  if (!revision) return unboundCatalogDisplay(value);
+  if (!revision) {
+    const display = unboundCatalogDisplay(value) as Record<string, unknown>;
+    if (installation?.revision.components.every((c) => c.kind === 'session-command'))
+      return {
+        ...display,
+        context: {
+          ...(display['context'] as object),
+          installation: 'installed',
+          health: installation.installation.observedState === 'active' ? 'available' : 'unavailable'
+        }
+      };
+    return display;
+  }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const display = value as Record<string, unknown>;
   const release = display['release'];
@@ -258,7 +272,7 @@ export function registerPluginMarketCatalog(
               display: catalogDisplay(
                 standardMarketRelease(revision).display,
                 revision,
-                installedSibling(revision, installations),
+                installedSibling(revision, installations, actor.userId),
                 canInstall
               )
             }))
@@ -390,7 +404,7 @@ export function registerPluginMarketCatalog(
             return catalogDisplay(
               row['display'],
               revision,
-              revision ? installedSibling(revision, installations) : null,
+              revision ? installedSibling(revision, installations, actor.userId) : null,
               canInstall
             );
           })
@@ -472,7 +486,7 @@ export function registerPluginMarketCatalog(
           document: catalogDisplay(
             standardMarketRelease(revision).display,
             revision,
-            installedSibling(revision, installations),
+            installedSibling(revision, installations, actor.userId),
             canInstall
           )
         });
@@ -512,7 +526,7 @@ export function registerPluginMarketCatalog(
         document: catalogDisplay(
           row['display'],
           revision,
-          revision ? installedSibling(revision, installations) : null,
+          revision ? installedSibling(revision, installations, actor.userId) : null,
           canInstall
         )
       });
@@ -802,7 +816,7 @@ export function registerPluginMarketCatalog(
           : [];
       const blockers = installBlockers(
         revision,
-        revision ? installedSibling(revision, installations) : null,
+        revision ? installedSibling(revision, installations, actor.userId) : null,
         canInstall
       );
       const plan = {

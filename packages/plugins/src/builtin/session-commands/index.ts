@@ -9,20 +9,28 @@ import { planCommandPlugin, planCommandDefinition } from '../command-plan/index.
 import { executeCommandPlugin, executeCommandDefinition } from '../command-execute/index.js';
 import { goalCommandPlugin, goalCommandDefinition } from '../command-goal/index.js';
 import { compactCommandPlugin, compactCommandDefinition } from '../command-compact/index.js';
-import { permissionCommandPlugin, permissionCommandDefinition } from '../command-permission/index.js';
+import {
+  permissionCommandPlugin,
+  permissionCommandDefinition
+} from '../command-permission/index.js';
 export * from './registry.js';
 
-export const sessionCommandPlugins = [
-    askCommandPlugin,
-    planCommandPlugin,
-    executeCommandPlugin,
-    goalCommandPlugin,
-    compactCommandPlugin,
-    permissionCommandPlugin
-  ];
+const contributions = [
+  { plugin: askCommandPlugin, definition: askCommandDefinition },
+  { plugin: planCommandPlugin, definition: planCommandDefinition },
+  { plugin: executeCommandPlugin, definition: executeCommandDefinition },
+  { plugin: goalCommandPlugin, definition: goalCommandDefinition },
+  { plugin: compactCommandPlugin, definition: compactCommandDefinition },
+  { plugin: permissionCommandPlugin, definition: permissionCommandDefinition }
+];
+export const sessionCommandPlugins = contributions.map((entry) => entry.plugin);
+export const sessionCommandDefinitions = contributions.map((entry) => entry.definition);
 
 /** One host lifecycle; individual command fibers may be unloaded independently. */
-export async function createSessionCommands(ports: SessionCommandPorts = {}, selected = sessionCommandPlugins) {
+export async function createSessionCommands(
+  ports: SessionCommandPorts = {},
+  selected = sessionCommandPlugins
+) {
   const context = new Context();
   const registry = new SessionCommandRegistry();
   await context.plugin(createSessionCommandRegistryPlugin(registry, ports));
@@ -34,12 +42,3 @@ export async function createSessionCommands(ports: SessionCommandPorts = {}, sel
   }
   return { registry, fibers, dispose: () => context.fiber.dispose() };
 }
-
-export const sessionCommandDefinitions = [
-  askCommandDefinition,
-  planCommandDefinition,
-  executeCommandDefinition,
-  goalCommandDefinition,
-  compactCommandDefinition,
-  permissionCommandDefinition,
-];

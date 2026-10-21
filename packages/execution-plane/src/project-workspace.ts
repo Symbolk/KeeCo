@@ -7,6 +7,7 @@ import {
 export { WORKSPACE_IGNORED_ENTRIES } from './project-workspace-paths.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import {
   lstat,
   mkdir,
@@ -24,6 +25,7 @@ import type { Pool } from 'pg';
 import { acquireProjectWorkspaceLock } from './project-workspace-lock.js';
 import {
   PgProjectFiles,
+  PgProjectExecutions,
   isTextContent,
   ProjectGitIndex,
   ProjectGitBranches,
@@ -47,6 +49,7 @@ import {
   type ProjectGitCommit,
   type ProjectGitChange
 } from '@keeco/contracts';
+import type { ProjectExecutionRecord, ProjectExecutionReview } from '@keeco/contracts';
 import {
   cleanupProjectSandboxes,
   createProjectSandbox,
@@ -238,6 +241,16 @@ const parentsFor = (manifest: Manifest, relative: string): WorkspaceDirectory[] 
   );
 
 const digestBytes = (content: Buffer) => createHash('sha256').update(content).digest('hex');
+const executionSourceDigest = (entries: [string, string][]) =>
+  digestBytes(
+    Buffer.from(
+      JSON.stringify(
+        entries
+          .filter(([name]) => !reservedWorkspacePath(name))
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      )
+    )
+  );
 
 function ignoredEntry(name: string): boolean {
   return name === '.git' || name === SIDECAR || WORKSPACE_IGNORED_ENTRIES.has(name);
@@ -273,6 +286,7 @@ function resolveInside(
 export interface WorkspaceSession {
   /** Absolute materialized project directory the command runs in. */
   directory: string;
+  sourceDigest?: string;
   runCommand(argv: string[], options?: RunCommandOptions): Promise<CommandOutcome>;
   lastCommand: CommandFact | null;
 }
@@ -321,6 +335,7 @@ export function workspaceGitAvailable(): boolean {
 
 export class ProjectWorkspaceManager {
   private readonly files: PgProjectFiles;
+  private readonly executions: PgProjectExecutions;
   private readonly timeoutMs: number;
   private readonly outputBytes: number;
 
@@ -329,6 +344,7 @@ export class ProjectWorkspaceManager {
     private readonly options: ProjectWorkspaceManagerOptions
   ) {
     this.files = new PgProjectFiles(pool);
+    this.executions = new PgProjectExecutions(pool);
     this.timeoutMs = options.commandTimeoutMs ?? 180_000;
     this.outputBytes = options.commandOutputBytes ?? 65_536;
   }
@@ -359,7 +375,8 @@ export class ProjectWorkspaceManager {
     actor: ProjectActor,
     projectId: string,
     work: (session: WorkspaceSession) => Promise<T>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    settled?: (value: T, sync: WorkspaceSyncReport) => Promise<void>
   ): Promise<{ value: T; sync: WorkspaceSyncReport }> {
     const project = await readOwnedProject(this.pool, actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
@@ -378,12 +395,19 @@ export class ProjectWorkspaceManager {
       await assertSafePath(path.resolve(this.options.directory), directory);
       await mkdir(directory, { recursive: true });
       await cleanupProjectSandboxes(await realpath(directory));
+      await this.executions.interrupt(actor, projectId);
       signal?.throwIfAborted();
       await this.recoverInterruptedWorkspace(directory);
       await this.recovery(directory).requireResolved();
       const manifest = await this.materialize(actor, projectId, directory);
       const session: WorkspaceSession = {
         directory,
+        sourceDigest: executionSourceDigest(
+          Object.entries(manifest).map(([name, entry]) => [
+            name,
+            isDirectoryEntry(entry) ? 'directory' : entry.digest
+          ])
+        ),
         lastCommand: null,
         runCommand: (argv, runOptions) =>
           this.runCommand(directory, argv, {
@@ -407,10 +431,153 @@ export class ProjectWorkspaceManager {
         await this.recoverInterruptedWorkspace(directory, '执行结果未完整扫描，请核对文件变化');
       else await this.recovery(directory).finishExecution();
       await this.refreshState(actor, projectId, session.lastCommand);
+      await settled?.(value, sync);
       return { value, sync };
     } finally {
       await lock.release();
     }
+  }
+
+  private async currentExecutionSource(actor: ProjectActor, projectId: string) {
+    const snapshot = await this.files.snapshotForWorkspace(actor, projectId);
+    return executionSourceDigest([
+      ...snapshot.directories.map((entry) => [entry.path, 'directory'] as [string, string]),
+      ...snapshot.files.map((entry) => [entry.path, digestBytes(entry.content)] as [string, string])
+    ]);
+  }
+
+  async executionReview(
+    actor: ProjectActor,
+    projectId: string,
+    signal?: AbortSignal
+  ): Promise<ProjectExecutionReview> {
+    // Checking the owner before touching a path prevents a guessed ID from causing cleanup.
+    await this.executions.list(actor, projectId);
+    const lock = await acquireProjectWorkspaceLock(
+      this.pool,
+      `keeco-project-workspace:${actor.tenantId}:${projectId}`,
+      { wait: false, ...(signal ? { signal } : {}) }
+    );
+    if (lock) {
+      try {
+        const directory = projectWorkspaceDirectory(
+          this.options.directory,
+          actor.tenantId,
+          projectId
+        );
+        await assertSafePath(path.resolve(this.options.directory), directory);
+        try {
+          await cleanupProjectSandboxes(await realpath(directory));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        await this.executions.interrupt(actor, projectId);
+      } finally {
+        await lock.release();
+      }
+    }
+    signal?.throwIfAborted();
+    const sourceDigest = await this.currentExecutionSource(actor, projectId);
+    return {
+      sourceDigest,
+      executionPolicy:
+        '隔离容器执行；项目文件按版本条件回写，冲突或未完整同步的结果需另行核对。退出码只代表该命令的执行结果。',
+      executions: (await this.executions.list(actor, projectId)).map((record) => ({
+        ...record,
+        sourceCurrent:
+          record.sourceSnapshotVersion === 'managed-code-tree-v1'
+            ? record.sourceDigest === sourceDigest
+            : null
+      }))
+    };
+  }
+
+  async executeCommand(
+    actor: ProjectActor,
+    projectId: string,
+    input: {
+      sessionId: string;
+      runId?: string;
+      callId?: string;
+      command: string[];
+      cwd?: string;
+      timeoutMs?: number;
+      signal?: AbortSignal;
+    }
+  ): Promise<ProjectExecutionRecord> {
+    if (Boolean(input.runId) !== Boolean(input.callId))
+      throw new Error('trusted_execution_identity_required');
+    let record: ProjectExecutionRecord | undefined;
+    let created = false;
+    const requestDigest = digestBytes(
+      Buffer.from(
+        JSON.stringify([
+          projectId,
+          input.sessionId,
+          input.command,
+          input.cwd ?? '',
+          input.timeoutMs ?? this.timeoutMs
+        ])
+      )
+    );
+    try {
+      await this.withWorkspace(
+        actor,
+        projectId,
+        async (session) => {
+          if (!session.sourceDigest) throw new Error('project_execution_source_required');
+          const started = await this.executions.begin(
+            actor,
+            {
+              id: newEntityId(),
+              projectId,
+              sessionId: input.sessionId,
+              command: [...input.command],
+              cwd: input.cwd ?? '',
+              sourceDigest: session.sourceDigest,
+              sourceSnapshotVersion: 'managed-code-tree-v1',
+              excluded: [],
+              status: 'running',
+              startedAt: new Date().toISOString(),
+              completedAt: null,
+              result: null
+            },
+            requestDigest,
+            input.runId && input.callId ? { runId: input.runId, callId: input.callId } : undefined
+          );
+          record = started.record;
+          created = started.created;
+          if (!created) return;
+          const result = await session.runCommand(input.command, {
+            ...(input.cwd ? { cwd: input.cwd } : {}),
+            ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+            ...(input.signal ? { signal: input.signal } : {})
+          });
+          record.result = { ...result, image: this.options.sandboxImage ?? DEFAULT_PROJECT_IMAGE };
+        },
+        input.signal,
+        async (_value, sync) => {
+          if (!record) throw new Error('project_execution_receipt_missing');
+          record.sourceCurrent =
+            record.sourceDigest === (await this.currentExecutionSource(actor, projectId));
+          if (!created) return;
+          if (record.result) record.result.workspace = sync;
+          record.status = 'completed';
+          record.completedAt = new Date().toISOString();
+          await this.executions.finish(actor, record);
+        }
+      );
+    } catch (error) {
+      if (created && record) {
+        record.status = 'interrupted';
+        record.completedAt = new Date().toISOString();
+        record.error = '命令或项目同步结果未确认，请查看执行记录与待恢复文件；未自动重放。';
+        await this.executions.finish(actor, record);
+      }
+      throw error;
+    }
+    if (!record) throw new Error('project_execution_receipt_missing');
+    return record;
   }
 
   private recovery(directory: string) {

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -34,13 +35,15 @@ export function sessionCommandSupply(definition: SessionCommandDefinition): Stan
     digest: hash(JSON.stringify({ files: [['plugin.json', digest]], directories: [] })),
     originalVersion: definition.version,
     originalManifest: manifest,
-    components: [{
-      id: definition.plugin,
-      kind: 'session-command',
-      name: definition.id,
-      assetPaths: ['plugin.json'],
-      descriptor: { definition }
-    }],
+    components: [
+      {
+        id: definition.plugin,
+        kind: 'session-command',
+        name: definition.id,
+        assetPaths: ['plugin.json'],
+        descriptor: { definition }
+      }
+    ],
     files: [{ path: 'plugin.json', content, digest, mediaType: 'application/json' }],
     directories: [],
     diagnostics: []
@@ -56,10 +59,23 @@ type Row = Awaited<ReturnType<StandardPluginService['listInstallations']>>[numbe
 export class SessionCommandPlugins implements StandardResourceOwner {
   private service?: StandardPluginService;
   private closed = false;
-  private readonly mounts = new Map<string, Promise<{ host: Host; id: string; abort: AbortController }>>();
+  private readonly mounts = new Map<
+    string,
+    Promise<{ host: Host; id: string; abort: AbortController }>
+  >();
+  private readonly executions = new WeakMap<
+    CommandCompactionInput,
+    NonNullable<SessionCommandPorts['compact']>
+  >();
+  private readonly ready = new Set<string>();
+  isOwnedReady(id: string) {
+    return this.ready.has(id);
+  }
   private readonly released = new Set<string>();
   private readonly preparing = new Map<string, Promise<void>>();
-  setService(service: StandardPluginService) { this.service = service; }
+  setService(service: StandardPluginService) {
+    this.service = service;
+  }
   private platform() {
     if (!this.service) throw unavailable();
     return this.service;
@@ -68,8 +84,11 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     const definition = sessionCommandDefinitions.find((d) => d.id === context.component.name);
     if (!definition || context.component.kind !== 'session-command') throw unavailable();
     const supply = sessionCommandSupply(definition);
-    if (context.revisionDigest !== supply.digest ||
-        JSON.stringify(context.component) !== JSON.stringify(supply.components[0])) throw unavailable();
+    if (
+      context.revisionDigest !== supply.digest ||
+      !isDeepStrictEqual(context.component, supply.components[0])
+    )
+      throw unavailable();
     return definition;
   }
   async acquire(context: StandardResourceContext) {
@@ -79,11 +98,28 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     if (!pending) {
       pending = (async () => {
         const abort = new AbortController();
-        const host = await createSessionCommands({}, [sessionCommandPlugins[sessionCommandDefinitions.indexOf(definition)]!]);
-        return { host, id: newEntityId(), abort };
+        const existing = await this.platform().inspect(context.actor, context.installationId);
+        const host = await createSessionCommands(
+          {
+            compact: (input) => {
+              const execute = this.executions.get(input);
+              if (!execute) throw unavailable();
+              return execute(input);
+            }
+          },
+          [sessionCommandPlugins[sessionCommandDefinitions.indexOf(definition)]!]
+        );
+        const id =
+          existing.control.acquisitions.find((a) => a.key === context.acquisitionKey)?.resourceId ??
+          newEntityId();
+        this.ready.add(id);
+        return { host, id, abort };
       })();
       this.mounts.set(context.acquisitionKey, pending);
-      pending.catch(() => { if (this.mounts.get(context.acquisitionKey) === pending) this.mounts.delete(context.acquisitionKey); });
+      pending.catch(() => {
+        if (this.mounts.get(context.acquisitionKey) === pending)
+          this.mounts.delete(context.acquisitionKey);
+      });
     }
     const mounted = await pending;
     if (this.closed || this.released.has(context.acquisitionKey)) throw unavailable();
@@ -94,6 +130,7 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     const pending = this.mounts.get(context.acquisitionKey);
     if (pending) {
       const mounted = await pending;
+      this.ready.delete(mounted.id);
       mounted.abort.abort();
       await mounted.host.dispose();
       this.mounts.delete(context.acquisitionKey);
@@ -106,21 +143,38 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     if (existing) return existing;
     const pending = this.seed(actor);
     this.preparing.set(key, pending);
-    try { await pending; } finally { this.preparing.delete(key); }
+    try {
+      await pending;
+    } finally {
+      this.preparing.delete(key);
+    }
   }
   private async seed(actor: StandardActor) {
     const service = this.platform();
     const rows = await service.listInstallations(actor);
     for (const definition of sessionCommandDefinitions) {
       const supply = sessionCommandSupply(definition);
-      if (rows.some((row) => row.revision.packageKey === supply.packageKey &&
-        row.installation.scopeKind === 'user' && row.installation.scopeId === actor.subjectId)) continue;
+      if (
+        rows.some(
+          (row) =>
+            row.revision.packageKey === supply.packageKey &&
+            row.installation.scopeKind === 'user' &&
+            row.installation.scopeId === actor.subjectId
+        )
+      )
+        continue;
       try {
-        const revision = await service.importPackage(actor, supply, `bundled:${supply.packageKey}:${supply.digest}`, null);
+        const revision = await service.importPackage(
+          actor,
+          supply,
+          `bundled:${supply.packageKey}:${supply.digest}`,
+          null
+        );
         const installed = await service.install(actor, {
           packageId: revision.packageId,
           idempotencyKey: `bundled-command:${actor.subjectId}:${supply.packageKey}`,
-          scopeKind: 'user', scopeId: actor.subjectId
+          scopeKind: 'user',
+          scopeId: actor.subjectId
         });
         // Only a newly installed default is enabled. Retried initialization cannot undo a user action.
         if (installed.controlVersion === 1 && installed.observedState === 'installed_disabled')
@@ -132,16 +186,26 @@ export class SessionCommandPlugins implements StandardResourceOwner {
   }
   private async rows(actor: StandardActor) {
     await this.ensure(actor);
-    return (await this.platform().listInstallations(actor)).filter((row) =>
-      row.installation.scopeKind === 'user' && row.installation.scopeId === actor.subjectId &&
-      !row.installation.revokedAt && row.installation.desiredState === 'enabled' &&
-      row.installation.observedState === 'active' && row.control.phase === 'idle' &&
-      row.revision.components.some((c) => c.kind === 'session-command'));
+    return (await this.platform().listInstallations(actor)).filter(
+      (row) =>
+        row.installation.scopeKind === 'user' &&
+        row.installation.scopeId === actor.subjectId &&
+        !row.installation.revokedAt &&
+        row.installation.desiredState === 'enabled' &&
+        row.installation.observedState === 'active' &&
+        row.control.phase === 'idle' &&
+        row.revision.components.some((c) => c.kind === 'session-command')
+    );
   }
   private async context(actor: StandardActor, row: Row) {
     const component = row.revision.components.find((c) => c.kind === 'session-command')!;
-    return this.platform().authorizeComponent(actor, row.installation.id, component.id,
-      row.installation.controlVersion, row.revision.digest);
+    return this.platform().authorizeComponent(
+      actor,
+      row.installation.id,
+      component.id,
+      row.installation.controlVersion,
+      row.revision.digest
+    );
   }
   async list(actor: StandardActor) {
     const result: SessionCommandDefinition[] = [];
@@ -149,7 +213,8 @@ export class SessionCommandPlugins implements StandardResourceOwner {
       try {
         const context = await this.context(actor, row);
         await this.acquire(context);
-        const mounted = await this.mounts.get(context.acquisitionKey)!;
+        const mounted = await this.mounts.get(context.acquisitionKey);
+        if (!mounted) throw unavailable();
         result.push(...mounted.host.registry.list());
       } catch (error) {
         if (!(error instanceof StandardPluginError)) throw error;
@@ -158,26 +223,40 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     return sessionCommandDefinitions.flatMap((d) => result.filter((r) => r.id === d.id));
   }
   async execute(id: string, input: CommandCompactionInput, ports: SessionCommandPorts) {
-    const actor: StandardActor = { tenantId: input.tenantId, subjectId: input.userId, subjectKind: 'user' };
-    const row = (await this.rows(actor)).find((r) => r.revision.components.some((c) => c.name === id));
+    const actor: StandardActor = {
+      tenantId: input.tenantId,
+      subjectId: input.userId,
+      subjectKind: 'user'
+    };
+    const row = (await this.rows(actor)).find((r) =>
+      r.revision.components.some((c) => c.name === id)
+    );
     if (!row) throw unavailable();
     const context = await this.context(actor, row);
     await this.acquire(context);
-    const mounted = await this.mounts.get(context.acquisitionKey)!;
+    const mounted = await this.mounts.get(context.acquisitionKey);
+    if (!mounted) throw unavailable();
     // Recheck after asynchronous mounting; a stale menu never authorizes a disabled command.
     await this.context(actor, row);
-    const invocation = await createSessionCommands(ports, [sessionCommandPlugins[sessionCommandDefinitions.findIndex((d) => d.id === id)]!]);
+    if (!ports.compact || mounted.abort.signal.aborted) throw unavailable();
+    const invocation = { ...input, signal: AbortSignal.any([input.signal, mounted.abort.signal]) };
+    this.executions.set(invocation, ports.compact);
     try {
-      return await invocation.registry.execute(id, { ...input, signal: AbortSignal.any([input.signal, mounted.abort.signal]) });
-    } finally { await invocation.dispose(); }
+      return await mounted.host.registry.execute(id, invocation);
+    } finally {
+      this.executions.delete(invocation);
+    }
   }
+
   async close() {
     this.closed = true;
     for (const pending of this.mounts.values()) {
       const mounted = await pending;
+      this.ready.delete(mounted.id);
       mounted.abort.abort();
       await mounted.host.dispose();
     }
     this.mounts.clear();
+    this.ready.clear();
   }
 }

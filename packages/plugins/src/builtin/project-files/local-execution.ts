@@ -6,21 +6,15 @@ import type { SqliteDatabase } from '@keeco/storage/local';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import { LocalCodeFiles, allowedCodePath } from './local-files.js';
 
-export interface CodeCommandOutput {
-  text: string;
-  totalBytes: number;
-  truncated: boolean;
-}
-export interface CodeCommandResult {
-  exitCode: number | null;
-  signal: string | null;
-  timedOut: boolean;
-  canceled: boolean;
-  durationMs: number;
-  image: string;
-  stdout: CodeCommandOutput;
-  stderr: CodeCommandOutput;
-}
+import type {
+  ProjectCommandResult as CodeCommandResult,
+  ProjectExecutionRecord as CodeExecutionRecord
+} from '@keeco/contracts';
+export type {
+  ProjectCommandOutput as CodeCommandOutput,
+  ProjectCommandResult as CodeCommandResult,
+  ProjectExecutionRecord as CodeExecutionRecord
+} from '@keeco/contracts';
 /** Injected by the trusted composition root. No plugin may fall back to host execution. */
 export interface CodeSandboxPort {
   recover(directory: string): Promise<void>;
@@ -31,22 +25,6 @@ export interface CodeSandboxPort {
     timeoutMs: number;
     signal: AbortSignal;
   }): Promise<CodeCommandResult>;
-}
-export interface CodeExecutionRecord {
-  id: string;
-  projectId: string;
-  sessionId: string;
-  command: string[];
-  cwd: string;
-  sourceDigest: string;
-  sourceSnapshotVersion?: 'code-tree-v2';
-  excluded: string[];
-  status: 'running' | 'completed' | 'failed' | 'interrupted';
-  startedAt: string;
-  completedAt: string | null;
-  result: CodeCommandResult | null;
-  error?: string;
-  sourceCurrent?: boolean | null;
 }
 export class LocalCodeExecution {
   private readonly lifetime = new AbortController();

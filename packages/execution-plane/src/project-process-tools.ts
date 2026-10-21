@@ -22,9 +22,12 @@ export interface ProjectProcessCall {
   actor: Actor;
   sessionId: string;
   signal?: AbortSignal;
+  runId?: string;
+  callId?: string;
 }
 
 export interface ProjectProcessToolsAccess {
+  review(input: ProjectProcessCall): Promise<import('@keeco/contracts').ProjectExecutionReview>;
   gitWorkbench: ProjectGitWorkbenchPort;
   run(
     input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
@@ -87,6 +90,10 @@ export function createProjectProcessToolsAccess(
 ): ProjectProcessToolsAccess {
   const manager = new ProjectWorkspaceManager(pool, options);
   return {
+    async review(input) {
+      const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
+      return manager.executionReview(input.actor, projectId, input.signal);
+    },
     gitWorkbench: {
       async review(input) {
         const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
@@ -103,41 +110,42 @@ export function createProjectProcessToolsAccess(
             return manager.gitConflict(input.actor, projectId, input.path, input.signal);
         }
       },
-      async updateIndex(input) {
-        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
-        return manager.gitIndexUpdate(input.actor, projectId, input, input.signal);
+      async updateIndex({ actor, sessionId, signal, ...change }) {
+        const { projectId } = await manager.resolveOwnedProject(actor, sessionId);
+        return manager.gitIndexUpdate(actor, projectId, change, signal);
       },
-      async commitStaged(input) {
-        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
-        return manager.gitCommitStaged(input.actor, projectId, input, input.signal);
+      async commitStaged({ actor, sessionId, signal, ...change }) {
+        const { projectId } = await manager.resolveOwnedProject(actor, sessionId);
+        return manager.gitCommitStaged(actor, projectId, change, signal);
       },
-      async changeBranch(input) {
-        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
-        return manager.gitBranchChange(input.actor, projectId, input, input.signal);
+      async changeBranch({ actor, sessionId, signal, ...change }) {
+        const { projectId } = await manager.resolveOwnedProject(actor, sessionId);
+        return manager.gitBranchChange(actor, projectId, change, signal);
       },
-      async resolveConflict(input) {
-        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
-        return manager.gitResolveConflict(input.actor, projectId, input, input.signal);
+      async resolveConflict({ actor, sessionId, signal, ...change }) {
+        const { projectId } = await manager.resolveOwnedProject(actor, sessionId);
+        return manager.gitResolveConflict(actor, projectId, change, signal);
       },
-      async operate(input) {
-        const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
-        return manager.gitOperate(input.actor, projectId, input, input.signal);
+      async operate({ actor, sessionId, signal, ...change }) {
+        const { projectId } = await manager.resolveOwnedProject(actor, sessionId);
+        return manager.gitOperate(actor, projectId, change, signal);
       }
     },
     async run(input) {
       const project = await manager.resolveOwnedProject(input.actor, input.sessionId);
-      const { value, sync } = await manager.withWorkspace(
-        input.actor,
-        project.projectId,
-        async (session) =>
-          session.runCommand(input.command, {
-            ...(input.cwd ? { cwd: input.cwd } : {}),
-            ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-            ...(input.signal ? { signal: input.signal } : {})
-          }),
-        input.signal
-      );
-      return outcomeJson(value, sync);
+      const record = await manager.executeCommand(input.actor, project.projectId, input);
+      if (!record.result || !record.result.workspace || record.status !== 'completed')
+        throw new Error(
+          'project_execution_result_unconfirmed: 请读取项目执行记录，命令未自动重放。'
+        );
+      return {
+        ...outcomeJson(
+          { ...record.result, argv: record.command },
+          record.result.workspace as WorkspaceSyncReport
+        ),
+        execution: record,
+        sourceCurrent: record.sourceCurrent
+      };
     },
 
     async gitStatus(input) {

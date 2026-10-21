@@ -100,8 +100,14 @@ export function StandardPluginManagement({
     );
   if (!state.data.installations.length) return null;
   return (
-    <section className="standard-plugin-management" aria-label="插件安装与 MCP 管理">
-      <h2>安装与连接</h2>
+    <section className="standard-plugin-management" aria-label="插件安装管理">
+      <h2>
+        {state.data.installations.some((row) =>
+          row.revision.components.some((c) => c.kind === 'mcp-server')
+        )
+          ? '安装与连接'
+          : '安装与启停'}
+      </h2>
       {error && <p role="alert">{error}</p>}
       {state.data.installations
         .filter((row) => row.installation.observedState !== 'tombstoned')
@@ -142,13 +148,15 @@ export function StandardPluginManagement({
                   {active && <p>切换版本前请先停用，再核对新版本的连接和工具授权。</p>}
                 </>
               )}
-              <Button
-                type="text"
-                disabled={busy || active || transitioning}
-                onClick={() => void action(row, 'revoke')}
-              >
-                移除安装
-              </Button>
+              {!row.revision.components.some((c) => c.kind === 'session-command') && (
+                <Button
+                  type="text"
+                  disabled={busy || active || transitioning}
+                  onClick={() => void action(row, 'revoke')}
+                >
+                  移除安装
+                </Button>
+              )}
               {row.revision.components
                 .filter((c) => c.kind === 'mcp-server')
                 .map((component) => {
@@ -172,7 +180,11 @@ export function StandardPluginManagement({
           );
         })}
       <p>
-        授权后可在会话中选择此插件。
+        {state.data.installations.some((row) =>
+          row.revision.components.some((c) => c.kind === 'session-command')
+        )
+          ? '启停后，输入框的 / 和 + 菜单会同步更新。'
+          : '授权后可在会话中选择此插件。'}
         <Link to="/settings?section=authorizations">查看能力与授权</Link>
       </p>
     </section>

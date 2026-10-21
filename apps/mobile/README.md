@@ -1,5 +1,7 @@
 # @keeco/mobile
 
+Cross-platform design (2026-10-22): [统一平台分层与宿主适配设计](../../docs/plans/2026-10-22-unified-platform-host-design.md) defines shared contracts, business logic and UI, Android/iOS native host responsibilities, plugin boundaries, and validation gates. It is a design proposal, not evidence of a working native app; the implementation status below remains applicable.
+
 Mobile entry host (A05, design E/07). Three implementation tiers are defined.
 What exists in this workspace is the **tier/entry adaptation module**, not a
 finished mobile application: there is no mobile host shell, no store package,

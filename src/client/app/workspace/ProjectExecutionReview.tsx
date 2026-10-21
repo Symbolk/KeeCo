@@ -58,6 +58,16 @@ export function ProjectExecutionReview({
                 : '旧记录未验证完整目录，需要重新验证'}
           </p>
           {record.error && <p role="status">{record.error}</p>}
+          {record.result?.workspace &&
+            (record.result.workspace.scanTruncated ||
+              [
+                record.result.workspace.conflicts,
+                record.result.workspace.rejected,
+                record.result.workspace.skippedOversized,
+                record.result.workspace.skippedInvalid
+              ].some((entries) => entries.length > 0)) && (
+              <p role="status">执行结果尚未完整同步，请在待恢复文件中核对冲突或遗漏内容。</p>
+            )}
           <details>
             <summary>执行依据</summary>
             <p>工作目录：{record.cwd || '项目根目录'}</p>

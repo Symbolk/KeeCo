@@ -2794,7 +2794,7 @@ async function buildAppCore(
     });
   }
   const readCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
-    if (standardPlugins) await commandPlugins.ensure({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
+    if (standardPlugins) await commandPlugins.list({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
     if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
     const unavailable =
       channelCredentialsReader && !options.channelAdapters
@@ -8365,7 +8365,7 @@ async function buildAppCore(
         ...marketOptions,
         cordis: readCordisCatalog,
         standard: standardPlugins,
-        isOwnedReady: (resourceId) => installedMcp?.isOwnedReady(resourceId) ?? false,
+        isOwnedReady: (resourceId) => (installedMcp?.isOwnedReady(resourceId) ?? false) || commandPlugins.isOwnedReady(resourceId),
         // Cordis-native install/configure/uninstall through the existing
         // installation service — absent without the lifecycle surface and
         // the native routes then answer not-configured instead of faking.

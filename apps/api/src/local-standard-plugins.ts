@@ -31,6 +31,7 @@ export async function openLocalStandardPlugins(options: {
   config: AppConfig;
   secrets(): Promise<SecretsBox>;
   authorize(actor: { tenantId: string; userId: string }): Promise<boolean>;
+  commandReady?(id: string): boolean;
   runFor: NativeRunResolver;
   register: Parameters<typeof startMcpDshToolSync>[0]['register'];
 }) {
@@ -139,7 +140,7 @@ export async function openLocalStandardPlugins(options: {
       registerPluginMarketCatalog(app, common);
       registerPluginMarketLifecycle(app, {
         ...common,
-        isOwnedReady: (id) => owner.isOwnedReady(id)
+        isOwnedReady: (id) => owner.isOwnedReady(id) || Boolean(options.commandReady?.(id))
       });
       registerMcpAdminRoutes(app, {
         owner,

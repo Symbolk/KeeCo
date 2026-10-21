@@ -76,6 +76,7 @@ export interface ProjectProcessCall {
 }
 
 export interface ProjectProcessToolsPort {
+  review?(input: ProjectFileCall): Promise<import('@keeco/contracts').ProjectExecutionReview>;
   run(
     input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
   ): Promise<unknown>;
@@ -341,6 +342,20 @@ export function projectProcessNativeTools(
   resolve: () => ProjectProcessToolHost | null
 ): BuiltinToolContribution[] {
   return [
+    {
+      id: 'project.process.review',
+      sideEffect: 'none',
+      description: 'Read the latest 20 durable command execution records for this session project without starting or replaying a command. Inspect status, actual exit code, cancellation, timeout, truncated output, sourceCurrent and workspace sync conflicts. running/interrupted or a missing result is not success. sourceCurrent only compares the recorded source snapshot, not semantic correctness. Records are historical evidence; recheck current files and authorization before continuing work.',
+      schema: z.strictObject({}),
+      async run(input, run, signal, dispatch) {
+        z.strictObject({}).parse(input);
+        const ctx = sessionToolContext(run, dispatch);
+        signal?.throwIfAborted();
+        const review = resolve()?.projectProcess;
+        if (!review?.review) throw new Error('project_execution_review_unavailable');
+        return { ...await review.review({ actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id }, sessionId: ctx.sessionId, ...(signal ? { signal } : {}) }) };
+      }
+    },
     {
       id: 'project.process.run',
       executionTimeoutMs: 660_000,

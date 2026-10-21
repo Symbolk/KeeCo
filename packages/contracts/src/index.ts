@@ -527,3 +527,4 @@ export * from './external-agents.js';
 export * from './repository-connections.js';
 
 export * from './project-workspace-recovery.js';
+export * from './project-executions.js';

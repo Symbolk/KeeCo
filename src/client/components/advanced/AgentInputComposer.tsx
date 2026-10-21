@@ -3161,6 +3161,7 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
+            {unavailableCommand && <div className="agent-home-model-error" role="status">此指令已停用或暂不可用，请在插件管理中检查状态。</div>}
             {loadingAgentMention ? (
               <div className="agent-home-model-error" role="status">
                 正在加载智能体，请稍候…

@@ -12,10 +12,16 @@ export function ComposerCommandCatalog({
   reservedCommands?: readonly string[];
   children: ReactNode;
 }) {
-  return <ReservedCommands.Provider value={reservedCommands}><Catalog.Provider value={commands}>{children}</Catalog.Provider></ReservedCommands.Provider>;
+  return (
+    <ReservedCommands.Provider value={reservedCommands}>
+      <Catalog.Provider value={commands}>{children}</Catalog.Provider>
+    </ReservedCommands.Provider>
+  );
 }
 export function useComposerCommandCatalog() {
   return useContext(Catalog);
 }
 
-export function useReservedComposerCommands() { return useContext(ReservedCommands); }
+export function useReservedComposerCommands() {
+  return useContext(ReservedCommands);
+}

@@ -117,3 +117,35 @@ it.each(['/ask', '/plan', '/execute', '/goal', '/compact'])(
     else expect(mode).toHaveBeenCalledWith(command.slice(1));
   }
 );
+
+it('removes and restores live contributions in both menus and blocks a retired typed command', () => {
+  const submit = vi.fn(),
+    compact = vi.fn();
+  const content = (available: SessionCommandDefinition[], value = '') => (
+    <ComposerCommandCatalog commands={available} reservedCommands={commands.map((c) => c.command)}>
+      <AgentInputComposer
+        value={value}
+        onValueChange={vi.fn()}
+        onSubmit={submit}
+        compact={{ onExecute: compact }}
+        features={{ files: false, agents: false, quickCommands: false, runtimeModes: false }}
+      />
+    </ComposerCommandCatalog>
+  );
+  const view = render(content(commands));
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  expect(screen.getByRole('option', { name: /^压缩/ })).toBeTruthy();
+  const disabled = commands.filter((c) => c.id !== 'compact');
+  view.rerender(content(disabled));
+  expect(screen.queryByRole('option', { name: /^压缩/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+  view.rerender(content(disabled, '/'));
+  expect(screen.getByRole('listbox', { name: '选择快捷指令' })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: /^压缩/ })).toBeNull();
+  view.rerender(content(disabled, '/compact'));
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+  expect(submit).not.toHaveBeenCalled();
+  expect(compact).not.toHaveBeenCalled();
+  view.rerender(content(commands, '/'));
+  expect(screen.getByRole('option', { name: /^压缩/ })).toBeTruthy();
+});

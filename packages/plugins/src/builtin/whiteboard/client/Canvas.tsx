@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Maximize } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent
+} from 'react';
 import {
   objectBody,
   objectSvg,
@@ -7,6 +14,8 @@ import {
   type ObjectBody,
   type BoardBatch
 } from '../model';
+
+const penCursor = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><path d="M3 25l2-8L19 3q2-2 4 0l2 2q2 2 0 4L11 23z" fill="white" stroke="#222" stroke-width="1.6"/><path d="M5 17l6 6M17 5l6 6M3 25l5-1-4-4z" fill="#222" stroke="#222" stroke-width="1.2"/></svg>')}") 3 25, default`;
 
 export type DrawingTool = 'select' | 'hand' | 'erase' | ObjectBody['kind'];
 export function WhiteboardCanvas({
@@ -31,9 +40,25 @@ export function WhiteboardCanvas({
   onEdit: (id: string) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
-  const gridId = useId();
+  const [pointerFocus, setPointerFocus] = useState(false);
   const [view, setView] = useState({ x: -40, y: -40, scale: 1 });
   const [draft, setDraft] = useState<BoardObject>();
+  const draftRef = useRef<BoardObject | undefined>(undefined);
+  const frame = useRef<number | undefined>(undefined);
+  const updateDraft = (next: BoardObject | undefined) => {
+    draftRef.current = next;
+    if (frame.current === undefined)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = undefined;
+        setDraft(draftRef.current);
+      });
+  };
+  useEffect(
+    () => () => {
+      if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    },
+    []
+  );
   const [moves, setMoves] = useState<BoardObject[]>([]);
   const [box, setBox] = useState<{ x: number; y: number; width: number; height: number }>();
   const lastTap = useRef<{ id: string; at: number } | undefined>(undefined);
@@ -49,6 +74,7 @@ export function WhiteboardCanvas({
         view: typeof view;
         points: [number, number, number][];
         from?: string;
+        brush: 'pen' | 'mouse';
       }
     | undefined
   >(undefined);
@@ -90,7 +116,7 @@ export function WhiteboardCanvas({
       stroke: color,
       lineWidth,
       fill: tool === 'sticky' ? '#fff0bb' : 'none',
-      text: tool === 'text' ? '双击编辑文字' : tool === 'frame' ? '分区' : ''
+      text: tool === 'frame' ? '分区' : ''
     }),
     id: 'draft',
     version: 0
@@ -99,11 +125,14 @@ export function WhiteboardCanvas({
     (e.target as Element).closest('[data-object-id]')?.getAttribute('data-object-id');
   const down = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (busy || gesture.current || (e.button !== 0 && e.button !== 1)) return;
+    e.preventDefault();
+    setPointerFocus(true);
     e.currentTarget.focus();
     const p = point(e),
       id = hitId(e),
       target = objects.find((o) => o.id === id);
     const initial = {
+      brush: e.pointerType === 'pen' ? ('pen' as const) : ('mouse' as const),
       pointer: e.pointerId,
       startX: p.x,
       startY: p.y,
@@ -111,7 +140,7 @@ export function WhiteboardCanvas({
       clientY: e.clientY,
       view,
       originals: [] as BoardObject[],
-      points: [[p.x, p.y, e.pressure || 0.5]] as [number, number, number][]
+      points: [[p.x, p.y, e.pointerType === 'pen' ? e.pressure : 0.5]] as [number, number, number][]
     };
     if (tool === 'erase') {
       if (target && !target.locked)
@@ -156,7 +185,12 @@ export function WhiteboardCanvas({
         kind: 'draw',
         ...(tool === 'arrow' && id ? { from: id } : {})
       };
-      setDraft(fresh(p.x, p.y));
+      updateDraft({
+        ...fresh(p.x, p.y),
+        ...(tool === 'stroke'
+          ? { width: 1, height: 1, brush: initial.brush, points: [[0, 0, initial.points[0]![2]]] }
+          : {})
+      });
     }
     if (gesture.current) e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -190,17 +224,25 @@ export function WhiteboardCanvas({
         height: Math.abs(dy)
       });
     else if (tool === 'stroke') {
-      if (g.points.length < 10000) g.points.push([p.x, p.y, e.pressure || 0.5]);
+      const samples = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      for (const sample of samples.length ? samples : [e]) {
+        if (g.points.length >= 10000) break;
+        const at = point(sample);
+        const previous = g.points[g.points.length - 1]!;
+        if (at.x !== previous[0] || at.y !== previous[1])
+          g.points.push([at.x, at.y, g.brush === 'pen' ? sample.pressure : 0.5]);
+      }
       const minX = Math.min(...g.points.map((p) => p[0])),
         minY = Math.min(...g.points.map((p) => p[1]));
-      setDraft({
+      updateDraft({
         ...fresh(minX, minY),
+        brush: g.brush,
         width: Math.max(1, Math.max(...g.points.map((p) => p[0])) - minX),
         height: Math.max(1, Math.max(...g.points.map((p) => p[1])) - minY),
         points: g.points.map(([x, y, pressure]) => [x - minX, y - minY, pressure])
       });
     } else
-      setDraft({
+      updateDraft({
         ...fresh(Math.min(p.x, g.startX), Math.min(p.y, g.startY)),
         width: Math.max(20, Math.abs(dx)),
         height: Math.max(20, Math.abs(dy)),
@@ -218,6 +260,8 @@ export function WhiteboardCanvas({
   const up = async (e: ReactPointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
     if (!g || g.pointer !== e.pointerId) return;
+    if (g.kind === 'draw') move(e);
+    const finalDraft = draftRef.current;
     gesture.current = undefined;
     e.currentTarget.releasePointerCapture(e.pointerId);
     if (
@@ -257,13 +301,8 @@ export function WhiteboardCanvas({
           reads: [],
           updates: moves.map(({ id, version, ...body }) => ({ id, version, body }))
         });
-      if (g.kind === 'draw' && draft) {
-        const { id: _id, version: _version, ...body } = draft;
-        if (body.kind === 'stroke' && body.points.length < 2)
-          body.points = [
-            [0, 0, 0.5],
-            [1, 1, 0.5]
-          ];
+      if (g.kind === 'draw' && finalDraft) {
+        const { id: _id, version: _version, ...body } = finalDraft;
         if (body.kind === 'arrow') {
           const p = point(e);
           const target = [...objects]
@@ -284,10 +323,14 @@ export function WhiteboardCanvas({
       /* Parent retains the exact failed command and offers retry or discard. */
     } finally {
       setMoves([]);
-      setDraft(undefined);
+      updateDraft(undefined);
     }
   };
-  const rendered = objects.map((o) => moves.find((m) => m.id === o.id) ?? o);
+  const rendered = useMemo(
+    () => objects.map((o) => moves.find((m) => m.id === o.id) ?? o),
+    [objects, moves]
+  );
+  const renderedSvg = useMemo(() => rendered.map((o) => objectSvg(o, rendered)), [rendered]);
   const fit = () => {
     const b = bounds(objects),
       r = svg.current!.getBoundingClientRect();
@@ -305,13 +348,16 @@ export function WhiteboardCanvas({
         role="application"
         aria-label="无限白板"
         tabIndex={0}
+        data-pointer-focus={pointerFocus}
+        onKeyDown={() => setPointerFocus(false)}
+        onBlur={() => setPointerFocus(false)}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={(e) => void up(e)}
         onPointerCancel={() => {
           gesture.current = undefined;
           setMoves([]);
-          setDraft(undefined);
+          updateDraft(undefined);
           setBox(undefined);
         }}
         onDoubleClick={(e) => {
@@ -320,26 +366,22 @@ export function WhiteboardCanvas({
             ?.getAttribute('data-object-id');
           if (id && tool === 'select') onEdit(id);
         }}
-        style={{ cursor: tool === 'hand' ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }}
+        style={{
+          cursor:
+            tool === 'stroke'
+              ? penCursor
+              : tool === 'hand'
+                ? 'grab'
+                : tool === 'text'
+                  ? 'text'
+                  : 'default'
+        }}
       >
-        <defs>
-          <pattern
-            id={gridId}
-            width={24 * view.scale}
-            height={24 * view.scale}
-            patternUnits="userSpaceOnUse"
-            x={-view.x * view.scale}
-            y={-view.y * view.scale}
-          >
-            <circle cx="1" cy="1" r="0.8" fill="currentColor" opacity="0.15" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill={`url(#${gridId})`} />
         <g transform={`scale(${view.scale}) translate(${-view.x} ${-view.y})`}>
-          {rendered.map((o) => (
+          {rendered.map((o, index) => (
             <g key={o.id} data-object-id={o.id} aria-label={o.text || o.kind}>
               <rect x={o.x} y={o.y} width={o.width} height={o.height} fill="transparent" />
-              <g dangerouslySetInnerHTML={{ __html: objectSvg(o, rendered) }} />
+              <g dangerouslySetInnerHTML={{ __html: renderedSvg[index]! }} />
               {selected.includes(o.id) && (
                 <>
                   <rect
@@ -364,7 +406,10 @@ export function WhiteboardCanvas({
             </g>
           ))}
           {draft && (
-            <g opacity="0.65" dangerouslySetInnerHTML={{ __html: objectSvg(draft, rendered) }} />
+            <g
+              pointerEvents="none"
+              dangerouslySetInnerHTML={{ __html: objectSvg(draft, rendered) }}
+            />
           )}
           {box && (
             <rect
@@ -377,12 +422,6 @@ export function WhiteboardCanvas({
           )}
         </g>
       </svg>
-      {!objects.length && !draft && (
-        <div className="wb-empty">
-          <strong>从一个想法开始</strong>
-          <span>自由书写、放置文字，或邀请智能体一起绘制。</span>
-        </div>
-      )}
       <div className="wb-viewport">
         <button
           onClick={() => setView((v) => ({ ...v, scale: Math.max(0.1, v.scale / 1.2) }))}
@@ -397,7 +436,9 @@ export function WhiteboardCanvas({
         >
           ＋
         </button>
-        <button onClick={fit}>适应内容</button>
+        <button onClick={fit} aria-label="适应内容" title="适应内容">
+          <Maximize size={15} />
+        </button>
       </div>
     </div>
   );

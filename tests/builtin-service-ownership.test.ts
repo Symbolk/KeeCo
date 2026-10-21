@@ -132,6 +132,12 @@ describe('builtin business service ownership', () => {
         'project.git.diff',
         'project.git.log',
         'project.git.commit',
+        'project.git.review',
+        'project.git.index_update',
+        'project.git.commit_staged',
+        'project.git.branch_change',
+        'project.git.conflict_resolve',
+        'project.git.operation',
         'project.files.list',
         'project.files.read',
         'project.files.search',
@@ -143,7 +149,8 @@ describe('builtin business service ownership', () => {
         'project.files.move',
         'project.files.copy',
         'project.files.remove_node',
-        'project.process.run'
+        'project.process.run',
+        'project.process.review'
       ]) {
         expect(registered.has(id), id).toBe(true);
       }

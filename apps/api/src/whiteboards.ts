@@ -35,6 +35,10 @@ export function mountWhiteboards(
     }
     if (!valid) throw boardError(403, '需要有效应用来源。');
   };
+  app.get('/api/v1/whiteboards/capabilities', (request) => {
+    actor(request);
+    return { available: Boolean(resolve()?.lifecycle.active) };
+  });
   app.get('/api/v1/whiteboards', (request) => service().list(actor(request)));
   app.post('/api/v1/whiteboards/import', { bodyLimit: 12_000_000 }, async (request) => {
     origin(request);

@@ -6,6 +6,8 @@
 
 本文是本轮端云协同的设计入口。配套：[协议与状态机](2026-10-14-edge-cloud-collaboration-protocols.md)、[交付与验收矩阵](2026-10-14-edge-cloud-collaboration-delivery.md)。文中的字段、端口、状态、参数为目标契约，不是现有 API 清单。
 
+2026-10-22 平台分层细化：[统一平台分层与宿主适配设计](2026-10-22-unified-platform-host-design.md)明确标准与业务核心、共享界面、Web／桌面共用和特化、Android／iOS 原生宿主、Cordis 插件及平台验收边界；属于待实现的设计，不改变本文的数据权威、身份与委托协议。
+
 阶段 A 的文件级任务、Cordis 复用、依赖与验收见[个人本地持久化实施计划](2026-10-17-personal-local-persistence-implementation-plan.md)。该计划仅细化 EC-01/03a/02a/02b 及必要交付切片，未启动代码改造。
 
 后续授权更新（2026-10-17）：用户已要求统一 Electron 路径并启动五个 Claude 研发终端，执行边界与分工以[五智能体研发交接](2026-10-17-edge-cloud-five-agent-development.md)为准。Electron 作为本批桌面宿主实现方向，不改变共享后端、平台中立和逐目标验收；此前“仅设计”是当时交付状态，不能当作现在禁止已授权研发，也不能反过来把授权当作验收通过。

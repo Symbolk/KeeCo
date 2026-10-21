@@ -6,6 +6,8 @@
 
 - 执行结果恢复：`tests/project-workspace-recovery.test.ts` 验证待处理清单重建、源修订变化、链接不跟随、文件大小边界及逐项放弃；`tests/project-workspace.pg.test.ts` 在隔离 PostgreSQL 和真实容器中验证接口所有权、执行阻断、下载、另存副本、原路径版本冲突与恢复后继续执行。文件浏览器脚本的同步冲突段使用明确的响应夹具验证共享树、真实差异渲染、窄屏和确认交互，不能替代上述服务器端恢复验收。
 
+- 原生 Git 会话链路：`npx vitest run tests/native-git-workbench.test.ts tests/project-git-tools.test.ts tests/builtin-service-ownership.test.ts`。独立 SQLite、附件、cookie、密钥和临时 Git 仓库，通过模型协议夹具验证 Ask／Plan 写操作不可发现、旧修订拒绝、显式暂存／条件提交、分支操作、版本化冲突编辑、合并／两步变基继续与中止，以及无关修改保留。服务器共享工具通过下一项 `project-workspace.pg.test.ts` 的真实容器与数据库回写验证；服务器测试不含完整模型 HTTP 会话，二者均不代表真实模型质量验收。结束自动清理。
+
 - 服务器项目目录执行：构建 API 后执行 `npx vitest run tests/project-workspace.pg.test.ts tests/project-workspace-regressions.test.ts tests/project-files-isolated.pg.test.ts tests/session-goal-completion.test.ts`。使用 `.local/test-database.yaml` 的独立临时 schema、附件与 cookie，真实 Docker 运行目录由 `mkDockerMountableDir` 提供；要求已有 `keeco-project-runtime:local` 镜像。覆盖空目录物化／创建／删除、目录与文件一起回写、父目录移走再移回、执行期间移动目录和新增文件的冲突保护、旧隐含目录补齐、扫描截断与完成依据。结束清理临时库、目录和自有容器；不能据此宣称真实模型长程研发已验收。
 
 - 本地编程执行快照：构建 API 后，普通回归执行 `npx vitest run tests/local-project-folders.test.ts`，使用临时 SQLite、真实文件和明确的沙箱测试端口。真实容器验证执行 `KEECO_TEST_PROJECT_RUNTIME=1 npx vitest run tests/local-project-folders.test.ts`，要求 Docker 与已构建的 `keeco-project-runtime:local` 镜像；快照使用现有 `mkDockerMountableDir` 创建独立目录并清理。验证空目录作为工作目录、目录变化影响源码摘要、生成文件不回写、重复调用不重跑、旧执行记录的覆盖范围保持未知。普通回归不能替代该 Docker 验证。

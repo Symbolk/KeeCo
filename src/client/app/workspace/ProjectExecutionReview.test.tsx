@@ -14,6 +14,8 @@ it('distinguishes successful commands against old source from current validation
     executions: [
       {
         id: 'receipt',
+        projectId: 'project',
+        sessionId: 'session',
         command: ['node', '--test'],
         cwd: '',
         sourceDigest: 'old',
@@ -54,6 +56,8 @@ it('keeps unknown source coverage distinct from changed source or current valida
     executions: [
       {
         id: 'legacy',
+        projectId: 'project',
+        sessionId: 'session',
         command: ['node', '--test'],
         cwd: '',
         sourceDigest: 'legacy-digest',

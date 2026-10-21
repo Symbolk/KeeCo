@@ -1,0 +1,539 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { configSchema } from '@keeco/config';
+import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+
+const execute = promisify(execFile);
+const capabilities = [
+  'project.git.review',
+  'project.git.index_update',
+  'project.git.commit_staged',
+  'project.git.branch_change',
+  'project.git.conflict_resolve',
+  'project.git.operation'
+];
+const fileCapabilities = ['project.files.read', 'project.files.edit'];
+type WireCall = { name: string; arguments: string };
+type ObservedResult = {
+  revision: string;
+  author: { name: string; email: string };
+  kind: string | null;
+  conflicts: string[];
+  state: string;
+  review: { kind: string | null; conflicts: string[] };
+  hasMarkers: boolean;
+  current: { text: string };
+  incoming: { text: string };
+  text: string;
+  file: { version: number };
+};
+type WireStep = (result: ObservedResult) => WireCall | void | Promise<WireCall | void>;
+const toolCall = (name: string, args: object): WireCall => ({
+  name,
+  arguments: JSON.stringify(args)
+});
+
+// The provider is a deterministic protocol fixture; filesystem, Git, permissions,
+// session admission and native dispatch all use the actual isolated local host.
+it('routes native Git tools through session ownership, task modes and revision checks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-native-git-'));
+  const repository = join(root, 'repository');
+  await mkdir(repository);
+  const git = async (...args: string[]) =>
+    (
+      await execute('git', args, {
+        cwd: repository,
+        env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
+      })
+    ).stdout.trim();
+  let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
+  let mode: 'ask' | 'plan' | 'execute' = 'ask';
+  let step = 0;
+  let failure: unknown;
+  let committed = '';
+  let flow: WireStep[] | undefined;
+  const wire = createServer(async (req, res) => {
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (!body.stream) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            choices: [
+              { message: { role: 'assistant', content: 'Git 核验' }, finish_reason: 'stop' }
+            ]
+          })
+        );
+        return;
+      }
+      const names = (body.tools ?? []).map(
+        (tool: { function: { name: string } }) => tool.function.name
+      );
+      for (const tool of body.tools ?? []) expect(tool.function.parameters.type).toBe('object');
+      const last = body.messages
+        .filter((message: { role: string }) => message.role === 'tool')
+        .at(-1);
+      const result = last
+        ? (() => {
+            try {
+              return JSON.parse(last.content);
+            } catch {
+              return String(last.content);
+            }
+          })()
+        : undefined;
+      let call: { name: string; arguments: string } | undefined;
+      const invoke = (name: string, args: object) => {
+        call = { name, arguments: JSON.stringify(args) };
+      };
+      if (step === 0)
+        invoke('agent_capabilities', {
+          names: flow ? [...capabilities, ...fileCapabilities] : capabilities
+        });
+      else if (flow) {
+        expect(step).toBeLessThanOrEqual(flow.length);
+        call = (await flow[step - 1]!(result)) || undefined;
+      } else if (mode !== 'execute') {
+        for (const capability of capabilities.slice(1))
+          expect(names).not.toContain(capability.replaceAll('.', '_'));
+        if (step === 1) {
+          expect(JSON.stringify(result)).toContain(
+            'Only tools approved for this run can be discovered'
+          );
+          invoke('agent_capabilities', { names: ['project.git.review'] });
+        } else if (step === 2) invoke('project_git_review', { view: 'index' });
+        else if (step === 3) expect(result.stagePaths).toContain('task.ts');
+        else throw new Error('Unexpected read-only continuation');
+      } else {
+        if (step === 1) invoke('project_git_review', { view: 'index' });
+        else if (step === 2) {
+          expect(result.stagePaths).toContain('task.ts');
+          // A user edit after observation must invalidate the proposed write.
+          await writeFile(join(repository, 'task.ts'), 'export const answer = 43;\n');
+          invoke('project_git_index_update', {
+            action: 'stage',
+            paths: ['task.ts'],
+            expectedRevision: result.revision
+          });
+        } else if (step === 3) {
+          expect(await git('diff', '--cached', '--name-only')).toBe('');
+          expect(JSON.stringify(result)).toMatch(/changed|stale|变化|变更/);
+          invoke('project_git_review', { view: 'index' });
+        } else if (step === 4)
+          invoke('project_git_index_update', {
+            action: 'stage',
+            paths: ['task.ts'],
+            expectedRevision: result.revision
+          });
+        else if (step === 5) {
+          expect(await git('diff', '--cached', '--name-only')).toBe('task.ts');
+          invoke('project_git_review', { view: 'commit' });
+        } else if (step === 6) {
+          expect(result.paths).toEqual(['task.ts']);
+          invoke('project_git_commit_staged', {
+            expectedRevision: result.revision,
+            message: 'Update answer',
+            author: result.author
+          });
+        } else if (step === 7) {
+          committed = result.commit;
+          expect(committed).toBe(await git('rev-parse', 'HEAD'));
+          expect(await git('show', 'HEAD:task.ts')).toBe('export const answer = 43;');
+          expect(await git('show', 'HEAD:unrelated.txt')).toBe('original');
+          invoke('project_git_review', { view: 'branches' });
+        } else if (step === 8)
+          invoke('project_git_branch_change', {
+            action: 'create',
+            name: 'codex/verified',
+            expectedRevision: result.revision
+          });
+        else if (step === 9) {
+          expect(result.branch, JSON.stringify(result)).toBe('codex/verified');
+          invoke('project_git_review', { view: 'operation' });
+        } else if (step === 10) expect(result.kind).toBeNull();
+        else throw new Error('Unexpected write continuation');
+      }
+      if (call) expect(names).toContain(call.name);
+      step++;
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      const delta = call
+        ? {
+            role: 'assistant',
+            tool_calls: [{ index: 0, id: `git-call-${step}`, type: 'function', function: call }]
+          }
+        : { role: 'assistant', content: '已完成 Git 状态核验。' };
+      for (const choice of [
+        { index: 0, delta, finish_reason: null },
+        { index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }
+      ])
+        res.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    } catch (error) {
+      failure = error;
+      res.writeHead(500);
+      res.end('fixture assertion failed');
+    }
+  });
+  try {
+    await git('init', '-b', 'main');
+    await git('config', 'user.name', 'Isolated Git');
+    await git('config', 'user.email', 'git@example.invalid');
+    await writeFile(join(repository, 'task.ts'), 'export const answer = 41;\n');
+    await writeFile(join(repository, 'unrelated.txt'), 'original\n');
+    await git('add', 'task.ts', 'unrelated.txt');
+    await git(
+      '-c',
+      'commit.gpgsign=false',
+      '-c',
+      'core.hooksPath=/dev/null',
+      'commit',
+      '-m',
+      'Initial'
+    );
+    await writeFile(join(repository, 'task.ts'), 'export const answer = 42;\n');
+    await writeFile(join(repository, 'unrelated.txt'), 'keep user edit\n');
+    await new Promise<void>((done) => wire.listen(0, '127.0.0.1', done));
+    const config = configSchema.parse({
+      personal: {
+        dataRoot: join(root, 'data'),
+        externalAgents: {
+          codex: null,
+          claudeCode: null,
+          opencode: null,
+          zcode: null,
+          workbuddy: null
+        }
+      },
+      artifacts: { directory: join(root, 'attachments') },
+      identity: {
+        mode: 'local-default',
+        localOrigin: 'http://127.0.0.1',
+        cookieName: 'isolated_native_git'
+      },
+      logging: { level: 'silent' }
+    });
+    const key = randomBytes(32);
+    host = await startPersonalLocal(config, {
+      admissionRuns: true,
+      hostKey: {
+        id: 'isolated-native-git',
+        state: async () => 'available',
+        current: async () => ({ keyId: 'isolated-native-git', key }),
+        historical: async () => null,
+        close: async () => {},
+        chooseProjectDirectory: async () => repository
+      }
+    });
+    const boot = await host.accounts.localDefault({
+      ip: '127.0.0.1',
+      userAgent: 'isolated-native-git'
+    });
+    const headers = {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+      cookie: `${config.identity.cookieName}=${boot.login.token}`
+    };
+    const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
+      const response = await host!.app.inject({
+        method,
+        url,
+        headers,
+        ...(payload ? { payload } : {})
+      });
+      expect(response.statusCode, response.body).toBe(status);
+      return response.json();
+    };
+    const provider = await call(
+      'POST',
+      '/api/v1/model-providers?scope=own',
+      {
+        providerKey: 'fixture',
+        name: 'Git fixture',
+        baseUrl: `http://127.0.0.1:${(wire.address() as { port: number }).port}/v1`,
+        apiKey: 'fixture-only'
+      },
+      201
+    );
+    const model = await call(
+      'POST',
+      '/api/v1/models?scope=own',
+      {
+        providerId: provider.data.id,
+        modelId: 'fixture',
+        displayName: 'Git fixture',
+        upstreamModelId: 'fixture',
+        protocol: 'openai.chat'
+      },
+      201
+    );
+    await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+    const permissions = (await call('GET', '/api/v1/account/capability-authorizations'))
+      .capabilities;
+    const grants = permissions.filter((item: { id: string }) =>
+      ['agent.capabilities', ...capabilities, ...fileCapabilities].includes(item.id)
+    );
+    expect(grants).toHaveLength(9);
+    await call('POST', '/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: grants.map(
+        (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+          capability: item.id,
+          revision: item.settingsRevision,
+          definitionDigest: item.definitionDigest
+        })
+      )
+    });
+    const chosen = await call('POST', '/api/v1/projects/local-folder/choose', {});
+    const { project } = await call('POST', '/api/v1/projects/local-folder/create', {
+      name: 'Git fixture',
+      description: '',
+      commandKey: 'isolated-git-project',
+      selectionToken: chosen.selection.token
+    });
+    const runFlow = async (text: string, steps: WireStep[]) => {
+      flow = steps;
+      step = 0;
+      mode = 'execute';
+      const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
+      const accepted = await call(
+        'POST',
+        '/api/v1/session-inputs',
+        {
+          submissionToken: draft.submissionToken,
+          kind: 'advance',
+          text,
+          projectId: project.id,
+          executionOptions: { taskMode: mode }
+        },
+        202
+      );
+      await expect
+        .poll(
+          async () => {
+            if (failure) throw failure;
+            const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
+            return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
+          },
+          { timeout: 30000 }
+        )
+        .toBe('succeeded');
+      expect(step).toBe(steps.length + 1);
+      flow = undefined;
+    };
+    for (const next of ['ask', 'plan', 'execute'] as const) {
+      mode = next;
+      step = 0;
+      const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
+      const accepted = await call(
+        'POST',
+        '/api/v1/session-inputs',
+        {
+          submissionToken: draft.submissionToken,
+          kind: 'advance',
+          text: '核验 Git；仅执行模式允许暂存 task.ts、提交并创建分支，保留其他修改。',
+          projectId: project.id,
+          executionOptions: { taskMode: mode }
+        },
+        202
+      );
+      await expect
+        .poll(
+          async () => {
+            if (failure) throw failure;
+            const session = await call('GET', `/api/v1/sessions/${accepted.sessionId}`);
+            return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
+          },
+          { timeout: 20000 }
+        )
+        .toBe('succeeded');
+      expect(step).toBe(next === 'execute' ? 11 : 4);
+      if (next !== 'execute') {
+        expect(await git('diff', '--cached', '--name-only')).toBe('');
+        expect(await git('rev-list', '--count', 'HEAD')).toBe('1');
+      }
+    }
+    expect(committed).toBeTruthy();
+    expect(await git('branch', '--show-current')).toBe('codex/verified');
+    expect(await readFile(join(repository, 'unrelated.txt'), 'utf8')).toBe('keep user edit\n');
+    expect(await git('diff', '--name-only')).toBe('unrelated.txt');
+    // Start additional isolated histories, retaining the edit verified above.
+    await git('add', 'unrelated.txt');
+    await git('commit', '-m', 'Preserve fixture edit');
+    await writeFile(join(repository, 'untracked.txt'), 'keep untracked\n');
+    const commitTask = async (text: string) => {
+      await writeFile(join(repository, 'task.ts'), text);
+      await git('add', 'task.ts');
+      await git('commit', '-m', 'Fixture history');
+    };
+    const conflict = async (kind: 'merge' | 'rebase', label: string, rounds = 1) => {
+      const current = await git('branch', '--show-current');
+      await git('switch', '-c', label);
+      for (let round = 0; round < rounds; round++) await commitTask(`feature ${label} ${round}\n`);
+      await git('switch', current);
+      await commitTask(`current ${label}\n`);
+      if (kind === 'rebase') await git('switch', label);
+      const before = await git('rev-parse', 'HEAD');
+      await expect(git(kind, kind === 'rebase' ? current : label)).rejects.toThrow();
+      expect(await git('diff', '--name-only', '--diff-filter=U')).toBe('task.ts');
+      return before;
+    };
+    for (const kind of ['merge', 'rebase'] as const) {
+      const rounds = kind === 'rebase' ? 2 : 1;
+      await conflict(kind, `resolve-${kind}`, rounds);
+      for (let round = 0; round < rounds; round++) {
+        let conflictRevision = '';
+        const content = `resolved ${kind} ${round}\n`;
+        await runFlow(
+          '读取当前 Git 冲突，将 task.ts 编辑为约定解决内容，标记解决并继续当前操作。保留其他文件。',
+          [
+            () => toolCall('project_git_review', { view: 'operation' }),
+            (result) => {
+              expect(result).toMatchObject({ kind, conflicts: ['task.ts'] });
+              return toolCall('project_git_operation', {
+                operation: {
+                  action: 'continue',
+                  expectedRevision: result.revision,
+                  author: result.author
+                }
+              });
+            },
+            (result) => {
+              expect(JSON.stringify(result)).toMatch(/冲突/);
+              return toolCall('project_git_review', { view: 'conflict', path: 'task.ts' });
+            },
+            (result) => {
+              expect(result.hasMarkers).toBe(true);
+              expect(result.current.text).toBeTruthy();
+              expect(result.incoming.text).toBeTruthy();
+              conflictRevision = result.revision;
+              return toolCall('project_git_conflict_resolve', {
+                path: 'task.ts',
+                expectedRevision: result.revision
+              });
+            },
+            (result) => {
+              expect(JSON.stringify(result)).toMatch(/冲突标记/);
+              return toolCall('project_files_read', { path: 'task.ts' });
+            },
+            (result) => {
+              expect(result.text).toContain('<<<<<<<');
+              return toolCall('project_files_edit', {
+                path: 'task.ts',
+                oldString: result.text,
+                newString: content,
+                expectedVersion: result.file.version
+              });
+            },
+            async () => {
+              expect(await readFile(join(repository, 'task.ts'), 'utf8')).toBe(content);
+              return toolCall('project_git_conflict_resolve', {
+                path: 'task.ts',
+                expectedRevision: conflictRevision
+              });
+            },
+            (result) => {
+              expect(JSON.stringify(result)).toMatch(/变化/);
+              return toolCall('project_git_review', { view: 'conflict', path: 'task.ts' });
+            },
+            (result) => {
+              expect(result.hasMarkers).toBe(false);
+              return toolCall('project_git_conflict_resolve', {
+                path: 'task.ts',
+                expectedRevision: result.revision
+              });
+            },
+            async () => {
+              expect(await git('diff', '--name-only', '--diff-filter=U')).toBe('');
+              return toolCall('project_git_review', { view: 'operation' });
+            },
+            (result) =>
+              toolCall('project_git_operation', {
+                operation: {
+                  action: 'continue',
+                  expectedRevision: result.revision,
+                  author: result.author
+                }
+              }),
+            async (result) => {
+              const paused = round < rounds - 1;
+              expect(result, JSON.stringify(result)).toMatchObject({
+                state: paused ? 'paused' : 'complete',
+                review: { kind: paused ? kind : null, conflicts: paused ? ['task.ts'] : [] }
+              });
+              if (!paused) expect(await git('show', 'HEAD:task.ts')).toBe(content.trim());
+              expect(await readFile(join(repository, 'untracked.txt'), 'utf8')).toBe(
+                'keep untracked\n'
+              );
+            }
+          ]
+        );
+      }
+      const original = await conflict(kind, `abort-${kind}`);
+      await runFlow(
+        '中止当前 Git 操作，确认丢弃该操作涉及的 task.ts 冲突及其解决编辑，保留无关文件。',
+        [
+          () => toolCall('project_git_review', { view: 'operation' }),
+          (result) => {
+            expect(result.kind).toBe(kind);
+            return toolCall('project_git_operation', {
+              operation: { action: 'abort', expectedRevision: result.revision }
+            });
+          },
+          (result) => {
+            expect(JSON.stringify(result)).toMatch(/confirmDiscard/);
+            return toolCall('project_git_review', { view: 'operation' });
+          },
+          async (result) => {
+            await writeFile(join(repository, 'task.ts'), 'edit after observation\n');
+            return toolCall('project_git_operation', {
+              operation: {
+                action: 'abort',
+                expectedRevision: result.revision,
+                confirmDiscard: true
+              }
+            });
+          },
+          async (result) => {
+            expect(JSON.stringify(result)).toMatch(/变化/);
+            expect(await readFile(join(repository, 'task.ts'), 'utf8')).toBe(
+              'edit after observation\n'
+            );
+            return toolCall('project_git_review', { view: 'operation' });
+          },
+          (result) =>
+            toolCall('project_git_operation', {
+              operation: {
+                action: 'abort',
+                expectedRevision: result.revision,
+                confirmDiscard: true
+              }
+            }),
+          async (result) => {
+            expect(result, JSON.stringify(result)).toMatchObject({
+              state: 'complete',
+              review: { kind: null }
+            });
+            expect(await git('rev-parse', 'HEAD')).toBe(original);
+            expect(await git('diff', '--name-only')).toBe('');
+            expect(await readFile(join(repository, 'untracked.txt'), 'utf8')).toBe(
+              'keep untracked\n'
+            );
+          }
+        ]
+      );
+    }
+  } finally {
+    await host?.close();
+    wire.closeAllConnections();
+    await new Promise<void>((done) => wire.close(() => done()));
+    await rm(root, { recursive: true, force: true });
+  }
+}, 180000);

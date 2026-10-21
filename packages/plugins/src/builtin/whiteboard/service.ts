@@ -225,6 +225,27 @@ export class WhiteboardService {
       throw boardError(409, '内容已被修改，请重新读取后合并，未覆盖已有内容。');
     return object;
   }
+  /** Restoring an unchanged snapshot gives it a fresh version. Trace only proven
+   * compensation edges; an independent edit, even with equal text, still conflicts. */
+  private restoredVersion(board: Whiteboard, object: BoardObject): number {
+    let version = object.version;
+    for (let step = 0; step < board.operations.length; step++) {
+      const restoration = board.operations.find((op) =>
+        op.after.some((after) => after.id === object.id && after.version === version)
+      );
+      const original =
+        restoration && board.operations.find((op) => op.revertedBy === restoration.id);
+      const before = original?.before.find((before) => before.id === object.id);
+      if (!before || before.version >= version) break;
+      version = before.version;
+    }
+    return version;
+  }
+  private expectRevert(board: Whiteboard, expected: BoardObject) {
+    const current = board.objects.find((object) => object.id === expected.id);
+    if (!current || this.restoredVersion(board, current) !== this.restoredVersion(board, expected))
+      throw boardError(409, '内容已被修改，请重新读取后合并，未覆盖已有内容。');
+  }
   private apply(
     board: Whiteboard,
     batch: BoardBatch,
@@ -313,7 +334,7 @@ export class WhiteboardService {
       const original = board.operations.find((o) => o.id === command.operationId);
       if (!original || original.revertedBy || (!original.before.length && !original.after.length))
         throw boardError(409, '这次修改无法撤销或已撤销。');
-      for (const o of original.after) this.expect(board, o);
+      for (const o of original.after) this.expectRevert(board, o);
       for (const o of original.before.filter((o) => !original.after.some((a) => a.id === o.id)))
         if (board.objects.some((n) => n.id === o.id))
           throw boardError(409, '对象已经恢复，不能再次覆盖。');

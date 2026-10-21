@@ -5,8 +5,7 @@ import { ProjectFileUpdates } from '../workspace/ProjectFileUpdates';
 import { RepositoryReviewWorkspace } from '../workspace/RepositoryReviewWorkspace';
 import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
 import type { RepositoryReviewReference } from '@keeco/contracts';
-import { WhiteboardSurface } from '@keeco/plugins/builtin/whiteboard/client';
-import { apiCommand as whiteboardCommand } from '../../shared/api/client';
+import { WhiteboardDialog, WhiteboardSurface, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import { useUnifiedMeeting } from './useUnifiedMeeting';
 import {
@@ -254,6 +253,15 @@ function SessionPageContent() {
     continuation,
     false
   );
+  const [drawing, setDrawing] = useState<{ scope: string; id?: string }>();
+  const whiteboard = useWhiteboardCommands({
+    enabled: Boolean(user && session.state.connection !== 'revoked'),
+    scope: workspaceScope,
+    onOpen: board => setDrawing({ scope: workspaceScope, id: board?.id }),
+    onError: setDocumentOpenError
+  });
+  const [drawingPrefill, setDrawingPrefill] = useState<{ scope: string; text: string; files?: File[]; key: string }>();
+  useEffect(() => { setDrawing(undefined); setDrawingPrefill(previous => previous?.scope === workspaceScope ? previous : undefined); }, [workspaceScope]);
   const meeting = useUnifiedMeeting(
     sessionId,
     user?.accountId,
@@ -560,6 +568,7 @@ function SessionPageContent() {
     sessionId: string;
     resourceReference: { resourceId: string; versionRef: string };
   }>();
+  useEffect(() => { if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined); }, [creatorPrefill, artifactPrefill]);
   const openArtifactSnapshot = useCallback(
     async (resourceId: string, versionRef: string) => {
       openTab({
@@ -861,7 +870,7 @@ function SessionPageContent() {
     if (tab.kind === 'whiteboard') return <WhiteboardSurface
       boardId={tab.boardId} sessionId={sessionId} tabKey={tab.key} registerGuard={workspaceGuards.register}
       onOpen={(id, title) => tabs.open({ key: `whiteboard:${id}`, kind: 'whiteboard', boardId: id, title })}
-      onAsk={(text, files) => { if (!sessionId) return; setArtifactPrefill(undefined); setCreatorPrefill({ sessionId, text, ...(files?.length ? { files } : {}), key: `whiteboard-use-${++creatorUseSequence.current}` }); }}
+      onAsk={(text, files) => { setArtifactPrefill(undefined); setCreatorPrefill(undefined); setDrawingPrefill({ scope: workspaceScope, text, files, key: `whiteboard-use-${++creatorUseSequence.current}` }); tabs.hide(); }}
     />;
     if (tab.kind === 'project-files')
       return <div className="sess-project-files-start">选择文件开始查看或编辑</div>;
@@ -886,12 +895,7 @@ function SessionPageContent() {
           personalCompanion={state.session?.personalCompanion}
           onOpen={openTool}
           onOpenFile={() => setOpenDocument(true)}
-          onWhiteboard={create => {
-            if (!create) { tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: '白板' }); return; }
-            void whiteboardCommand<{ id: string; title: string }>('/api/v1/whiteboards', { title: '未命名白板' })
-              .then(board => tabs.open({ key: `whiteboard:${board.id}`, kind: 'whiteboard', boardId: board.id, title: board.title }))
-              .catch(() => tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: '白板' }));
-          }}
+          onWhiteboard={whiteboard.available ? () => tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: '白板' }) : undefined}
         />
       );
     if (tab.kind === 'changes')
@@ -1497,6 +1501,7 @@ function SessionPageContent() {
                       meeting={meeting}
                       meetingControls={<MeetingControls meeting={meeting} />}
                       commands={creators.commands}
+                      workspaceCommands={whiteboard.commands}
                       onCreatorHumanInput={async (text) =>
                         (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
                       }
@@ -1539,7 +1544,9 @@ function SessionPageContent() {
                         setAgentSelection({ locationKey: location.key, agent });
                       }}
                       prefill={
-                        creatorPrefill && creatorPrefill.sessionId === sessionId
+                        drawingPrefill && drawingPrefill.scope === workspaceScope
+                          ? drawingPrefill
+                          : creatorPrefill && creatorPrefill.sessionId === sessionId
                           ? creatorPrefill
                           : artifactPrefill && artifactPrefill.sessionId === sessionId
                             ? artifactPrefill
@@ -1642,6 +1649,12 @@ function SessionPageContent() {
               </section>
             </div>
           </div>
+          {drawing?.scope === workspaceScope && state.connection !== 'revoked' && <WhiteboardDialog
+            key={workspaceScope} boardId={drawing.id} sessionId={sessionId ?? undefined}
+            onClose={() => setDrawing(undefined)} onAsk={(text, files) => {
+              setArtifactPrefill(undefined); setCreatorPrefill(undefined);
+              setDrawingPrefill({ scope: workspaceScope, text, files, key: `whiteboard-use-${++creatorUseSequence.current}` });
+            }} />}
           {openDocument && state.connection !== 'revoked' ? (
             <OpenDocumentDialog
               key={workspaceScope}

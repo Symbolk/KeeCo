@@ -1,3 +1,6 @@
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -91,7 +94,15 @@ describe('personal-local HTTP base', () => {
       admission,
       runs: { getRun: async () => null }
     });
+    const commandPlugins = new SessionCommandPlugins();
+    commandPlugins.setService(new StandardPluginService(await SqliteStandardPluginStore.open(database), {
+      artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+      authority: { authorize: async () => true },
+      owners: { 'session-command': commandPlugins }
+    }));
+    app.addHook('onClose', () => commandPlugins.close());
     mountLocalSessionRoutes(app, {
+      commandPlugins,
       store,
       admission,
       context,

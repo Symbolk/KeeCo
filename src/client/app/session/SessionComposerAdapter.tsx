@@ -112,6 +112,7 @@ export interface SessionComposerSurface {
 }
 
 interface SessionComposerAdapterProps {
+  workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   meeting?: UnifiedMeeting;
@@ -163,6 +164,7 @@ interface SessionComposerAdapterProps {
 }
 
 export default function SessionComposerAdapter({
+  workspaceCommands = [],
   scope,
   meeting,
   meetingControls,
@@ -1647,7 +1649,7 @@ export default function SessionComposerAdapter({
             submitLabel={
               busy || waitingToStart ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'
             }
-            commands={(commands ?? []).map((command) => ({ ...command, placement: 'leading' as const }))}
+            commands={[...workspaceCommands, ...(commands ?? []).map((command) => ({ ...command, placement: 'leading' as const }))]}
             compact={{
               pending: compaction.pending,
               disabledReason: !signedIn ? '登录后可压缩上下文'

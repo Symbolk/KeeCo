@@ -2058,6 +2058,7 @@ export async function startPersonalLocal(
     let releaseDataCatalog: (() => void) | undefined;
     if (secrets)
       localMcp = await openLocalStandardPlugins({
+        commandReady: (id) => commandPlugins.isOwnedReady(id),
         app,
         database,
         artifacts,
@@ -2577,7 +2578,7 @@ export async function startPersonalLocal(
     const owner = await resolveActor();
     if (!owner || owner.tenantId !== actor.tenantId || owner.userId !== actor.userId)
       throw new Error('local_plugin_actor_mismatch');
-    if (localData) await commandPlugins.ensure({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
+    if (localData) await commandPlugins.list({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
     const documents = bundledPluginCatalog(runtime.composition.snapshot()).map((document) => ({
       ...document,
       context: { ...document.context, kind: 'public' as const }

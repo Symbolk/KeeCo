@@ -185,32 +185,8 @@ export const getProjectWorkspaceLog = (id: string, limit = 20) =>
     { query: { limit } }
   );
 
-export interface ProjectExecutionReview {
-  sourceDigest: string;
-  executionPolicy: string;
-  executions: {
-    id: string;
-    command: string[];
-    cwd: string;
-    sourceDigest: string;
-    sourceCurrent: boolean | null;
-    excluded: string[];
-    status: 'running' | 'completed' | 'failed' | 'interrupted';
-    startedAt: string;
-    completedAt: string | null;
-    error?: string;
-    result: null | {
-      exitCode: number | null;
-      signal: string | null;
-      timedOut: boolean;
-      canceled: boolean;
-      durationMs: number;
-      image: string;
-      stdout: { text: string; totalBytes: number; truncated: boolean };
-      stderr: { text: string; totalBytes: number; truncated: boolean };
-    };
-  }[];
-}
+export type { ProjectExecutionReview } from '@keeco/contracts';
+import type { ProjectExecutionReview } from '@keeco/contracts';
 export const getProjectExecutions = (id: string) =>
   apiGet<ProjectExecutionReview>(`/api/v1/projects/${encodeURIComponent(id)}/workspace/executions`);
 

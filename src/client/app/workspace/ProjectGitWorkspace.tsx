@@ -267,7 +267,7 @@ function ProjectGitView({
             >
               <Cloud size={16} />
             </Button>
-            {status?.localFolder && (
+            {status && (
               <Button
                 htmlType="button"
                 aria-label={executions ? '返回差异' : '执行记录'}

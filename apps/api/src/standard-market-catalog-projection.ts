@@ -1,3 +1,5 @@
+import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
+import { sessionCommandSupply } from './session-command-plugins.js';
 import type { Pool, QueryResultRow } from 'pg';
 import type { StandardRevision } from '@keeco/plugin-platform';
 import { projectDisplay } from './plugin-market-display.js';
@@ -14,6 +16,10 @@ export function standardMarketRelease(revision: StandardRevision): {
   release: Record<string, unknown>;
   display: Record<string, unknown>;
 } {
+  const command = sessionCommandDefinitions.some((d) => {
+    const supply = sessionCommandSupply(d);
+    return revision.packageKey === supply.packageKey && revision.digest === supply.digest;
+  });
   const manifest = revision.originalManifest;
   const name = typeof manifest['name'] === 'string' ? manifest['name'] : revision.packageKey;
   const summary = typeof manifest['description'] === 'string' ? manifest['description'] : '';
@@ -28,9 +34,11 @@ export function standardMarketRelease(revision: StandardRevision): {
       packageKey: revision.packageKey,
       name,
       summary,
-      publisher: 'Agent Plugins package',
-      publisherOrigin: 'third-party',
-      sceneTags: [...new Set(revision.components.map((component) => component.kind))],
+      publisher: command ? 'KeeCo' : 'Agent Plugins package',
+      publisherOrigin: command ? 'first-party' : 'third-party',
+      sceneTags: command
+        ? ['指令', 'Cordis']
+        : [...new Set(revision.components.map((component) => component.kind))],
       contracts: [...new Set(revision.components.map((component) => component.kind))]
     },
     standardPackage: { packageId: revision.packageId, digest: revision.digest }
@@ -44,6 +52,22 @@ export function standardMarketRelease(revision: StandardRevision): {
     releaseDigest,
     revision.createdAt
   );
+  if (command) {
+    display['product'] = {
+      ...(display['product'] as object),
+      distributionSource: 'bundled',
+      delivery: 'builtin-static',
+      documentation: `## 使用方式\n\n${summary}。\n\n启用后，会话输入框的 / 和 + 菜单会同步显示此指令。停用后两个入口同时移除，重新启用即可恢复。\n\n指令不会扩大模型、工具或资源的访问权限；执行仍受当前账号和会话授权约束。`
+    };
+    display['release'] = {
+      ...(display['release'] as object),
+      protocol: 'builtin',
+      delivery: 'builtin-static',
+      catalogOnly: true
+    };
+    display['context'] = { kind: 'public', installation: 'not-installed', health: 'unavailable' };
+    display['actions'] = [];
+  }
   return { releaseId, releaseDigest, release, display };
 }
 

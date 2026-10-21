@@ -61,8 +61,9 @@ try {
   const entry = join(fixture, 'entry.tsx');
   await writeFile(
     entry,
-    `import React, {useState,useCallback} from 'react';import{createRoot}from'react-dom/client';import{WhiteboardSurface}from'@keeco/plugins/builtin/whiteboard/client';
-    function App(){const[id,setId]=useState();const[asked,setAsked]=useState('');const guard=useCallback((key,g)=>{window.__guard=g},[]);return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><div role="tablist" style={{padding:10,borderBottom:'1px solid #ddd'}}>工作区 / 白板</div><div style={{flex:1,minHeight:0}}><WhiteboardSurface boardId={id} tabKey={'whiteboard:'+id} sessionId="${sessionId}" onOpen={(id)=>{setId(id);window.__boardId=id}} onAsk={(text,files)=>{setAsked(text);window.__fileSizes=files?.map(f=>f.size)}} registerGuard={guard}/></div><output style={{padding:12,fontSize:12,borderTop:'1px solid #ddd'}}>{asked}</output></div>}createRoot(document.getElementById('root')).render(<App/>);`
+    `import React, {useState,useCallback} from 'react';import{createRoot}from'react-dom/client';import{WhiteboardSurface,WhiteboardDialog,useWhiteboardCommands}from'@keeco/plugins/builtin/whiteboard/client';import{AgentInputComposer}from'@keeco/components/advanced/AgentInputComposer';
+    function DialogHarness(){const[board,setBoard]=useState();const[value,setValue]=useState('保留我的需求');const[files,setFiles]=useState([]);const plugin=useWhiteboardCommands({enabled:true,scope:'dialog-test',onOpen:setBoard,onError:e=>{throw Error(e)}});return <><AgentInputComposer value={value} onValueChange={setValue} onSubmit={()=>{window.__submitted=true}} commands={plugin.commands} features={{files:false,agents:false,quickCommands:false,runtimeModes:false}}/>{board&&<WhiteboardDialog boardId={board.id} onClose={()=>setBoard(undefined)} onAsk={(text,files)=>{setFiles(files??[])}}/>}<output aria-label="草图附件">{files.map(f=>f.name).join(',')}</output></>}
+    function App(){const[dialogMode,setDialogMode]=useState(false);window.__dialog=()=>setDialogMode(true);const[id,setId]=useState();const[asked,setAsked]=useState('');const[sid,setSid]=useState('${sessionId}');window.__newDraft=()=>setSid(undefined);const guard=useCallback((key,g)=>{window.__guard=g},[]);if(dialogMode)return <DialogHarness/>;return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><div role="tablist" style={{padding:10,borderBottom:'1px solid #ddd'}}>工作区 / 白板</div><div style={{flex:1,minHeight:0}}><WhiteboardSurface boardId={id} tabKey={'whiteboard:'+id} sessionId={sid} onOpen={(id)=>{setId(id);window.__boardId=id}} onAsk={(text,files)=>{setAsked(text);window.__fileSizes=files?.map(f=>f.size)}} registerGuard={guard}/></div><output style={{padding:12,fontSize:12,borderTop:'1px solid #ddd'}}>{asked}</output></div>}createRoot(document.getElementById('root')).render(<App/>);`
   );
   const html = `<html><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
   vite = await createServer({
@@ -131,26 +132,37 @@ try {
   await page.getByRole('button', { name: '新建白板', exact: true }).click();
   const canvas = page.getByRole('application', { name: '无限白板' });
   await canvas.waitFor();
+  assert.equal(await page.getByText('从一个想法开始').count(), 0);
+  assert.equal(await canvas.locator('pattern').count(), 0);
+  await page.screenshot({ path: join(output, 'blank.png') });
   const rect = await canvas.boundingBox();
   const stroke = async (tool, x, y, dx, dy) => {
-    await page.getByRole('button', { name: tool, exact: true }).click();
+    if (tool === '矩形') {
+      await page.getByRole('button', { name: '图形与图片' }).click();
+      await page.getByRole('menuitem', { name: tool, exact: true }).click();
+    } else await page.getByRole('button', { name: tool, exact: true }).click();
     await page.mouse.move(rect.x + x, rect.y + y);
     await page.mouse.down();
     await page.mouse.move(rect.x + x + dx, rect.y + y + dy, { steps: 15 });
     await page.mouse.up();
-    await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+    await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
   };
   await stroke('矩形', 180, 180, 200, 110);
   await page.getByRole('button', { name: '选择', exact: true }).click();
   await canvas.locator('[data-object-id]').first().dblclick();
   await page
-    .getByLabel('编辑文字', { exact: true })
+    .getByRole('textbox', { name: '编辑文字', exact: true })
     .fill('需求：人和智能体共同创作\n最后整理成图文笔记');
   await page.getByRole('button', { name: '保存文字', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
   await stroke('画笔', 220, 400, 180, -60);
   assert.equal(await canvas.locator('[data-object-id]').count(), 2);
   checks.push('手写、图形、中文文字及后端保存');
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 1);
+  await page.getByRole('button', { name: '重做', exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+  checks.push('空画布无引导文案与网格；工具栏撤销和重做恢复真实对象');
   const editorModule = [
     ...vite.environments.client.moduleGraph.getModulesByFile(
       resolve('packages/plugins/src/builtin/whiteboard/client/Editor.tsx')
@@ -162,7 +174,7 @@ try {
   checks.push('编辑器 HMR 后已保存内容保持且无重复写入');
   await page.getByRole('button', { name: '选择', exact: true }).click();
   await page.mouse.click(rect.x + 1000, rect.y + 500);
-  await page.getByRole('button', { name: '交给智能体', exact: true }).click();
+  await page.getByRole('button', { name: '添加到输入框', exact: true }).click();
   await page.locator('output').filter({ hasText: '请和我一起编辑' }).waitFor();
   assert.ok((await page.evaluate(() => window.__fileSizes[0])) > 1000);
   checks.push('分享选区时生成可加入共享会话的视觉附件');
@@ -219,11 +231,17 @@ try {
     title: '协作整理',
     markdown: '# 协作整理\n\n需求、绘图与图文笔记。\n\n![图示](whiteboard.svg)'
   });
+  const menu = async (name) => {
+    await page.getByRole('button', { name: '白板菜单' }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await menu('图文笔记');
   await page.getByRole('button', { name: '协作整理', exact: true }).waitFor();
+  await page.getByRole('button', { name: '关闭笔记目录' }).click();
   checks.push('真实笔记工具保存独立成果并在白板标签内发现');
   await stroke('画笔', 560, 420, 170, 30);
   assert.equal(await canvas.locator('[data-object-id]').count(), 6);
-  await page.getByRole('button', { name: '历史', exact: true }).click();
+  await menu('历史');
   await page
     .getByLabel('修改历史')
     .locator('div')
@@ -231,14 +249,14 @@ try {
     .getByRole('button', { name: '撤销此修改' })
     .click();
   await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 3);
-  await page.getByRole('button', { name: '历史', exact: true }).click();
+  await menu('历史');
   checks.push('撤销智能体图形保留用户后续笔迹');
-  await page.getByRole('button', { name: '整理成笔记', exact: true }).click();
+  await menu('整理成笔记');
   await page
     .getByLabel('笔记正文')
     .fill('# 我的图文笔记\n\n人机共同编辑，原白板保留。\n\n![白板图示](whiteboard.svg)');
   await page.getByRole('button', { name: '保存笔记', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出图文包', exact: true }).click();
   const zip = await downloaded;
@@ -275,12 +293,10 @@ try {
   await pdfLoading.destroy();
   checks.push('中文图文笔记打印布局与真实 PDF 文件');
   await page.getByRole('button', { name: '返回白板', exact: true }).click();
-  await page.getByRole('button', { name: '导出', exact: true }).click();
   const pngDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'PNG 图片', exact: true }).click();
+  await menu('导出 PNG');
   await (await pngDownload).saveAs(join(output, 'board-export.png'));
   checks.push('PNG 原样导出');
-  await page.getByRole('button', { name: '导出', exact: true }).click();
   await page.screenshot({ path: join(output, 'board.png') });
   await page.reload();
   await page.getByRole('button', { name: /未命名白板/ }).click();
@@ -290,6 +306,65 @@ try {
   await page.screenshot({ path: join(output, 'narrow.png') });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
   checks.push('390px 窄屏无页面横向溢出');
+  const beforeShare = await root.whiteboard.read({ accountId, source: 'human' }, boardId);
+  await page.evaluate(() => {
+    window.__fileSizes = [];
+    window.__newDraft();
+  });
+  await page.getByRole('button', { name: '添加到输入框' }).click();
+  await page.waitForFunction(() => window.__fileSizes?.[0] > 1000);
+  const afterShare = await root.whiteboard.read({ accountId, source: 'human' }, boardId);
+  assert.equal(afterShare.version, beforeShare.version);
+  assert.deepEqual(afterShare.scopes, beforeShare.scopes);
+  checks.push('新会话无需先发消息即可添加绘图附件，不创建隐式智能体授权');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => window.__dialog());
+  await page.getByRole('button', { name: '打开扩展菜单' }).click();
+  await page.getByRole('option', { name: /^白板/ }).click();
+  const dialog = page.getByRole('dialog', { name: '白板' });
+  await dialog.waitFor();
+  await canvas.waitFor();
+  assert.equal(await page.getByRole('option', { name: /draw/ }).count(), 0);
+  const drawRect = await canvas.boundingBox();
+  assert.match(await canvas.evaluate((el) => getComputedStyle(el).cursor), /data:image\/svg/);
+  await page.mouse.move(drawRect.x + 180, drawRect.y + 220);
+  await page.mouse.down();
+  for (let i = 0; i < 60; i++)
+    await page.mouse.move(drawRect.x + 180 + i * 5, drawRect.y + 220 + Math.sin(i / 8) * 50);
+  await page.mouse.up();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+  assert.match(await canvas.locator('[data-object-id] path').first().getAttribute('d'), /Q/);
+  await page.screenshot({ path: join(output, 'dialog.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: join(output, 'dialog-narrow.png') });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: '文字', exact: true }).click();
+  await page.mouse.click(drawRect.x + 200, drawRect.y + 340);
+  const textEditor = page.getByRole('textbox', { name: '编辑文字', exact: true });
+  await textEditor.fill('未提交的文字');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.equal(await dialog.count(), 1);
+  await page.getByRole('alert').filter({ hasText: '尚有未保存内容' }).waitFor();
+  await page.getByRole('button', { name: '保存文字', exact: true }).click();
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor();
+  await page.getByRole('button', { name: '添加到输入框', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('textbox', { name: '消息输入' }).inputValue(), '保留我的需求');
+  assert.match(await page.getByLabel('草图附件').textContent(), /png/);
+  assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
+  checks.push('统一指令打开共享弹窗；笔尖光标、平滑笔迹、窄屏、未保存关闭保护与回填草稿');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.fill('/whiteboard');
+  await composer.press('Enter');
+  await dialog.waitFor();
+  await canvas.waitFor();
+  assert.equal(await canvas.locator('[data-object-id]').count(), 0);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await composer.inputValue(), '');
+  assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
+  checks.push('/whiteboard 斜杠指令创建空白弹窗并可正常取消，不发送消息');
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

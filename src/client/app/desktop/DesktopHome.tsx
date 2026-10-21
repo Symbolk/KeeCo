@@ -1,3 +1,4 @@
+import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useQuery } from '@tanstack/react-query';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -73,14 +74,28 @@ function HomeSession(props: DesktopHomeProps) {
   const { user } = useAuth();
   const session = useSessionView(null);
   const navigate = useNavigate();
+  const [drawingError, setDrawingError] = useState('');
+  const [drawing, setDrawing] = useState<{ id: string; title: string }>();
+  const [drawingPrefill, setDrawingPrefill] = useState<{ text: string; files?: File[]; key: string }>();
+  const drawingSequence = useRef(0);
+  const whiteboard = useWhiteboardCommands({
+    enabled: Boolean(user),
+    scope: (user?.accountId ?? user?.id ?? 'guest') + ':new',
+    onOpen: board => { setDrawingError(''); setDrawing(board); },
+    onError: setDrawingError
+  });
   const [generation, setGeneration] = useState(0);
   const [agent, setAgent] = useState<AgentInputComposerAgent | undefined>(() =>
     loadSessionDraftAgent(user?.id, 'new')
   );
   return (
+    <>
     <SessionComposerAdapter
       key={generation}
       scope="new"
+      workspaceCommands={whiteboard.commands}
+      prefill={drawingPrefill}
+      attachedTop={drawingError ? <p role="alert">{drawingError}</p> : undefined}
       session={session}
       agentId={agent?.id}
       agentName={agent?.name}
@@ -103,6 +118,9 @@ function HomeSession(props: DesktopHomeProps) {
         />
       )}
     />
+    {drawing && <WhiteboardDialog boardId={drawing.id} onClose={() => setDrawing(undefined)}
+      onAsk={(text, files) => setDrawingPrefill({ text, files, key: `whiteboard-use-${++drawingSequence.current}` })} />}
+    </>
   );
 }
 

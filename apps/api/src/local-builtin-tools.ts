@@ -121,6 +121,13 @@ export async function mountLocalBuiltinTools(input: {
   const codeProcessTools = localCoding
     ? projectProcessNativeTools(() => ({
         projectProcess: {
+          async review(input) {
+            input.signal?.throwIfAborted();
+            const target = await files.target(input.actor, input.sessionId);
+            const result = await localCoding.execution.review(input.actor, target.projectId);
+            input.signal?.throwIfAborted();
+            return result;
+          },
           async run(input) {
             const target = await files.target(input.actor, input.sessionId);
             if (!input.runId || !input.callId)
@@ -169,25 +176,25 @@ export async function mountLocalBuiltinTools(input: {
                 case 'conflict': return localCoding.git.conflict(input.actor, target.projectId, input.path, input.signal);
               }
             },
-            async updateIndex(input) {
-              const target = await files.target(input.actor, input.sessionId);
-              return localCoding.git.updateIndex(input.actor, target.projectId, input, input.signal);
+            async updateIndex({ actor, sessionId, signal, ...change }) {
+              const target = await files.target(actor, sessionId);
+              return localCoding.git.updateIndex(actor, target.projectId, change, signal);
             },
-            async commitStaged(input) {
-              const target = await files.target(input.actor, input.sessionId);
-              return localCoding.git.commit(input.actor, target.projectId, input, input.signal);
+            async commitStaged({ actor, sessionId, signal, ...change }) {
+              const target = await files.target(actor, sessionId);
+              return localCoding.git.commit(actor, target.projectId, change, signal);
             },
-            async changeBranch(input) {
-              const target = await files.target(input.actor, input.sessionId);
-              return localCoding.git.changeBranch(input.actor, target.projectId, input, input.signal);
+            async changeBranch({ actor, sessionId, signal, ...change }) {
+              const target = await files.target(actor, sessionId);
+              return localCoding.git.changeBranch(actor, target.projectId, change, signal);
             },
-            async resolveConflict(input) {
-              const target = await files.target(input.actor, input.sessionId);
-              return localCoding.git.resolveConflict(input.actor, target.projectId, input, input.signal);
+            async resolveConflict({ actor, sessionId, signal, ...change }) {
+              const target = await files.target(actor, sessionId);
+              return localCoding.git.resolveConflict(actor, target.projectId, change, signal);
             },
-            async operate(input) {
-              const target = await files.target(input.actor, input.sessionId);
-              return localCoding.git.operate(input.actor, target.projectId, input, input.signal);
+            async operate({ actor, sessionId, signal, ...change }) {
+              const target = await files.target(actor, sessionId);
+              return localCoding.git.operate(actor, target.projectId, change, signal);
             }
           } satisfies import('@keeco/plugins/builtin/projects').ProjectGitWorkbenchPort } : {}),
           async gitStatus(input) {

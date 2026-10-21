@@ -55,6 +55,7 @@ const copy: Record<string, readonly [string, string]> = {
     '移动或重命名当前项目文件和目录，遵守源版本和目标冲突检查。'
   ],
   'project.files.copy': ['复制项目文件与目录', '复制已保存内容及空目录，保留原文件，不覆盖目标。'],
+  'project.process.review': ['查看项目执行记录', '读取命令结果、源码依据和同步状态，不启动或重放命令。'],
   'project.files.remove_node': [
     '删除项目文件与目录',
     '删除指定文件或整个目录及其中内容，遵守源版本与任务确认约束。'

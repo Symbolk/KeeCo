@@ -176,7 +176,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'project-files',
     entrypoint: '@keeco/plugins/builtin/project-files',
-    operationCount: 12,
+    operationCount: 13,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/project-files',
     capabilities: [
@@ -191,7 +191,8 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.files.move',
       'project.files.copy',
       'project.files.remove_node',
-      'project.process.run'
+      'project.process.run',
+      'project.process.review'
     ],
     load: lazy(() => import('./project-files/index.js'))
   },

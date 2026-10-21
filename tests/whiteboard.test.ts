@@ -11,8 +11,10 @@ import {
   createSqliteWhiteboardStore,
   objectBody,
   boardSvg,
+  objectSvg,
   type BoardActor
 } from '@keeco/plugins/builtin/whiteboard';
+import { drawingHistory } from '../packages/plugins/src/builtin/whiteboard/client/history.js';
 import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -285,6 +287,14 @@ it('requires authenticated same-origin HTTP writes and checks session sharing', 
   const auth = { 'x-test-actor': 'owner', origin: 'http://localhost:80' };
   expect((await app.inject({ method: 'GET', url: '/api/v1/whiteboards' })).statusCode).toBe(401);
   expect(
+    (await app.inject({ method: 'GET', url: '/api/v1/whiteboards/capabilities' })).statusCode
+  ).toBe(401);
+  expect(
+    (
+      await app.inject({ method: 'GET', url: '/api/v1/whiteboards/capabilities', headers: auth })
+    ).json()
+  ).toEqual({ available: true });
+  expect(
     (
       await app.inject({
         method: 'POST',
@@ -376,4 +386,86 @@ it('keeps an expired or revoked task from committing and scopes blank canvases e
       ids: []
     })
   ).rejects.toMatchObject({ statusCode: 409 });
+});
+
+it('replays undo and redo against persisted compensations and clears redo after a new drawing', async () => {
+  const w = await world();
+  let board = await w.add('A', 'a');
+  board = await w.add('B', 'b');
+  const revert = async (operationId: string | undefined, key: string) => {
+    expect(operationId).toBeTruthy();
+    return w.service.command(w.actor, board.id, { action: 'revert', operationId, key });
+  };
+  board = await revert(drawingHistory(board.operations).undo, 'undo-b');
+  expect(board.objects.map((o) => o.text)).toEqual(['A']);
+  board = await revert(drawingHistory(board.operations).undo, 'undo-a');
+  expect(board.objects).toEqual([]);
+  board = await revert(drawingHistory(board.operations).redo, 'redo-a');
+  board = await revert(drawingHistory(board.operations).redo, 'redo-b');
+  expect(board.objects.map((o) => o.text).sort()).toEqual(['A', 'B']);
+  board = await revert(drawingHistory(board.operations).undo, 'undo-b-again');
+  board = await w.add('C', 'c');
+  expect(drawingHistory(board.operations).redo).toBeUndefined();
+  expect(board.objects.map((o) => o.text)).toEqual(['A', 'C']);
+});
+
+it('undoes and redoes consecutive edits to one object without bypassing independent changes', async () => {
+  const w = await world();
+  let board = await w.add();
+  const original = board.objects[0]!;
+  const update = async (key: string, text: string) => {
+    const { id, version, ...body } = board.objects[0]!;
+    return w.service.command(w.actor, board.id, {
+      action: 'apply',
+      batch: { key, updates: [{ id, version, body: { ...body, text } }] }
+    });
+  };
+  board = await update('edit', '修改后');
+  const revert = async (operationId: string | undefined, key: string) =>
+    w.service.command(w.actor, board.id, { action: 'revert', operationId, key });
+  board = await revert(drawingHistory(board.operations).undo, 'undo-edit');
+  expect(board.objects[0]!.text).toBe(original.text);
+  board = await revert(drawingHistory(board.operations).undo, 'undo-create');
+  expect(board.objects).toEqual([]);
+  board = await revert(drawingHistory(board.operations).redo, 'redo-create');
+  board = await revert(drawingHistory(board.operations).redo, 'redo-edit');
+  expect(board.objects[0]!.text).toBe('修改后');
+  const staleUndo = drawingHistory(board.operations).undo;
+  board = await update('independent-edit', '修改后');
+  await expect(revert(staleUndo, 'stale')).rejects.toMatchObject({ statusCode: 409 });
+});
+
+it('persists pressure-aware strokes and keeps legacy paths unchanged in shared SVG exports', async () => {
+  const { service, actor, board } = await world();
+  const stroke = objectBody.parse({
+    kind: 'stroke',
+    x: 5,
+    y: 8,
+    width: 80,
+    height: 40,
+    brush: 'pen',
+    lineWidth: 8,
+    points: [
+      [0, 0, 0.1],
+      [20, 30, 0.8],
+      [50, 10, 0.4],
+      [80, 40, 0.1]
+    ]
+  });
+  const next = await service.command(actor, board.id, {
+    action: 'apply',
+    batch: {
+      key: 'pressure-stroke',
+      creates: [{ ref: 'stroke', body: stroke }]
+    }
+  });
+  const saved = next.objects[0]!;
+  expect(saved.brush).toBe('pen');
+  expect(saved.points).toEqual(stroke.points);
+  const svg = objectSvg(saved, next.objects);
+  expect(svg).toContain('Q');
+  expect(svg).not.toMatch(/NaN|Infinity/);
+  expect(svg).not.toBe(objectSvg({ ...saved, brush: 'mouse' }, next.objects));
+  expect(objectSvg({ ...saved, brush: undefined }, next.objects)).toContain('M5 8 L25 38');
+  expect(objectSvg({ ...saved, points: [[0, 0, 0.5]] }, [])).toContain('Z');
 });

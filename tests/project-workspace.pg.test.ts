@@ -4,6 +4,7 @@ import { cleanupProjectSandboxes } from '../packages/execution-plane/src/project
 import { boundedTestDatabase } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -19,6 +20,8 @@ import { PgProjectFiles } from '@keeco/plugins/builtin/sessions';
 import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { projectGitWorkbenchTools } from '../packages/plugins/src/builtin/projects/git-workbench-tools.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
@@ -838,11 +841,153 @@ describePg('project workspace: materialization, process sync-back, git and facts
             await access.run({ ...call, command: ['git', 'log', '-1', '--format=%cn <%ce>'] })
           ).stdout.text.trim()
         ).toBe('Reviewer <reviewer@example.invalid>');
+
+        // The native tools must use this same database-authoritative workspace,
+        // including sync-back after branch changes and conflict resolution.
+        const gitTools = projectGitWorkbenchTools(() => access.gitWorkbench);
+        const gitRun = {
+          id: 'isolated-git-run',
+          workspaceId: 'default',
+          input: {
+            principal: {
+              tenantId: owner.actor.tenantId,
+              subject: { kind: 'user', id: owner.actor.userId }
+            },
+            sessionContext: { sessionId }
+          }
+        } as RunRecord;
+        const nativeGit = (name: string, args: Record<string, unknown>) =>
+          gitTools
+            .find((tool) => tool.id === `project.git.${name}`)!
+            .run(args, gitRun, undefined, { callId: `isolated-${name}` });
+        const nativeCommit = async (message: string) => {
+          const index = await nativeGit('review', { view: 'index' });
+          await nativeGit('index_update', {
+            action: 'stage',
+            paths: ['native.txt'],
+            expectedRevision: index.revision
+          });
+          const preview = await nativeGit('review', { view: 'commit' });
+          expect(preview.paths).toEqual(['native.txt']);
+          return nativeGit('commit_staged', {
+            expectedRevision: preview.revision,
+            message,
+            author: { name: 'Native', email: 'native@example.invalid' }
+          });
+        };
+        await writeFile('native.txt', 'base\n', 0);
+        expect(await nativeCommit('native base')).toMatchObject({ paths: ['native.txt'] });
+        const nativeBranch = await nativeGit('review', { view: 'branches' });
+        await nativeGit('branch_change', {
+          action: 'create',
+          name: 'feature/native',
+          expectedRevision: nativeBranch.revision
+        });
+        let nativeFile = await fileOwner.read(owner.actor, project.id, 'native.txt');
+        await writeFile('native.txt', 'incoming\n', nativeFile.file.version);
+        await nativeCommit('native incoming');
+        const nativeReturn = await nativeGit('review', { view: 'branches' });
+        const returned = await nativeGit('branch_change', {
+          action: 'switch',
+          name: nativeBranch.current,
+          expectedRevision: nativeReturn.revision
+        });
+        expect(returned).toMatchObject({ sync: { conflicts: [], changed: ['native.txt'] } });
+        nativeFile = await fileOwner.read(owner.actor, project.id, 'native.txt');
+        expect(nativeFile).toMatchObject({ text: 'base\n' });
+        await writeFile('native.txt', 'current\n', nativeFile.file.version);
+        await nativeCommit('native current');
+        const nativeMerge = await access.run({
+          ...call,
+          command: [
+            'git',
+            '-c',
+            'user.name=Native',
+            '-c',
+            'user.email=native@example.invalid',
+            'merge',
+            'feature/native'
+          ]
+        });
+        expect(nativeMerge.exitCode).toBe(1);
+        const nativeConflict = await nativeGit('review', { view: 'conflict', path: 'native.txt' });
+        expect(nativeConflict).toMatchObject({
+          current: { text: 'current\n' },
+          incoming: { text: 'incoming\n' }
+        });
+        nativeFile = await fileOwner.read(owner.actor, project.id, 'native.txt');
+        await writeFile('native.txt', 'resolved\n', nativeFile.file.version);
+        await expect(
+          nativeGit('conflict_resolve', {
+            path: 'native.txt',
+            expectedRevision: nativeConflict.revision
+          })
+        ).rejects.toThrow(/变化/);
+        const newConflict = await nativeGit('review', { view: 'conflict', path: 'native.txt' });
+        expect(
+          await nativeGit('conflict_resolve', {
+            path: 'native.txt',
+            expectedRevision: newConflict.revision
+          })
+        ).toMatchObject({ sync: { conflicts: [] } });
+        const nativeOperation = await nativeGit('review', { view: 'operation' });
+        expect(nativeOperation).toMatchObject({ kind: 'merge', conflicts: [] });
+        expect(
+          await nativeGit('operation', {
+            operation: {
+              action: 'continue',
+              expectedRevision: nativeOperation.revision,
+              author: { name: 'Native', email: 'native@example.invalid' }
+            }
+          })
+        ).toMatchObject({ state: 'complete', review: { kind: null }, sync: { conflicts: [] } });
+        expect(await fileOwner.read(owner.actor, project.id, 'native.txt')).toMatchObject({
+          text: 'resolved\n'
+        });
+        expect(
+          (await access.run({ ...call, command: ['git', 'show', 'HEAD:native.txt'] })).stdout.text
+        ).toBe('resolved\n');
+        await expect(
+          access.gitWorkbench.review({ actor: other.actor, sessionId, view: 'index' })
+        ).rejects.toThrow();
       }
+
+      const executionIdentity = { runId: newEntityId(), callId: 'isolated-review-command' };
+      const reviewedCommand = {
+        ...call,
+        ...executionIdentity,
+        command: ['node', '-e', "process.stdout.write('verified output')"]
+      };
+      expect((await access.run(reviewedCommand)).stdout.text).toBe('verified output');
+      const firstExecution = (await access.review(call)).executions[0]!;
+      expect(firstExecution).toMatchObject({
+        status: 'completed',
+        sourceCurrent: true,
+        result: { exitCode: 0 }
+      });
+      expect((await access.run(reviewedCommand)).stdout.text).toBe('verified output');
+      expect((await access.review(call)).executions[0]!.id).toBe(firstExecution.id);
+      await expect(
+        access.run({ ...reviewedCommand, command: ['node', '--version'] })
+      ).rejects.toThrow('execution_invocation_conflict');
+      const executionsUrl = '/api/v1/projects/' + project.id + '/workspace/executions';
+      const history = await app.inject({ url: executionsUrl, headers: owner.headers });
+      expect(history.statusCode, history.body).toBe(200);
+      expect(history.json().executions[0]).toMatchObject({
+        id: firstExecution.id,
+        sourceCurrent: true
+      });
+      expect((await app.inject({ url: executionsUrl, headers: other.headers })).statusCode).toBe(
+        403
+      );
 
       // A thrown callback and an actual killed owner must both preserve outputs.
       const manager = new ProjectWorkspaceManager(pool, { directory: workspaceRoot });
       await writeFile('interrupted.txt', 'baseline', 0);
+      expect(
+        (await access.review(call)).executions.find((row) => row.id === firstExecution.id)
+          ?.sourceCurrent
+      ).toBe(false);
       await expect(
         manager.withWorkspace(owner.actor, project.id, async (workspace) => {
           const result = await workspace.runCommand([
@@ -867,14 +1012,12 @@ describePg('project workspace: materialization, process sync-back, git and facts
 
       const childSource = `
         import { createPool } from '@keeco/storage';
-        import { ProjectWorkspaceManager } from '@keeco/execution-plane';
-        const { database, actor, projectId, directory } = JSON.parse(process.env.KEECO_CRASH_TEST_INPUT);
+        import { createProjectProcessToolsAccess } from '@keeco/execution-plane';
+        const { database, actor, sessionId, directory, runId } = JSON.parse(process.env.KEECO_CRASH_TEST_INPUT);
         const pool = createPool(database, () => {});
-        const manager = new ProjectWorkspaceManager(pool, { directory });
-        await manager.withWorkspace(actor, projectId, async workspace => {
-          await workspace.runCommand(['node', '-e',
-            "const fs=require('node:fs');fs.writeFileSync('interrupted.txt','crash output');fs.writeFileSync('.keeco/crash-started','ready');setTimeout(()=>fs.writeFileSync('must-not-finish.txt','bad'),60000)"]);
-        });
+        const access = createProjectProcessToolsAccess(pool, { directory });
+        await access.run({ actor, sessionId, runId, callId: 'crash-command', command: ['node', '-e',
+            "const fs=require('node:fs');fs.writeFileSync('interrupted.txt','crash output');fs.writeFileSync('.keeco/crash-started','ready');setTimeout(()=>fs.writeFileSync('must-not-finish.txt','bad'),60000)"] });
         await pool.end();
       `;
       const child = spawn(process.execPath, ['--input-type=module', '-e', childSource], {
@@ -886,7 +1029,8 @@ describePg('project workspace: materialization, process sync-back, git and facts
           KEECO_CRASH_TEST_INPUT: JSON.stringify({
             database,
             actor: owner.actor,
-            projectId: project.id,
+            sessionId,
+            runId: newEntityId(),
             directory: workspaceRoot
           })
         }
@@ -940,9 +1084,19 @@ describePg('project workspace: materialization, process sync-back, git and facts
         expect(polled.entries).toEqual([]);
         expect(polled.pending).toBe(true);
         expect(child.exitCode).toBeNull();
+        const liveExecutions = await Promise.race([
+          access.review(call),
+          sleep(2000).then(() => {
+            throw new Error('execution history blocked');
+          })
+        ]);
+        expect(liveExecutions.executions[0]!.status).toBe('running');
         stopChild();
         await exited;
         const recovered = await recoveryReview();
+        const interrupted = (await access.review(call)).executions[0]!;
+        expect(interrupted).toMatchObject({ status: 'interrupted', result: null });
+        expect(interrupted.error).toContain('未自动重放');
         expect(sandboxIds()).toBe('');
         expect(recovered.entries.map((entry: { path: string }) => entry.path)).toEqual([
           'interrupted.txt'

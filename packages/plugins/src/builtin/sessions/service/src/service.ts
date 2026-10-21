@@ -36,6 +36,7 @@ export interface SessionExecutionPort {
     prompt: string;
     actor: SessionActorRef;
     plugins: readonly SessionPluginSelection[];
+    attachmentVersionIds?: readonly string[];
     /** T6 connector selections: the submitter's own authorized external-service
      *  accounts; the port re-validates each authorization live and seals only
      *  the reference facts (credentials never ride this input). */
@@ -446,6 +447,7 @@ export class SessionService {
         actor: acceptedActor,
         ...(continuationRunId ? { continuationRunId } : {}),
         plugins: body.plugins ?? [],
+        ...(body.attachmentVersionIds?.length ? { attachmentVersionIds: body.attachmentVersionIds } : {}),
         ...(body.connectors?.length ? { connectors: body.connectors } : {}),
         ...(body.skills?.length ? { skills: body.skills } : {}),
         ...(body.sessionId ? { sessionId: body.sessionId } : {}),

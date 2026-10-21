@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import { isEntityId } from '@keeco/ids';
-import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource } from '@keeco/contracts';
+import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource, type SessionGoalAttention } from '@keeco/contracts';
 import type {
   AppendEventInput,
   SessionEventRow,
@@ -46,6 +46,7 @@ export interface SessionGoalAuthorization {
 }
 
 export interface SessionGoalRecord {
+  attention?: SessionGoalAttention | null;
   id: string;
   sessionId: string;
   tenantId: string;
@@ -81,6 +82,7 @@ export interface CreateGoalInput {
 }
 
 export interface UpdateGoalPatch {
+  attention?: SessionGoalAttention | null;
   /** Persisted atomically with the goal CAS. */
   event?: AppendEventInput;
   events?: readonly AppendEventInput[];
@@ -383,31 +385,23 @@ export class SessionGoalContinuation {
       );
       return (await this.goals.getGoal(scope, sessionId, goalId))!;
     }
+    const now = this.now();
     const updated = await this.goals.updateGoal(scope, sessionId, goalId, {
       expectedRevision: input.expectedRevision,
       status: input.status,
-      nextWake: input.status === 'active' ? this.now() : null,
-      now: this.now()
-    });
-    await this.store.appendEvents(scope, sessionId, [
-      {
-        eventId: `goal:${goalId}:updated:${updated.revision}`,
+      attention: null,
+      nextWake: input.status === 'active' ? now : null,
+      now,
+      event: {
+        eventId: `goal:${goalId}:updated:${goal.revision + 1}`,
         type: 'goal.updated',
-        source: {
-          kind: 'session',
-          id: sessionId,
-          eventId: `goal:${goalId}:updated:${updated.revision}`
-        },
+        source: { kind: 'session', id: sessionId, eventId: `goal:${goalId}:updated:${goal.revision + 1}` },
         actor: { type: actor.type, id: actor.id },
         itemId: `goal:${goalId}`,
-        payload: {
-          goalId,
-          status: updated.status,
-          sourceInputSeq: updated.authorization?.sourceInputSeq
-        },
-        occurredAt: this.now()
+        payload: { goalId, status: input.status, attention: null, sourceInputSeq: goal.authorization?.sourceInputSeq },
+        occurredAt: now
       }
-    ]);
+    });
     return updated;
   }
 
@@ -555,17 +549,20 @@ export class SessionGoalContinuation {
         });
         return { goalId: goal.id, outcome: 'waiting_for_idle' };
       }
-      if (!goal.continuationPolicy?.intervalMs) {
-        await this.stopGoal(scope, sessionId, goal, 'stopped', 'one_shot_submit_refused', now);
-        return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
-      }
-      // Admission refused: the goal stays active but does not retry-storm —
-      // the next wake keeps the SAME token, so the refusal is re-evaluated,
-      // not multiplied (quota sees no wake fact yet).
+      // Explicit admission refusal needs a person's intervention. Keep the
+      // SAME unconsumed wake/token and budget, but remove it from scheduling.
+      // Never persist raw provider/error text in the user-visible record.
+      const attention: SessionGoalAttention = {
+        kind: 'admission_refused', reason: goalRefusalReason(submitted.message), occurredAt: now.toISOString()
+      };
       await this.goals.updateGoal(scope, sessionId, goal.id, {
-        expectedRevision: goal.revision,
-        nextWake: this.nextWakeAfter(goal, now),
-        now
+        expectedRevision: goal.revision, status: 'paused', nextWake: null, attention, now,
+        event: {
+          eventId: `goal:${goal.id}:updated:${goal.revision + 1}`, type: 'goal.updated',
+          source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:updated:${goal.revision + 1}` },
+          actor: GOAL_ACTOR, itemId: `goal:${goal.id}`,
+          payload: { goalId: goal.id, status: 'paused', attention, sourceInputSeq: grant.sourceInputSeq }, occurredAt: now
+        }
       });
       return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
     }
@@ -687,6 +684,7 @@ export class SessionGoalContinuation {
         goalId: goal.id,
         status,
         reason,
+        attention: null,
         sourceInputSeq: goal.authorization?.sourceInputSeq
       },
       occurredAt: now
@@ -705,9 +703,20 @@ export class SessionGoalContinuation {
     await this.goals.updateGoal(scope, sessionId, goal.id, {
       expectedRevision: goal.revision,
       status,
+      attention: null,
       nextWake: null,
       now,
       event: this.stoppedEvent(sessionId, goal, status, reason, now)
     });
   }
+}
+
+/** Only bounded classifications cross into durable product diagnostics. */
+function goalRefusalReason(reason: string): SessionGoalAttention['reason'] {
+  if (/^(model_|default_model_|connected_model_)/.test(reason)) return 'model_unavailable';
+  if (/^(project_|local_project_)/.test(reason)) return 'project_unavailable';
+  if (/^(resource_|attachment_|document_|knowledge_)/.test(reason)) return 'resources_unavailable';
+  if (/^(plugin_|skill_|connector_|agent_|installation_|release_)/.test(reason)) return 'capability_unavailable';
+  if (/^(account_|credential_|principal_|permission_|goal_execution_)/.test(reason) || /(_not_authorized|_authorization_changed)$/.test(reason)) return 'authorization_required';
+  return 'execution_unavailable';
 }

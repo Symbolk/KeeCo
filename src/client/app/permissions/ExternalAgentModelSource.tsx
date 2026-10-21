@@ -7,8 +7,14 @@ import { apiCommand } from '../../shared/api/client';
 import './ExternalAgentModelSource.css';
 
 /** Compact session control; the agent catalog remains an installation list. */
-export function ExternalAgentModelSource({ provider, models, disabled }: {
-  provider: 'openclaw' | 'hermes-agent'; models: AuthorizedModel[]; disabled?: boolean;
+export function ExternalAgentModelSource({
+  provider,
+  models,
+  disabled
+}: {
+  provider: 'openclaw' | 'hermes-agent';
+  models: AuthorizedModel[];
+  disabled?: boolean;
 }) {
   const [mode, setMode] = useState<'local' | 'keeco'>('local');
   const [model, setModel] = useState('');
@@ -17,40 +23,106 @@ export function ExternalAgentModelSource({ provider, models, disabled }: {
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void apiGet<ExternalAgentSetup>(`/api/v1/external-agents/${provider}/setup`).then(value => {
-      if (!active) return;
-      const source = value.authMode === 'keeco' ? 'keeco' : 'local';
-      setMode(source); setModel(value.model); setSaved(`${source}:${value.model}`);
-    }).catch(() => { if (active) setError('模型来源读取失败，请稍后重试。'); })
-      .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
+    void apiGet<ExternalAgentSetup>(`/api/v1/external-agents/${provider}/setup`)
+      .then((value) => {
+        if (!active) return;
+        const source = value.authMode === 'keeco' ? 'keeco' : 'local';
+        setMode(source);
+        setModel(value.model);
+        setSaved(`${source}:${value.model}`);
+      })
+      .catch(() => {
+        if (active) setError('模型来源读取失败，请稍后重试。');
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [provider]);
-  const options = models.filter(item => !item.modelId.startsWith('connected/') && item.nativeProtocols?.some(p => p === 'anthropic.messages' || p === 'openai.chat'));
+  const options = models.filter(
+    (item) =>
+      !item.modelId.startsWith('connected/') &&
+      item.nativeProtocols?.some((p) => p === 'anthropic.messages' || p === 'openai.chat')
+  );
   async function save() {
-    setBusy(true); setError('');
+    setBusy(true);
+    setError('');
     try {
       const selected = mode === 'local' ? '' : model;
-      await apiCommand(`/api/v1/external-agents/${provider}/setup/connection`, { authMode: mode, model: selected });
-      setModel(selected); setSaved(`${mode}:${selected}`);
+      await apiCommand(`/api/v1/external-agents/${provider}/setup/connection`, {
+        authMode: mode,
+        model: selected
+      });
+      setModel(selected);
+      setSaved(`${mode}:${selected}`);
       window.dispatchEvent(new Event('keeco:external-agents-changed'));
-    } catch { setError('模型来源保存失败，请重新选择可用模型。'); }
-    finally { setBusy(false); }
+    } catch {
+      setError('模型来源保存失败，请重新选择可用模型。');
+    } finally {
+      setBusy(false);
+    }
   }
-  return <section className="external-model-source" aria-label="智能体模型来源">
-    <div className="external-model-source-controls">
-      <span className="external-model-source-label">模型来源</span>
-      <select aria-label="模型来源" value={mode} disabled={disabled || busy} onChange={event => setMode(event.target.value as 'local' | 'keeco')}>
-        <option value="local">沿用本机配置</option><option value="keeco">使用 KeeCo 模型</option>
-      </select>
-      {mode === 'keeco' && <select aria-label="智能体使用的 KeeCo 模型" value={model} disabled={disabled || busy} onChange={event => setModel(event.target.value)}>
-        <option value="">选择已授权模型</option>
-        {model && !options.some(item => item.modelId === model) && <option value={model}>{model}（请检查可用性）</option>}
-        {options.map(item => <option key={item.modelId} value={item.modelId}>{item.displayName}</option>)}
-      </select>}
-      {saved !== `${mode}:${model}` && <Button type="text" loading={busy} disabled={disabled || busy || (mode === 'keeco' && !model)} onClick={() => void save()}>应用</Button>}
-    </div>
-    <p>{mode === 'local' ? '使用此智能体已有的登录与模型。' : '新任务使用选定模型，不修改本机智能体配置。'}</p>
-    {mode === 'keeco' && !options.length && <p>暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。</p>}
-    {error && <p role="alert">{error}</p>}
-  </section>;
+  return (
+    <section className="external-model-source" aria-label="智能体模型来源">
+      <div className="external-model-source-controls">
+        <span className="external-model-source-label">模型来源</span>
+        <select
+          aria-label="模型来源"
+          value={mode}
+          disabled={disabled || busy}
+          onChange={(event) => setMode(event.target.value as 'local' | 'keeco')}
+        >
+          <option value="local">沿用本机配置</option>
+          <option value="keeco">使用 KeeCo 模型</option>
+        </select>
+        {mode === 'keeco' && (
+          <select
+            aria-label="智能体使用的 KeeCo 模型"
+            value={model}
+            disabled={disabled || busy}
+            onChange={(event) => setModel(event.target.value)}
+          >
+            <option value="">选择已授权模型</option>
+            {model &&
+              !options.some(
+                (item) => item.modelId === model || (item.modelCatalogId ?? item.id) === model
+              ) && <option value={model}>当前模型暂不可用</option>}
+            {options.map((item) => (
+              <option
+                key={item.modelCatalogId ?? item.id ?? item.modelId}
+                value={
+                  model === item.modelId
+                    ? item.modelId
+                    : (item.modelCatalogId ?? item.id ?? item.modelId)
+                }
+              >
+                {item.displayName}
+              </option>
+            ))}
+          </select>
+        )}
+        {saved !== `${mode}:${model}` && (
+          <Button
+            type="text"
+            loading={busy}
+            disabled={disabled || busy || (mode === 'keeco' && !model)}
+            onClick={() => void save()}
+          >
+            应用
+          </Button>
+        )}
+      </div>
+      <p>
+        {mode === 'local'
+          ? '使用此智能体已有的登录与模型。'
+          : '新任务使用选定模型，不修改本机智能体配置。'}
+      </p>
+      {mode === 'keeco' && !options.length && (
+        <p>暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
 }

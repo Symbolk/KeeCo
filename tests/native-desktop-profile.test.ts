@@ -97,3 +97,48 @@ it.skipIf(process.platform !== 'darwin')(
     }
   }
 );
+
+it.skipIf(process.platform !== 'darwin')(
+  'KeeCo model mode permits owned relay ports and denies another loopback service',
+  async () => {
+    const { createServer } = await import('node:http');
+    const { promisify } = await import('node:util');
+    const { execFile } = await import('node:child_process');
+    const servers = [
+      createServer((_q, r) => r.end('owned')),
+      createServer((_q, r) => r.end('foreign'))
+    ];
+    const ports: number[] = [];
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-egress-')));
+    try {
+      for (const server of servers) {
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        ports.push((server.address() as { port: number }).port);
+      }
+      for (const name of ['profile', 'project']) await mkdir(join(root, name));
+      const launcher = await nativeDesktopProfile({
+        directory: join(root, 'profile'),
+        project: join(root, 'project'),
+        executable: process.execPath,
+        runtimeExecutable: process.execPath,
+        readRoots: [dirname(process.execPath)],
+        stateRoots: [],
+        socketRoot: join(root, 'profile'),
+        outboundPorts: [ports[0]!]
+      });
+      const script = `(async()=>{const results=[];for(const p of ${JSON.stringify(ports)}){try{results.push(await fetch('http://127.0.0.1:'+p,{signal:AbortSignal.timeout(1500)}).then(r=>r.text()))}catch{results.push('denied')}}console.log(JSON.stringify(results))})()`;
+      const { stdout } = await promisify(execFile)(
+        launcher.command,
+        [...launcher.args, '-e', script],
+        { env: {}, timeout: 5000 }
+      );
+      expect(JSON.parse(stdout)).toEqual(['owned', 'denied']);
+    } finally {
+      for (const server of servers) {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);

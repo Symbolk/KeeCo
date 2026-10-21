@@ -27,6 +27,7 @@ export interface SessionSummary {
 }
 
 export interface SessionGoalView {
+  attention?: import('@keeco/contracts').SessionGoalAttention | null;
   id: string;
   sessionId: string;
   revision: number;

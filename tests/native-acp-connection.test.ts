@@ -216,3 +216,37 @@ it.each(['deepseek-harness', 'hermes-agent'] as const)(
     ).toBe(true);
   }
 );
+
+it('requires the selected model to be confirmed by native ACP before dispatch', async () => {
+  for (const model of [
+    'keeco-model',
+    'keeco:keeco-model',
+    'custom:keeco:keeco-model',
+    'custom:keeco-model',
+    'unrelated-keeco-model',
+    'native-default'
+  ]) {
+    const rpc = peer();
+    const original = rpc.request.getMockImplementation()!;
+    rpc.request.mockImplementation(async (method, params) =>
+      method === 'session/new'
+        ? { sessionId: 'native-ref', models: { currentModelId: model } }
+        : original(method, params)
+    );
+    const protocol = nativeAcpProtocol(rpc as unknown as DesktopAgentRpc, {
+      ...options(),
+      expectedModel: 'keeco-model'
+    });
+    if (
+      [
+        'keeco-model',
+        'keeco:keeco-model',
+        'custom:keeco:keeco-model',
+        'custom:keeco-model'
+      ].includes(model)
+    )
+      expect(await protocol.prepare()).toBe('native-ref');
+    else await expect(protocol.prepare()).rejects.toThrow('model_binding_unconfirmed');
+    expect(rpc.request.mock.calls.some(([method]) => method === 'session/prompt')).toBe(false);
+  }
+});

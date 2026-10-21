@@ -396,7 +396,7 @@ describePg('US06 goal continuation', () => {
     }
   );
 
-  it('moves paused goals out of the due queue and ends a refused one-shot', async () => {
+  it('moves paused goals out of the due queue and pauses a refused one-shot for explicit retry', async () => {
     const pool = await freshSchema('goal_backoff');
     const c = ctx(pool);
     const sessionId = await seedSession(c);
@@ -411,8 +411,9 @@ describePg('US06 goal continuation', () => {
     c.port.refuseNextPreflight = true;
     expect((await c.continuation.wakeDue())[0]?.outcome).toBe('submit_refused');
     expect(await c.store.getGoal(scope, sessionId, goal.id)).toMatchObject({
-      status: 'stopped',
-      nextWake: null
+      status: 'paused',
+      nextWake: null,
+      attention: { kind: 'admission_refused' }
     });
   });
   it('consumes a real draft credential with goal creation and replays without duplicating it', async () => {
@@ -719,7 +720,7 @@ describePg('US06 goal continuation', () => {
     );
   });
 
-  it('a refused admission reschedules without multiplying: same token, no wake fact', async () => {
+  it('a refused admission pauses until explicit retry without spending a wake', async () => {
     const pool = await freshSchema('us06goal');
     const c = ctx(pool);
     const sessionId = await seedSession(c);
@@ -731,15 +732,19 @@ describePg('US06 goal continuation', () => {
       { goalId: 'g1', outcome: 'submit_refused', message: expect.any(String) }
     ]);
 
-    // No input, no wake fact — but the goal stays active and paced.
+    // No input or wake fact; the goal waits for explicit human recovery.
     const inputs = await c.admission.listInputs(scope, sessionId, { limit: 100 });
     expect(inputs.filter((row) => row.actorId === 'goal-continuation')).toHaveLength(0);
     const goal = await c.store.getGoal(scope, sessionId, 'g1');
-    expect(goal?.status).toBe('active');
-    expect(goal?.nextWake?.getTime()).toBe(new Date(c.clockMs + 60_000).getTime());
+    expect(goal?.status).toBe('paused');
+    expect(goal?.nextWake).toBeNull();
+    expect(goal?.attention).toMatchObject({ kind: 'admission_refused' });
 
-    // The next pass retries the SAME wake number — the refusal did not consume it.
+    // Scheduler passes cannot retry until the user explicitly resumes.
     c.advanceClock(61_000);
+    expect(await c.continuation.wakeDue()).toEqual([]);
+    await c.continuation.controlGoal(scope, actor, sessionId, 'g1', { expectedRevision: goal!.revision, status: 'active' });
+    expect((await c.store.getGoal(scope, sessionId, 'g1'))?.attention).toBeNull();
     const outcomes = await c.continuation.wakeDue();
     expect(outcomes).toEqual([{ goalId: 'g1', outcome: 'woken' }]);
     const woken = (await eventsOf(c, sessionId)).filter((event) => event.type === 'goal.woken');

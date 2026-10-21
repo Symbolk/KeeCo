@@ -9,8 +9,9 @@ import {
 /**
  * A broker starts the signed native runtime; it does not get project write
  * access. ACP file writes are performed by KeeCo's separately authorized file
- * host. This profile is NOT the model gateway's egress/DLP profile: the native
- * runtime owns its authentication, HTTPS requests and loopback services.
+ * host. Native model mode retains runtime-owned authentication and HTTPS.
+ * KeeCo model mode permits only owned relay ports; content policy remains
+ * the model gateway's responsibility, not a claim made by this OS profile.
  */
 export async function nativeDesktopProfile(input: {
   allowRuntimeChildren?: boolean;

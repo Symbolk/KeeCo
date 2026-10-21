@@ -45,6 +45,6 @@
 
 使用 Node 24 构建工作区，保持 5173 Vite 运行，启动 `node scripts/acceptance/external-agent-setup-live.mjs --native-providers`。依次执行 `node scripts/acceptance/external-agent-tasks-live.mjs --<provider>-only --native --project --file-scenario=<scenario>`。共享临时项目的文件场景必须串行；真实调用消耗本机原服务额度。结束对隔离宿主发送 SIGTERM，检查 `report.json` 的 `cleaned=true`。
 
-验收通过共享会话及公开审批 API 完成，不计为本轮 Electron 原生目录选择器点击验收。Windows/Linux 未实测。OpenClaw 版本严格限定，原生续聊尚不支持；DSH/Hermes 续聊协议有回归覆盖，但本轮真实任务为新会话。外部模型 HTTPS 内容没有经过 KeeCo 模型网关 DLP；原程序私有记忆和历史不因此全部纳入 KeeCo 管理，也不保证控制其他已运行的 Agent 进程。
+验收通过共享会话及公开审批 API 完成，不计为本轮 Electron 原生目录选择器点击验收。Windows/Linux 未实测。初次验收时 OpenClaw 版本严格限定；后续最低版本与能力协商改造见 [模型来源验收](2026-10-21-native-agent-model-source.md)。OpenClaw 原生续聊尚不支持；DSH/Hermes 续聊协议有回归覆盖，但本轮真实任务为新会话。外部模型 HTTPS 内容没有经过 KeeCo 模型网关 DLP；原程序私有记忆和历史不因此全部纳入 KeeCo 管理，也不保证控制其他已运行的 Agent 进程。
 
 本机日常服务核验：4310 后端工作目录为当前 KeeCo 工作区，使用 `~/.keeco-dev/config.yaml`；8080 返回工作区 Vite 页面，实际安装 API 返回三者均已安装。未切换发布快照或云端数据库。

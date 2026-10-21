@@ -147,6 +147,8 @@ const runItemPayload = (row: SessionEventRow): Record<string, unknown> => {
 
 const inputItemPayload = (row: SessionEventRow): Record<string, unknown> => {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
+  if (row.actor.type === 'service' && row.actor.id === 'goal-continuation')
+    return { ...payload, origin: 'goal-continuation', ...(row.type === 'input.rejected' ? { rejected: true } : {}) };
   if (row.type === 'input.rejected') return { ...payload, rejected: true };
   return payload;
 };

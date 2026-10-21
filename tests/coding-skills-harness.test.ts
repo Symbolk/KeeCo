@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { SessionGoalContinuation } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
@@ -405,6 +406,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     });
     plannedSession = source.sessionId;
     expect(seen).toHaveLength(0);
+    const wakeSpy = vi.spyOn(SessionGoalContinuation.prototype, 'wakeOne');
     const goalDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const created = await call('POST', `/api/v1/sessions/${plannedSession}/goals`, {
       creationToken: goalDraft.submissionToken, draftId: goalDraft.draftId,
@@ -422,8 +424,14 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await expect.poll(async () => {
       if (wireError) throw wireError;
       const current = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
-      return current.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.status;
-    }, { timeout: 20_000 }).toBe('budget_exhausted');
+      const wakeResult = wakeSpy.mock.results.at(-1);
+      if (wakeResult?.type === 'return') {
+        const outcome = await wakeResult.value;
+        if (outcome.outcome === 'submit_refused' || outcome.outcome === 'error') throw new Error(JSON.stringify(outcome));
+      }
+      return { status: current.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.status,
+        calls: seen.length, wake: wakeResult?.type === 'return' ? await wakeResult.value : null };
+    }, { timeout: 20_000 }).toMatchObject({ status: 'budget_exhausted' });
     expect(seen).toHaveLength(2);
     const budgetView = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
     expect(budgetView.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.tokenUsage)
@@ -436,6 +444,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe('export const answer = 42;\n');
 
   } finally {
+    vi.restoreAllMocks();
     await host?.close();
     wire.closeAllConnections();
     await new Promise<void>((done) => wire.close(() => done()));

@@ -256,7 +256,7 @@ export async function sendSessionInput(
       previous = { body: serialized, token: draft.submissionToken };
       if (body.goal) {
         if (body.kind !== 'advance' || body.externalAgent || body.externalProjectGrantId ||
-            body.agentDebug || body.documentReferences?.length || body.reviewedPlan)
+            body.agentDebug || body.agents?.length || body.documentReferences?.length || body.reviewedPlan)
           throw new Error('持续目标请使用原生助手或智能体，文档修改选区和已审阅方案请先单独发送。');
         const goal = await createSessionDraft();
         previous.goal = { creationToken: goal.submissionToken, draftId: goal.draftId, nextWake: new Date().toISOString() };

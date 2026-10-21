@@ -386,3 +386,11 @@ Node 24 下运行 `node scripts/acceptance/whiteboard-engine.mjs` 验证绘图�
 ### 目标额度与持续任务控制
 
 Node 24 构建当前 API、保持工作区 Vite 后，执行 `node scripts/acceptance/session-goals.mjs`。脚本使用独立 personal-local SQLite、附件、cookie 和内存密钥，验证真实目标 API、暂停／刷新恢复／继续／停止、可选 Token 上限和 390px 窄屏。额度回执由测试明确构造，不调用真实模型；实际模型协议及累计用量链路由 `tests/coding-skills-harness.test.ts` 覆盖。报告与截图在 `.local/session-goals-acceptance/`，finally 中关闭宿主和浏览器并删除临时数据。
+
+### 原生智能体模型来源
+
+`external-agent-setup-live.mjs --native-providers` 启动独立宿主后，在隔离库内配置真实模型，并通过公开连接接口为 OpenClaw/Hermes 选择 `authMode: keeco` 与目录模型 ID。运行 `external-agent-tasks-live.mjs --<provider>-only --native --keeco-model --project --file-scenario=approve`，验证真实创建、修改及网关记录；`reject-write`、`cancel-write`、`revoke-write` 检查审批边界。切回 `authMode: local` 后移除 `--keeco-model`，隔离库保留模型目录时加 `--catalog-present`（仅放宽“无默认模型”验收前置条件，不改变实际委托路径）。文件场景必须串行。报告带模型来源、审批前内容状态与模型网关回执；结束 SIGTERM 清理宿主。范围见 [模型来源验收](../../docs/reviews/2026-10-21-native-agent-model-source.md)。
+
+### 共享输入区目标启动
+
+`node scripts/acceptance/session-goal-launch.mjs` 验证首页与会话内 Goal 配置、刷新恢复、非执行 context 后的预算续行、时间线状态和窄屏弹窗。使用独立 personal-local SQLite、附件目录、cookie 及本地确定性 HTTP 模型协议服务；不消耗真实模型、不写日常库。先构建 API，保持当前工作区 Vite 5173 运行。报告及截图输出 `.local/session-goal-launch-acceptance/`，结束关闭宿主和浏览器并删除临时数据。该检查不替代真实模型长程任务质量验收。

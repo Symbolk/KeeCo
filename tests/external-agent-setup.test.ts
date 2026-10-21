@@ -271,10 +271,15 @@ it('requires authenticated same-origin setup requests and never exposes profile 
         tenantId: newEntityId()
       } as NonNullable<typeof request.localActor>;
   });
-  registerExternalAgentRoutes(app, discovery, {
-    contextsFor: async () => ({ identity: { contexts: [] }, capabilities: new Map() }),
-    definitionsFor: () => []
-  } as unknown as CapabilityPermissions, setup);
+  registerExternalAgentRoutes(
+    app,
+    discovery,
+    {
+      contextsFor: async () => ({ identity: { contexts: [] }, capabilities: new Map() }),
+      definitionsFor: () => []
+    } as unknown as CapabilityPermissions,
+    setup
+  );
   const check = vi.spyOn(setup, 'check');
   const installations = await app.inject({
     url: '/api/v1/external-agents?view=installation',
@@ -356,5 +361,46 @@ it.each(['codex', 'claude-code'] as const)(
     await expect(setup.logout(account, provider)).rejects.toThrow(
       'native_login_managed_by_runtime'
     );
+  }
+);
+
+it.each(['openclaw', 'hermes-agent'] as const)(
+  'keeps %s model selection in KeeCo and clears it when returning to native configuration',
+  async (provider) => {
+    const { setup, account, discovery, db } = await world();
+    const native = await discovery.configuration('codex');
+    vi.spyOn(discovery, 'configuration').mockResolvedValue(native);
+    const model = newEntityId();
+    await setup.saveConnection(account, provider, { authMode: 'keeco', model });
+    expect(await setup.configuration(account, provider)).toMatchObject({
+      nativeConfiguration: true,
+      modelSource: 'keeco',
+      model
+    });
+    expect(await setup.view(account, provider)).toMatchObject({
+      authMode: 'keeco',
+      model,
+      hasApiKey: false
+    });
+    const row = (
+      await db.query(
+        'SELECT sealed_key,base_url FROM external_agent_settings WHERE account_id=? AND provider=?',
+        [account, provider]
+      )
+    ).rows[0];
+    expect(row).toMatchObject({ sealed_key: null, base_url: '' });
+    await expect(
+      setup.saveConnection(account, provider, { authMode: 'keeco', model, apiKey: 'must-not-copy' })
+    ).rejects.toThrow('model_source_invalid');
+    await setup.saveConnection(account, provider, { authMode: 'local', model });
+    expect(await setup.configuration(account, provider)).toMatchObject({
+      nativeConfiguration: true,
+      modelSource: 'local'
+    });
+    expect(await setup.view(account, provider)).toMatchObject({
+      authMode: 'local',
+      model: '',
+      hasApiKey: false
+    });
   }
 );

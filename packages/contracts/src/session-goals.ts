@@ -22,16 +22,32 @@ export const sessionGoalSourceSchema = z.strictObject({
 });
 export type SessionGoalSource = z.infer<typeof sessionGoalSourceSchema>;
 
-export const sessionGoalOptionsSchema = z.strictObject({
-  quota: z.strictObject({
-    maxWakes: z.number().int().min(1).max(1000),
-    maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional(),
-    maxTokens: z.number().int().min(1).max(1_000_000_000).optional()
-  }),
-  continuationPolicy: z.strictObject({
-    intervalMs: z.number().int().min(1000).max(86_400_000),
-    maxWakes: z.number().int().min(1).max(1000).optional()
-  }).optional()
-}).refine((value) => value.continuationPolicy?.maxWakes === undefined ||
-  value.continuationPolicy.maxWakes <= value.quota.maxWakes, '计划次数不得超过续行上限');
+export const sessionGoalOptionsSchema = z
+  .strictObject({
+    quota: z.strictObject({
+      maxWakes: z.number().int().min(1).max(1000),
+      maxElapsedMs: z.number().int().min(60_000).max(2_592_000_000).optional(),
+      maxTokens: z.number().int().min(1).max(1_000_000_000).optional()
+    }),
+    continuationPolicy: z
+      .strictObject({
+        intervalMs: z.number().int().min(1000).max(86_400_000),
+        maxWakes: z.number().int().min(1).max(1000).optional()
+      })
+      .optional()
+  })
+  .refine(
+    (value) =>
+      value.continuationPolicy?.maxWakes === undefined ||
+      value.continuationPolicy.maxWakes <= value.quota.maxWakes,
+    '计划次数不得超过续行上限'
+  );
 export type SessionGoalOptions = z.infer<typeof sessionGoalOptionsSchema>;
+
+export const sessionGoalAttentionSchema = z.strictObject({
+  kind: z.literal('admission_refused'),
+  reason: z.enum(['model_unavailable', 'project_unavailable', 'resources_unavailable',
+    'capability_unavailable', 'authorization_required', 'execution_unavailable']),
+  occurredAt: z.iso.datetime()
+});
+export type SessionGoalAttention = z.infer<typeof sessionGoalAttentionSchema>;

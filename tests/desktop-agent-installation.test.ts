@@ -9,7 +9,7 @@ it.each([
   ['zcode', 'ZCode', '3.15.3'],
   ['workbuddy', 'WorkBuddy', '5.8.3']
 ] as const)(
-  'keeps %s installed but unverified after an application update',
+  'allows newer %s releases and only rejects versions below the minimum',
   async (provider, name, version) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-agent-installation-'));
     try {
@@ -30,9 +30,14 @@ it.each([
       await writeFile(join(directory, 'Info.plist'), plist('99.0.0'));
       expect(await desktopAgentInstallation(provider, root)).toMatchObject({
         installed: true,
-        verified: false,
+        verified: true,
         version: '99.0.0',
         expected: version
+      });
+      await writeFile(join(directory, 'Info.plist'), plist('1.0.0'));
+      expect(await desktopAgentInstallation(provider, root)).toMatchObject({
+        installed: true,
+        verified: false
       });
       expect(externalAgentProviderSchema.safeParse(provider).success).toBe(true);
     } finally {

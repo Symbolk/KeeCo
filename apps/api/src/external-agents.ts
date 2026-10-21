@@ -108,7 +108,7 @@ export function registerExternalAgentRoutes(
       pendingIntegrations: await discovery.scanPending(),
       agents: await Promise.all(
         agents.map(async (agent) => {
-          const gatewayModel = setup && ['openclaw', 'hermes-agent'].includes(agent.provider) && (await setup.view(accountId, agent.provider)).authMode === 'keeco';
+          const gatewayModel = setup && agent.available && ['openclaw', 'hermes-agent'].includes(agent.provider) && (await setup.view(accountId, agent.provider)).authMode === 'keeco';
           agent = { ...agent, modelContentPolicy: gatewayModel ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY : EXTERNAL_AGENT_MODEL_CONTENT_POLICY };
           if (setup && agent.available && !['deepseek-harness', 'openclaw', 'hermes-agent'].includes(agent.provider)) {
             let state = await setup.view(accountId, agent.provider);

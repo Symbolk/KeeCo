@@ -25,7 +25,11 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
   const label = control.goal?.active ? '目标' : selected.name;
   const Icon = control.goal?.active ? Target : selected.Icon;
   useEffect(() => {
-    if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+    if (open)
+      (
+        menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]:not(:disabled)') ??
+        menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+      )?.focus();
   }, [open]);
   function close() {
     setOpen(false);
@@ -40,7 +44,9 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const buttons = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    const buttons = [
+      ...(menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+    ];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const next =
       event.key === 'Home'
@@ -78,17 +84,31 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
                   <b>{name}</b>
                   <small>{description}</small>
                 </span>
-                {!control.goal?.active && control.value === id ? <Check size={16} aria-hidden /> : null}
+                {!control.goal?.active && control.value === id ? (
+                  <Check size={16} aria-hidden />
+                ) : null}
               </button>
             ))}
-            {control.goal ? <button type="button" role="menuitemradio"
-              aria-checked={control.goal.active} disabled={Boolean(control.goal.disabledReason)}
-              title={control.goal.disabledReason}
-              onClick={() => { close(); control.goal!.onSelect(); }}>
-              <Target size={16} aria-hidden />
-              <span><b>目标</b><small>{control.goal.disabledReason ?? '设置预算，持续实施并验证结果'}</small></span>
-              {control.goal.active ? <Check size={16} aria-hidden /> : null}
-            </button> : null}
+            {control.goal ? (
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={control.goal.active}
+                disabled={Boolean(control.goal.disabledReason)}
+                title={control.goal.disabledReason}
+                onClick={() => {
+                  close();
+                  control.goal!.onSelect();
+                }}
+              >
+                <Target size={16} aria-hidden />
+                <span>
+                  <b>目标</b>
+                  <small>{control.goal.disabledReason ?? '设置预算，持续实施并验证结果'}</small>
+                </span>
+                {control.goal.active ? <Check size={16} aria-hidden /> : null}
+              </button>
+            ) : null}
           </div>
         </div>
       }
@@ -100,7 +120,10 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
         aria-label={`任务方式：${label}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={control.disabledReason ?? (control.goal?.active ? '持续处理目标，可在任务方式中调整预算' : selected.description)}
+        title={
+          control.disabledReason ??
+          (control.goal?.active ? '持续处理目标，可在任务方式中调整预算' : selected.description)
+        }
         disabled={Boolean(control.disabledReason)}
       >
         <Icon size={16} aria-hidden />

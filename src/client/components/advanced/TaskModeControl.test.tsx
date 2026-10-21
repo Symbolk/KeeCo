@@ -36,3 +36,25 @@ it('explains why an active-run steering input cannot change task mode', () => {
   fireEvent.click(trigger);
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it('skips an unavailable goal option during keyboard navigation', async () => {
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <TaskModeControl
+        control={{
+          value: 'execute',
+          onChange: vi.fn(),
+          goal: { active: false, disabledReason: '当前执行器不可用', onSelect: vi.fn() }
+        }}
+      />
+    </ConfigProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '任务方式：执行' }));
+  const options = await screen.findAllByRole('menuitemradio');
+  await waitFor(() => expect(document.activeElement).toBe(options[2]));
+  expect((options[3] as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.keyDown(options[2]!, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(options[0]);
+  fireEvent.keyDown(options[0]!, { key: 'End' });
+  expect(document.activeElement).toBe(options[2]);
+});

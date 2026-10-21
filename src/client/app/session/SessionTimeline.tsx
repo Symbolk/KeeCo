@@ -27,6 +27,7 @@ import {
   Split,
   Lightbulb,
   ListChecks,
+  Target,
   Loader2,
   Undo2,
   User
@@ -49,6 +50,7 @@ import SurfaceRenderer from '../genui/SurfaceRenderer';
 import { decisionSummary } from '../genui/decisionPresentation';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
+import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
 import { ArtifactCard } from './ArtifactCard';
@@ -96,6 +98,9 @@ interface SessionTimelineProps {
 }
 
 interface ItemPayload {
+  goalId?: string;
+  attention?: import('@keeco/contracts').SessionGoalAttention | null;
+  origin?: string;
   runId?: string;
   enterpriseProvided?: boolean;
   decision?: Parameters<typeof decisionSummary>[0];
@@ -357,7 +362,9 @@ function FailureMessage({
 }
 
 const messageTextOf = (item: SessionItemView): string | undefined =>
-  payloadOf(item).text ?? payloadOf(item).excerpt;
+  payloadOf(item).origin === 'goal-continuation'
+    ? '目标自动续行'
+    : payloadOf(item).text ?? payloadOf(item).excerpt;
 
 function CopyButton({ text, label }: { text: string; label: string }): JSX.Element {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -397,6 +404,8 @@ function UserMessageItem({
   actions?: ReactNode;
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
+  if (payload.origin === 'goal-continuation')
+    return <p className="sess-notice-item" data-kind="goal-continuation">{payload.rejected ? '目标续行未执行' : '目标自动续行'}</p>;
   return (
     <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
       <span className="sess-message-role">
@@ -561,6 +570,8 @@ function AgentMessageItem({
   actions?: ReactNode;
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
+  if (payload.origin === 'goal-continuation')
+    return <p className="sess-notice-item" data-kind="goal-continuation">{payload.rejected ? '目标续行未执行' : '目标自动续行'}</p>;
   const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const reasoning = previewReasoning ?? payload.reasoning;
   const streaming = preview !== undefined && phase === 'streaming';
@@ -621,6 +632,16 @@ const PLAN_STATUS: Record<string, string> = {
 /** `live`: the plan of the running turn, kept above its status line. */
 function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JSX.Element {
   const payload = payloadOf(item);
+  if (payload.goalId) return (
+    <section className="sess-plan" data-status={payload.status ?? 'active'} aria-label="目标">
+      <div className="sess-plan-head">
+        <Target size={15} aria-hidden /><strong>目标</strong>
+        <span className="sess-plan-progress">{payload.status === 'paused' && goalAttentionText(payload.attention) ? '等待处理' : goalStatusLabels[payload.status as keyof typeof goalStatusLabels] ?? '状态待更新'}</span>
+      </div>
+      {payload.objective ? <p className="sess-plan-objective">{payload.objective}</p> : null}
+      {payload.status === 'paused' && goalAttentionText(payload.attention) ? <p className="sess-goal-attention">{goalAttentionText(payload.attention)} 在“会话操作 → 目标与续行”中重试。</p> : null}
+    </section>
+  );
   const steps = payload.steps ?? [];
   const done = steps.filter((step) => step.status === 'completed').length;
   const objective = payload.text ?? payload.objective ?? payload.summary;
@@ -1041,7 +1062,7 @@ export default function SessionTimeline({
         question: round.head ? messageTextOf(round.head) || '附件消息' : '会话回复',
         answer,
         item:
-          round.head && !payloadOf(round.head).rejected && messageTextOf(round.head)
+          round.head && payloadOf(round.head).origin !== 'goal-continuation' && !payloadOf(round.head).rejected && messageTextOf(round.head)
             ? round.head
             : undefined
       });
@@ -1134,7 +1155,7 @@ export default function SessionTimeline({
   const userActions = (item: SessionItemView): ReactNode => {
     const payload = payloadOf(item);
     const text = messageTextOf(item);
-    if (!text || payload.rejected) return null;
+    if (!text || payload.rejected || payload.origin === 'goal-continuation') return null;
     return (
       <div className="sess-message-actions" role="group" aria-label="消息操作">
         <CopyButton text={text} label="复制消息" />

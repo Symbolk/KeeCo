@@ -13,6 +13,7 @@ export * from './projection.js';
 export * from './item-evidence.js';
 export * from './context.js';
 export * from './goal-continuation.js';
+export { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
 export * from './delegation.js';
 export * from './delegation-pump.js';
 export * from './participants.js';

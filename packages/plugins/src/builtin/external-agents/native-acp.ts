@@ -115,7 +115,15 @@ export function nativeAcpProtocol(
         throw new Error('external_agent_acp_session_required');
       if (input.expectedModel) {
         const current = record(reply.models).currentModelId;
-        if (typeof current !== 'string' || !current.endsWith(input.expectedModel))
+        if (
+          typeof current !== 'string' ||
+          ![
+            input.expectedModel,
+            `keeco:${input.expectedModel}`,
+            `custom:keeco:${input.expectedModel}`,
+            `custom:${input.expectedModel}`
+          ].includes(current)
+        )
           throw new Error('external_agent_model_binding_unconfirmed');
       }
       return sessionId;
@@ -190,38 +198,67 @@ export async function createNativeAcpHost(
       }
     })());
   try {
-  const sandbox = await nativeDesktopProfile({
-    directory: input.home,
-    project: input.cwd,
-    executable: input.executable,
-    runtimeExecutable: input.nativeAcp.runtimeExecutable ?? input.executable,
-    readRoots: input.nativeAcp.readRoots,
-    ...(input.nativeAcp.execEntrypoints
-      ? { execEntrypoints: input.nativeAcp.execEntrypoints }
-      : {}),
-    stateRoots: input.nativeAcp.stateRoots,
-    socketRoot: input.home,
-    allowRuntimeChildren: true,
-    ...(input.modelRelay ? { outboundPorts: [input.modelRelay.port, Number(new URL(mcp.url).port)] } : {})
-  });
+    const sandbox = await nativeDesktopProfile({
+      directory: input.home,
+      project: input.cwd,
+      executable: input.executable,
+      runtimeExecutable: input.nativeAcp.runtimeExecutable ?? input.executable,
+      readRoots: input.nativeAcp.readRoots,
+      ...(input.nativeAcp.execEntrypoints
+        ? { execEntrypoints: input.nativeAcp.execEntrypoints }
+        : {}),
+      stateRoots: input.nativeAcp.stateRoots,
+      socketRoot: input.home,
+      allowRuntimeChildren: true,
+      ...(input.modelRelay
+        ? { outboundPorts: [input.modelRelay.port, Number(new URL(mcp.url).port)] }
+        : {})
+    });
     input.signal.throwIfAborted();
     let managedDirectory: string | undefined;
     if (input.modelRelay) {
       const relay = input.modelRelay;
-      if (input.provider !== 'hermes-agent') throw new Error('external_agent_model_source_unsupported');
+      if (input.provider !== 'hermes-agent')
+        throw new Error('external_agent_model_source_unsupported');
       // Do not shadow an existing administrator policy with a task overlay.
-      if (await access('/etc/hermes').then(() => true, () => false)) throw new Error('external_agent_managed_policy_conflict');
+      if (
+        await access('/etc/hermes').then(
+          () => true,
+          () => false
+        )
+      )
+        throw new Error('external_agent_managed_policy_conflict');
       managedDirectory = join(input.home, 'model-policy');
       await mkdir(managedDirectory, { mode: 0o700 });
-      await writeFile(join(managedDirectory, 'config.yaml'), JSON.stringify({
-        model: { provider: 'keeco', default: EXTERNAL_MODEL_ALIAS },
-        providers: { keeco: { base_url: `${relay.url}/v1`, api_key: relay.token,
-          transport: relay.access.protocol === 'anthropic.messages' ? 'anthropic_messages' : 'chat_completions',
-          default_model: EXTERNAL_MODEL_ALIAS, models: [EXTERNAL_MODEL_ALIAS],
-          context_length: relay.access.contextLength, discover_models: false } },
-        fallback_providers: [], fallback_model: null,
-        auxiliary: Object.fromEntries(['compression', 'vision', 'title_generation', 'web_extract'].map(name => [name, { provider: 'keeco', model: EXTERNAL_MODEL_ALIAS, base_url: null, api_key: null }]))
-      }), { mode: 0o600, flag: 'wx' });
+      await writeFile(
+        join(managedDirectory, 'config.yaml'),
+        JSON.stringify({
+          model: { provider: 'keeco', default: EXTERNAL_MODEL_ALIAS },
+          providers: {
+            keeco: {
+              base_url: `${relay.url}/v1`,
+              api_key: relay.token,
+              transport:
+                relay.access.protocol === 'anthropic.messages'
+                  ? 'anthropic_messages'
+                  : 'chat_completions',
+              default_model: EXTERNAL_MODEL_ALIAS,
+              models: [EXTERNAL_MODEL_ALIAS],
+              context_length: relay.access.contextLength,
+              discover_models: false
+            }
+          },
+          fallback_providers: [],
+          fallback_model: null,
+          auxiliary: Object.fromEntries(
+            ['compression', 'vision', 'title_generation', 'web_extract'].map((name) => [
+              name,
+              { provider: 'keeco', model: EXTERNAL_MODEL_ALIAS, base_url: null, api_key: null }
+            ])
+          )
+        }),
+        { mode: 0o600, flag: 'wx' }
+      );
     }
     owner = spawnProtocolProcess({
       command: sandbox.command,
@@ -234,7 +271,13 @@ export async function createNativeAcpHost(
         PYTHONDONTWRITEBYTECODE: '1',
         HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
         ...input.nativeAcp.environment,
-        ...(managedDirectory ? { HERMES_MANAGED_DIR: managedDirectory, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' } : {})
+        ...(managedDirectory
+          ? {
+              HERMES_MANAGED_DIR: managedDirectory,
+              NO_PROXY: '127.0.0.1,localhost,::1',
+              no_proxy: '127.0.0.1,localhost,::1'
+            }
+          : {})
       }
     });
     if (diagnostics) owner.child.stderr.on('data', diagnostics.output);

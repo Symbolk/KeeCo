@@ -126,3 +126,17 @@ it('keeps viewing available while withholding writes from readers', async () => 
   expect(screen.queryByRole('button', { name: '暂停' })).toBeNull();
   expect(screen.queryByRole('button', { name: '开启目标' })).toBeNull();
 });
+
+it('shows a durable refusal and retries the same goal with its current revision', async () => {
+  const paused = { ...goal, status: 'paused' as const, attention: { kind: 'admission_refused' as const, reason: 'model_unavailable' as const, occurredAt: '2026-10-21T00:00:00Z' } };
+  api.listSessionGoals.mockResolvedValueOnce({ goals: [paused] }).mockResolvedValue({ goals: [{ ...goal, revision: 4, attention: null }] });
+  render(<GoalPane {...props} />);
+  expect(await screen.findByText('等待处理')).toBeTruthy();
+  expect(screen.getByText(/所选模型当前不可用或授权已变化/)).toBeTruthy();
+  expect(api.controlSessionGoal).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '重试续行' }));
+  await waitFor(() => expect(api.controlSessionGoal).toHaveBeenCalledWith('session', 'goal', { expectedRevision: 3, status: 'active' }));
+  await screen.findByText('运行中');
+  expect(screen.queryByText(/所选模型当前不可用或授权已变化/)).toBeNull();
+  expect(api.createSessionGoal).not.toHaveBeenCalled();
+});

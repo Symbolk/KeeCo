@@ -168,6 +168,7 @@ interface GoalRow extends QueryResultRow {
   quota: unknown;
   continuation_policy: unknown;
   authorization: unknown;
+  attention: unknown;
   created_at: Date;
   updated_at: Date;
 }
@@ -275,6 +276,7 @@ function mapGoalRow(row: GoalRow): SessionGoalRecord {
     continuationPolicy:
       (row.continuation_policy as SessionGoalRecord['continuationPolicy']) ?? null,
     authorization: (row.authorization as SessionGoalRecord['authorization']) ?? null,
+    attention: (row.attention as SessionGoalRecord['attention']) ?? null,
     createdAt: new Date(row.created_at),
     updatedAt: new Date(row.updated_at)
   };
@@ -1800,6 +1802,10 @@ export class PgSessionStore
     if (patch.nextWake !== undefined) {
       params.push(patch.nextWake);
       sets.push(`next_wake = $${params.length}`);
+    }
+    if (patch.attention !== undefined) {
+      params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
+      sets.push(`attention = $${params.length}::jsonb`);
     }
     params.push(patch.now, goalId, sessionId, scope.tenantId, patch.expectedRevision);
     // params.length is the 1-based position of the LAST pushed value; the

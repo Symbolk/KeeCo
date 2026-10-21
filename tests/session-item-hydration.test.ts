@@ -172,3 +172,14 @@ describe('Session item fact hydration', () => {
     expect(result[0]?.payload).toMatchObject({ surface, agentProfile: null });
   });
 });
+
+it('recovers automatic goal provenance for old projections from the authoritative input', async () => {
+  const s = sources();
+  const input = { id: 'automatic', sessionId: 'session', actorType: 'service', actorId: 'goal-continuation',
+    content: { text: '[goal continuation 1] 检查项目' }, attachmentVersionIds: [], status: 'processed' };
+  s.admission.getInput.mockResolvedValue(input as never);
+  const old = { ...item('old'), itemId: 'input:automatic', kind: 'user_message' as const, payload: {} };
+  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).toMatchObject({ origin: 'goal-continuation' });
+  s.admission.getInput.mockResolvedValue({ ...input, actorType: 'human', actorId: 'owner' } as never);
+  expect((await hydrateSessionItems(scope, [old], s))[0]?.payload).not.toHaveProperty('origin', 'goal-continuation');
+});

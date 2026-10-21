@@ -1,6 +1,7 @@
 import { h2hAllows, type H2hService } from '@keeco/h2h';
 import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { authorizeGoalExecution, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
@@ -16,11 +17,11 @@ import {
 } from '@keeco/agent-runtime';
 import {
   SessionContextService,
+  isGoalContinuationActor,
   SessionItemProjection,
   readingPositionOf,
   type SessionActorRef,
   type SessionExecutionPort,
-  type SessionStore,
   type SessionProjectionStore,
   type SessionAdmissionStore
 } from '@keeco/plugins/builtin/sessions';
@@ -175,7 +176,7 @@ export function createAgentRunSessionExecutionPort(options: {
     agentId: string
   ) => Promise<import('@keeco/agent-runtime').AgentSubmissionReference>;
   session?: {
-    store: SessionStore & SessionProjectionStore;
+    store: GoalExecutionStore & SessionProjectionStore;
     admission: SessionAdmissionStore;
     documents?: Pick<DocumentStore, 'readDocument'> | null;
     attachments?: DocumentAttachments | null;
@@ -250,23 +251,13 @@ export function createAgentRunSessionExecutionPort(options: {
   };
   return {
     async preflight(input) {
-      // Non-human actors (goal wakes, delegation answers/children, channel
-      // conversations) submit through internal lanes with deterministic
-      // tokens. They are admitted WITHOUT plugin authority: the binding
-      // derives from the workspace defaults (native tools) or inherits a
-      // previously sealed binding when steering a live run — never wider.
-      // A non-human actor REQUESTING plugin authority stays refused: plugin
-      // selection is a human consent surface; no lane expands it on its own.
-      if (input.actor.type !== 'human' && input.plugins.length > 0)
-        return { ok: false, reason: 'service_execution_grant_required' };
-      // T6: connector authorizations are a human consent surface too — no
-      // internal lane (goal wake, delegation answer, channel) may attach an
-      // external account the user never selected for it.
-      if (input.actor.type !== 'human' && input.connectors?.length)
-        return { ok: false, reason: 'service_execution_grant_required' };
-      // Skill selection is a human consent surface too: a lane (goal wake,
-      // delegation answer, channel) never widens its own skill pins.
-      if (input.actor.type !== 'human' && input.skills?.length)
+      const goalSelection = await authorizeGoalExecution(options.session?.store, input, workspaceId);
+      if (isGoalContinuationActor(input.actor) && !goalSelection)
+        return { ok: false, reason: 'goal_execution_not_authorized' };
+      const selectedByUser = input.actor.type === 'human' || goalSelection;
+      // Only an exact, current durable goal can carry a human's choices on
+      // the automatic lane. Other service lanes retain their consent gate.
+      if (!selectedByUser && (input.plugins.length || input.connectors?.length || input.skills?.length))
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
       const isH2h = !!(input.sessionId && (await options.h2h?.isSession(input.sessionId)));
@@ -364,12 +355,12 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       const resourceReferences: { resourceId: string; versionRef: string; digest: string }[] = [];
       if (input.resourceReferences?.length) {
-        if (!input.sessionId || !options.session?.resources || input.actor.type !== 'human')
+        if (!input.sessionId || !options.session?.resources || !selectedByUser)
           return { ok: false, reason: 'resource_reference_unavailable' };
         for (const reference of input.resourceReferences) {
           const version = await options.session.resources.describe(
             { tenantId: principal.tenantId },
-            input.actor,
+            goalSelection ? { type: 'human', id: principal.subject.id } : input.actor,
             input.sessionId,
             reference.resourceId,
             reference.versionRef
@@ -390,7 +381,7 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       let referenceContext: KnowledgeReferenceContext | undefined;
       if (input.knowledgeBaseIds?.length) {
-        if (!options.knowledge || principal.subject.kind !== 'user' || input.actor.type !== 'human')
+        if (!options.knowledge || principal.subject.kind !== 'user' || !selectedByUser)
           return { ok: false, reason: 'knowledge_selection_unavailable' };
         referenceContext = { sources: [] };
         try {
@@ -595,7 +586,7 @@ export function createAgentRunSessionExecutionPort(options: {
         recordedSelection?.some((entry) => entry.agentId === input.agentId) === true;
       let freshAgent = false;
       if (input.agentId) {
-        if (!options.resolveAgent || (input.actor.type !== 'human' && !delegationLaneAgent))
+        if (!options.resolveAgent || (!selectedByUser && !delegationLaneAgent))
           return { ok: false, reason: 'agent_selection_unavailable' };
         // Steer may only re-assert the target run's OWN agent (never change
         // it); the delegation lane is a NEW run with its own binding, so the

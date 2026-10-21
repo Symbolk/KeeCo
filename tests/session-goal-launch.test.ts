@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { createMemorySessionCore, InMemorySessionAdmission, InMemorySessionStore, SessionService, SessionGoalContinuation } from '@keeco/session';
+import type { SessionExecutionPort } from '@keeco/session';
 import type { SessionGoalExecution } from '@keeco/contracts';
 
 async function fixture() {
@@ -8,7 +9,7 @@ async function fixture() {
   const scope = { tenantId: newEntityId(), workspaceId: newEntityId() }, actor = { type: 'human' as const, id: newEntityId() };
   let clock = Date.now();
   const now = () => new Date(clock);
-  const preflight = vi.fn(async () => ({ ok: true as const }));
+  const preflight = vi.fn<SessionExecutionPort['preflight']>(async () => ({ ok: true }));
   const submitRun = vi.fn(async () => ({ outcome: 'created' as const, runId: newEntityId() }));
   const sessions = new SessionService({ store, admission, now, execution: { preflight, submitRun, cancelRun: async () => true } });
   const engine = new SessionGoalContinuation({ store, goals: store, sessions, now });
@@ -58,6 +59,10 @@ it('retains funding and options after a refused wake without accepting an input 
   expect(await f.admission.listInputs(f.scope, f.context.sessionId)).toHaveLength(1);
   expect(f.submitRun).not.toHaveBeenCalled();
   f.advance();
+  expect(await f.engine.wakeDue()).toEqual([]);
+  const paused = (await f.store.getGoal(f.scope, f.context.sessionId, goal.id))!;
+  expect(paused).toMatchObject({ status: 'paused', nextWake: null, attention: { reason: 'model_unavailable' } });
+  await f.engine.controlGoal(f.scope, f.actor, f.context.sessionId, goal.id, { expectedRevision: paused.revision, status: 'active' });
   expect((await f.engine.wakeDue())[0]?.outcome).toBe('woken');
   expect(f.preflight.mock.calls[1]?.[0]).toMatchObject({ modelId: 'selected-model' });
   const inputs = await f.admission.listInputs(f.scope, f.context.sessionId);

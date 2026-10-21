@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 const args = process.argv.slice(2);
 const scenario = process.env.KEECO_TEST_SCENARIO;
 if (args.includes('--version')) {
-  console.log(scenario === 'old-version' ? '2.1.247 (Claude Code)' : '2.1.302 (Claude Code)');
+  console.log(scenario === 'old-version' ? '2.1.247 (Claude Code)' : scenario === 'future-version' ? '3.0.0 (Claude Code)' : '2.1.302 (Claude Code)');
 } else if (args.includes('auth')) {
   console.log(
     JSON.stringify({
@@ -44,7 +44,7 @@ if (args.includes('--version')) {
     permissionMode: scenario === 'bad-policy' ? 'bypassPermissions' : 'dontAsk',
     mcp_servers: [],
     additional_directories: scenario === 'extra-directory' ? ['/tmp'] : [],
-    claude_code_version: '2.1.302'
+    claude_code_version: scenario === 'future-version' ? '3.0.0' : '2.1.302'
   });
   if (scenario === 'crash') process.exit(1);
   if (scenario === 'malformed') console.log('{not-json');

@@ -332,3 +332,10 @@ it('contributes strict tools through the same Cordis authorization and lifecycle
   expect(tools.every((item) => item.lifecycle?.active === false)).toBe(true);
   expect(authority.authorize).not.toHaveBeenCalled();
 });
+
+it('accepts a newer application major when the required structured interface remains compatible', async () => {
+  const w = await world('future-version');
+  const connection = new ClaudeConnection(w.config, w.all, w.runner);
+  cleanup.push(() => connection.close());
+  expect(await connection.run(w.input)).toMatchObject({ state: 'completed' });
+});

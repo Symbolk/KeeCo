@@ -2502,6 +2502,8 @@ export interface AuthorizedModelAuthoringView {
 }
 
 export interface AuthorizedModel {
+  /** Catalog entity ID returned by the local model projection. */
+  id?: string;
   enterpriseProvided?: boolean;
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;

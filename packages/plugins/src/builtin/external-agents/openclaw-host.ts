@@ -35,7 +35,8 @@ export async function createOpenClawHost(
   const version = JSON.parse(
     await readFile(join(input.resourceRoot, 'package.json'), 'utf8')
   ).version;
-  if (!meetsMinimumVersion(version, '2026.10.5')) throw new Error('external_agent_openclaw_version_unverified');
+  if (!meetsMinimumVersion(version, '2026.10.5'))
+    throw new Error('external_agent_openclaw_version_unverified');
   const env = { HOME: userInfo().homedir, PATH: process.env.PATH, ...input.nativeAcp.environment };
   // Public native metadata only: no config dump or credential parsing.
   const listed = await execute(input.executable, [input.entrypoint, 'agents', 'list', '--json'], {
@@ -58,9 +59,12 @@ export async function createOpenClawHost(
   const overlay = join(dirname(originalConfig), `keeco-run-${input.scope.connectionId}.json`);
   const state = join(input.home, 'gateway-state');
   const plugin = join(input.home, 'workspace-plugin');
+  // KeeCo credentials and generated model registries belong only to this run.
+  const agentDir = input.modelRelay ? join(state, 'agent') : selected.agentDir;
   const outcomePath = join(input.home, 'native-outcome.json');
   await mkdir(state, { recursive: true, mode: 0o700 });
   await mkdir(plugin, { recursive: true, mode: 0o700 });
+  if (input.modelRelay) await mkdir(agentDir, { recursive: true, mode: 0o700 });
   const files = input.fileIO;
   const mcp = await workspaceMcp(
     {
@@ -148,11 +152,31 @@ export async function createOpenClawHost(
       overlay,
       JSON.stringify({
         $include: originalConfig,
-        ...(input.modelRelay ? { models: { providers: { keeco: {
-          baseUrl: `${input.modelRelay.url}/v1`, apiKey: input.modelRelay.token,
-          api: input.modelRelay.access.protocol === 'anthropic.messages' ? 'anthropic-messages' : 'openai-completions',
-          models: [{ id: EXTERNAL_MODEL_ALIAS, name: 'KeeCo', contextWindow: input.modelRelay.access.contextLength, maxTokens: input.modelRelay.access.maxOutputTokens, input: ['text'] }]
-        } } } } : {}),
+        ...(input.modelRelay
+          ? {
+              models: {
+                providers: {
+                  keeco: {
+                    baseUrl: `${input.modelRelay.url}/v1`,
+                    apiKey: input.modelRelay.token,
+                    api:
+                      input.modelRelay.access.protocol === 'anthropic.messages'
+                        ? 'anthropic-messages'
+                        : 'openai-completions',
+                    models: [
+                      {
+                        id: EXTERNAL_MODEL_ALIAS,
+                        name: 'KeeCo',
+                        contextWindow: input.modelRelay.access.contextLength,
+                        maxTokens: input.modelRelay.access.maxOutputTokens,
+                        input: ['text']
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          : {}),
         gateway: {
           mode: 'local',
           port,
@@ -162,8 +186,25 @@ export async function createOpenClawHost(
           reload: { mode: 'off' }
         },
         agents: {
-          defaults: { workspace: input.cwd, skipBootstrap: true, ...(input.modelRelay ? { model: { primary: `keeco/${EXTERNAL_MODEL_ALIAS}`, fallbacks: [] }, models: { [`keeco/${EXTERNAL_MODEL_ALIAS}`]: {} } } : {}) },
-          entries: { [selected.id]: { workspace: input.cwd, agentDir: selected.agentDir, ...(input.modelRelay ? { model: { primary: `keeco/${EXTERNAL_MODEL_ALIAS}`, fallbacks: [] } } : {}) } }
+          defaults: {
+            workspace: input.cwd,
+            skipBootstrap: true,
+            ...(input.modelRelay
+              ? {
+                  model: { primary: `keeco/${EXTERNAL_MODEL_ALIAS}`, fallbacks: [] },
+                  models: { [`keeco/${EXTERNAL_MODEL_ALIAS}`]: {} }
+                }
+              : {})
+          },
+          entries: {
+            [selected.id]: {
+              workspace: input.cwd,
+              agentDir,
+              ...(input.modelRelay
+                ? { model: { primary: `keeco/${EXTERNAL_MODEL_ALIAS}`, fallbacks: [] } }
+                : {})
+            }
+          }
         },
         plugins: {
           enabled: true,
@@ -206,10 +247,12 @@ export async function createOpenClawHost(
       executable: input.executable,
       runtimeExecutable: input.executable,
       readRoots: [...input.nativeAcp.readRoots, nativeRoot, dirname(originalConfig)],
-      stateRoots: [selected.agentDir],
+      stateRoots: input.modelRelay ? [] : [selected.agentDir],
       socketRoot: input.home,
       allowRuntimeChildren: true,
-      ...(input.modelRelay ? { outboundPorts: [input.modelRelay.port, Number(new URL(mcp.url).port)] } : {})
+      ...(input.modelRelay
+        ? { outboundPorts: [input.modelRelay.port, Number(new URL(mcp.url).port)] }
+        : {})
     });
     owner = spawnProtocolProcess({
       command: sandbox.command,
@@ -246,7 +289,15 @@ export async function createOpenClawHost(
         if (
           response.ok &&
           Array.isArray(card.supportedInterfaces) &&
-          card.supportedInterfaces.some(raw => { const face = record(raw); return face.protocolBinding === 'JSONRPC' && typeof face.protocolVersion === 'string' && /^1(?:\.|$)/.test(face.protocolVersion) && face.url === `${origin}/a2a/v1`; }) &&
+          card.supportedInterfaces.some((raw) => {
+            const face = record(raw);
+            return (
+              face.protocolBinding === 'JSONRPC' &&
+              typeof face.protocolVersion === 'string' &&
+              /^1(?:\.|$)/.test(face.protocolVersion) &&
+              face.url === `${origin}/a2a/v1`
+            );
+          }) &&
           Array.isArray(card.skills) &&
           card.skills.some((skill) => record(skill).id === selected.id)
         ) {

@@ -1,4 +1,7 @@
-import { EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY, EXTERNAL_AGENT_MODEL_CONTENT_POLICY } from '@keeco/contracts';
+import {
+  EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY,
+  EXTERNAL_AGENT_MODEL_CONTENT_POLICY
+} from '@keeco/contracts';
 import { meetsMinimumVersion } from './compatibility.js';
 import { externalModelRelay, type ExternalModelAccess } from './model-relay.js';
 import { approvedWorkspaceFileIO } from './approved-files.js';
@@ -55,7 +58,13 @@ export async function desktopAgentInstallation(
       /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/
     )?.[1];
     const expected = provider === 'zcode' ? '3.15.3' : '5.8.3';
-    return { installed: true, verified: meetsMinimumVersion(version, expected), version, expected, resourceRoot };
+    return {
+      installed: true,
+      verified: meetsMinimumVersion(version, expected),
+      version,
+      expected,
+      resourceRoot
+    };
   } catch {
     return { installed: false, verified: false, resourceRoot };
   }
@@ -96,11 +105,21 @@ export async function desktopAgentConfig(
 const digestOf = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const unknownOutcome = (reason?: string) =>
-  Object.assign(new Error(`external_agent_outcome_unknown${reason ? `:${reason}` : ''}`), { code: 'EXTERNAL_UNKNOWN' });
-const safeFailureCode = (error: unknown) => error instanceof Error && /^external_agent_[a-z0-9_]{1,100}$/.test(error.message)
-  ? error.message : error instanceof Error && error.name === 'TimeoutError' ? 'native_timeout'
-    : error instanceof Error && error.name === 'AbortError' ? 'native_cancelled'
-      : error instanceof SyntaxError ? 'native_invalid_response' : error instanceof TypeError ? 'native_transport_failed' : 'native_failure';
+  Object.assign(new Error(`external_agent_outcome_unknown${reason ? `:${reason}` : ''}`), {
+    code: 'EXTERNAL_UNKNOWN'
+  });
+const safeFailureCode = (error: unknown) =>
+  error instanceof Error && /^external_agent_[a-z0-9_]{1,100}$/.test(error.message)
+    ? error.message
+    : error instanceof Error && error.name === 'TimeoutError'
+      ? 'native_timeout'
+      : error instanceof Error && error.name === 'AbortError'
+        ? 'native_cancelled'
+        : error instanceof SyntaxError
+          ? 'native_invalid_response'
+          : error instanceof TypeError
+            ? 'native_transport_failed'
+            : 'native_failure';
 const contains = (parent: string, child: string) => {
   const path = relative(parent, child);
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
@@ -164,9 +183,15 @@ export class DesktopAgentConnection {
     );
     return {
       provider: this.config.provider,
-      modelContentPolicy: this.config.modelSource === 'keeco' ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY : EXTERNAL_AGENT_MODEL_CONTENT_POLICY,
-      protocol:
-        this.config.nativeAcp ? (this.config.provider === 'openclaw' ? 'a2a-1.0' : 'acp-v1') : this.config.provider === 'workbuddy'
+      modelContentPolicy:
+        this.config.modelSource === 'keeco'
+          ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY
+          : EXTERNAL_AGENT_MODEL_CONTENT_POLICY,
+      protocol: this.config.nativeAcp
+        ? this.config.provider === 'openclaw'
+          ? 'a2a-1.0'
+          : 'acp-v1'
+        : this.config.provider === 'workbuddy'
           ? this.config.nativeConfiguration
             ? 'acp-v1-native-broker'
             : 'a2a-1.0-stdio'
@@ -196,7 +221,9 @@ export class DesktopAgentConnection {
   run(input: DesktopAgentInvocation): Promise<Record<string, unknown>> {
     if (
       input.nativeSessionRef &&
-      (!input.project || !this.config.nativeConfiguration || (this.config.provider !== 'workbuddy' && !this.config.nativeAcp))
+      (!input.project ||
+        !this.config.nativeConfiguration ||
+        (this.config.provider !== 'workbuddy' && !this.config.nativeAcp))
     )
       return Promise.reject(new Error('native_session_resume_unsupported'));
     // This key intentionally spans accounts importing the same native conversation.
@@ -251,7 +278,10 @@ export class DesktopAgentConnection {
     if (!input.prompt.trim() || Buffer.byteLength(input.prompt) > 128 * 1024)
       throw new Error('external_agent_prompt_limit');
     if (
-      !(this.config.nativeConfiguration && (this.config.provider === 'workbuddy' || this.config.nativeAcp)) &&
+      !(
+        this.config.nativeConfiguration &&
+        (this.config.provider === 'workbuddy' || this.config.nativeAcp)
+      ) &&
       (!this.config.model || !this.config.apiCredentials)
     )
       throw new Error('external_agent_model_configuration_required');
@@ -290,7 +320,9 @@ export class DesktopAgentConnection {
       // Python locates its virtual environment through the invoked interpreter
       // path. Hashing still follows the symlink, but launching its realpath would
       // silently switch to the base interpreter and lose the installed packages.
-      const executable = this.config.nativeAcp ? this.config.executable : await realpath(this.config.executable);
+      const executable = this.config.nativeAcp
+        ? this.config.executable
+        : await realpath(this.config.executable);
       const hash = createHash('sha256');
       for await (const chunk of createReadStream(executable)) hash.update(chunk);
       const executableSha256 = hash.digest('hex');
@@ -398,8 +430,13 @@ export class DesktopAgentConnection {
       try {
         executionHome = await realpath(await mkdtemp(join(home, 'run-')));
         if (this.config.modelSource === 'keeco') {
-          if (!this.config.model || !input.modelAccess) throw new Error('external_agent_model_authority_required');
-          modelRelay = await externalModelRelay(await input.modelAccess(this.config.model), input.authorize, active);
+          if (!this.config.model || !input.modelAccess)
+            throw new Error('external_agent_model_authority_required');
+          modelRelay = await externalModelRelay(
+            await input.modelAccess(this.config.model),
+            input.authorize,
+            active
+          );
         }
         managed = await this.factory({
           ...(modelRelay ? { modelRelay } : {}),
@@ -558,9 +595,15 @@ export class DesktopAgentConnection {
   private result(call: ExternalCall, duplicate: boolean): Record<string, unknown> {
     return {
       provider: this.config.provider,
-      modelContentPolicy: this.config.modelSource === 'keeco' ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY : EXTERNAL_AGENT_MODEL_CONTENT_POLICY,
-      protocol:
-        this.config.nativeAcp ? (this.config.provider === 'openclaw' ? 'a2a-1.0' : 'acp-v1') : this.config.provider === 'workbuddy'
+      modelContentPolicy:
+        this.config.modelSource === 'keeco'
+          ? EXTERNAL_AGENT_GATEWAY_CONTENT_POLICY
+          : EXTERNAL_AGENT_MODEL_CONTENT_POLICY,
+      protocol: this.config.nativeAcp
+        ? this.config.provider === 'openclaw'
+          ? 'a2a-1.0'
+          : 'acp-v1'
+        : this.config.provider === 'workbuddy'
           ? this.config.nativeConfiguration
             ? 'acp-v1-native-broker'
             : 'a2a-1.0-stdio'

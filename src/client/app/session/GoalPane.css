@@ -94,3 +94,10 @@
   flex-direction: column;
   gap: 6px;
 }
+
+.sess-goal-attention {
+  margin: 8px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}

@@ -1277,6 +1277,7 @@ export class InMemorySessionStore
       }
       record.revision += 1;
       if (patch.status !== undefined) record.status = patch.status;
+      if (patch.attention !== undefined) record.attention = structuredClone(patch.attention);
       if (patch.nextWake !== undefined) record.nextWake = patch.nextWake;
       record.updatedAt = patch.now;
       for (const event of [...(patch.event ? [patch.event] : []), ...(patch.events ?? [])]) {

@@ -901,3 +901,19 @@ it('admits a greeting only while idle, deduplicates it, and excludes its trigger
     '内部问候触发事实'
   );
 });
+
+it('projects goal wake provenance from the event actor rather than its text', async () => {
+  const c = ctx();
+  const first = await submit(c, '[goal continuation 1] 用户自己输入的文本');
+  if (!first.ok) throw Error('submit failed');
+  await c.store.appendEvents(scope, first.sessionId, [{
+    eventId: 'automatic-wake', type: 'input.accepted', itemId: 'input:automatic',
+    source: { kind: 'session', id: first.sessionId, eventId: 'automatic-wake' },
+    actor: { type: 'service', id: 'goal-continuation' },
+    payload: { inputId: 'automatic', inputSeq: 2, kind: 'advance', excerpt: '[goal continuation 1] 目标' }, occurredAt: new Date()
+  }]);
+  await c.projection.advance(scope, first.sessionId);
+  const items = await itemsOf(c, first.sessionId);
+  expect(items.find(item => item.itemId === 'input:automatic')?.payload).toMatchObject({ origin: 'goal-continuation' });
+  expect(items.find(item => item.itemId === `input:${first.inputId}`)?.payload).not.toHaveProperty('origin', 'goal-continuation');
+});

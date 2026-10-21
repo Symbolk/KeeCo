@@ -234,6 +234,7 @@ function mapGoalRow(row: Row): SessionGoalRecord {
     continuationPolicy:
       (json(row['continuation_policy']) as SessionGoalRecord['continuationPolicy']) ?? null,
     authorization: (json(row['authorization']) as SessionGoalRecord['authorization']) ?? null,
+    attention: (json(row['attention']) as SessionGoalRecord['attention']) ?? null,
     createdAt: time(row['created_at']),
     updatedAt: time(row['updated_at'])
   };
@@ -528,6 +529,10 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           WHERE released_at IS NULL`
         }
       ]);
+    if (version <= 3)
+      await this.database.migrate('sessions', 3, [{
+        sql: 'ALTER TABLE session_goals ADD COLUMN attention TEXT CHECK (attention IS NULL OR json_valid(attention))'
+      }]);
   }
 
   private lockKey(tenantId: string, sessionId: string): string {
@@ -1858,6 +1863,10 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       if (patch.nextWake !== undefined) {
         sets.push('next_wake=?');
         params.push(patch.nextWake?.getTime() ?? null);
+      }
+      if (patch.attention !== undefined) {
+        sets.push('attention=?');
+        params.push(patch.attention === null ? null : JSON.stringify(patch.attention));
       }
       params.push(goalId, sessionId, scope.tenantId, patch.expectedRevision);
       const statements: SessionSqlStatement[] = [

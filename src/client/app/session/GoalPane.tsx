@@ -12,14 +12,7 @@ import {
 } from './sessionApi';
 import type { SessionGoalView } from './types';
 import './GoalPane.css';
-
-const statusLabels: Record<SessionGoalView['status'], string> = {
-  active: '运行中',
-  paused: '已暂停',
-  complete: '已完成',
-  stopped: '已停止',
-  budget_exhausted: '已达到预算限制'
-};
+import { goalStatusLabels as statusLabels, goalAttentionText } from './goalPresentation';
 
 interface GoalPaneProps {
   sessionId: string;
@@ -288,7 +281,7 @@ function GoalPaneContent({
           <div className="sess-goal-card-heading">
             <strong>{goal.objective}</strong>
             <span className="sess-goal-status" data-status={goal.status}>
-              {statusLabels[goal.status]}
+              {goal.status === 'paused' && goalAttentionText(goal.attention) ? '等待处理' : statusLabels[goal.status]}
             </span>
           </div>
           <p className="sess-goal-schedule">
@@ -297,6 +290,9 @@ function GoalPaneContent({
               : null}
             {goal.status === 'budget_exhausted' ? '预算限制已停止继续推进，目标尚未完成。' : null}
           </p>
+          {goal.status === 'paused' && goalAttentionText(goal.attention) ? (
+            <p className="sess-goal-attention" role="status">{goalAttentionText(goal.attention)}</p>
+          ) : null}
           <dl className="sess-goal-limits">
             <div>
               <dt>最多续行</dt>
@@ -359,7 +355,7 @@ function GoalPaneContent({
                   disabled={busy || paused || goal.authorization?.principalId !== userId}
                   onClick={() => void control(goal, 'active')}
                 >
-                  继续
+                  {goalAttentionText(goal.attention) ? '重试续行' : '继续'}
                 </ControlButton>
               ) : null}
               <ControlButton

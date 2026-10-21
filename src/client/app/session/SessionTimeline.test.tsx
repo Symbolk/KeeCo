@@ -1668,3 +1668,28 @@ it('attributes native history to its source agent in the shared timeline', () =>
   expect(screen.getByText('Native answer')).toBeTruthy();
   expect(screen.queryByText('暂无可展示的记录')).toBeNull();
 });
+
+it('distinguishes goals from plans and service continuations from human messages', () => {
+  render(<SessionTimeline state={stateWith([
+    item('goal:g1', 'plan', { goalId: 'g1', objective: '修复并验证', status: 'budget_exhausted' }),
+    item('input:automatic', 'user_message', { origin: 'goal-continuation', excerpt: '[goal continuation 1] 修复并验证' }),
+    item('input:human', 'user_message', { text: '请修复并验证' })
+  ])} draft={false} onSurfaceApplied={vi.fn()} />);
+  const goal = screen.getByRole('region', { name: '目标' });
+  expect(goal.textContent).toContain('已达到预算限制');
+  expect(goal.textContent).not.toContain('已完成');
+  expect(screen.queryByRole('region', { name: '计划' })).toBeNull();
+  expect(screen.getByText('目标自动续行')).toBeTruthy();
+  expect(screen.queryByText(/\[goal continuation/)).toBeNull();
+  expect(screen.getByText('请修复并验证')).toBeTruthy();
+});
+
+it('renders paused goal recovery guidance without raw admission diagnostics', () => {
+  render(<SessionTimeline state={stateWith([item('goal:g1', 'plan', { goalId: 'g1', objective: '修复项目', status: 'paused',
+    attention: { kind: 'admission_refused', reason: 'model_unavailable', occurredAt: '2026-10-21T00:00:00Z' } })])} draft={false} onSurfaceApplied={vi.fn()} />);
+  const goal = screen.getByRole('region', { name: '目标' });
+  expect(goal.textContent).toContain('等待处理');
+  expect(goal.textContent).toContain('检查模型连接与授权');
+  expect(goal.textContent).toContain('目标与续行');
+  expect(goal.textContent).not.toContain('model_unavailable');
+});

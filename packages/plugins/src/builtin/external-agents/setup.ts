@@ -217,7 +217,7 @@ export class DesktopExternalAgentSetup {
     await this.db.query(
       `INSERT INTO external_agent_settings (account_id,provider,model,auth_mode,base_url,sealed_key) VALUES (?,?,?,?,?,?)
        ON CONFLICT(account_id,provider) DO UPDATE SET model=excluded.model,auth_mode=excluded.auth_mode,base_url=excluded.base_url,sealed_key=excluded.sealed_key`,
-      [accountId, provider, input.model, input.authMode, baseUrl, sealedKey]
+      [accountId, provider, isNativeAcpProvider(provider) && input.authMode === 'local' ? '' : input.model, input.authMode, baseUrl, sealedKey]
     );
     this.invalidate(this.key(accountId, provider));
     return this.check(accountId, provider);

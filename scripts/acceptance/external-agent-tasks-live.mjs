@@ -23,6 +23,8 @@ const report = {
   nativeCoordinator: 'none (direct delegation)',
   externalRuntime: process.argv.includes('--wire-fixture')
     ? 'installed binaries, deterministic loopback provider fixtures (no real model)'
+    : keecoModel
+      ? 'installed binaries, KeeCo governed real model (no mock provider)'
     : process.argv.includes('--native')
       ? 'installed binaries, existing native login and model (no mock provider)'
       : 'installed binaries, user-configured services',
@@ -68,7 +70,7 @@ process.once('SIGINT', () => {
   stop = true;
 });
 try {
-  if (!keecoModel) assert.equal((await request('/api/self/v1/models/default')).available, false);
+  if (!keecoModel && !process.argv.includes('--catalog-present')) assert.equal((await request('/api/self/v1/models/default')).available, false);
   const selected = ['codex', 'claude-code', 'opencode', 'zcode', 'workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent'].filter((provider) =>
     process.argv.includes(`--${provider}-only`)
   );
@@ -93,6 +95,7 @@ try {
         (await request(`/api/v1/external-agents/${providerId}/setup`)).authentication
       );
     }, 20 * 60_000);
+    const traceStartedAt = Date.now();
     const capability = `external.${providerId}.run`;
     const capabilities = await request('/api/v1/account/capability-authorizations');
     const item = capabilities.capabilities.find((c) => c.id === capability);
@@ -293,6 +296,11 @@ try {
         .get(runId).count,
       0
     );
+    if (keecoModel) {
+      const traces = db.prepare('SELECT record FROM data_model_traces').all().map(row => JSON.parse(row.record)).filter(row => new Date(row.startedAt).getTime() >= traceStartedAt);
+      task.gatewayTraces = traces.map(row => ({ requestId: row.requestId, modelCatalogId: row.modelCatalogId, protocol: row.protocol, status: row.status }));
+      assert.ok(traces.some(row => row.status === 'succeeded'), 'real model must pass through the KeeCo gateway');
+    }
     db.close();
     if (fileScenario === 'revoke-write') assert.ok(['failed', 'canceled'].includes(run.status));
     else assert.equal(run.status, fileScenario === 'cancel-write' ? 'canceled' : 'succeeded');

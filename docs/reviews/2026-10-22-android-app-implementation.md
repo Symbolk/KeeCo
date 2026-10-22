@@ -157,3 +157,13 @@ Phase5b 静态交接新增会话/Run/模型存储装配、桥 v1.2 和部分 UI 
 最终调试 APK `.local/mobile-artifacts/phase5b/keeco-catalog-debug.apk`，SHA-256 `5bf72227a147d326a25d40c48c5f913c03bd5af72ce5dcec4dab0ac8a38c27b3`；签名和 zipalign 16 KiB 对齐检查通过，仍仅 Android Debug 签名，不是真机或商店发布验收。应用/测试包已卸载，ADB 调试端口已移除，隔离数据已清理。
 
 下一轮同一 Claude `zai/glm-5.3` 已开始用户授权的共享手机导航，作为独立共享 UI 里程碑；随后继续真实模型配置界面、Session 输入与 Run 执行、流式事件、取消/恢复及系统能力。上述阶段提交和 APK 均不构成完整目标完成。
+
+### 共享导航与原生返回检查点通过（聊天执行仍未实现）
+
+共享提交 `a63975ca41c098f570ea589417b43467a426ece0` 提供同一会话系统的手机底部导航、项目/会话抽屉和对话/工作区切换；协议 1.4 增加有限原生返回与键盘可见性事件。原生提交 `3f62f213aabac450825169af1a83ef0e6bbd762b` 接入真实主框架通道、时限与生命周期。弹窗返回保留原有取消及 await 确认结果，独立回归已验证不会提前确认或取消下层弹窗。应用实现仍全部由 Claude Code `zai/glm-5.3` 完成。
+
+R5E 最终原生 instrumentation 49/49 通过（39.598 秒）；客户端导航 120/120、紧凑视口/键盘 12/12、样式 5/5、桥 71/71，后端、客户端类型、受信闭包及正常 app Gradle 构建通过。监督方另行验证改动范围 lint、默认 Web 构建通过。这些不是全量客户端或真机验收。R5E 有一次超出授权范围的 Bash grep 被拒绝；最终实际模型仅 zai/glm-5.3，未扩大命令权限。
+
+监督方补强 UI 脚本的初始竖屏断言后，再次从最新源构建并安装到专用 emulator-5580，实际 UI 全流程通过：竖屏键盘视口 412×528，输入框/发送按钮底部 502.67/506.67；横屏键盘视口 864×122，底部 104.95/108.95。BACK 收起键盘恢复导航，个人中心/全部应用抽屉 BACK 关闭并保持应用前台。日志 `.local/mobile-claude/phase5c-final-ui.log`，图片与几何证据 `.local/mobile-claude/navigation-ui/`。这只是首页与导航验收，发送仍因未接入执行而禁用；实际会话附加控件布局、聊天、真机、大字体与预测返回仍须验证。
+
+调试 APK `.local/mobile-artifacts/phase5c/keeco-navigation-debug.apk`，SHA-256 `fe0d25c1ba9b67152a54db9c474ef540c9da225e6246ccfcc3e8f26f3dbaf970`；签名及 zipalign 检查通过。应用/测试包已清理，IME/旋转设置恢复，未访问日常库。下一阶段立即推进真实 Session admission → Run → 模型网关 → 原生流式 HTTP → 共享 UI → 取消/重启恢复，不以导航结果结束目标。

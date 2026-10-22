@@ -43,11 +43,11 @@ Two directories, two runtimes:
 - `src/` — the browser container's bundle closure. Everything here must stay
   browser-safe (`entry.ts`, `pwa-shell.ts`, `pending-queue.ts`,
   `pending-transport.ts`, `private-files.ts`, `drafts.ts`, `secure-storage.ts`,
-  `index.ts`); the boundary guard enforces it.
+  `native-bridge.ts`, `index.ts`); the boundary guard enforces it.
 - `host/` — Node-side adapters (SQLite bridge, local host composition, run
-  ledger, executor, app assembly). They import `@keeco/storage/driver`,
-  `@keeco/identity`, `@keeco/agent-runtime` and `@keeco/plugin-platform`, so
-  nothing in `src/` may import from `host/`.
+  ledger, executor, app assembly, the trusted half of the native bridge). They
+  import `@keeco/storage/driver`, `@keeco/identity`, `@keeco/agent-runtime`
+  and `@keeco/plugin-platform`, so nothing in `src/` may import from `host/`.
 
 ## M0 companion shell surface (source only, unverified)
 
@@ -457,6 +457,69 @@ closes the driver; M2 submits and finishes a run through the one authority;
 M2 without a model target fails closed; a construction failure closes the
 driver) — **written, not run** (development freeze).
 
+## Native bridge contract (source only, unverified)
+
+`src/native-bridge.ts` + `host/native-bridge-host.ts` are the ONE platform-neutral
+seam between a real native shell (Android WebView, iOS WKWebView) and the
+trusted host — the contract both platforms freeze instead of growing two
+private bridges. Full integration doc with signatures and JSON examples for
+the iOS owner: [`NATIVE-BRIDGE.md`](./NATIVE-BRIDGE.md).
+
+- The UI half is a versioned envelope protocol (v1.0) over an injected carrier
+  (`window.__keecoNativeBridge`: async `request`, optional `cancel` /
+  `onEvent`, always invoked as methods so the carrier keeps its receiver).
+  Bounded operation vocabulary (`host.describe`, `host.events`) with STRICT
+  per-operation payload schemas, a symmetric 256 KiB envelope bound (requests,
+  responses, events and host results; unserializable bodies are typed
+  failures), `nb-` correlation keys (never entity IDs), typed failures whose
+  details are fixed strings (native/carrier Error text, paths and tokens never
+  cross), per-call deadlines (`timeoutMs`, default 15 s; streams use it as the
+  idle window between events) with honest "asked to cancel" semantics, and
+  opaque stream cursors with bounded replay dedup.
+- Streams are ACCEPTANCE-FIRST: no event is delivered — and `done` never
+  settles — until the request response validates. Early events are buffered
+  (bounded by count AND aggregate bytes, each envelope measured before
+  storage) and flushed only after acceptance; a failure or
+  protocol-incompatible response discards them with zero consumer delivery,
+  and a single oversized/unserializable early event or a pre-acceptance flood
+  rejects promptly, typed, with the request cancelled. Every event must carry
+  the acceptance's ephemeral `nbc-` channel generation (host-instance- and
+  protocol-scoped, minted only by the host dispatcher BEFORE the handler runs
+  and handed to it as a trusted `{ protocol, channel }` context — never an
+  entity ID or credential), so stale-generation events cannot ride a matching
+  key and a mismatched-protocol host can never produce a validating
+  acceptance; a malformed event claiming this stream terminates it typed
+  instead of hanging. Shape/key/channel checks are integrity, not
+  authentication — native frame/origin/packaged-source verification stays
+  mandatory on the shell.
+- The trusted half (`createMobileNativeBridgeHost`) refuses oversized,
+  malformed, foreign-protocol, unknown-operation and schema-violating requests
+  before any handler runs; a vocabulary operation with no native handler
+  answers `mobile_bridge_operation_unavailable` instead of being faked, and a
+  throwing handler degrades to a fixed-detail `mobile_bridge_operation_failed`.
+  `mobileEnvironmentFromNativeDescription` maps a validated handshake into the
+  `MobileEnvironment` tier admission consumes — `secure_context` cannot be
+  claimed over the bridge and `localBackend` stays false.
+- No carrier exists in any current build, so `bridge.available === false`
+  everywhere and every native capability stays unclaimed (M1/M2 stay refused
+  with their real missing list). The synchronous device bindings stay in the
+  trusted core's execution domain (design §11.1); they are not wedged into the
+  envelope protocol. The iOS next phase (independent trusted portable bundle,
+  serial host queue, explicit suspend/drain/resume lifecycle, a bundle ABI
+  enumerating JSC's missing facilities, untangling the identity dependency
+  closure) is recorded in `NATIVE-BRIDGE.md` and not implemented.
+
+Evidence source: `tests/mobile-native-bridge.test.ts` (absent carrier, loopback
+handshake and negotiation, incompatible protocol, malformed/oversized/
+unserializable responses, unknown operations, strict payload schemas,
+cancellation before/mid-flight/sync-during-dispatch with and without a cancel
+channel, throwing cancel/unsubscribe/consumer callbacks, deadlines and invalid
+`timeoutMs`, acceptance-first streaming incl. buffered sync done,
+event-then-incompatible, event-then-failure, missing channel, buffer overflow,
+stale-generation drops, malformed-event termination, bounded replay dedup,
+host assembly refusals incl. handler-forged channels, environment mapping and
+honest tier admission) — **written, not run** (development freeze).
+
 ## What can continue without hardware or signing
 
 These are software work items A05 can still implement before a device exists:
@@ -480,9 +543,11 @@ These are software work items A05 can still implement before a device exists:
   above), the private-files store and durable read cache
   (`src/private-files.ts`; done — see above), the host shell assembly that
   wires that cache into the surface with one-source-no-fallback refusals
-  (`host/shell-host.ts`; done — see above), and the M0/M1/M2 app assembly
+  (`host/shell-host.ts`; done — see above), the M0/M1/M2 app assembly
   that composes tier resolution, the read surface, the local host and the
-  executor (`host/app.ts`; done — see above);
+  executor (`host/app.ts`; done — see above), and the platform-neutral native
+  bridge contract with its trusted host seam and client adapter
+  (`src/native-bridge.ts` + `host/native-bridge-host.ts`; done — see above);
 - the mobile acceptance matrix entries expressed as `blocked`/`manual` with
   the exact missing precondition.
 

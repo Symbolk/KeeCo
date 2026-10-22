@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1200" viewBox="0 0 1920 1200" role="img" aria-labelledby="title desc"><title id="title">智能应用能力与治理架构</title><desc id="desc">围绕用户意图组织任务、上下文和资源，将一次执行沉淀为成果与可复用能力。。灵玑 OS 目标架构，按职责表达，不代表全部能力已实现。</desc><defs>
+<marker id="326CBA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#326CBA" stroke-width="1.6"/></marker>
+<marker id="137E78" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#137E78" stroke-width="1.6"/></marker>
+<marker id="A36B26" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#A36B26" stroke-width="1.6"/></marker>
+<marker id="7551A3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#7551A3" stroke-width="1.6"/></marker>
+<marker id="597084" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#597084" stroke-width="1.6"/></marker>
+</defs><g font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1920" height="1200" rx="0" fill="#F7F9FC" stroke="none" stroke-width="1.5" />
+<text x="64" y="50" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">LINGJI OS  /  ARCHITECTURE</text>
+<text x="64" y="113" fill="#183149" font-size="46" font-weight="600" text-anchor="start">智能应用能力与治理架构</text>
+<text x="64" y="158" fill="#597084" font-size="24" font-weight="400" text-anchor="start">围绕用户意图组织任务、上下文和资源，将一次执行沉淀为成果与可复用能力。</text>
+<text x="1856" y="111" fill="#D8E3EF" font-size="70" font-weight="500" text-anchor="end">02</text>
+<path d="M64 1138 H1856" fill="none" stroke="#597084" stroke-width="2.5" stroke-linejoin="round"   />
+<text x="64" y="1174" fill="#597084" font-size="18" font-weight="400" text-anchor="start">灵玑 OS · 目标架构 / 职责视图</text>
+<text x="1856" y="1174" fill="#597084" font-size="18" font-weight="400" text-anchor="end">2026.10.14  ·  02 / 03</text>
+<rect x="64" y="198" width="1792" height="162" rx="18" fill="#F4EFFA" stroke="#7551A3" stroke-width="1.5" />
+<text x="90" y="240" fill="#7551A3" font-size="29" font-weight="600" text-anchor="start">贯穿全程的业务治理</text>
+<g data-card="身份与主体" data-bounds="88,259,328,79">
+<rect x="88" y="259" width="328" height="79" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="112" y="288" fill="#7551A3" font-size="22" font-weight="600" text-anchor="start">身份与主体</text>
+<text x="112" y="317" fill="#597084" font-size="18" font-weight="400" text-anchor="start">人 · 设备 · 服务 · Agent</text>
+</g>
+<g data-card="权限与委托" data-bounds="438,259,328,79">
+<rect x="438" y="259" width="328" height="79" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="462" y="288" fill="#7551A3" font-size="22" font-weight="600" text-anchor="start">权限与委托</text>
+<text x="462" y="317" fill="#597084" font-size="18" font-weight="400" text-anchor="start">资源范围 · 操作 · 有效期</text>
+</g>
+<g data-card="执行与数据边界" data-bounds="788,259,328,79">
+<rect x="788" y="259" width="328" height="79" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="812" y="288" fill="#7551A3" font-size="22" font-weight="600" text-anchor="start">执行与数据边界</text>
+<text x="812" y="317" fill="#597084" font-size="18" font-weight="400" text-anchor="start">沙箱 · 凭据 · 外发 · 预算</text>
+</g>
+<g data-card="生命周期" data-bounds="1138,259,328,79">
+<rect x="1138" y="259" width="328" height="79" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1162" y="288" fill="#7551A3" font-size="22" font-weight="600" text-anchor="start">生命周期</text>
+<text x="1162" y="317" fill="#597084" font-size="18" font-weight="400" text-anchor="start">评测 · 版本 · 发布 · 撤销</text>
+</g>
+<g data-card="生态与分发" data-bounds="1488,259,328,79">
+<rect x="1488" y="259" width="328" height="79" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1512" y="288" fill="#7551A3" font-size="22" font-weight="600" text-anchor="start">生态与分发</text>
+<text x="1512" y="317" fill="#597084" font-size="18" font-weight="400" text-anchor="start">发现 · 安装 · 组合 · 复用</text>
+</g>
+<text x="64" y="412" fill="#183149" font-size="25" font-weight="600" text-anchor="start">任务与流程协同  /  Flow</text>
+<rect x="64" y="442" width="277" height="137" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="85" y="474" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">01</text>
+<text x="85" y="514" fill="#183149" font-size="27" font-weight="600" text-anchor="start">用户意图</text>
+<text x="85" y="552" fill="#597084" font-size="20" font-weight="400" text-anchor="start">目标 · 范围 · 验收</text>
+<path d="M341 510 H367" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<rect x="367" y="442" width="277" height="137" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="388" y="474" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">02</text>
+<text x="388" y="514" fill="#183149" font-size="27" font-weight="600" text-anchor="start">任务组织</text>
+<text x="388" y="552" fill="#597084" font-size="20" font-weight="400" text-anchor="start">规划 · 分工 · 流程</text>
+<path d="M644 510 H670" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<rect x="670" y="442" width="277" height="137" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="691" y="474" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">03</text>
+<text x="691" y="514" fill="#183149" font-size="27" font-weight="600" text-anchor="start">上下文准备</text>
+<text x="691" y="552" fill="#597084" font-size="20" font-weight="400" text-anchor="start">资料 · 记忆 · 能力</text>
+<path d="M947 510 H973" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<rect x="973" y="442" width="277" height="137" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="994" y="474" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">04</text>
+<text x="994" y="514" fill="#183149" font-size="27" font-weight="600" text-anchor="start">执行与交互</text>
+<text x="994" y="552" fill="#597084" font-size="20" font-weight="400" text-anchor="start">调用 · 协作 · 人工确认</text>
+<path d="M1250 510 H1276" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<rect x="1276" y="442" width="277" height="137" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1297" y="474" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">05</text>
+<text x="1297" y="514" fill="#183149" font-size="27" font-weight="600" text-anchor="start">成果交付</text>
+<text x="1297" y="552" fill="#597084" font-size="20" font-weight="400" text-anchor="start">结果 · 文件 · 应用</text>
+<path d="M1553 510 H1579" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<rect x="1579" y="442" width="277" height="137" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1600" y="474" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">06</text>
+<text x="1600" y="514" fill="#183149" font-size="27" font-weight="600" text-anchor="start">沉淀与演进</text>
+<text x="1600" y="552" fill="#597084" font-size="20" font-weight="400" text-anchor="start">经验 · 组件 · 改进</text>
+<path d="M1717 579 V606 H202 V579" fill="none" stroke="#137E78" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="7 6" marker-end="url(#137E78)" />
+<rect x="694" y="591" width="530" height="31" rx="0" fill="#F7F9FC" stroke="none" stroke-width="1.5" />
+<text x="960" y="613" fill="#137E78" font-size="20" font-weight="500" text-anchor="middle">运行反馈持续改进任务与可复用能力</text>
+<rect x="64" y="650" width="1792" height="98" rx="14" fill="#EAF6F3" stroke="#137E78" stroke-width="1.5" />
+<text x="90" y="691" fill="#137E78" font-size="27" font-weight="600" text-anchor="start">上下文与记忆协同</text>
+<text x="90" y="725" fill="#137E78" font-size="19" font-weight="400" text-anchor="start">Context &amp; Memory</text>
+<text x="495" y="691" fill="#183149" font-size="26" font-weight="500" text-anchor="start">选择必要信息 → 维护过程状态 → 管理产物与来源 → 提炼和复用经验</text>
+<text x="495" y="725" fill="#597084" font-size="21" font-weight="400" text-anchor="start">个人记忆按授权使用；企业资源及其衍生结果保留来源约束</text>
+<path d="M960 748 V797" fill="none" stroke="#137E78" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#137E78)" marker-start="url(#137E78)"/>
+<text x="1178" y="780" fill="#137E78" font-size="19" font-weight="500" text-anchor="middle">按需调用 · 返回状态与结果</text>
+<text x="64" y="806" fill="#183149" font-size="25" font-weight="600" text-anchor="start">统一组织的七类资源与能力</text>
+<g data-card="系统与设备" data-bounds="64,838,244,149">
+<rect x="64" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="88" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">系统与设备</text>
+<text x="88" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">计算 · 文件 · 网络</text>
+<text x="88" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">设备操作 · 系统权限</text>
+</g>
+<g data-card="应用" data-bounds="322,838,244,149">
+<rect x="322" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="346" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">应用</text>
+<text x="346" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">用户入口 · 业务交互</text>
+<text x="346" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">应用调用与操作</text>
+</g>
+<g data-card="服务" data-bounds="580,838,244,149">
+<rect x="580" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="604" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">服务</text>
+<text x="604" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">本地 / 远程接口</text>
+<text x="604" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">存量业务系统</text>
+</g>
+<g data-card="智能体与工作流" data-bounds="838,838,244,149">
+<rect x="838" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="862" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">智能体与工作流</text>
+<text x="862" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">目标 · 角色 · 步骤</text>
+<text x="862" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">协作 · 行为策略</text>
+</g>
+<g data-card="插件 / 技能 / 工具" data-bounds="1096,838,244,149">
+<rect x="1096" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1120" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">插件 / 技能 / 工具</text>
+<text x="1120" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">扩展 · 配置 · 组合</text>
+<text x="1120" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">能力封装与复用</text>
+</g>
+<g data-card="数据 / 知识 / 记忆" data-bounds="1354,838,244,149">
+<rect x="1354" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1378" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">数据 / 知识 / 记忆</text>
+<text x="1378" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">事实 · 资料 · 经验</text>
+<text x="1378" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">来源 · 归属 · 生命周期</text>
+</g>
+<g data-card="模型" data-bounds="1612,838,244,149">
+<rect x="1612" y="838" width="244" height="149" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1636" y="877" fill="#326CBA" font-size="21" font-weight="600" text-anchor="start">模型</text>
+<text x="1636" y="921" fill="#597084" font-size="18" font-weight="400" text-anchor="start">推理 · 多模态</text>
+<text x="1636" y="952" fill="#597084" font-size="18" font-weight="400" text-anchor="start">访问 · 路由 · 费用</text>
+</g>
+<rect x="64" y="1024" width="1792" height="81" rx="14" fill="#183149" stroke="#183149" stroke-width="1.5" />
+<text x="90" y="1073" fill="#FFFFFF" font-size="27" font-weight="600" text-anchor="start">运行质量</text>
+<text x="340" y="1073" fill="#DCE8F2" font-size="23" font-weight="400" text-anchor="start">可靠：状态与恢复</text>
+<text x="825" y="1073" fill="#DCE8F2" font-size="23" font-weight="400" text-anchor="start">可观测：轨迹、结果与成本</text>
+<text x="1410" y="1073" fill="#DCE8F2" font-size="23" font-weight="400" text-anchor="start">可运维：诊断、升级与处置</text>
+</g></svg>

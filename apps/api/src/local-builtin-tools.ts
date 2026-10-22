@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from '@keeco/cordis';
@@ -17,6 +18,7 @@ import {
 import {
   projectFileNativeTools,
   projectProcessNativeTools,
+  projectEnvironmentNativeTools,
   createLocalCodingPlugin
 } from '@keeco/plugins/builtin/project-files';
 import { projectContextTools, projectGitTools } from '@keeco/plugins/builtin/projects';
@@ -30,6 +32,7 @@ import { openSqliteInteractionStore, RecoveryService } from '@keeco/interaction-
 import {
   createProjectFileToolsAccess,
   createLocalCodeSandbox,
+  createNpmDependencyRuntime,
   createProjectToolsAccess,
   SqliteCapabilityPermissionStorage,
   type CapabilityPermissions
@@ -47,6 +50,7 @@ import {
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
 export async function mountLocalBuiltinTools(input: {
+  resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   db: SqliteDatabase;
   context: Context;
   runs: RunStore;
@@ -69,12 +73,62 @@ export async function mountLocalBuiltinTools(input: {
           db,
           folders: localFolders,
           directory: join(root, 'coding-snapshots'),
-          sandbox: createLocalCodeSandbox(config.projects?.sandboxImage)
+          sandbox: createLocalCodeSandbox(config.projects?.sandboxImage),
+          dependencies: createNpmDependencyRuntime(
+            new SafeWebTransport({
+              proxyMode: config.websearch.proxyMode,
+              proxyUrl: config.websearch.proxyUrl,
+              noProxy: config.websearch.noProxy,
+              ...(input.resolveSystemProxy ? { systemProxy: async (url: string) => (await input.resolveSystemProxy!(url)).proxyUrl } : {}),
+              resolver: new DNSAddressResolver(config.websearch.dnsServers)
+            })
+          )
         })
       )
     : undefined;
   if (codingFiber) await codingFiber;
   const localCoding = context.localCoding;
+  const environmentTools = localCoding?.environments
+    ? projectEnvironmentNativeTools(() => ({
+        async review(input) {
+          input.signal?.throwIfAborted();
+          const target = await files.target(input.actor, input.sessionId);
+          const result = await localCoding.environments!.review(input.actor, target.projectId, {
+            ...(input.root ? { root: input.root } : {})
+          });
+          input.signal?.throwIfAborted();
+          return result;
+        },
+        async prepare(input) {
+          const target = await files.target(input.actor, input.sessionId);
+          if (!input.runId || !input.callId) throw Error('trusted_execution_identity_required');
+          const args = {
+            expectedDigest: input.expectedDigest,
+            ...(input.root ? { root: input.root } : {})
+          };
+          return localCoding.environments!.prepare({
+            ...input,
+            runId: input.runId,
+            callId: input.callId,
+            projectId: target.projectId,
+            validate: async () => {
+              const run = await runs.getRun(input.runId!);
+              if (
+                !run ||
+                run.status !== 'running' ||
+                !(await runs.revalidateSessionRun?.(run.id))?.ok ||
+                !(await permissions.offer(run, 'project.environment.prepare', args))
+              )
+                throw Error('project_environment_authorization_revoked');
+              const current = await files.target(input.actor, input.sessionId);
+              if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                throw Error('project_environment_target_changed');
+              await localFolders.access(input.actor, target.projectId);
+            }
+          });
+        }
+      }))
+    : [];
   type FileRepository = Pick<
     PgProjectFiles,
     | 'list'
@@ -140,7 +194,7 @@ export async function mountLocalBuiltinTools(input: {
               ...(input.cwd ? { cwd: input.cwd } : {}),
               ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {})
             };
-            return localCoding.execution.run({
+            const execution = await localCoding.execution.run({
               ...input,
               runId: input.runId,
               callId: input.callId,
@@ -160,6 +214,19 @@ export async function mountLocalBuiltinTools(input: {
                 await localFolders.access(input.actor, target.projectId);
               }
             });
+            return {
+              ...execution,
+              executionContext: {
+                kind: 'source-snapshot',
+                gitMetadataIncluded: false,
+                writesPersisted: false,
+                note: 'This execution uses a disposable source snapshot, not the project repository; inspect status and result to determine whether the command actually ran. Git status/diff commands here cannot inspect the real repository. Discover project.git.diff and read its actual patch before claiming changes were reviewed; a file read or manual comparison does not replace that check. These read hints do not grant permission or execute another tool.',
+                nextReads: [
+                  { tool: 'project.git.diff', arguments: { staged: false } },
+                  { tool: 'project.git.diff', arguments: { staged: true } }
+                ]
+              }
+            };
           }
         }
       }))
@@ -462,6 +529,7 @@ export async function mountLocalBuiltinTools(input: {
       ...projectContextTools(() => ({ projects })),
       ...localGitTools,
       ...codeProcessTools,
+      ...environmentTools,
       ...browserTools
     ],
     async close() {

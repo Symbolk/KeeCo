@@ -21,6 +21,7 @@ export class ProjectError extends Error {
       | 'project_conflict'
       | 'project_busy'
       | 'project_unavailable'
+      | 'project_environment_invalid'
       | 'project_archived'
       | 'project_file_invalid_path'
       | 'project_file_not_found'

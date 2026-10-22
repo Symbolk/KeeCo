@@ -7,6 +7,8 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import semver from 'semver';
+import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
 async function digest(path, algorithm) {
   const hash = createHash(algorithm);
@@ -25,8 +27,8 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
   if (
     plan.schemaVersion !== 1 ||
     !['stable', 'beta'].includes(plan.channel) ||
-    !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(plan.version) ||
-    (plan.channel === 'stable') !== !plan.version.includes('-') ||
+    !isDesktopVersion(plan.version) ||
+    (plan.channel === 'stable') !== (semver.prerelease(plan.version) === null) ||
     !Array.isArray(plan.targets) ||
     !plan.targets.length ||
     plan.targets.length > 4
@@ -112,7 +114,11 @@ export async function prepareDesktopChannel({ plan, output, privateKey = null })
           channel: plan.channel,
           platform: target.platform,
           arch: target.arch,
-          updateInfo: { version: plan.version, releaseDate: info.releaseDate, files: verifiedFiles }
+          updateInfo: {
+            version: plan.version,
+            releaseDate: info.releaseDate,
+            files: verifiedFiles
+          }
         })
       );
       feeds.push({

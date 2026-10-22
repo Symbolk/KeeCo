@@ -1,3 +1,6 @@
+import type { SystemCalendarPort } from '@keeco/contracts';
+import type { HostNetworkResolver } from '@keeco/contracts';
+import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 /**
  * Private host-control listener (Unix domain socket, or a named pipe on
  * Windows) inside the 0700 run directory.
@@ -29,6 +32,10 @@ export interface HostControlServerOptions {
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
   chooseProject?: () => Promise<string | null>;
+  resolveSystemProxy?: HostNetworkResolver;
+  openMeeting?: (url: string) => Promise<void>;
+  systemCalendar?: SystemCalendarPort;
+  syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   platform: string;
   log: (event: string, detail?: string) => void;
@@ -137,7 +144,11 @@ export class HostControlServer {
         nonce,
         vault: this.options.vault,
         files: this.options.files,
+        ...(this.options.resolveSystemProxy ? { resolveSystemProxy: this.options.resolveSystemProxy } : {}),
         ...(this.options.chooseProject ? { chooseProject: this.options.chooseProject } : {}),
+        ...(this.options.openMeeting ? { openMeeting: this.options.openMeeting } : {}),
+        ...(this.options.systemCalendar ? { systemCalendar: this.options.systemCalendar } : {}),
+        ...(this.options.syncAgendaReminders ? { syncAgendaReminders: this.options.syncAgendaReminders } : {}),
         hostInfo: this.options.hostInfo,
         log: this.options.log
       });

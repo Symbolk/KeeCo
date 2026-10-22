@@ -52,6 +52,40 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('hydrates a terminal completion from its pinned control receipt', async () => {
+    const s = sources();
+    const finish: CallCorrelationRecord = {
+      ...call('finish', ''),
+      kind: 'tool',
+      providerOrTool: 'agent.finish',
+      intent: {
+        arguments: {},
+        schemaDigest: 'finalization',
+        sideEffect: 'none',
+        executionPin: { capability: 'agent.finish' }
+      },
+      receipt: {
+        outcome: 'succeeded',
+        result: {
+          isError: false,
+          concludesTurn: true,
+          value: { status: 'completed', summary: '已核验的结果。' }
+        }
+      }
+    };
+    s.ledger.loadCorrelations.mockResolvedValue([finish]);
+    expect((await hydrateSessionItems(scope, [item('finish')], s))[0]?.payload).toMatchObject({
+      text: '已核验的结果。',
+      status: 'succeeded'
+    });
+    s.ledger.loadCorrelations.mockResolvedValue([
+      { ...finish, intent: { ...finish.intent!, executionPin: { capability: 'plugin.finish' } } }
+    ]);
+    expect((await hydrateSessionItems(scope, [item('finish')], s))[0]?.payload).toMatchObject({
+      text: '',
+      status: 'unknown'
+    });
+  });
   it('removes historical unexecuted approval intents only when their authorized run is terminal', async () => {
     const s = sources();
     const pending = {

@@ -61,6 +61,22 @@ it('lets the configured proxy resolve public hostnames instead of rejecting loca
   await response.revalidate();
 });
 
+it('applies a trusted system route to actual requests and keeps private targets out of the proxy', async () => {
+  const { proxyUrl, seen, resolve } = await fixture();
+  const systemProxy = vi.fn(async () => proxyUrl);
+  const transport = new SafeWebTransport({ systemProxy, resolver: { resolve } });
+  cleanup.push(() => transport.close());
+  expect((await transport.request(request('http://public.example/system'))).body.toString()).toBe(
+    'proxy content'
+  );
+  await expect(transport.request(request('http://127.0.0.1/'))).rejects.toMatchObject({
+    reason: 'ssrf_blocked'
+  });
+  expect(systemProxy).toHaveBeenCalledTimes(1);
+  expect(seen).toEqual(['http://public.example/system']);
+  expect(resolve).not.toHaveBeenCalled();
+});
+
 it('consumes the complete proxy response before closing its one-use connection', async () => {
   const { transport, proxy } = await fixture();
   proxy.removeAllListeners('request');

@@ -802,60 +802,67 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
 });
 
 describe('dispatch parameter profile authority', () => {
-  it('compiles sealed values to HTTP and refuses same-revision profile drift before quota or credentials', async () => {
-    const { store, service, credentials } = await makeCatalog();
-    const server = await loopbackProvider();
-    await seed(service, { baseUrl: server.baseUrl, apiKey: 'profile-fixture-key' });
-    const sealed = await sealCurrentDigest(store);
-    await service.updateModel(ADMIN, sealed.modelCatalogId, {
-      protocolCapabilities: { 'openai.chat': { parameterProfile: reasoningProfile } }
-    });
-    let quota = 0;
-    const client = createDispatchModelClient({
-      store,
-      credentials,
-      policy: new TenantScopeModelAccessPolicy(store),
-      fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
-      resolveDefaultIdentifier: resolveDefault,
-      onQuota: async () => {
-        quota++;
-      }
-    });
-    const request = {
-      transcript: [],
-      tools: [],
-      invocation: {
-        ...invocation(sealed.digest, sealed.modelCatalogId),
-        modelParameterProfileDigest: parameterProfileDigest(reasoningProfile)!,
-        modelParameters: { 'reasoning.effort': 'high' }
-      }
-    };
-    await client.generate(request);
-    expect(server.requests).toHaveLength(1);
-    expect(server.requests[0]).toMatchObject({
-      auth: 'Bearer profile-fixture-key',
-      tier: 'premium',
-      body: { model: 'gpt-loopback-upstream', reasoning_effort: 'high' }
-    });
-    expect(server.requests[0]!.url).toContain('service_tier=priority');
-    expect(quota).toBe(1);
-    await expect(
-      client.generate({
-        ...request,
-        invocation: { ...request.invocation, modelParameters: { 'unknown.control': true } }
-      })
-    ).rejects.toThrow('model_parameters_invalid');
-    expect(quota).toBe(1);
-    const changed = structuredClone(reasoningProfile);
-    changed.controls[0]!.bindings[0]!.path = 'verbosity';
-    await service.updateModel(ADMIN, sealed.modelCatalogId, {
-      protocolCapabilities: { 'openai.chat': { parameterProfile: changed } }
-    });
-    await expect(client.generate(request)).rejects.toThrow('model_parameter_profile_drift');
-    expect(server.requests).toHaveLength(1);
-    expect(quota).toBe(1);
-    await expect(
-      client.generate({ ...request, invocation: invocation(sealed.digest, sealed.modelCatalogId) })
-    ).rejects.toThrow('model_parameter_profile_drift');
-  });
+  it.each(['controls', 'reasoning'] as const)(
+    'compiles sealed values to HTTP and refuses same-revision %s profile drift before quota or credentials',
+    async (changedField) => {
+      const { store, service, credentials } = await makeCatalog();
+      const server = await loopbackProvider();
+      await seed(service, { baseUrl: server.baseUrl, apiKey: 'profile-fixture-key' });
+      const sealed = await sealCurrentDigest(store);
+      await service.updateModel(ADMIN, sealed.modelCatalogId, {
+        protocolCapabilities: { 'openai.chat': { parameterProfile: reasoningProfile } }
+      });
+      let quota = 0;
+      const client = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+        resolveDefaultIdentifier: resolveDefault,
+        onQuota: async () => {
+          quota++;
+        }
+      });
+      const request = {
+        transcript: [],
+        tools: [],
+        invocation: {
+          ...invocation(sealed.digest, sealed.modelCatalogId),
+          modelParameterProfileDigest: parameterProfileDigest(reasoningProfile)!,
+          modelParameters: { 'reasoning.effort': 'high' }
+        }
+      };
+      await client.generate(request);
+      expect(server.requests).toHaveLength(1);
+      expect(server.requests[0]).toMatchObject({
+        auth: 'Bearer profile-fixture-key',
+        tier: 'premium',
+        body: { model: 'gpt-loopback-upstream', reasoning_effort: 'high' }
+      });
+      expect(server.requests[0]!.url).toContain('service_tier=priority');
+      expect(quota).toBe(1);
+      await expect(
+        client.generate({
+          ...request,
+          invocation: { ...request.invocation, modelParameters: { 'unknown.control': true } }
+        })
+      ).rejects.toThrow('model_parameters_invalid');
+      expect(quota).toBe(1);
+      const changed = structuredClone(reasoningProfile);
+      if (changedField === 'reasoning') changed.assistantReasoning = 'omit';
+      else changed.controls[0]!.bindings[0]!.path = 'verbosity';
+      await service.updateModel(ADMIN, sealed.modelCatalogId, {
+        protocolCapabilities: { 'openai.chat': { parameterProfile: changed } }
+      });
+      await expect(client.generate(request)).rejects.toThrow('model_parameter_profile_drift');
+      expect(server.requests).toHaveLength(1);
+      expect(quota).toBe(1);
+      await expect(
+        client.generate({
+          ...request,
+          invocation: invocation(sealed.digest, sealed.modelCatalogId)
+        })
+      ).rejects.toThrow('model_parameter_profile_drift');
+    }
+  );
 });

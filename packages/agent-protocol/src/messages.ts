@@ -37,6 +37,9 @@ export type ModelContentPart =
 export interface ModelMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string;
+  /** Exact provider-generated assistant reasoning for compatible protocol replay.
+   * Never merge it into visible text, instructions or a tool result. */
+  reasoning?: string;
   contentParts?: readonly ModelContentPart[];
   toolCallId?: string;
   toolName?: string;

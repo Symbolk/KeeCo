@@ -66,10 +66,14 @@ export function localSessionOfficeTool(
     authorize: createSqliteSessionOfficeAuthorizer(db)
   });
   const capability = target.describeCapability!('session.office')!;
+  // Preserve the shared target's operation and argument contract. A generic
+  // record hides formats, required fields and examples from native model calls.
+  const schema = z.fromJSONSchema(capability.inputSchema!);
+  if (!(schema instanceof z.ZodObject)) throw new Error('office_input_schema_invalid');
   return {
     id: capability.id,
     description: capability.description!,
-    schema: z.object({ operation: z.string(), arguments: z.record(z.string(), z.unknown()) }),
+    schema,
     sideEffect: 'idempotent',
     async run(input, run, signal, dispatch) {
       const p = run.binding?.principal;

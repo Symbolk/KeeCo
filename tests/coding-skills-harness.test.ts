@@ -85,9 +85,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           call = { name: 'agent_finish', arguments: JSON.stringify({ status: 'completed', summary: '已核对文件。',
             goalCompletion: { objective: completionObjective, summary: '项目文件答案已确认为 42。',
               criteria: [{ requirement: '读取实际 hello.ts 并确认 answer 为 42', callIds: ['coding-call-2'] }] } }) };
-        } else if (step === 3) {
-          expect(JSON.parse(String(last?.content))).toMatchObject({ status: 'completed', goalCompletion: { report: { objective: completionObjective } } });
-        } else throw new Error('Goal completion must not start another continuation: ' + JSON.stringify(last));
+        } else throw new Error('Goal completion must not start another inference: ' + JSON.stringify(last));
       } else if (goalBudget) {
         expect(body.max_tokens).toBe(1024);
         call = { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['project.files.read'] }) };
@@ -117,7 +115,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           const summary = body.messages.filter((message) => message.role === 'user').map((message) => {
             try { return JSON.parse(String(message.content)); } catch { return null; }
           }).find((value) => value?.kind === 'historical-run-summary');
-          expect(semantic ? Boolean(summary) : Boolean(offloaded), 'governed request must contain the adopted history view').toBe(true);
+          expect(semantic ? Boolean(summary) : Boolean(offloaded), `governed request must contain the adopted history view (semantic=${semantic}, overflow=${overflow}, summaries=${summaries}, bytes=${JSON.stringify(body).length})`).toBe(true);
           if (!overflow) expect(receipts.slice(-2).every((receipt) => receipt.text === largeSource)).toBe(true);
           const read = semantic ? summary.receipts.find((receipt: { tool: string }) => receipt.tool === 'project.files.read').read : (
             offloaded!.historicalEvidence as { read: { callId: string; expectedDigest: string } }
@@ -400,7 +398,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     semantic = contextCase !== 'output';
     overflow = contextCase === 'overflow';
     overflowRejected = false;
-    if (semantic) await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, { contextLength: overflow ? 1_000_000 : 100_000, maxOutputTokens: 4096 });
+    // The text estimator counts roughly four UTF-8 bytes per token. Keep the
+    // automatic-compaction fixture under actual pressure; a 100K-token window
+    // legitimately fits these repeated reads and must not be forced to compact.
+    if (semantic) await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, { contextLength: overflow ? 1_000_000 : 32_768, maxOutputTokens: 4096 });
     compact = true;
     mode = 'ask';
     step = 0;
@@ -506,7 +507,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       return goals.find((goal: { id: string }) => goal.id === completionGoal.goal.id);
     }, { timeout: 20000 }).toMatchObject({ status: 'complete', nextWake: null,
       completion: { kind: 'agent_reported', report: { objective: completionObjective }, evidence: [{ tool: 'project.files.read' }] } });
-    expect(seen).toHaveLength(4);
+    expect(seen).toHaveLength(3);
 
     // Close the owner before reopening its isolated database. Rebuild the native
     // surface from persisted events, including the original hidden tool receipts.

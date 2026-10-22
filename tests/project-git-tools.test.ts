@@ -7,6 +7,43 @@ import {
 } from '../packages/plugins/src/builtin/projects/git-workbench-tools.js';
 import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
 
+it.each(['index', 'commit'] as const)(
+  'labels %s metadata and directs patch reads without performing additional operations',
+  async (view) => {
+    const observed = { revision: 'a'.repeat(64), paths: [], unavailableReason: 'No staged files' };
+    const review = vi.fn(async () => observed);
+    const mutate = vi.fn();
+    const owner: ProjectGitWorkbenchPort = {
+      review,
+      updateIndex: mutate,
+      commitStaged: mutate,
+      changeBranch: mutate,
+      resolveConflict: mutate,
+      operate: mutate
+    };
+    const run = {
+      id: 'run',
+      workspaceId: 'workspace',
+      input: {
+        principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'owner' } },
+        sessionContext: { sessionId: 'session' }
+      }
+    } as RunRecord;
+    const tool = projectGitWorkbenchTools(() => owner).find(
+      (item) => item.id === 'project.git.review'
+    )!;
+    const result = await tool.run({ view }, run, undefined, { callId: 'review' });
+    expect(result).toMatchObject({ ...observed, reviewScope: 'metadata', patchIncluded: false });
+    expect(result.nextReads).toEqual([
+      { tool: 'project.git.diff', arguments: { staged: false } },
+      { tool: 'project.git.diff', arguments: { staged: true } }
+    ]);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(mutate).not.toHaveBeenCalled();
+    expect(observed).not.toHaveProperty('nextReads');
+  }
+);
+
 it('keeps model Git arguments separate from trusted session ownership and destructive confirmations', async () => {
   const call = vi.fn(async (input: object) => ({ received: input }));
   const owner: ProjectGitWorkbenchPort = {

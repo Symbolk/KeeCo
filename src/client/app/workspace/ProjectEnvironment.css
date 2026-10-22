@@ -1,0 +1,97 @@
+.project-environment {
+  max-width: 760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px;
+  overflow: auto;
+  min-height: 0;
+  box-sizing: border-box;
+  color: var(--app-text, #263445);
+  height: 100%;
+}
+.project-environment header,
+.project-environment header > div,
+.project-environment form > div,
+.project-environment-state,
+.project-environment-pending {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.project-environment header,
+.project-environment-pending {
+  justify-content: space-between;
+}
+.project-environment h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.project-environment h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.project-environment p {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.project-environment-intro,
+.project-environment small,
+.project-environment-state span,
+.project-environment-cache p {
+  color: var(--app-text-secondary, #68758b);
+}
+.project-environment form {
+  margin: 24px 0;
+}
+.project-environment form > div > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.project-environment form button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.project-environment label {
+  display: block;
+  margin-bottom: 8px;
+}
+.project-environment small {
+  display: block;
+  margin-top: 8px;
+  line-height: 1.5;
+}
+.project-environment-summary,
+.project-environment-cache {
+  padding: 20px 0;
+  border-top: 1px solid var(--app-border-soft, #e5e9f0);
+}
+.project-environment .project-environment-primary {
+  color: var(--app-primary, #7c3aed);
+}
+.project-environment details {
+  margin-top: 20px;
+  font-size: 13px;
+}
+.project-environment summary {
+  cursor: pointer;
+}
+.project-environment code {
+  overflow-wrap: anywhere;
+}
+.project-environment-pending {
+  padding: 12px 0;
+  flex-wrap: wrap;
+}
+.project-environment [role='alert'] {
+  color: var(--app-danger, #c53b3b);
+}
+@media (max-width: 600px) {
+  .project-environment {
+    padding: 16px;
+  }
+  .project-environment-state {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}

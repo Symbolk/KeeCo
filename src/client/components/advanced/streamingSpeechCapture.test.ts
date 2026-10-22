@@ -64,6 +64,7 @@ class FakeWorkletNode extends GraphNode {
 class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
   state: AudioContextState = 'running';
+  onstatechange: (() => void) | null = null;
   destination = new GraphNode() as unknown as AudioDestinationNode;
   source = new GraphNode();
   gain = Object.assign(new GraphNode(), { gain: { value: 1 } });
@@ -77,7 +78,9 @@ class FakeAudioContext {
     FakeAudioContext.instances.push(this);
   }
 
-  createMediaStreamSource() {
+  input: MediaStream | undefined;
+  createMediaStreamSource(stream: MediaStream) {
+    this.input = stream;
     return this.source as unknown as MediaStreamAudioSourceNode;
   }
 
@@ -93,7 +96,7 @@ class FakeMediaRecorder {
   ondataavailable: ((event: BlobEvent) => void) | null = null;
   private readonly listeners = new Map<string, Array<EventListenerOrEventListenerObject>>();
 
-  constructor() {
+  constructor(readonly stream: MediaStream) {
     FakeMediaRecorder.instances.push(this);
   }
 
@@ -119,7 +122,7 @@ class FakeMediaRecorder {
 }
 
 describe('StreamingSpeechCapture', () => {
-  const track = { stop: vi.fn() };
+  const track = Object.assign(new EventTarget(), { stop: vi.fn() });
 
   beforeEach(() => {
     asr.instances = [];
@@ -143,6 +146,32 @@ describe('StreamingSpeechCapture', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(['ended', 'suspended'])('uses one prepared mix for ASR and recording and detects source %s', async (failure) => {
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    const input = Object.assign(new EventTarget(), { readyState: 'live', stop: vi.fn() });
+    const mixer = Object.assign(new EventTarget(), { state: 'running' });
+    const stream = { getTracks: () => [track] } as unknown as MediaStream;
+    const dispose = vi.fn();
+    const onError = vi.fn();
+    const capture = new StreamingSpeechCapture(
+      { onFinal: vi.fn(), onPartial: vi.fn(), onError },
+      { recordAudio: true, preparedAudio: {
+        stream, tracks: [input as unknown as MediaStreamTrack],
+        context: mixer as unknown as AudioContext, dispose
+      } }
+    );
+    await capture.start();
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    expect(FakeMediaRecorder.instances[0]!.stream).toBe(stream);
+    expect(FakeAudioContext.instances[0]!.input).toBe(stream);
+    if (failure === 'ended') input.dispatchEvent(new Event('ended'));
+    else { mixer.state = 'suspended'; mixer.dispatchEvent(new Event('statechange')); }
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('音频设备已断开'));
+    expect(dispose).toHaveBeenCalledOnce();
+    expect((await capture.stop()).interruption).toBe('device');
+  });
+
   it('reports desktop OS permissions and closes ASR when microphone access is denied', async () => {
     vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
     vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(
@@ -155,6 +184,56 @@ describe('StreamingSpeechCapture', () => {
     });
     await expect(capture.start()).rejects.toThrow('系统设置的隐私权限中允许 KeeCo');
     expect(asr.instances[0]!.close).toHaveBeenCalled();
+  });
+
+  it('shares the post-permission clock and ignores text received before microphone capture', async () => {
+    let allow!: (stream: MediaStream) => void;
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          allow = resolve;
+        })
+    );
+    const onFinal = vi.fn();
+    const capture = new StreamingSpeechCapture({ onFinal, onPartial: vi.fn(), onError: vi.fn() });
+    const starting = capture.start();
+    await vi.waitFor(() => expect(allow).toBeTypeOf('function'));
+    expect(capture.startedAtPerformance).toBeNull();
+    asr.instances[0]!.emit({ type: 'final', text: '采集前' });
+    expect(onFinal).not.toHaveBeenCalled();
+    const before = performance.now();
+    allow({ getTracks: () => [track] } as unknown as MediaStream);
+    await starting;
+    expect(capture.startedAtPerformance).toBeGreaterThanOrEqual(before);
+    asr.instances[0]!.emit({ type: 'final', text: '采集后' });
+    expect(onFinal).toHaveBeenCalledWith('采集后');
+    await capture.stop();
+  });
+
+  it('refuses transcript-only meeting capture when the recorder is unavailable and releases the microphone', async () => {
+    vi.stubGlobal('MediaRecorder', undefined);
+    const capture = new StreamingSpeechCapture(
+      { onFinal: vi.fn(), onPartial: vi.fn(), onError: vi.fn() },
+      { requireAudio: true }
+    );
+    await expect(capture.start()).rejects.toThrow('无法保存原始录音');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(asr.instances[0]!.close).toHaveBeenCalledOnce();
+    expect(FakeAudioContext.instances).toHaveLength(0);
+  });
+
+  it('reports recorder initialization failure instead of silently recording only text', async () => {
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    vi.spyOn(FakeMediaRecorder.prototype, 'start').mockImplementationOnce(() => {
+      throw new Error('encoder failed');
+    });
+    const capture = new StreamingSpeechCapture(
+      { onFinal: vi.fn(), onPartial: vi.fn(), onError: vi.fn() },
+      { requireAudio: true }
+    );
+    await expect(capture.start()).rejects.toThrow('无法启动原始录音保存');
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(asr.instances[0]!.close).toHaveBeenCalledOnce();
   });
 
   it('connects the microphone source, streams PCM frames, and keeps final text through stop', async () => {
@@ -226,7 +305,53 @@ describe('StreamingSpeechCapture', () => {
     expect(onError).toHaveBeenCalledWith('上游断开');
     const result = await capture.stop();
     expect(result.audioBlob?.size).toBe(8);
+    expect(result.interruption).toBe('speech');
     expect(track.stop).toHaveBeenCalledOnce();
+  });
+
+  it.each(['track-ended', 'context-suspended'] as const)(
+    'stops phantom recording and preserves audio after %s',
+    async (failure) => {
+      vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+      const onError = vi.fn();
+      const capture = new StreamingSpeechCapture(
+        { onFinal: vi.fn(), onPartial: vi.fn(), onError },
+        { recordAudio: true }
+      );
+      await capture.start();
+      FakeMediaRecorder.instances[0]!.emitData(new Blob(['original']));
+      const context = FakeAudioContext.instances[0]!;
+      if (failure === 'track-ended') track.dispatchEvent(new Event('ended'));
+      else {
+        context.state = 'suspended';
+        context.onstatechange?.();
+      }
+      const result = await capture.stop();
+      expect(result.interruption).toBe('device');
+      expect(result.audioBlob?.size).toBe(8);
+      expect(track.stop).toHaveBeenCalledOnce();
+      expect(context.onstatechange).toBeNull();
+      track.dispatchEvent(new Event('ended'));
+      expect(onError).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('distinguishes a missing ASR tail from an ordinary completed recording', async () => {
+    vi.useFakeTimers();
+    try {
+      const capture = new StreamingSpeechCapture({
+        onFinal: vi.fn(),
+        onPartial: vi.fn(),
+        onError: vi.fn()
+      });
+      await capture.start();
+      asr.instances[0]!.stop.mockImplementation(() => undefined);
+      const stopped = capture.stop();
+      await vi.advanceTimersByTimeAsync(16000);
+      expect((await stopped).interruption).toBe('timeout');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('notifies a meeting before reaching the recording limit so it can save the segment', async () => {

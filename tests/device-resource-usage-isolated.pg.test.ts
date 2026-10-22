@@ -20,7 +20,13 @@ it.each([
   async (managed, action, streaming = false, bounded = false) => {
     const world = await cloudCredentialWorld();
     let calls = 0;
-    let providerInput: { stream?: boolean; max_tokens?: number } | undefined;
+    let providerInput:
+      | {
+          stream?: boolean;
+          max_tokens?: number;
+          messages?: { role: string; content: string; reasoning_content?: string }[];
+        }
+      | undefined;
     const provider = createServer((request, response) => {
       let input = '';
       request.on('data', (chunk) => {
@@ -201,6 +207,7 @@ it.each([
         expect.arrayContaining([
           expect.objectContaining({
             id: modelId,
+            reasoningReplayProtocol: 'assistant-reasoning-v1',
             source: expect.objectContaining({ id: tenantId })
           })
         ])
@@ -213,7 +220,7 @@ it.each([
           : {
               transcript: [
                 { role: 'user', content: 'My chosen word is blue.' },
-                { role: 'assistant', content: 'Noted.' },
+                { role: 'assistant', content: 'Noted.', reasoning: 'Exact reasoning\n  😀' },
                 { role: 'user', content: 'Repeat my word.' }
               ],
               tools: [],
@@ -247,6 +254,10 @@ it.each([
         expect(frames).toContainEqual({ type: 'delta', delta: { text: 'isolated result' } });
       const result = streaming ? frames.at(-1).data : used.json();
       expect(action === 'model' ? result.text : result.response.content).toBe('isolated result');
+      if (action === 'conversation')
+        expect(
+          providerInput?.messages?.find((message) => message.role === 'assistant')
+        ).toMatchObject({ content: 'Noted.', reasoning_content: 'Exact reasoning\n  😀' });
       expect(result.receipts).toEqual([
         expect.objectContaining({
           fundingKind: 'enterprise',

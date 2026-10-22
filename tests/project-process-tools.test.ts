@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { projectProcessNativeTools } from '../packages/plugins/src/builtin/project-files/tools.js';
 import {
   OutputCollector,
   WORKSPACE_IGNORED_ENTRIES,
@@ -10,6 +11,25 @@ import {
 } from '@keeco/execution-plane';
 
 describe('project process helpers', () => {
+  it('rejects absolute and escaping working directories at the native tool boundary', () => {
+    const tool = projectProcessNativeTools(() => null).find(
+      (item) => item.id === 'project.process.run'
+    )!;
+    const command = ['node', '--test', 'ranges.test.mjs'];
+    expect(tool.schema.safeParse({ command }).success).toBe(true);
+    expect(tool.schema.safeParse({ command, cwd: 'src/测试' }).success).toBe(true);
+    for (const cwd of [
+      '/workspace',
+      '/workspace/src',
+      '.',
+      '..',
+      '../src',
+      'src/../secret',
+      'C:\\repo',
+      'src//test'
+    ])
+      expect(tool.schema.safeParse({ command, cwd }).success, cwd).toBe(false);
+  });
   it('preserves every byte at the head/tail boundary and bounds a single large chunk', () => {
     const collector = new OutputCollector(4, 4);
     collector.push(Buffer.from('abcd'));

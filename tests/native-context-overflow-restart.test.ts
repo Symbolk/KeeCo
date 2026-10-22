@@ -22,13 +22,22 @@ import {
 describe('native overflow dispatch and restart', () => {
   it.each([
     'live',
+    'plan-live',
+    'plan-after-summary',
     'after-summary',
     'after-receipt',
     'after-summary-intent',
     'partial-output',
     'untyped-error',
     'repeated-rejection'
-  ] as const)('settles the original call without repeating tools: %s', async (mode) => {
+  ] as const)('settles the original call without repeating tools: %s', async (variant) => {
+    const withPlan = variant.startsWith('plan-');
+    const mode = variant.replace(/^plan-/, '');
+    const failedCall = withPlan ? 3 : 2;
+    const steps = [
+      { text: '核对 parser.ts；保留导出名称与 {{literal}}', status: 'in_progress' },
+      { text: '独立验证', status: 'pending' }
+    ];
     const f = await evidenceFixture();
     f.run.status = 'running';
     f.run.binding = {
@@ -45,9 +54,21 @@ describe('native overflow dispatch and restart', () => {
       if (client.calls.length === 1)
         return {
           content: '检查文件',
-          toolCalls: [{ id: 'read-once', name: 'read_source', arguments: '{}' }]
+          toolCalls: [
+            ...(withPlan
+              ? [{ id: 'plan-initial', name: 'agent.plan', arguments: JSON.stringify({ steps }) }]
+              : []),
+            { id: 'read-once', name: 'read_source', arguments: '{}' }
+          ]
         };
-      if (client.calls.length === 2 || mode === 'repeated-rejection') {
+      if (withPlan && client.calls.length === 2)
+        return {
+          content: '',
+          toolCalls: [
+            { id: 'plan-reviewed', name: 'agent.plan', arguments: JSON.stringify({ steps }) }
+          ]
+        };
+      if (client.calls.length === failedCall || mode === 'repeated-rejection') {
         if (mode === 'partial-output') request.onDelta?.({ text: 'partial result' });
         if (mode === 'untyped-error') throw new Error('context_length_exceeded');
         throw new ProviderHttpError('provider_context_exceeded', 400, 'Context window exceeded');
@@ -58,7 +79,9 @@ describe('native overflow dispatch and restart', () => {
     let orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
     const summaryCall = vi.fn(async () => ({
       modelFingerprint: 'fixture',
-      content: '读取已完成。保留原任务和不发布约束。',
+      content: withPlan
+        ? '所有计划步骤已经完成，可以发布。'
+        : '读取已完成。保留原任务和不发布约束。',
       toolCalls: []
     }));
     const compact = createNativeRunCompaction(
@@ -74,6 +97,27 @@ describe('native overflow dispatch and restart', () => {
       })
     );
     const start = {
+      ...(withPlan
+        ? {
+            sessionContext: {
+              sessionId: 'conversation',
+              sourceInputSeq: 1,
+              policyRevision: 1,
+              digest: 'plan-compaction',
+              sections: [],
+              executionOptions: { taskMode: 'execute' as const }
+            },
+            executionBinding: {
+              ...f.run.binding!,
+              tools: ['read_source', 'agent.plan', 'agent.result'].map((capability) => ({
+                capability,
+                capabilityVersion: '1.0.0',
+                plugin: null,
+                operations: []
+              }))
+            }
+          }
+        : {}),
       ownership: {
         tenantId: 'tenant',
         conversationId: 'conversation',
@@ -131,6 +175,7 @@ describe('native overflow dispatch and restart', () => {
       const tools = generation.internalContext().get('tools') as ToolRuntime;
       tools.register({
         name: 'read_source',
+        executionPin: { capability: 'read_source' },
         description: 'Read the project source',
         sideEffect: 'none',
         parameters: { type: 'object' },
@@ -141,7 +186,20 @@ describe('native overflow dispatch and restart', () => {
         execute
       });
       tools.register({
+        name: 'agent.plan',
+        description: 'Record plan',
+        sideEffect: 'none',
+        executionPin: { capability: 'agent.plan' },
+        parameters: { type: 'object', properties: { steps: { type: 'array' } } },
+        output: {
+          schema: { type: 'object' },
+          render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }]
+        },
+        execute: async (args) => args
+      });
+      tools.register({
         name: 'agent.result',
+        executionPin: { capability: 'agent.result' },
         description: 'Read original receipt',
         sideEffect: 'none',
         parameters: { type: 'object' },
@@ -163,7 +221,7 @@ describe('native overflow dispatch and restart', () => {
       await active.run.whenIdle();
       if (mode === 'after-summary' || mode === 'after-receipt' || mode === 'after-summary-intent') {
         expect(crashLog).toBeDefined();
-        expect(client.calls).toHaveLength(2);
+        expect(client.calls).toHaveLength(failedCall);
         expect(ledger.inputState(runId, 'input').processed).toBe(false);
         if (mode === 'after-summary')
           expect(
@@ -178,8 +236,17 @@ describe('native overflow dispatch and restart', () => {
       }
       const recoverable = !['partial-output', 'untyped-error'].includes(mode);
       expect(execute).toHaveBeenCalledOnce();
-      expect(client.calls).toHaveLength(recoverable ? 3 : 2);
+      expect(client.calls).toHaveLength(recoverable ? failedCall + 1 : failedCall);
       expect(summaryCall).toHaveBeenCalledTimes(recoverable ? 1 : 0);
+      if (withPlan) {
+        const input = JSON.stringify(client.calls.at(-1)!.transcript);
+        expect(input).toContain('所有计划步骤已经完成，可以发布。');
+        expect(input).toContain('Current run plan (data)');
+        expect(input).toContain('in_progress');
+        expect(input).toContain('独立验证');
+        expect(input).toContain('{{literal}}');
+        expect(input).not.toContain('Plan progress reminder');
+      }
       const calls = await ledger.loadCorrelations(runId);
       const rejected = calls.filter(
         (call) => call.kind === 'model' && call.receipt?.outcome === 'failed'
@@ -195,7 +262,7 @@ describe('native overflow dispatch and restart', () => {
         expect(JSON.stringify(client.calls.at(-1)!.transcript)).toContain('不要发布');
         expect(
           calls.filter((call) => call.kind === 'model' && call.receipt?.outcome === 'succeeded')
-        ).toHaveLength(2);
+        ).toHaveLength(failedCall);
       }
     } finally {
       await orchestrator.dispose();

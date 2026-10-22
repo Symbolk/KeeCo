@@ -1,7 +1,9 @@
 import {
   StreamingSpeechCapture,
+  type SpeechAudioSource,
   streamingSpeechCaptureSupported
 } from '@keeco/components/advanced';
+import type { CaptureInterruptionReason } from '@keeco/contracts';
 
 /**
  * Meeting transcription is a long-running policy over the same PCM WebSocket
@@ -21,6 +23,13 @@ export interface MeetingTranscriptionSnapshot {
 }
 
 export interface MeetingTranscriptionHandlers {
+  onAudioCheckpoint?(value: {
+    sequence: number;
+    startMs: number;
+    endMs: number;
+    complete: boolean;
+    blob: Blob;
+  }): Promise<void>;
   onSnapshot(snapshot: MeetingTranscriptionSnapshot): void;
   onFlush(text: string, elapsedMs: number): void;
   onError(message: string): void;
@@ -35,6 +44,7 @@ export interface MeetingRecordingResult {
   remainingText: string;
   elapsedMs: number;
   charCount: number;
+  interruption?: CaptureInterruptionReason;
 }
 
 const flushIntervalMs = 30_000;
@@ -170,14 +180,16 @@ export class MeetingTranscriptionController {
   private interimText = '';
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private deliveredChars = 0;
-  private originPerf = 0;
+  private originPerf: number | null = null;
   private startedAt: number | null = null;
   private phase: MeetingTranscriptionSnapshot['phase'] = 'idle';
   private stopping: Promise<MeetingRecordingResult> | null = null;
+  private interrupted = false;
 
   constructor(
     private readonly handlers: MeetingTranscriptionHandlers,
-    private readonly asrModelId?: string
+    private readonly asrModelId?: string,
+    private readonly preparedAudio?: SpeechAudioSource
   ) {}
 
   get snapshot(): MeetingTranscriptionSnapshot {
@@ -197,9 +209,10 @@ export class MeetingTranscriptionController {
         '当前浏览器不支持流式语音识别，请改用较新版本的 Chrome / Edge 并通过 HTTPS 或 localhost 访问'
       );
     }
-    this.originPerf = performance.now();
+    this.originPerf = null;
     this.stopping = null;
-    this.startedAt = Date.now();
+    this.interrupted = false;
+    this.startedAt = null;
     this.deliveredChars = 0;
     this.buffer = '';
     this.interimText = '';
@@ -208,15 +221,17 @@ export class MeetingTranscriptionController {
     const capture = new StreamingSpeechCapture(
       {
         onFinal: (text) => {
+          if (capture.startedAtPerformance === null) return;
           const stable = text.trim();
           if (!stable) return;
           this.buffer += stable;
-          this.handlers.onStable?.(stable, performance.now() - this.originPerf);
+          this.handlers.onStable?.(stable, this.elapsedMs());
           this.interimText = '';
           this.emit();
           if (this.buffer.length >= flushMaxChars) this.flush();
         },
         onPartial: (text) => {
+          if (capture.startedAtPerformance === null) return;
           this.interimText = text.trim();
           this.emit();
         },
@@ -230,7 +245,12 @@ export class MeetingTranscriptionController {
         }
       },
       {
+        ...(this.preparedAudio ? { preparedAudio: this.preparedAudio } : {}),
         recordAudio: true,
+        requireAudio: true,
+        ...(this.handlers.onAudioCheckpoint
+          ? { audioCheckpoint: this.handlers.onAudioCheckpoint }
+          : {}),
         maxRecordingBytes: meetingRecordingMaxBytes,
         asrModelId: this.asrModelId
       }
@@ -245,7 +265,11 @@ export class MeetingTranscriptionController {
       this.emit();
       throw cause;
     }
-    if (this.capture !== capture || this.phase !== 'recording') return;
+    if (this.capture !== capture || this.phase !== 'recording')
+      throw new Error('录音启动期间已中断，请检查设备或语音服务后重试。');
+    this.originPerf = capture.startedAtPerformance ?? performance.now();
+    this.startedAt = Date.now() - (performance.now() - this.originPerf);
+    this.emit();
     this.flushTimer = setInterval(() => this.flush(), flushIntervalMs);
   }
 
@@ -268,7 +292,7 @@ export class MeetingTranscriptionController {
     this.emit();
     if (this.flushTimer) clearInterval(this.flushTimer);
     this.flushTimer = null;
-    const elapsedMs = performance.now() - this.originPerf;
+    const elapsedMs = this.elapsedMs();
     const capture = this.capture;
     const result = capture ? await capture.stop() : { audioBlob: null, audioLimitExceeded: false };
     if (this.capture === capture) this.capture = null;
@@ -277,7 +301,10 @@ export class MeetingTranscriptionController {
       audioLimitExceeded: result.audioLimitExceeded,
       remainingText: this.buffer.trim(),
       elapsedMs,
-      charCount: this.deliveredChars
+      charCount: this.deliveredChars,
+      ...(result.interruption || this.interrupted
+        ? { interruption: result.interruption ?? ('speech' as const) }
+        : {})
     };
     this.buffer = '';
     this.interimText = '';
@@ -289,14 +316,15 @@ export class MeetingTranscriptionController {
   }
 
   /** Release browser resources without emitting UI work during React unmount. */
-  dispose(): void {
+  dispose(): Promise<void> {
     this.clearFlushTimer();
-    this.capture?.cancel();
+    const saved = this.capture?.cancel();
     this.capture = null;
     this.buffer = '';
     this.interimText = '';
     this.phase = 'idle';
     this.startedAt = null;
+    return Promise.resolve(saved).finally(() => this.preparedAudio?.dispose());
   }
 
   /** Count text only after the collaboration backend admits its message. */
@@ -311,7 +339,7 @@ export class MeetingTranscriptionController {
     const text = this.buffer.trim();
     if (!text) return;
     this.buffer = '';
-    this.handlers.onFlush(text, performance.now() - this.originPerf);
+    this.handlers.onFlush(text, this.elapsedMs());
     this.emit();
   }
 
@@ -319,8 +347,14 @@ export class MeetingTranscriptionController {
     this.handlers.onSnapshot(this.snapshot);
   }
 
+  private elapsedMs(): number {
+    const origin = this.capture?.startedAtPerformance ?? this.originPerf;
+    return origin === null ? 0 : Math.max(0, performance.now() - origin);
+  }
+
   private fail(capture: StreamingSpeechCapture, message: string): void {
     if (this.capture !== capture) return;
+    this.interrupted = true;
     // Preserve every stable final received before a transport or device error.
     this.flush();
     this.clearFlushTimer();

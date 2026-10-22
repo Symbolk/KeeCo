@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const speech = vi.hoisted(() => ({
+  wait: undefined as Promise<void> | undefined,
   instances: [] as Array<{
     handlers: {
       onFinal(text: string): void;
@@ -14,6 +15,7 @@ const speech = vi.hoisted(() => ({
 vi.mock('@keeco/components/advanced', () => ({
   streamingSpeechCaptureSupported: () => true,
   StreamingSpeechCapture: class StreamingSpeechCaptureMock {
+    startedAtPerformance: number | null = null;
     constructor(
       readonly handlers: {
         onFinal(text: string): void;
@@ -25,7 +27,10 @@ vi.mock('@keeco/components/advanced', () => ({
       speech.instances.push(this);
     }
 
-    start = vi.fn().mockResolvedValue(undefined);
+    start = vi.fn(async () => {
+      await speech.wait;
+      this.startedAtPerformance = performance.now();
+    });
     stop = vi.fn(async () => {
       this.handlers.onFinal('收尾结论');
       this.handlers.onEnded?.();
@@ -63,6 +68,7 @@ describe('MeetingTranscriptionController', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-31T10:00:00Z'));
     speech.instances = [];
+    speech.wait = undefined;
   });
 
   afterEach(() => {
@@ -106,6 +112,32 @@ describe('MeetingTranscriptionController', () => {
   it('formats meeting durations without dropping hours', () => {
     expect(formatMeetingClock(65_000)).toBe('01:05');
     expect(formatMeetingClock(3_665_000)).toBe('01:01:05');
+  });
+
+  it('excludes microphone permission wait from transcript and recording clocks', async () => {
+    let allow!: () => void;
+    speech.wait = new Promise((resolve) => {
+      allow = resolve;
+    });
+    const onStable = vi.fn();
+    const controller = new MeetingTranscriptionController({
+      onSnapshot: vi.fn(),
+      onFlush: vi.fn(),
+      onError: vi.fn(),
+      onStable
+    });
+    const starting = controller.start();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(controller.snapshot.startedAt).toBeNull();
+    speech.instances[0]!.handlers.onFinal('开始采集前的无关结果');
+    expect(onStable).not.toHaveBeenCalled();
+    allow();
+    await starting;
+    expect(controller.snapshot.startedAt).toBe(Date.now());
+    await vi.advanceTimersByTimeAsync(2000);
+    speech.instances[0]!.handlers.onFinal('授权后两秒收到的转写');
+    expect(onStable).toHaveBeenCalledWith('授权后两秒收到的转写', 2000);
+    expect((await controller.stop()).elapsedMs).toBe(2000);
   });
 
   it('delivers stable sentences immediately and shares repeated stop completion', async () => {
@@ -163,10 +195,12 @@ describe('MeetingTranscriptionController', () => {
     const onFlush = vi.fn();
     const onClosed = vi.fn();
     const onError = vi.fn();
+    const onInterrupted = vi.fn();
     const controller = new MeetingTranscriptionController({
       onSnapshot: vi.fn(),
       onFlush,
       onError,
+      onInterrupted,
       onClosed
     });
     await controller.start();
@@ -178,6 +212,7 @@ describe('MeetingTranscriptionController', () => {
     expect(onFlush).toHaveBeenCalledWith('故障前稳定文本', expect.any(Number));
     expect(onError).toHaveBeenCalledWith('连接中断');
     expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(onInterrupted).toHaveBeenCalledWith(expect.objectContaining({ interruption: 'speech' }));
     expect(controller.snapshot.phase).toBe('idle');
   });
 });

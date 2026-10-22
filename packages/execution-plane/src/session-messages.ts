@@ -1,7 +1,7 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import type { Pool } from 'pg';
-import type { CallRecord } from '@keeco/agent-runtime';
+import { readNativeFinalization, type CallRecord } from '@keeco/agent-runtime';
 import { creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
 
 /**
@@ -123,12 +123,18 @@ export class PgSessionMessageEvidenceSource implements SessionMessageEvidenceSou
          r.input->'sessionContext'->'answeringInputSeq' AS answering_input_seq
        FROM agent_runs r
        WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.id>$3 AND r.run_role<>'child'
-       AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.kind='model'
+       AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id
          AND c.dispatch_state='completed'
-         AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR COALESCE(c.receipt->'result'->>'reasoning','')<>'' OR EXISTS (
+         AND ((c.kind='model' AND (COALESCE(c.receipt->'result'->>'text','')<>'' OR COALESCE(c.receipt->'result'->>'reasoning','')<>'' OR EXISTS (
            SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.receipt->'blocks')='array'
              THEN c.receipt->'blocks' ELSE '[]'::jsonb END) b
-           WHERE b->>'type' IN ('text','reasoning') AND COALESCE(b->>'text','')<>''))
+           WHERE b->>'type' IN ('text','reasoning') AND COALESCE(b->>'text','')<>'')))
+           OR (c.kind='tool' AND c.intent->'executionPin'->>'capability'='agent.finish'
+             AND c.receipt->>'outcome'='succeeded'
+             AND c.receipt->'result'->'isError'='false'::jsonb
+             AND c.receipt->'result'->'concludesTurn'='true'::jsonb
+             AND c.receipt->'result'->'value'->>'status' IN ('completed','blocked')
+             AND COALESCE(c.receipt->'result'->'value'->>'summary','')<>''))
          AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
            AND e.source_kind='run' AND e.source_id=r.id
            AND e.source_event_id='message:' || r.id || ':' || c.call_id || ':receipt'))
@@ -285,7 +291,7 @@ export class SessionModelMessages {
         const call = run.correlations.get(callId);
         const legacy = run.legacy.get(callId);
         const message = call
-          ? readSessionModelMessage(call)
+          ? readSessionAssistantMessage(call)
           : legacy
             ? readLegacySessionModelMessage(legacy)
             : null;
@@ -503,6 +509,16 @@ export function readSessionModelMessage(
   };
 }
 
+/** A final control receipt supplies its own reply without another model dispatch. */
+export function readSessionAssistantMessage(
+  call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt' | 'intent'>
+): ReturnType<typeof readSessionModelMessage> {
+  const model = readSessionModelMessage(call);
+  if (model) return model;
+  const finalization = call.dispatchState === 'completed' ? readNativeFinalization(call) : null;
+  return finalization ? { text: finalization.summary, status: 'succeeded', failure: null } : null;
+}
+
 /** Rebuildable projection from an existing, fenced dispatch receipt. No text
  * is duplicated in the event log; authorized reads hydrate from that receipt.
  * The dispatch's original start time keeps replies and tools in causal order
@@ -514,7 +530,7 @@ export async function projectSessionModelMessage(
   run: { runId: string; runRole: string; sourceInputSeq?: number; answeringInputSeq?: number },
   call: CallCorrelationRecord
 ): Promise<void> {
-  const message = readSessionModelMessage(call);
+  const message = readSessionAssistantMessage(call);
   if ((!message?.text && !message?.reasoning) || !call.receiptRecordedAt || run.runRole === 'child')
     return;
   const itemId = sessionModelMessageItemId(run.runId, call.callId);
@@ -535,6 +551,7 @@ export async function projectSessionModelMessage(
         sourceInputSeq: run.sourceInputSeq ?? null,
         answeringInputSeq: run.answeringInputSeq ?? null,
         timelineAt: call.intentRecordedAt ?? call.receiptRecordedAt,
+        ...(call.kind === 'tool' ? { phase: 'final_answer' } : {}),
         status: message.status,
         interrupted: message.status !== 'succeeded',
         outputLength: message.text.length

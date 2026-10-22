@@ -10,5 +10,6 @@ export * from './context-history.js';
 export * from './context-references.js';
 export * from './context-pack.js';
 export * from './context-budget.js';
+export * from './context-estimate.js';
 export * from './model-call-budget.js';
 export * from './model-input-size.js';

@@ -96,7 +96,10 @@ export function joinedInstructions(instructions: readonly string[] | undefined):
   return instructions.join('\n\n');
 }
 
-export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[] {
+export function toOpenAiMessages(
+  transcript: DriverTranscriptEntry[],
+  assistantReasoning: 'replay' | 'omit' = 'replay'
+): unknown[] {
   const messages: unknown[] = [];
   const media: unknown[] = [];
   for (let i = 0; i < transcript.length; i += 1) {
@@ -116,6 +119,9 @@ export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[]
         messages.push({
           role: 'assistant',
           content: entry.contentParts ? wireContent(entry, 'openai.chat') : entry.content || null,
+          ...(assistantReasoning === 'replay' && entry.reasoning !== undefined
+            ? { reasoning_content: entry.reasoning }
+            : {}),
           tool_calls: toolCalls.map((call) => ({
             id: call.id,
             type: 'function',
@@ -125,7 +131,10 @@ export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[]
       } else {
         messages.push({
           role: 'assistant',
-          content: entry.contentParts ? wireContent(entry, 'openai.chat') : entry.content
+          content: entry.contentParts ? wireContent(entry, 'openai.chat') : entry.content,
+          ...(assistantReasoning === 'replay' && entry.reasoning !== undefined
+            ? { reasoning_content: entry.reasoning }
+            : {})
         });
       }
       continue;

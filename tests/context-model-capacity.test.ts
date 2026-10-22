@@ -142,8 +142,7 @@ function makeHarness(options: {
   const service = new AgentRunService({
     store,
     targets: [
-      options.target ??
-        new LocalTrustedTarget(new EchoModelAdapter(), builtinTestCapabilities())
+      options.target ?? new LocalTrustedTarget(new EchoModelAdapter(), builtinTestCapabilities())
     ],
     authority: 'local-test',
     scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
@@ -353,14 +352,31 @@ describe('assembly-time model capacity (four-module separation D-1/C-1)', () => 
       contextWindowTokens: 200_000,
       maxOutputTokens: 8_192
     });
+    expect(
+      contextModelCapacityOf({
+        ...binding,
+        model: {
+          ...binding.model,
+          protocolCapabilities: {
+            'openai.chat': {
+              parameterProfile: {
+                revision: 'transport-v1',
+                controls: [],
+                assistantReasoning: 'omit'
+              }
+            }
+          }
+        }
+      })
+    ).toEqual({ ...contextModelCapacityOf(binding), assistantReasoning: 'omit' });
 
     const resolveCapacity = createAssemblyModelCapacity({
       store,
       policy: new TenantScopeModelAccessPolicy(store)
     });
-    await expect(
-      resolveCapacity({ modelCatalogId: binding.model.id, principal })
-    ).resolves.toEqual(contextModelCapacityOf(binding));
+    await expect(resolveCapacity({ modelCatalogId: binding.model.id, principal })).resolves.toEqual(
+      contextModelCapacityOf(binding)
+    );
     // No principal (unauthenticated dev profile) → no capacity facts; the
     // assembly request simply omits the advisory field.
     await expect(

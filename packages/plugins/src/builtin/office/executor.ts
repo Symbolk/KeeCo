@@ -15,6 +15,7 @@ import {
   OfficeService,
   OPERATIONS,
   OFFICE_REPLY_GUIDANCE,
+  OFFICE_CREATE_GUIDANCE,
   PPTX_INSERT_SLIDE_GUIDANCE,
   SOURCE_EDIT_GUIDANCE,
   isMutation,
@@ -330,7 +331,9 @@ function officeExecutor(
     pluginKey,
     version,
     description:
-      'Create, read and edit Office documents. Call capabilities for supported formats and commands. Choose create.arguments.format explicitly: docx for Word, xlsx for spreadsheets, pptx for presentations. Creation makes an initial file; write the requested body with compose or transact, then inspect the saved content before reporting completion. ' +
+      OFFICE_CREATE_GUIDANCE +
+      ' ' +
+      'Create, read and edit Office documents. Call capabilities for supported formats and commands. Creation makes an initial file; write the requested body with compose or transact, then inspect the saved content before reporting completion. ' +
       OFFICE_REPLY_GUIDANCE +
       ' ' +
       PPTX_INSERT_SLIDE_GUIDANCE +
@@ -346,7 +349,8 @@ function officeExecutor(
           properties: {
             title: {
               type: 'string',
-              description: 'For create: filename stem, without the format extension.'
+              description:
+                'For create: filename stem (the format extension is added). For code only, supply the complete source filename including its supported extension, such as app.ts.'
             },
             format: {
               type: 'string',
@@ -354,7 +358,7 @@ function officeExecutor(
                 .filter((format) => format.available && format.creatable)
                 .map((format) => format.name),
               description:
-                'For create only. Word requires docx. Omission uses the legacy pptx default.'
+                'For create only: text for .txt/plain text, markdown for .md, code for source code (not .txt/.md), docx for Word, xlsx for spreadsheets, pptx for slides. Choose explicitly; omission uses the legacy pptx default.'
             },
             theme: { type: 'string', description: 'Optional presentation theme for create.' },
             documentId: {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { webProxyForUrl } from '@keeco/websearch';
+import { webProxyForUrl, resolveWebProxyForUrl } from '@keeco/websearch';
 
 beforeEach(() => {
   for (const key of ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']) {
@@ -12,6 +12,63 @@ afterEach(() => vi.unstubAllEnvs());
 const http = new URL('http://public.example/');
 const https = new URL('https://public.example/');
 const proxyUrl = 'http://proxy.example:3128';
+
+describe('trusted desktop proxy routing', () => {
+  it('uses OS routing only after config/environment precedence and bypass rules', async () => {
+    const systemProxy = vi.fn(async () => 'http://os.example:3128');
+    const signal = AbortSignal.timeout(1000);
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(
+      'http://os.example:3128'
+    );
+    expect(
+      await resolveWebProxyForUrl(https, { systemProxy, proxyMode: 'direct' }, signal)
+    ).toBeUndefined();
+    expect(await resolveWebProxyForUrl(https, { systemProxy, proxyUrl }, signal)).toBe(proxyUrl);
+    expect(
+      await resolveWebProxyForUrl(https, { systemProxy, noProxy: 'public.example' }, signal)
+    ).toBeUndefined();
+    vi.stubEnv('HTTPS_PROXY', proxyUrl);
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBe(proxyUrl);
+    vi.stubEnv('NO_PROXY', 'public.example');
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBeUndefined();
+    vi.stubEnv('HTTPS_PROXY', '');
+    expect(await resolveWebProxyForUrl(https, { systemProxy }, signal)).toBeUndefined();
+    expect(systemProxy).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates host errors, refuses credential routes, and bounds an unresponsive resolver', async () => {
+    const signal = AbortSignal.timeout(1000);
+    expect(
+      await resolveWebProxyForUrl(https, { systemProxy: async () => null }, signal)
+    ).toBeUndefined();
+    await expect(
+      resolveWebProxyForUrl(
+        https,
+        {
+          systemProxy: async () => {
+            throw Error('system_proxy_failed');
+          }
+        },
+        signal
+      )
+    ).rejects.toThrow('system_proxy_failed');
+    await expect(
+      resolveWebProxyForUrl(
+        https,
+        { systemProxy: async () => 'http://user:secret@proxy.example:3128' },
+        signal
+      )
+    ).rejects.toThrow('proxy_configuration_invalid');
+    const controller = new AbortController();
+    const pending = resolveWebProxyForUrl(
+      https,
+      { systemProxy: () => new Promise(() => {}) },
+      controller.signal
+    );
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow('cancelled');
+  });
+});
 
 describe('portable web proxy routing', () => {
   it('defaults to direct without deployment proxy settings', () => {

@@ -6,8 +6,15 @@ export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
 export * from './local-code-sandbox.js';
+export { createNpmDependencyRuntime } from './project-npm-download.js';
+export {
+  createNpmDependencySnapshot,
+  type NpmDependencySnapshot,
+  type NpmDependencyArchive
+} from './project-npm-dependencies.js';
 export * from './project-tools.js';
 export * from './session-continuation-tools.js';
+export * from './session-meeting-evidence.js';
 export * from './current-location-context.js';
 export * from './core-memory-evidence.js';
 export * from './core-memory-input.js';
@@ -120,6 +127,7 @@ export * from './session-steer.js';
 export * from './coding-current-run-context.js';
 
 export * from './goal-model-budget.js';
+export * from './goal-completion-preflight.js';
 export * from './repository-git-runtime.js';
 export * from './repository-clone-runtime.js';
 export * from './repository-clone-store.js';

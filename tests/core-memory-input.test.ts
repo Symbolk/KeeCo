@@ -18,6 +18,7 @@ import {
 } from '@keeco/execution-plane';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
 
 async function fixture() {
   const f = await evidenceFixture();
@@ -88,6 +89,60 @@ async function fixture() {
 }
 
 describe('memory input source guard', () => {
+  it('accepts canonical metadata indexes but rejects content hidden in an index', async () => {
+    const f = await fixture();
+    const value = { part: 'index', rangeUnit: 'entries', offset: 0, calls: [], nextOffset: null };
+    let receipt: RunToolEvidence = {
+      callId: 'index',
+      tool: 'agent.result',
+      arguments: { content: '{"part":"index"}', encoding: 'stored-json' },
+      result: { content: JSON.stringify(value), encoding: 'stored-json' }
+    };
+    f.runs.readToolEvidence.mockImplementation(async (_run, id) =>
+      id === 'index' ? structuredClone(receipt) : null
+    );
+    const request = () => ({
+      ...f.request,
+      transcript: [
+        {
+          role: 'assistant' as const,
+          content: '',
+          toolCalls: [{ id: 'index', name: 'agent.result', arguments: receipt.arguments!.content }]
+        },
+        {
+          role: 'tool' as const,
+          toolName: 'agent.result',
+          toolCallId: 'index',
+          content: receipt.result.content
+        }
+      ]
+    });
+    await f.guard.validate(request());
+    expect(f.memory.readMaterials).not.toHaveBeenCalled();
+    for (const invalid of [
+      { ...value, content: 'hidden memory' },
+      {
+        ...value,
+        calls: [
+          {
+            callId: 'id',
+            tool: 'memory.read',
+            recordedAt: '2026-10-22T00:00:00.000Z',
+            goalEvidenceEligible: true,
+            content: 'hidden memory'
+          }
+        ]
+      },
+      { ...value, nextOffset: 1 }
+    ]) {
+      receipt = { ...receipt, result: { ...receipt.result, content: JSON.stringify(invalid) } };
+      await expect(f.guard.validate(request())).rejects.toThrow();
+    }
+    receipt = { ...receipt, result: { ...receipt.result, content: JSON.stringify(value) } };
+    const forged = request();
+    forged.transcript[1]!.content = JSON.stringify({ ...value, content: 'forged' });
+    await expect(f.guard.validate(forged)).rejects.toThrow('evidence_mismatch');
+  });
   it.each(['pairs', 'container'] as const)(
     'refuses unsupported cross-Run memory readback lineage in %s',
     async (placement) => {
@@ -330,6 +385,73 @@ describe('memory input source guard', () => {
     await f.guard.validate(f.request);
     f.memory.readMaterials.mockResolvedValue({ ...f.material, materials: [] });
     await expect(f.guard.validate(f.request)).rejects.toThrow('source_changed_or_denied');
+  });
+  it('accepts a genuine failure page on the next model turn but refuses erased or relabeled failures', async () => {
+    const f = await fixture();
+    const failure: RunToolEvidence = {
+      callId: 'tool:failed',
+      tool: 'project.process.run',
+      arguments: { content: '{}', encoding: 'stored-json' },
+      result: { content: 'Error: failed\n字😀'.repeat(1000), encoding: 'text' }
+    };
+    const readNativeToolFailure = vi.fn(async (): Promise<RunToolEvidence | null> =>
+      structuredClone(failure)
+    );
+    const runs = { ...f.runs, readNativeToolFailure };
+    const reader = agentRuntimeTools({
+      store: runs,
+      catalog: { describeCapability: () => null }
+    }).find((tool) => tool.id === 'agent.result')!;
+    const input = reader.schema.parse({
+      part: 'failure',
+      callId: 'failed',
+      offset: 3,
+      maxCharacters: 17
+    });
+    const page = await reader.run(input, f.run);
+    const receipt: RunToolEvidence = {
+      callId: 'failure-page',
+      tool: 'agent.result',
+      arguments: { content: JSON.stringify(input), encoding: 'stored-json' },
+      result: { content: JSON.stringify(page), encoding: 'stored-json' }
+    };
+    runs.readToolEvidence.mockImplementation(async (_run, id) =>
+      id === receipt.callId ? receipt : null
+    );
+    f.request.transcript = [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          { id: receipt.callId, name: 'agent.result', arguments: receipt.arguments!.content }
+        ]
+      },
+      {
+        role: 'tool',
+        toolName: 'agent.result',
+        toolCallId: receipt.callId,
+        content: receipt.result.content
+      }
+    ];
+    const guard = coreMemoryInputGuard(
+      runs,
+      () => f.memory,
+      () => f.history
+    );
+    await guard.validate(f.request);
+    readNativeToolFailure.mockResolvedValueOnce(null);
+    await expect(guard.validate(f.request)).rejects.toThrow('core_memory_input_copy_unavailable');
+    const relabeled = {
+      ...receipt,
+      result: { ...receipt.result, content: JSON.stringify({ ...page, outcome: 'succeeded' }) }
+    };
+    runs.readToolEvidence.mockResolvedValue(relabeled);
+    f.request.transcript[1]!.content = relabeled.result.content;
+    await expect(guard.validate(f.request)).rejects.toThrow('core_memory_input_copy_mismatch');
+    runs.readToolEvidence.mockResolvedValue(receipt);
+    f.request.transcript[1]!.content = receipt.result.content;
+    readNativeToolFailure.mockResolvedValue({ ...failure, tool: 'memory.read' });
+    await expect(guard.validate(f.request)).rejects.toThrow('core_memory_input_copy_unavailable');
   });
   it('uses canonical historical Session evidence and the current memory owner', async () => {
     const f = await fixture();

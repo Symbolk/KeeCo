@@ -371,9 +371,6 @@ export default function SessionComposerAdapter({
   const [notice, setNotice] = useState<string>();
   const meetingBusy = meeting?.blocked ?? false;
   const navigateMeeting = useNavigate();
-  if (meeting)
-    meeting.model.current =
-      modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
   async function openMeeting() {
     if (scope.startsWith('session:')) {
       meeting?.setOpen(true);
@@ -415,6 +412,16 @@ export default function SessionComposerAdapter({
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
     scopeKey: user?.accountId
   });
+  const meetingModelId =
+    modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
+  const meetingModelName =
+    models.data?.find((item) => (item.modelCatalogId || item.modelId) === meetingModelId)?.displayName ||
+    (modelId === 'auto' ? defaultModel.data?.displayName : undefined) ||
+    meetingModelId || '';
+  const setMeetingAnalysisModel = meeting?.setAnalysisModel;
+  useEffect(() => {
+    setMeetingAnalysisModel?.(meetingModelId, meetingModelName);
+  }, [setMeetingAnalysisModel, meetingModelId, meetingModelName]);
   const agents = useAgentCatalog(undefined, { enabled: signedIn });
   const externalAgents = useExternalAgents(signedIn);
   const [agentAccessProvider, setAgentAccessProvider] =

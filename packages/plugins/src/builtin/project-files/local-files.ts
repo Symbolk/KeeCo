@@ -78,6 +78,13 @@ export class LocalCodeFiles {
       }
     ]);
   }
+  async validateAccess(actor: ProjectActor, id: string): Promise<void> {
+    await (await this.access(actor, id)).validate();
+  }
+  async accountId(actor: ProjectActor, id: string): Promise<string> {
+    await this.validateAccess(actor, id);
+    return this.folders.accountId(actor, id);
+  }
   private async path(access: Access, path: string, createParents = false) {
     if (!allowedCodePath(path)) throw denied();
     await access.validate();

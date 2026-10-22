@@ -287,3 +287,5 @@ export {
 } from './ConversationContent';
 
 export { SocialAuthButton, VerificationCodeButton } from './AuthControls';
+
+export { acquireMeetingAudio, type SpeechAudioSource } from './meetingAudioSource';

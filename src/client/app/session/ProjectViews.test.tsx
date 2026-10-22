@@ -568,3 +568,38 @@ it('keeps overview usable when its material preview fails and retries independen
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   await screen.findByText('把参考文档加入项目，让后续会话可以继续使用。');
 });
+
+it('mounts a plugin contribution as the project default while keeping native project tabs', async () => {
+  const view = render(
+    <MemoryRouter>
+      <ProjectOverview
+        projectId={project.id}
+        onAvailability={() => {}}
+        contribution={{
+          key: 'agenda',
+          label: '日程',
+          content: <section aria-label="插件日程">会议安排</section>
+        }}
+      />
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole('region', { name: '插件日程' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '日程' }).getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(screen.getByRole('tab', { name: '概览' }));
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/session?project=project-a&tab=overview');
+  expect(screen.queryByRole('region', { name: '插件日程' })).toBeNull();
+  expect(screen.getByRole('tab', { name: '会话' })).toBeTruthy();
+  mocks.location.search = '?project=project-a&tab=sessions';
+  view.rerender(
+    <MemoryRouter>
+      <ProjectOverview
+        projectId={project.id}
+        onAvailability={() => {}}
+        contribution={{ key: 'agenda', label: '日程', content: <p>会议安排</p> }}
+      />
+    </MemoryRouter>
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('tab', { name: '会话' }).getAttribute('aria-selected')).toBe('true')
+  );
+});

@@ -29,6 +29,7 @@ export interface HostStatusSnapshot {
   tray: { enabled: boolean; reason: string | null };
   capabilities: {
     localBackend: boolean;
+    systemAudioCapture?: boolean;
     osKeychain: boolean;
     arbitraryFileSystem: false;
     shellExecution: false;

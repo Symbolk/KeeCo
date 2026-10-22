@@ -60,3 +60,28 @@ it('locks model changes while recording and keeps pause available', async () => 
   fireEvent.click(screen.getByRole('button', { name: '暂停' }));
   expect(m.stop).toHaveBeenCalledWith('paused');
 });
+
+it('offers an in-session repair for missing speech configuration and a distinct start retry', async () => {
+  const configure = vi.fn();
+  const m = meeting({ speechConfiguration: 'browser', startError: '连接失败' });
+  render(<MeetingControls meeting={m} onConfigureSpeech={configure} />);
+  await screen.findByText('会议转写需要流式语音服务');
+  fireEvent.click(screen.getByRole('button', { name: '配置语音' }));
+  expect(configure).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: '重试录音' }));
+  expect(m.start).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull();
+});
+
+it('keeps the configuration action disabled during capture and does not require personal credentials for a catalog model', async () => {
+  const configure = vi.fn();
+  const m = meeting({
+    recording: true,
+    speechConfiguration: 'missing',
+    transcriptionModel: 'speech-one'
+  });
+  render(<MeetingControls meeting={m} onConfigureSpeech={configure} />);
+  const button = await screen.findByRole('button', { name: '会议语音设置' });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByText('尚未配置个人语音服务')).toBeNull();
+});

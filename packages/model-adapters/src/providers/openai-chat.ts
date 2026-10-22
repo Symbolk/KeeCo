@@ -237,7 +237,10 @@ export class OpenAIChatModelAdapter implements ModelClient {
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
     const rendered = await materializeModelInput(request);
     const system = joinedInstructions(request.instructions);
-    const messages = toOpenAiMessages(rendered.transcript);
+    const messages = toOpenAiMessages(
+      rendered.transcript,
+      this.options.parameters?.profile.assistantReasoning
+    );
     if (system) messages.unshift({ role: 'system', content: system });
     // Slice G: strict OpenAI-compatible vendors (deepseek direct, live-probed)
     // enforce ^[a-zA-Z0-9_-]+$ on function names; capability ids are dotted.

@@ -21,6 +21,7 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-meeting-skills', name: '@keeco/plugins/builtin/meeting-skills' },
   { id: 'keeco-coding-skills', name: '@keeco/plugins/builtin/coding' },
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
   { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
@@ -173,11 +174,13 @@ export const officeScopeBundle = {
  * lives in ../personal-local.ts.
  */
 export const personalLocalProfile = [
+  { id: 'keeco-meeting-skills', name: '@keeco/plugins/builtin/meeting-skills' },
   { id: 'keeco-whiteboard', name: '@keeco/plugins/builtin/whiteboard' },
   { id: 'keeco-coding-skills', name: '@keeco/plugins/builtin/coding' },
   { id: 'KeeCoMem', name: '@keeco/plugins/builtin/memory' },
   { id: 'keeco-speech', name: '@keeco/plugins/builtin/speech' },
   { id: 'keeco-meeting', name: '@keeco/plugins/builtin/meeting' },
+  { id: 'keeco-meeting-agenda', name: '@keeco/plugins/builtin/meeting-agenda' },
   { id: 'keeco-credentials', name: '@keeco/plugins/builtin/credentials' },
   { id: 'keeco-connections', name: '@keeco/plugins/builtin/connections' },
   { id: 'keeco-connector-devices', name: '@keeco/plugins/builtin/connections/devices' },

@@ -9,6 +9,8 @@ export interface ContextModelCapacity {
   readonly upstreamModelId: string;
   readonly contextWindowTokens: number | null;
   readonly maxOutputTokens: number | null;
+  /** Explicit transport projection; absence retains conservative reasoning accounting. */
+  readonly assistantReasoning?: 'replay' | 'omit';
 }
 
 /** Covers protocol framing, tool schemas and every input modality. Estimate intervals are not guarantees. */
@@ -90,7 +92,8 @@ export function assessContextBudget(
     protocol: model.protocol,
     upstreamModelId: model.upstreamModelId,
     contextWindowTokens: model.contextWindowTokens,
-    maxOutputTokens: model.maxOutputTokens
+    maxOutputTokens: model.maxOutputTokens,
+    ...(model.assistantReasoning ? { assistantReasoning: model.assistantReasoning } : {})
   };
   const availableInputTokens =
     capacity.contextWindowTokens !== null && reservedOutputTokens !== null

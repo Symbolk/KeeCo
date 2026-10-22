@@ -469,3 +469,39 @@ it('persists pressure-aware strokes and keeps legacy paths unchanged in shared S
   expect(objectSvg({ ...saved, brush: undefined }, next.objects)).toContain('M5 8 L25 38');
   expect(objectSvg({ ...saved, points: [[0, 0, 0.5]] }, [])).toContain('Z');
 });
+
+it('persists native drawing profiles through reload and renders them without rewriting legacy strokes', async () => {
+  const { service, actor, board } = await world();
+  const stroke = objectBody.parse({
+    kind: 'stroke',
+    x: 10,
+    y: 20,
+    width: 80,
+    height: 40,
+    brush: 'mouse',
+    brushEngine: 'excalidraw',
+    lineWidth: 4,
+    points: [
+      [0, 0, 0.5],
+      [20, 30, 0.5],
+      [50, 10, 0.5],
+      [80, 40, 0.5]
+    ]
+  });
+  const next = await service.command(actor, board.id, {
+    action: 'apply',
+    batch: {
+      key: 'native-stroke',
+      creates: [{ ref: 'stroke', body: stroke }]
+    }
+  });
+  const loaded = await service.read(actor, board.id);
+  expect(loaded.objects).toEqual(next.objects);
+  expect(loaded.objects[0]).toMatchObject({ brushEngine: 'excalidraw', points: stroke.points });
+  const svg = objectSvg(loaded.objects[0]!, loaded.objects);
+  expect(svg).not.toMatch(/NaN|Infinity/);
+  expect(svg).not.toBe(
+    objectSvg({ ...loaded.objects[0]!, brushEngine: undefined }, loaded.objects)
+  );
+  expect(objectSvg({ ...loaded.objects[0]!, points: [[0, 0, 0.5]] }, [])).toContain('Z');
+});

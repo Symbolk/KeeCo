@@ -1,5 +1,61 @@
 # 验收数据隔离
 
+## 项目依赖工作区
+
+Node 24 下先构建当前后端，再执行 `node scripts/acceptance/project-environments.mjs`。该入口启动独立 Vite、SQLite、附件目录、cookie 和本地项目，验证共享工作区依赖页签、准备状态、清单过期、确认清理、跨页签取消、无效清单的恢复入口及浅深色／390px 布局。下载端口提供本地真实 tar 包夹具，HTTP 身份、持久化、缓存读写和界面均为正式实现；不使用真实模型，不把此结果当成公网下载验收。
+
+结束关闭浏览器、任务所有者和临时宿主，清理全部临时目录。报告与截图位于 `.local/project-environment-acceptance/`，此前失败报告保留。真实系统代理／公开 npm／断网 Docker 的单独入口为 `KEECO_TEST_PROJECT_RUNTIME=1 KEECO_TEST_NPM_REGISTRY=1 KEECO_TEST_SYSTEM_PROXY=1 npx vitest run tests/project-npm-sandbox.test.ts`，不得向日常项目写入测试文件。
+
+## 同一会话中的需求、办公文档与开发
+
+在 Node 24 下构建当前后端后，执行 `node --import tsx scripts/acceptance/coding-real-model.ts --connected-data-root <已连接企业的本机数据目录> --model <已授权模型标识> --mixed-session`。显式复用已有企业模型连接；日常身份库只读、凭据仍由原宿主和企业校验。测试会话、SQLite、附件、cookie、项目和 Git 都在独立临时目录中，结束取消自有运行、关闭宿主并清理。报告位于 `.local/coding-mixed-session-real-model-acceptance/report.json`。
+
+先经共享输入接口讨论需求，再要求实际制作文本办公文档，最后在同一个会话启动按该文档开发的目标。不预选 Coding 技能，不预注入工具结果；模型自行发现工具。前两轮各有 180 秒等待上限，Coding 仍为原 8 分钟、三次唤醒，企业转接器仍限制 30 次模型调用。报告记录模式、阶段、会话及运行标识；核验文档保存、前文标记、开发阶段实际读取文档、原测试先失败后通过、Git 差异及 81 个独立边界用例。
+
+`tests/coding-real-model-acceptance.test.ts` 的 mixed / mixed-lost-context 用例只验证入口和判定器：确定性模型协议正向完成，以及文档丢失前文标记时拒绝继续。该协议检查不代表真实模型质量。Ask／Execute／Goal 是脚本代表用户明确选择；工具选择才由模型决定，不宣称自动模式切换、复杂 Office 格式、浏览器交互或长时任务均已通过。
+
+差异验收要求每个最终修改文件的实际补丁均被成功、完整读取，并与最终 `git diff HEAD` 比较；Git 清单和修改前的旧差异不能替代。协议用例包含清单提示后读取补丁、快照 Git 命令失败后读取项目补丁，以及元数据／旧差异误报完成的反向判定。环境提示保留原命令失败事实，不切换宿主执行，不放宽工具权限。
+
+`goal-objective-retry` 协议用例故意提交缩短目标，要求 agent.finish 在成功之前拒绝，在同一回合用完整目标与原调用依据修正后通过；必须仍只有基线和修复后两条测试记录。目标预检还由 SQLite／内存及独立 PostgreSQL 用例验证，不代替后端最终完成校验或真实模型验收。
+
+## 其他隔离入口
+
+- 日程通知到会议产物：构建当前 API、桌面及前端后，执行 `node scripts/acceptance/personal-local-asr.mjs --intelligence --agenda`，可加 `--ui-upstream=http://127.0.0.1:<端口>` 指向当前工作区的独立前端构建。使用独立 SQLite、附件、cookie/profile 和钥匙串身份；真实插件、原生日程项目、共享会议会话及录音链路运行。只在该验收宿主中替代系统通知显示/点击和外部应用打开，并限制唯一测试会议 URL；首次打开故意失败，验证零音频，重试后验证转写、整理、暂停/恢复、回放、导出及刷新后项目关联。ASR/模型为协议替身、麦克风为合成 WAV，不打开真实会议；不代表系统通知权限、物理麦克风、系统声音、实际入会或真实模型质量通过。报告 `.local/meeting-agenda-live/report.json` 须同时 `passed=true`、`cleaned=true`。不与 `--web`、`--real`、长时或其他故障模式组合。
+
+- 会议恢复缓存：`node scripts/acceptance/meeting-audio-storage.mjs` 使用独立 Electron profile 和本机临时页面，打包当前 `audioJournal.ts` 验证新字节格式、旧 Blob/上传回执兼容、逐字节一致、失败重试、页面重载恢复及已清空缓存的存储用量。使用不易压缩的确定性合成字节，额外加速执行 24 段各 60 次增长恢复点写入，记录存储峰值与最终占用；不把加速写入称为真实时长录音。无供应商或日常数据。报告为 `.local/meeting-audio-storage/report.json`，需同时确认 `passed=true`、`cleaned=true`。完整录音流程仍另跑；此脚本不证明音频解码或数小时资源上界。
+
+- 固定前端验收：开发期间持续修改源码时，可将当前前端构建到独立临时目录，用仅监听本机的静态预览服务托管，再传 `--ui-upstream=http://127.0.0.1:<端口>` 给 `personal-local-asr.mjs`。它只改变该轮隔离后端的 UI 上游；日常 5173/4310/8080 保持原工作区。验收完成后关闭预览并删除该临时构建；不要覆盖正在运行的长时验收所使用的 `dist/client`。此参数不自动声明来源已冻结，应记录构建来源和完成时间。
+
+- 会议编码器诊断：`--durable-audio --observe-recorders` 仅在隔离页面观察原生 MediaRecorder 的数据/停止事件，失败报告附观察计数及本机音频检查点元数据；不记录音频字节。默认恢复验收不替换 MediaRecorder 构造器。诊断不能代替原生路径的通过结果，也不能从一次超时或重跑通过直接推断根因。
+
+- 会议技能质量：在下述 `meeting-quality.ts` 命令追加 `--skills`，会额外调用测试模型运行四个实际发布技能，增加模型请求与费用。仍只使用显式授权测试服务和独立个人本地环境；各案例增加 80 段中性记录，将关键证据置于最近原文窗口之外。验收核对原生工具回执中的全部原文、技能输出及原文未被修改，报告保留技能修订、发布摘要、实际读取序号、最终运行输出，以及通过正式会话 items 接口分页读取的全部成功正文（按调用标识记录，不保存内部推理）；不能只评审末尾“已完成”而漏掉此前交付。漏读判为链路失败。完整读取不代表理解正确，仍须逐项评审 `review.md`。协议替身测试验证四个技能实际加载与完整翻页、漏读拒绝、清理和质量待评审状态。
+
+- 会议启动计时：`personal-local-asr.mjs --intelligence --dev-ui --delayed-microphone`（Web 加 `--web`）仅在独立页面将首次麦克风请求延迟 25 秒，检查“正在启动录音”、等待时零计时、授权后原文时间不包含等待，并完成原有录音/回放/定位/导出流程。报告在 `.local/meeting-delayed-microphone/` 与 `.local/web-meeting-delayed-microphone/`。这是请求等待模拟，不是操作系统权限弹窗验收；检查 `passed=true`、`cleaned=true`。
+
+- 真实会议整理质量：先明确授权测试服务，再以 `KEECO_MEETING_ACCEPTANCE_API_KEY` 环境变量提供测试密钥，执行 `node --import tsx scripts/acceptance/meeting-quality.ts --base-url <授权测试接口的 /v1 地址> --model <模型标识>`。仅接受 HTTPS 或本机环回 HTTP，不发现或读取日常凭据；独立 SQLite、附件、cookie 和内存主密钥，默认总期限 8 分钟，结束清理。四组固定原文分别覆盖撤回/承诺、配置故障归因、未知说话人/分歧、数值更正/恶意引文，经实际会议保存和模型网关生成草案。`.local/meeting-real-quality/report.json` 的 `pipelinePassed` 只代表协议和原文保存通过，`qualityStatus` 保持 `awaiting-content-review`；须逐项检查同目录 `review.md` 的原文、模型输出与判定标准并记录依据，不能把有效 JSON 当质量通过。`tests/meeting-quality-acceptance.test.ts` 验证空洞但合法输出仍待评审、失败清理与错误报告不泄露密钥，协议测试不能作为真实模型质量证据。
+
+- 会议持续录音：构建当前前端后，`node scripts/acceptance/personal-local-asr.mjs --intelligence --soak-minutes=120`（Web 加 `--web`）使用当前构建界面、独立 SQLite/附件/cookie/profile 和合成麦克风，不修改日常 Vite 环境。先用 `--soak-minutes=1` 检查验收入口。每 30 秒发送递增原文，每 15 秒检查同次采集仍在运行、PCM 持续到达与分钟片段持续上传，采样浏览器堆及存储用量；结束后逐条核对原文、下载附件核验字节数，验证暂停/结束尾句、回放、定位、导出和刷新。报告分别在 `.local/meeting-soak-<分钟>m/` 与 `.local/web-meeting-soak-<分钟>m/`；`progress.json` 仅是观测记录，不能作为进程仍活着或验收已通过的证明，最终仍须 `report.json` 中 `passed=true`、`cleaned=true`。不等于真实供应商准确率、物理麦克风、休眠或安装包验收。
+
+- 原生任务收尾：`npx vitest run tests/native-tool-receipt-replay.test.ts tests/session-model-messages.test.ts tests/session-item-hydration.test.ts tests/personal-local-harness.test.ts tests/dsh-f02-input-confirmation.pg.test.ts tests/session-model-messages.pg.test.ts`。验证完成批次、失败回执不能结束任务、最终总结、跨身份拒绝及重放／投影恢复；SQLite 为临时文件，PostgreSQL 仅使用 `.local/test-database.yaml` 的独立 schema。完整开发协议流程另用 `coding-real-model-acceptance.test.ts`，要求真实 Docker，但模型是明确协议夹具。企业真实模型仍用下述入口，不混淆两类证据。边界见 [任务收尾记录](../../docs/reviews/2026-10-22-native-task-finalization.md)。
+
+- 会议原文录音定位：完整 `personal-local-asr.mjs --intelligence --dev-ui` 流程（Web 加 `--web`）同时检查暂停尾句与结束尾句分别定位到其所属采集的音频、播放器获得焦点且不自动播放。截图为普通会议报告目录下的 `audio-location.png`。这里只验证附近片段定位，不代表 ASR 字词时间戳对齐。
+
+- 会议采集中断：`node scripts/acceptance/personal-local-asr.mjs --intelligence --dev-ui --capture-interruption`（Web 加 `--web`）在独立环境主动关闭模拟语音连接，检查中断原因/时间持久化、当段音频回放及刷新后的提示。报告在 `.local/meeting-capture-interruption/` 或 `.local/web-meeting-capture-interruption/`，须同时 `passed=true`、`cleaned=true`。设备结束、音频上下文暂停与收尾超时另有单元测试；不代表物理拔插、系统休眠或真实服务自动重连已经验收。
+
+- 企业模型 Coding 目标验收：构建当前 API／CLI 后，以 Node 24 执行 `node --import tsx scripts/acceptance/coding-real-model.ts --connected-data-root /absolute/authorized/desktop-data-root --model <企业目录中的 modelId>`。仅在用户明确允许使用已有企业连接时运行；省略 `--model` 使用企业首选模型，不修改日常默认模型。读取日常身份库使用 SQLite readOnly，既有受信宿主只提供读取密钥的通道，逐次通过原企业设备资源接口鉴权；不导出供应商密钥、不复制企业数据。会话、项目记录、附件、cookie 和验收主密钥均为独立临时数据。源码项目与独立宿主均在系统临时目录；快照通过受信传输直接进入容器，不要求 Docker 共享宿主目录。启动前实际运行快照预检，不改 Docker 全局配置、不退回宿主执行。目标最多 3 次唤醒、8 分钟，转发最多 30 次模型请求；在线后端未声明单次 token 预算协议时，报告如实记录无远端 token 硬上限。验收检查真实工具回执、先失败后通过的公开测试、原始测试与说明未变、实际 Git 差异及沙箱内 81 个独立检查。只有 `.local/coding-real-model-acceptance/report.json` 同时 `passed=true`、`cleaned=true` 才算该场景通过。`tests/coding-real-model-acceptance.test.ts` 用明确协议夹具验证正确修复、硬编码假修复拒绝与取消清理，不作为真实模型质量证据。
+
+- 企业模型压缩压力验收：在上述命令末尾增加 `--compact-context`，只把临时模型目录的上下文容量设为 `min(企业声明容量, 32768)`，报告保留两种容量，企业模型实际配置不变。除原开发检查外，必须存在已持久化的压缩摘要，且对应运行的成功推理实际使用该摘要；仅调用摘要模型或普通修复成功均不能通过。报告独立写入 `.local/coding-compaction-real-model-acceptance/report.json`。协议测试另覆盖摘要失败但修复完成时仍判压力验收失败；真实运行不注入摘要或工具选择。窗口压力场景不能代替多小时复杂仓库任务及 Windows 安装版验收。
+
+- 多模块 Coding 验收：上述命令增加 `--scenario manifest`，检查独立临时文件清单 CLI 项目。模型须同时修复参数解析与文件处理两个模块，保留现有 CLI、测试、样例与说明，提交真实测试和两个文件的差异依据。独立检查覆盖规范化参数、嵌套隐藏路径、后缀、排序、无副作用、完整输入校验、溢出，以及实际 CLI 的成功／失败输出和退出码；检查程序不放入模型项目。默认预算仍为八分钟、30 次请求。报告为 `.local/coding-manifest-real-model-acceptance/report.json`，叠加 `--compact-context` 时为 `.local/coding-manifest-compaction-real-model-acceptance/report.json`。协议测试验证正确实现通过、仅通过公开测试但漏掉嵌套隐藏目录的实现被拒绝；协议夹具不作为企业模型质量证据。
+
+- 会议产物与保真启动：`npx vitest run tests/meeting-digest.test.ts tests/local-meetings.test.ts` 验证有界分批、引用与手动刷新；客户端 `MeetingRecordPane.test.tsx` 和 `streamingSpeechCapture.test.ts` 验证分类、检索定位、完整导出与录音初始化失败释放。完整流程使用下述 `personal-local-asr.mjs --intelligence` / `--intelligence --web`，开发界面加 `--dev-ui`；检查各自报告 `passed=true`、`cleaned=true`。这些协议测试不代表长时音频、崩溃恢复或真实模型质量通过，边界见 [推进记录](../../docs/reviews/2026-10-22-meeting-assistant-quality.md)。
+
+- 会议连续保存与恢复：上述完整协议命令增加 `--durable-audio`，保持当前工作区 Vite 5173 并加 `--dev-ui`。独立 SQLite、附件、cookie/profile 和宿主密钥；实际录制跨越一分钟，验证分段上传而 ASR 继续、暂停续录、原始音频回放、本机恢复点、模拟上传失败后重试。Web 额外验证同源第二窗口不能恢复正在写入的录音，桌面仅终止自有验收窗口的渲染进程以验证恢复。报告分别在 `.local/meeting-durable-audio/` 与 `.local/web-meeting-durable-audio/`，须核对 `passed=true`、`cleaned=true`；这不代表多小时、休眠、系统磁盘故障、真实 ASR 或安装版质量通过。
+
+- 会话内语音配置：`personal-local-asr.mjs --intelligence --dev-ui`（Web 加 `--web`）验证打开会议语音设置、修改隔离密钥、真实模拟连接校验新密钥，以及关闭弹窗后会话 URL/草稿不变并继续录音。设置截图 `meeting-settings.png` 与上述普通会议报告同目录。该流程不触碰日常个人语音设置；`--real` 不执行自动改密钥步骤。
+
+- 会议技能与完整证据：构建当前 API 后，`node scripts/acceptance/meeting-skills.mjs` 使用独立 SQLite、附件、cookie 和当前 Vite 验证四个技能目录、详情、选择及刷新恢复，报告 `.local/meeting-skills-acceptance/report.json` 须 `passed=true`、`cleaned=true`。`npx vitest run tests/meeting-skills-harness.test.ts tests/meeting-evidence.test.ts tests/session-meeting-evidence.test.ts tests/meeting-skills.test.ts` 验证真实个人本地任务加载已发布技能、授权分页读满 85 段原文，以及版本、撤销、跨账号、草案漂移与回执重读边界。模型为确定性 HTTP 协议替身，不代表真实会议分析质量通过。
+
 - 原生历史正文：构建当前工作区后执行 `node scripts/acceptance/native-agent-history.mjs`。读取 WorkBuddy、DeepSeek Harness、OpenClaw、Hermes 已有真实会话，在独立 SQLite、附件和 cookie 中验证共享时间线、刷新和窄屏；不调用模型，不新建原生测试会话。结束清理临时宿主，核对 `.local/native-agent-history/report.json` 的 `passed=true`、`cleaned=true`。边界见 [验收记录](../../docs/reviews/2026-10-21-native-session-history.md)。
 
 - Codex 消息、工作步骤与工具活动：Node 24 构建当前 API、保持 5173 Vite 运行后，执行 `node scripts/acceptance/codex-presentation.mjs`。使用独立 SQLite、附件、cookie、临时宿主密钥与显式 App Server 协议夹具，验证流式进度、唯一最终回复、共享步骤／工具、刷新、宿主重启、窄屏及未认证读取拒绝；结束清理，报告 `.local/codex-presentation-acceptance/report.json` 须同时 `passed=true`、`cleaned=true`。不调用真实模型，不代替安装版或真实 Codex 验收。历史导入／重建／隔离由 `tests/native-catalog-plugin.test.ts` 和 `tests/session-sqlite.test.ts` 覆盖，详见 [验收记录](../../docs/reviews/2026-10-21-codex-session-presentation.md)。
@@ -10,7 +66,7 @@
 
 - 服务器项目目录执行：构建 API 后执行 `npx vitest run tests/project-workspace.pg.test.ts tests/project-workspace-regressions.test.ts tests/project-files-isolated.pg.test.ts tests/session-goal-completion.test.ts`。使用 `.local/test-database.yaml` 的独立临时 schema、附件与 cookie，真实 Docker 运行目录由 `mkDockerMountableDir` 提供；要求已有 `keeco-project-runtime:local` 镜像。覆盖空目录物化／创建／删除、目录与文件一起回写、父目录移走再移回、执行期间移动目录和新增文件的冲突保护、旧隐含目录补齐、扫描截断与完成依据。结束清理临时库、目录和自有容器；不能据此宣称真实模型长程研发已验收。
 
-- 本地编程执行快照：构建 API 后，普通回归执行 `npx vitest run tests/local-project-folders.test.ts`，使用临时 SQLite、真实文件和明确的沙箱测试端口。真实容器验证执行 `KEECO_TEST_PROJECT_RUNTIME=1 npx vitest run tests/local-project-folders.test.ts`，要求 Docker 与已构建的 `keeco-project-runtime:local` 镜像；快照使用现有 `mkDockerMountableDir` 创建独立目录并清理。验证空目录作为工作目录、目录变化影响源码摘要、生成文件不回写、重复调用不重跑、旧执行记录的覆盖范围保持未知。普通回归不能替代该 Docker 验证。
+- 本地编程执行快照：构建 API 后，普通回归执行 `npx vitest run tests/local-project-folders.test.ts`，使用临时 SQLite、真实文件和明确的沙箱测试端口。真实容器验证执行 `KEECO_TEST_PROJECT_RUNTIME=1 npx vitest run tests/local-project-folders.test.ts tests/local-snapshot-sandbox.test.ts`，要求 Docker 与已构建的 `keeco-project-runtime:local` 镜像；快照使用普通系统临时目录，通过有界传输进入无宿主挂载的容器，并清理临时目录与自有容器。验证空目录作为工作目录、目录变化影响源码摘要、生成文件不回写、重复调用不重跑、旧执行记录的覆盖范围保持未知。普通回归不能替代该 Docker 验证。
 
 - DSH／OpenClaw／Hermes 真实本机任务：构建后启动 `node scripts/acceptance/external-agent-setup-live.mjs --native-providers`，再串行运行 `external-agent-tasks-live.mjs --<provider>-only --native --project --file-scenario=<scenario>`。provider 为 `deepseek-harness`、`openclaw`、`hermes-agent`，scenario 为 `approve`、`reject-write`、`cancel-write`、`revoke-write`。使用原生登录／模型，消耗真实服务额度，不能传 `--wire-fixture` 冒充真实验收。检查各结果文件无顶层 `failure`，结束 SIGTERM 清理宿主并核对 `cleaned=true`。协议、版本及边界见[本机运行验收](../../docs/reviews/2026-10-21-native-agent-runtime-validation.md)。
 - 已有原生会话续聊：上述任务命令增加 `--native-resume`，先创建真实原生会话、记住随机口令，再经目录导入并恢复，最终答复必须回忆未重放的口令。OpenClaw 宿主须额外带 `--openclaw-resume-fixture`，使用独立原生会话库及临时配置；现有会话走明确的正式 CLI 本地接口，新任务仍走 A2A。取消后的未知回执不能用于重复执行同一会话。DSH/Hermes 的原生验收历史保留，不直接删除私有数据库内容。结果及实际负向覆盖见[原生续聊验收](../../docs/reviews/2026-10-21-native-library-continuation.md)。
@@ -450,8 +506,36 @@ Git 文件冲突：保持当前工作区 Vite 运行并构建后端后，执行 
 
 执行记录分页：保持当前工作区 Vite 5173，构建 API 后运行 `node scripts/acceptance/project-execution-history.mjs`。独立 SQLite／附件／cookie／密钥及无 Git 临时目录，通过真实项目 API 与原生目录选择夹具建立项目；45 条历史记录为显式读取夹具，未执行对应命令。浏览器验证工作区标签与全局会话导航、三页切换、固定分页栏、当前源码变化、按 ID 查旧记录、未登录拒绝及 390px 布局，结束关闭宿主／浏览器并清理临时数据。报告与截图在 `.local/project-execution-history-acceptance/`。两端分页另由 `tests/local-project-folders.test.ts` 和 `tests/project-workspace.pg.test.ts` 覆盖，原库升级重启运行 `tests/local-execution-migration.test.ts`；不将这些结果替代实际模型长程任务验收。
 
-
 项目草稿冲突：构建当前 API 后执行 `node scripts/acceptance/project-file-conflicts.mjs`。使用独立 personal-local SQLite、附件、cookie、密钥、临时项目文件及当前源码私有 Vite；原生目录选择器为显式宿主夹具，其余文件读写使用实际 API。验证外部修改与未保存草稿的高亮差异、内联／并排、390px、取消不写入、确认后版本条件保存和刷新恢复，退出清理自有服务与目录。报告与截图在 `.local/project-file-conflicts-acceptance/`。这不替代综合文件树拖放、服务器项目及真实模型研发验收。
 
-
 文件目录拖放回归：`file-explorer.mjs --isolated-ui` 使用项目首页“文件”标签打开工作区，完整覆盖同一横向位置拖入空目录，以及目录重命名后携带未保存草稿移动／保存到新路径。客户端 `components/advanced/fileExplorer/FileNavigator.test.tsx` 提供真实缩进宽度与鼠标坐标，避免 jsdom 零布局漏检，并验证悬停展开、目标高亮、循环／同目录／外部拖入拒绝。验收仍遵循上述独立数据与清理约定。
+
+日程项目与会议交接：`node --import tsx scripts/acceptance/meeting-agenda.mjs` 使用独立 personal-local SQLite、附件目录、登录 cookie、内存密钥和私有 Vite。挂载真实原生项目概览及插件页面，验证日程默认页签、邀请创建、原生会议会话项目关联与重复打开、改期/延后提醒持久化、来源停用拒绝继续入会及 390px 布局。会话导航使用显式测试回调，未执行真实供应商登录、操作系统通知采集、外部入会或录音。退出清理自有宿主、浏览器、Vite 和临时目录；报告与截图位于 `.local/meeting-agenda-acceptance/`，检查 `passed` 与 `cleaned`。
+
+同一入口验证完全一致的跨来源记录：真实后端保留两条日程与唯一会议绑定，插件显示一张卡片，从任一引用打开同一原生会话，提醒及延后行为去重；改期后分开展示且保留原记录。`cross-source.png` 为 390px 来源并列卡片。通知显示仍使用显式适配器，不覆盖不同短链接、模糊标题或未知时间的关联推断。
+
+该入口同时验证飞书插件配置、PKCE 授权回调（无 KeeCo cookie）、加密连接、所选日历同步、同一项目内的会议会话与断开后提醒撤回。飞书 HTTP 请求在验收进程内由显式替身响应，不使用真实供应商凭据或日程；不放宽生产域名/回调/账号边界。`feishu-calendar.png` 为 390px 日历选择弹窗，真实飞书权限及安装包行为需另行验收。
+
+Google 路径复用同一插件弹窗和真实后端：配置、离线 PKCE 回调、日历选择、日程同步、原生项目内会议会话，以及只含 ID 的取消记录撤回提醒并保留会话。供应商 HTTP 同样是显式替身；`google-calendar.png` 是窄屏选择弹窗。独立 Vite 不监听工作区文件变化，避免其他编辑在验收中途触发页面重载；日常 `scripts/dev.ts` 热更新保持不变。
+
+日程提醒增量：上述日程验收还运行真实 Cordis 提醒定时器及原生通知控制器，OS 显示/点击是显式测试适配。模拟通知点击后核验插件会议卡片与原有项目会话 ID，截图 `notification-card.png`；不把该结果表述为 macOS/Windows 实际通知交付或跨应用通知采集完成。
+
+原生计划与压缩后进程恢复：Node 24 构建 API／CLI 后，运行 `npx vitest run tests/native-process-recovery.pg.test.ts -t 'persisted compaction boundary|SIGKILL at (model-receipt|tool-receipt|prepared)$'`。仅使用 `.local/test-database.yaml` 的独立测试库与临时 schema；摘要落盘后真实 SIGKILL，等待数据库租约到期，再由新进程恢复。验证原事件不变、计划与用户约束保留，以及工具和摘要不重复执行，结束清理进程与 schema。模型和摘要为显式协议夹具，不替代真实模型长程验收；补充回归与实现边界见 [压缩后的计划与恢复](../../docs/reviews/2026-10-22-compaction-plan-recovery.md)。
+
+带依赖的企业模型研发验收：Node 24 构建当前 API 后，执行 `npx tsx scripts/acceptance/coding-real-model.ts --connected-data-root ~/.keeco-dev --model sophnet/GLM-5.2 --scenario dependencies`。只读使用已连接企业的模型授权；隔离 SQLite、附件、cookie、项目及 Electron 用户目录／认证通道。模型需自行发现依赖工具、审查清单、准备固定版本的 TypeScript 与 YAML 包，复现失败后只修复两个源码模块，通过 `npm test` 并读取完整最终差异。脚本不预下载、不预安装、不提供修复实现；正式依赖下载适配器使用真实系统代理解析，命令在断网容器中离线安装。独立检查在新容器内重新编译并核验 YAML 边界和 64 个依赖图。报告 `.local/coding-dependencies-real-model-acceptance/report.json`；保留失败报告，检查 `passed` 与 `cleaned`，不将通过外推为压缩／进程恢复或小时级任务验收。
+
+`npx vitest run tests/coding-dependencies-scenario.test.ts` 仅验证上述场景的判定器：使用工作区已安装的同版本依赖，在临时目录检查原错误、完整修复和遗漏边界的部分修复。该测试不调用真实模型、不下载公网依赖，不得计为模型验收。
+
+同一命令加 `--compact-context` 验证 32K 窗口，报告改为 `.local/coding-dependencies-compaction-real-model-acceptance/`。必须有落盘摘要被后续成功推理消费，且全部原研发检查仍通过；仅有摘要或代码变更不能算成功。后续报告的每条 compactions 附带依赖／执行事实，便于核验压缩前后的依据。当前两轮压力试跑均未完成，结果与生产修正见 [带依赖研发记录](../../docs/reviews/2026-10-22-coding-dependencies-acceptance.md)。
+
+会议混合音频：`node scripts/acceptance/meeting-system-audio.mjs` 使用私有 Vite、浏览器隔离上下文及两路合成音源，通过真实 Web Audio 混音、Opus 编码与解码核验两路频率和资源释放。不连接数据库、不写业务附件、不读取真实麦克风或系统声音；退出清理临时目录和浏览器。报告 `.local/meeting-system-audio-acceptance/report.json`；该脚本不代替 Windows/macOS 安装包权限、原生系统回环或真实会议录制分析验收。
+
+系统日历同步：日程项目验收追加显式 EventKit 替身的授权、所选日历同步、项目会议会话和缺失提醒撤回。真实系统权限/日历不读取，截图 `system-calendar.png`。`tests/system-calendar.test.ts` 覆盖不可变分页、独立 SQLite 同步、授权/账号/来源/插件撤销、全天事件及旧宿主协商；`tests/desktop-control.test.ts` 验证受信宿主协议。原生构建可运行 `node scripts/release/build-system-calendar.mjs <独立临时输出路径> [arm64|x64]`，仅 `status` 操作不请求权限或读取日历；真实授权与安装包验收须单独记录。
+
+Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加密连接，Microsoft OAuth、UserInfo 和 Graph 使用显式 HTTP 替身，验证本机 PKCE 回调、日历同步、日程项目内共享会议会话以及取消后撤回提醒并保留关联。`outlook-calendar.png` 为 390px 弹窗；不代表真实 Entra 应用许可、Microsoft 邮箱或 Teams 入会已验收。
+
+钉钉日历路径包含在 `meeting-agenda.mjs`：真实插件/API/加密连接，钉钉授权、身份和日历接口使用显式 HTTP 替身。验证只读授权地址、无 KeeCo cookie 的 `authCode` 回调、主日历/共享/订阅日历列表及闲忙日历过滤，选择共享日历同步、原生「日程」项目内共享会议会话和取消后的提醒撤回及关联保留。`dingtalk-calendar.png` 为 390px 弹窗。不代表真实钉钉许可、数据或入会完成验收。
+
+企业微信和腾讯会议 CalDAV 路径包含在同一脚本：供应商 HTTP 由 `tests/fixtures/agenda-caldav.ts` 明确替代，插件、加密连接、API、SQLite 及日程项目/共享会议会话真实运行。验证同步账号表单、同主体更新密码保留连接、日历选择/同步和取消后保留会话、撤回提醒。截图为 `wecom-calendar.png`、`tencent-meeting-calendar.png`；不代表实际同步密码、服务端日历范围和循环展开兼容性已验收。
+
+真实桌面通知入口：`node scripts/acceptance/meeting-agenda-native.mjs --app <当前代码构建的 KeeCo.app> --evidence <独立报告目录>`。使用真实打包宿主、原生 Notification 和日历辅助程序，创建独立 SQLite／附件／cookie／浏览器目录及钥匙串身份，不替换通知、媒体或供应商接口。脚本创建一条明确标注的验收提醒，等待 60 秒，需在系统通知中点击「KeeCo 日程通知验收」；不自动打开会议或采集音频。分别记录原生 show 回执与真实点击打开卡片，两项均成功且清理完成才报告通过。系统日历仅查询可用权限及列表数量，不主动授权、不读取事件；报告不保留日历名称和账号。运行结束关闭宿主并清理临时数据和对应钥匙串项。此入口不等同于 DMG 安装、签名、真实供应商授权或会议录音验收。

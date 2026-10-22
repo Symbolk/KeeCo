@@ -2,6 +2,7 @@ export * from './domain/state.js';
 export * from './domain/approval.js';
 export * from './domain/driver.js';
 export * from './domain/plan-progress.js';
+export * from './native-finalization.js';
 export * from './domain/toolInput.js';
 export * from './store/port.js';
 export type { ModelInputTransition } from './model-input-recovery.js';

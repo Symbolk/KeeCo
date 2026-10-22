@@ -59,6 +59,9 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
+    NSCalendarsUsageDescription: KeeCo 读取你选择的日历，用于整理日程和提醒会议。
+    NSCalendarsFullAccessUsageDescription: KeeCo 读取你选择的日历，用于整理日程和提醒会议。
+    NSAudioCaptureUsageDescription: KeeCo 在你选择系统声音录制会议时需要采集参会者的声音。
     NSMicrophoneUsageDescription: KeeCo 在你使用语音输入或会议录音时需要访问麦克风。
   # Signing identity comes from the release environment; unsigned local builds
   # are for development only and are reported as unverified by verify-package.

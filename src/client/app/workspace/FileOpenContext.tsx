@@ -9,6 +9,7 @@ const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<b
 export interface ProjectFileHost {
   openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;
   openGit: (projectId: string) => void;
+  openEnvironment?: (projectId: string) => void;
   openRepositoryComparison?: (reference: RepositoryComparisonReference) => void;
   openRepositoryReview?: (reference: RepositoryReviewReference) => void;
   /** Empty path guards every open editor in the project (e.g. branch checkout). */

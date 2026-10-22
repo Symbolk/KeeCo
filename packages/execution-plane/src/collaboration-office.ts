@@ -7,6 +7,8 @@ import {
   OfficeServiceError,
   OfficeArgumentError,
   OPERATIONS,
+  FORMATS,
+  OFFICE_CREATE_GUIDANCE,
   OFFICE_REPLY_GUIDANCE,
   DOCX_AUTHORING_GUIDANCE,
   PPTX_INSERT_SLIDE_GUIDANCE,
@@ -465,6 +467,8 @@ const capability: ToolCapability = {
       : 'idempotent';
   },
   description:
+    OFFICE_CREATE_GUIDANCE +
+    ' ' +
     'PDF supports native Text notes and page rotation only. For an explicit selected-note edit, use transact commands [{"type":"setPdfNote","page":2,"annotationId":"from inspect","text":"replacement note"}]. addPdfNote uses page, xPt, yPt and text in native PDF coordinates (points, bottom-left origin); removePdfNote uses page and annotationId; rotatePdfPage uses page and degrees:90. A page selection permits only that page; an annotation selection permits only that annotation. Region selections support analysis only. PDF body editing, page deletion, OCR and creation are not supported. Signed/encrypted originals remain read-only. ' +
     'Selected-range inspect omits targetVersion and automatically uses the sealed selection. partial:true / human-selection-only results contain only the selected objects, including after a save. Never infer that omitted annotations or pages do not exist, or report whole-document totals from a partial view. For separately authorized fixed resource revisions, inspect accepts {documentId,targetVersion:N}; render accepts {documentId,targetVersion:N,slideId?}. Copy N from authorized documentVersion metadata or the resource read next input. Without targetVersion, inspect reads the current saved head. Do not use version/versionRef fields or open a new copy to read a historical revision. Historical reads do not authorize writes. ' +
     DOCX_AUTHORING_GUIDANCE +
@@ -494,7 +498,13 @@ const capability: ToolCapability = {
         properties: {
           documentId: { type: 'string' },
           attachmentId: { type: 'string' },
-          format: { type: 'string' },
+          format: {
+            type: 'string',
+            enum: Object.values(FORMATS)
+              .filter((format) => format.available)
+              .map((format) => format.name),
+            description: OFFICE_CREATE_GUIDANCE
+          },
           title: { type: 'string' },
           theme: { type: 'string' },
           generationId: { type: 'string' },

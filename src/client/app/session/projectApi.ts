@@ -29,6 +29,34 @@ import type {
   ProjectGitIndexUpdate
 } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@keeco/shared/api';
+export const getProjectEnvironment = (id: string, root: string, signal: AbortSignal) =>
+  apiGet<import('@keeco/contracts').ProjectEnvironmentReview>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/environment`,
+    { query: root ? { root } : {}, signal }
+  );
+export const getProjectEnvironmentCache = (id: string, signal: AbortSignal) =>
+  apiGet<import('@keeco/contracts').ProjectEnvironmentCache>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/environment/cache`,
+    { signal }
+  );
+export const prepareProjectEnvironment = (
+  id: string,
+  body: { root?: string; expectedDigest: string; commandKey: string }
+) =>
+  apiCommand<import('@keeco/contracts').ProjectEnvironmentRecord>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/environment/prepare`,
+    body
+  );
+export const cancelProjectEnvironment = (id: string, recordId: string) =>
+  apiCommand<{ requested: boolean }>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/environment/cancel`,
+    { id: recordId }
+  );
+export const clearProjectEnvironmentCache = (id: string) =>
+  apiCommand<import('@keeco/contracts').ProjectEnvironmentCache>(
+    `/api/v1/projects/${encodeURIComponent(id)}/workspace/environment/clear`,
+    {}
+  );
 import type { FileEntry } from '../workspace/FileEntries';
 export const listProjects = () => apiGet<ProjectCatalogView>('/api/v1/projects');
 export const getProject = (id: string) =>

@@ -1,5 +1,5 @@
 import { ProxyAgent } from 'proxy-agent';
-import { webProxyForUrl, type WebProxyOptions } from './proxy-policy.js';
+import { resolveWebProxyForUrl, type WebProxyOptions } from './proxy-policy.js';
 import { Resolver } from 'node:dns/promises';
 import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -148,7 +148,7 @@ export class SafeWebTransport {
       const proxyUrl =
         local || (isIP(host) && nonPublicAddress(host))
           ? undefined
-          : webProxyForUrl(url, this.options);
+          : await resolveWebProxyForUrl(url, this.options, input.signal);
       const addresses = proxyUrl
         ? []
         : isIP(host)

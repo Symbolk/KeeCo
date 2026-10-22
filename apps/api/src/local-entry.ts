@@ -80,6 +80,8 @@ import { SqliteHumanDecisions } from '@keeco/plugin-platform';
 import { fileBuiltinTools } from '@keeco/plugins/builtin/files';
 import { mountLocalInteraction } from './local-interaction.js';
 import { mountSessionMeetings } from './session-meetings.js';
+import { mountMeetingAgenda } from './meeting-agenda.js';
+import { createAgendaMeetingPort, createMeetingAgendaPlugin, createSqliteAgendaStore } from '@keeco/plugins/builtin/meeting-agenda';
 import { createMeetingPlugin, createSqliteMeetingStore } from '@keeco/plugins/builtin/meeting';
 import { createSpeechPlugin } from '@keeco/plugins/builtin/speech';
 import { mountLocalAsr } from './local-asr.js';
@@ -100,6 +102,7 @@ import {
   openExternalAgentStore
 } from '@keeco/plugins/builtin/external-agents';
 import { permissionSource } from '@keeco/plugins/builtin';
+import { createSessionMeetingEvidenceReader } from '@keeco/execution-plane';
 import { registerRunRoutes } from './runs.js';
 import {
   localSessionOfficeTool,
@@ -566,8 +569,12 @@ function localCapabilities(
  * class's private fields must not leak into the composition contract.
  */
 export type LocalHostKeyChannel = HostMasterKeyProvider & {
+  resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   close(): Promise<void>;
   chooseProjectDirectory?(): Promise<string | null>;
+  openMeetingUrl?(url: string): Promise<void>;
+  systemCalendar?: import('@keeco/contracts').SystemCalendarPort;
+  syncAgendaReminders?(batch: import('@keeco/contracts').AgendaReminderBatch): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
 };
 
 export interface PersonalLocalOptions {
@@ -1961,6 +1968,54 @@ export async function startPersonalLocal(
       }
     })
   });
+  await runtime.composition.mount({
+    name: '@keeco/plugins/builtin/meeting-agenda',
+    plugin: createMeetingAgendaPlugin({
+      ...(credentialStore ? { feishuAuth: { store: credentialStore, actor: async () => {
+        const actor = await resolveActor();
+        return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+      }, localOrigin: config.identity.localOrigin! } } : {}),
+      calendarAccount: async () => (await resolveActor())?.accountId ?? null,
+      ...(credentialStore ? { googleAuth: { store: credentialStore, actor: async () => {
+        const actor = await resolveActor();
+        return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+      }, localOrigin: config.identity.localOrigin! } } : {}),
+      ...(credentialStore ? { outlookAuth: { store: credentialStore, actor: async () => {
+        const actor = await resolveActor();
+        return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+      }, localOrigin: config.identity.localOrigin! } } : {}),
+      ...(credentialStore ? { dingtalkAuth: { store: credentialStore, actor: async () => {
+        const actor = await resolveActor();
+        return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+      }, localOrigin: config.identity.localOrigin! } } : {}),
+      ...(credentialStore ? { wecomAuth: { store: credentialStore, actor: async () => {
+        const actor = await resolveActor();
+        return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+      } }, tencentMeetingAuth: { store: credentialStore, actor: async () => {
+        const actor = await resolveActor();
+        return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
+      } } } : {}),
+      ...(options.hostKey?.systemCalendar ? { systemCalendar: (request: import('@keeco/contracts').SystemCalendarRequest) => options.hostKey!.systemCalendar!(request), calendarAccount: async () => (await resolveActor())?.accountId ?? null } : {}),
+      store: await createSqliteAgendaStore(database),
+      ...(options.hostKey?.syncAgendaReminders ? { reminders: {
+        account: async () => (await resolveActor())?.accountId ?? null,
+        sync: (batch: import('@keeco/contracts').AgendaReminderBatch) => options.hostKey!.syncAgendaReminders!(batch)
+      } } : {}),
+      meeting: createAgendaMeetingPort({
+        projects,
+        sessions: runtime.context.personalLocalSessions.store,
+        actor: resolveActor,
+        workspaceId: config.runtime.workspaceId,
+        ...(options.hostKey?.openMeetingUrl ? { openExternal: (url: string) => options.hostKey!.openMeetingUrl!(url) } : {})
+      }),
+      validateAccount: async (accountId) => {
+        const current = await resolveActor();
+        if (!current || current.accountId !== accountId)
+          throw Object.assign(new Error('当前账号不能访问本机日程。'), { statusCode: 403 });
+      }
+    })
+  });
+  mountMeetingAgenda(app, () => runtime.context.meetingAgenda, request => request.localActor?.accountId);
   const meetings = mountSessionMeetings(
     app,
     () => runtime.context.meeting,
@@ -2037,6 +2092,7 @@ export async function startPersonalLocal(
       }
     ]);
     const localBuiltins = await mountLocalBuiltinTools({
+      ...(options.hostKey?.resolveSystemProxy ? { resolveSystemProxy: (url: string) => options.hostKey!.resolveSystemProxy!(url) } : {}),
       db: database,
       context: runtime.context,
       runs: runs.store,
@@ -2479,6 +2535,7 @@ export async function startPersonalLocal(
         'session.resource.link',
         'session.title',
         'session.attachment.read',
+        'session.meeting.read',
         'skill.read',
         'memory.read',
         'memory.write',
@@ -2493,6 +2550,8 @@ export async function startPersonalLocal(
         localSessionCapabilities
           ? {
               ...localSessionCapabilities,
+              meetingEvidence: createSessionMeetingEvidenceReader(localPermissions!,
+                (actor, sessionId, query) => runtime.context.meeting.evidence(actor, sessionId, query)),
               titles: sessionTitles,
               ...(modelOperations
                 ? {

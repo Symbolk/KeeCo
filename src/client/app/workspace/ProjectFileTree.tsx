@@ -10,6 +10,7 @@ import {
   FilePlus,
   FolderPlus,
   GitBranch,
+  Package,
   Pencil,
   Scissors,
   Search,
@@ -534,6 +535,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         }
         toolbar={
           <>
+            {open?.openEnvironment && <IconButton label="项目依赖" icon={<Package size={15} />} onClick={() => open.openEnvironment?.(projectId)} />}
             <IconButton
               label="快速打开文件（Ctrl / ⌘ P）"
               icon={<Search size={15} />}
@@ -666,7 +668,8 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
             label: '源代码管理',
             icon: <GitBranch size={15} />,
             onClick: () => open?.openGit(projectId)
-          }
+          },
+          ...(open?.openEnvironment ? [{ key: 'environment', label: '项目依赖', icon: <Package size={15} />, onClick: () => open.openEnvironment?.(projectId) }] : [])
         ]}
       />
       <Modal

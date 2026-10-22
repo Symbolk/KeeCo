@@ -11,7 +11,11 @@ import { historyContentDigest } from '@keeco/agent-runtime';
 import { LlmContextRecoveryRequired } from '@keeco/harness/runtime/models';
 import type { Session, SessionEvent } from '@keeco/harness/runtime/session';
 import type { RunContextRecovery } from '@keeco/harness/runtime/types';
-import { readCompactionControl, type NativeRunCompaction } from './run-compaction.js';
+import {
+  readCompactionControl,
+  runCompactionSourceDigest,
+  type NativeRunCompaction
+} from './run-compaction.js';
 import type { StreamResult } from './native-model-receipt.js';
 
 /** This marker is written only after a typed provider rejection, with no
@@ -127,7 +131,11 @@ export function reducedContextRecoveryInput(
     source.some(
       (message) => !message || !digests.has(sealModelDispatchInput({ message }).requestDigest)
     ) ||
-    historyContentDigest(JSON.stringify(source)) !== summary.data.source.sourceDigest
+    (summary.data.source.sourceDigestKind === 'canonical-messages-v1'
+      ? runCompactionSourceDigest(source)
+      : summary.data.source.sourceDigestKind === undefined
+        ? historyContentDigest(JSON.stringify(source))
+        : null) !== summary.data.source.sourceDigest
   )
     return null;
   return saved;

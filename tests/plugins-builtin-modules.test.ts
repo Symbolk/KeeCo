@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
-import type { RunRecord } from '@keeco/agent-runtime';
+import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import {
   BUILTIN_OPERATION_BASELINE,
   builtinModule,
@@ -36,6 +36,8 @@ import { sessionManagementTools } from '@keeco/plugins/builtin/session-managemen
 import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
 import {
   projectFileNativeTools,
+  projectEnvironmentNativeTools,
+  type ProjectEnvironmentToolsPort,
   projectProcessNativeTools
 } from '@keeco/plugins/builtin/project-files';
 import { memoryTools, memoryWriteToolSchema } from '@keeco/plugins/builtin/memory';
@@ -229,8 +231,9 @@ describe('builtin session runtime tools', () => {
       interactions: interactionNativeTools(() => null)
     });
 
-  it('keeps the seventeen session operations in their historical order', () => {
+  it('adds meeting evidence while preserving the existing session operation order', () => {
     expect(sessions().map((entry) => entry.id)).toEqual([
+      'session.meeting.read',
       'session.prompt',
       'intent.suggest',
       'session.continuation',
@@ -250,6 +253,34 @@ describe('builtin session runtime tools', () => {
     ]);
   });
 
+  it('requires a bound goal owner for goal reports while allowing ordinary final replies', async () => {
+    const read = vi.fn(async () => null);
+    const finish = agentRuntimeTools({
+      store: { listCalls: async () => [], readToolEvidence: read },
+      catalog: { describeCapability: () => null }
+    }).find((tool) => tool.id === 'agent.finish')!;
+    const run = sessionRunRecord();
+    await expect(
+      finish.run(
+        {
+          status: 'completed',
+          summary: 'Done',
+          goalCompletion: {
+            objective: 'Original goal',
+            summary: 'Done',
+            criteria: [{ requirement: 'Verified', callIds: ['source'] }]
+          }
+        },
+        run
+      )
+    ).rejects.toThrow('goal_completion_context_unavailable');
+    expect(read).not.toHaveBeenCalled();
+    await expect(finish.run({ status: 'completed', summary: 'Answer' }, run)).resolves.toEqual({
+      status: 'completed',
+      summary: 'Answer'
+    });
+  });
+
   it('keeps the four agent operations and their side effects', () => {
     const agents = agentRuntimeTools({
       store: { listCalls: async () => [] },
@@ -267,6 +298,75 @@ describe('builtin session runtime tools', () => {
       undefined,
       undefined
     ]);
+  });
+
+  it('uses the latest native plan to validate completion indexes without inventing legacy driver state', async () => {
+    const steps = [
+      { text: 'Read', status: 'completed' },
+      { text: 'Verify', status: 'in_progress' }
+    ];
+    const store = {
+      listCalls: async () => [],
+      listNativeToolResults: vi.fn<NonNullable<RunStore['listNativeToolResults']>>(async () => [
+        {
+          callId: 'older',
+          tool: 'agent.plan',
+          arguments: { steps: steps.slice(0, 1) },
+          value: { steps: steps.slice(0, 1) },
+          recordedAt: new Date('2026-10-21')
+        },
+        {
+          callId: 'newer',
+          tool: 'agent.plan',
+          arguments: { steps },
+          value: { steps },
+          recordedAt: new Date('2026-10-22')
+        }
+      ])
+    };
+    const tools = agentRuntimeTools({ store, catalog: { describeCapability: () => null } });
+    const run = sessionRunRecord();
+    const finish = tools.find((tool) => tool.id === 'agent.finish')!;
+    await expect(finish.run({ status: 'completed', summary: 'Done' }, run)).rejects.toThrow(
+      'remaining plan steps'
+    );
+    await expect(
+      finish.run({ status: 'completed', summary: 'Done', completedStepIndexes: [2] }, run)
+    ).rejects.toThrow('current plan');
+    await expect(
+      finish.run({ status: 'completed', summary: 'Done', completedStepIndexes: [1] }, run)
+    ).resolves.toMatchObject({
+      steps: [
+        { text: 'Read', status: 'completed' },
+        { text: 'Verify', status: 'completed' }
+      ]
+    });
+    expect(steps[1]!.status).toBe('in_progress');
+    expect(store.listNativeToolResults).toHaveBeenCalledWith(run.id);
+    const completed = {
+      callId: 'finished',
+      tool: 'agent.finish',
+      arguments: { completedStepIndexes: [1] },
+      value: {
+        status: 'completed',
+        steps: steps.map((step) => ({ ...step, status: 'completed' }))
+      },
+      recordedAt: new Date('2026-10-22T01:00:00Z')
+    };
+    // A later blocked finish must not replace the verified completion projection.
+    const blocked = {
+      ...completed,
+      callId: 'blocked',
+      value: { status: 'blocked', steps },
+      recordedAt: new Date('2026-10-22T02:00:00Z')
+    };
+    const calls = await store.listNativeToolResults(run.id);
+    store.listNativeToolResults.mockResolvedValue([...calls, completed, blocked]);
+    const readPlan = tools.find((tool) => tool.id === 'agent.plan')!;
+    await expect(readPlan.run({}, run)).resolves.toEqual({ steps: completed.value.steps });
+    await expect(finish.run({ status: 'completed', summary: 'Done' }, run)).resolves.toMatchObject({
+      status: 'completed'
+    });
   });
 
   it('fails closed without a Session host or model operation owner', async () => {
@@ -303,6 +403,110 @@ describe('builtin session runtime tools', () => {
       catalog: { describeCapability: () => null }
     }).find((entry) => entry.id === 'agent.plan')!;
     await expect(plan.run({}, runRecord())).resolves.toEqual({ steps: [] });
+  });
+
+  it('lists actual source references with pagination, current authorization and honest receipt status', async () => {
+    let officeAllowed = true;
+    const entries = [
+      {
+        callId: 'tool:passed',
+        tool: 'project.process.run',
+        value: { status: 'completed', sourceCurrent: true, result: { exitCode: 0 } }
+      },
+      {
+        callId: 'tool:failed',
+        tool: 'project.process.run',
+        value: { status: 'completed', sourceCurrent: true, result: { exitCode: 1 } }
+      },
+      {
+        callId: 'tool:office',
+        tool: 'session.office',
+        value: { secret: 'office contents must not be listed' }
+      },
+      {
+        callId: 'tool:memory',
+        tool: 'memory.read',
+        value: { secret: 'revoked memory must not be listed' }
+      },
+      { callId: 'tool:copy', tool: 'agent.result', value: { content: 'copied source' } }
+    ];
+    const store = {
+      listCalls: vi.fn(async () => []),
+      listNativeToolResults: vi.fn(async () =>
+        entries.map((entry, index) => ({
+          ...entry,
+          arguments: {},
+          recordedAt: new Date(1000 - index)
+        }))
+      ),
+      readToolEvidence: vi.fn(async (runId: string, callId: string) => {
+        expect(runId).toBe(runRecord().id);
+        const entry = entries.find((item) => item.callId === callId);
+        return entry
+          ? {
+              callId,
+              tool: entry.tool,
+              arguments: null,
+              result: { content: JSON.stringify(entry.value), encoding: 'stored-json' as const }
+            }
+          : null;
+      })
+    };
+    const tool = agentRuntimeTools({
+      store,
+      catalog: { describeCapability: () => null },
+      officeRunEvidence: () => ({
+        authorize: async () => {
+          if (!officeAllowed) throw new Error('revoked');
+        }
+      }),
+      memoryEvidence: async () => {
+        throw new Error('revoked');
+      }
+    }).find((entry) => entry.id === 'agent.result')!;
+    const first = await tool.run(tool.schema.parse({ part: 'index', limit: 1 }), runRecord());
+    expect(first).toEqual({
+      part: 'index',
+      rangeUnit: 'entries',
+      offset: 0,
+      nextOffset: 1,
+      calls: [
+        {
+          callId: 'tool:passed',
+          tool: 'project.process.run',
+          recordedAt: new Date(1000).toISOString(),
+          goalEvidenceEligible: true,
+          goalObservationEligible: true
+        }
+      ]
+    });
+    const rest = await tool.run(tool.schema.parse({ part: 'index', offset: 1 }), runRecord());
+    expect(rest).toMatchObject({
+      nextOffset: null,
+      calls: [
+        { callId: 'tool:failed', goalEvidenceEligible: false, goalObservationEligible: true },
+        { callId: 'tool:office', goalEvidenceEligible: true }
+      ]
+    });
+    expect(JSON.stringify(rest)).not.toMatch(/contents|secret|tool:memory|tool:copy/);
+    officeAllowed = false;
+    const revoked = await tool.run(tool.schema.parse({ part: 'index' }), runRecord());
+    expect(JSON.stringify(revoked)).not.toContain('tool:office');
+    for (const input of [
+      {},
+      { part: 'index', callId: 'tool:passed' },
+      { part: 'index', maxCharacters: 5 },
+      { callId: 'tool:passed', limit: 5 },
+      { part: 'index', limit: 51 }
+    ])
+      expect(tool.schema.safeParse(input).success).toBe(false);
+    const stopped = new AbortController();
+    stopped.abort();
+    const before = store.listNativeToolResults.mock.calls.length;
+    await expect(
+      tool.run(tool.schema.parse({ part: 'index' }), runRecord(), stopped.signal)
+    ).rejects.toThrow();
+    expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
   });
 
   it('refuses an unknown result call and only loads approved tool names', async () => {
@@ -826,6 +1030,41 @@ describe('builtin project workspace tools', () => {
       'none',
       'external-unknown'
     ]);
+  });
+
+  it('binds dependency preparation to trusted session/call identity and requires the reviewed digest', async () => {
+    const prepare = vi.fn(async () => ({ id: 'record', status: 'prepared' })),
+      review = vi.fn(async () => ({ digest: 'a'.repeat(64) }));
+    const tools = projectEnvironmentNativeTools(
+      () => ({ prepare, review }) as unknown as ProjectEnvironmentToolsPort
+    );
+    const inspect = tools.find((tool) => tool.id === 'project.environment.review')!;
+    const tool = tools.find((tool) => tool.id === 'project.environment.prepare')!;
+    expect(tool.sideEffect).toBe('external-unknown');
+    expect(inspect.sideEffect).toBe('none');
+    expect(tool.schema.safeParse({}).success).toBe(false);
+    for (const input of [
+      { expectedDigest: 'a'.repeat(64), root: '../other' },
+      { expectedDigest: 'a'.repeat(64), projectId: 'forged' }
+    ])
+      expect(tool.schema.safeParse(input).success).toBe(false);
+    await tool.run({ expectedDigest: 'a'.repeat(64), root: 'app' }, sessionRunRecord(), undefined, {
+      callId: 'prepare-call'
+    });
+    expect(prepare).toHaveBeenCalledWith({
+      expectedDigest: 'a'.repeat(64),
+      root: 'app',
+      actor: { tenantId: 'tenant-1', userId: 'user-1' },
+      sessionId: 'session-1',
+      runId: 'run-1',
+      callId: 'prepare-call'
+    });
+    prepare.mockResolvedValue({ id: 'record', status: 'failed' });
+    await expect(
+      tool.run({ expectedDigest: 'a'.repeat(64) }, sessionRunRecord(), undefined, {
+        callId: 'failed-call'
+      })
+    ).rejects.toThrow('project_environment_failed');
   });
 
   it('fails closed without a session context before reaching the workspace', async () => {

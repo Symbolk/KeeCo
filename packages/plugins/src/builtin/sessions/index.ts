@@ -1,5 +1,5 @@
 /**
- * `sessions` — the seventeen `agent.*` / `session.*` operations.
+ * `sessions` — the shared `agent.*` / `session.*` operations.
  *
  * The module owns the model-facing surface only: exact ids, descriptions,
  * schemas, side effects, ordering and error strings. The runtime owners
@@ -12,3 +12,5 @@ export * from './discovery.js';
 
 export * from '@keeco/session';
 export * from './goal-completion-evidence.js';
+export * from './result-index.js';
+export * from './failure-readback.js';

@@ -219,7 +219,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
           `governed dispatch refused: route ${options.provider}/${options.model} disagrees with the sealed binding model ${invocation.modelIdentifier}; the DSH model id is a routing request, never a re-selection (R03.2)`
         );
     }
-    const mapped = mapRequest(options);
+    const mapped = mapNativeModelRequest(options);
     const request: ModelGenerateRequest = {
       transcript: mapped.transcript,
       tools: mapped.tools,
@@ -584,7 +584,9 @@ class StreamingBlocks {
 }
 
 /** Lossless DSH request → governed request mapping (R03.5). */
-function mapRequest(options: GenerateOptions): {
+export function mapNativeModelRequest(
+  options: Pick<GenerateOptions, 'provider' | 'model' | 'messages' | 'tools' | 'system'>
+): {
   transcript: DriverTranscriptEntry[];
   tools: ModelGenerateRequest['tools'];
   instructions: string[];
@@ -628,6 +630,7 @@ function mapRequest(options: GenerateOptions): {
       }
       case 'assistant': {
         const text: string[] = [];
+        const reasoning: string[] = [];
         const toolCalls: DriverTranscriptToolCall[] = [];
         for (const block of blocks) {
           if (block.type === 'text') text.push(block.text);
@@ -639,11 +642,14 @@ function mapRequest(options: GenerateOptions): {
             });
           else if (block.type === 'image' || block.type === 'file') continue;
           else if (block.type === 'reasoning') {
-            // Assistant reasoning in history matches the provider contract
-            // (providers drop prior-turn reasoning); the durable session
-            // keeps it for presentation, the transcript deliberately does
-            // not carry it.
-            continue;
+            // Replay only to the route/model that produced this assistant turn.
+            // Protocol adapters decide how this separate field is represented.
+            if (
+              message.source?.kind === 'model' &&
+              message.source.provider === options.provider &&
+              message.source.model === options.model
+            )
+              reasoning.push(block.text);
           } else throw new UnsupportedContentError(block.type, 'assistant');
         }
         transcript.push({
@@ -652,7 +658,8 @@ function mapRequest(options: GenerateOptions): {
             blocks.filter((block) => block.type !== 'tool-call' && block.type !== 'reasoning'),
             'assistant'
           ),
-          ...(toolCalls.length ? { toolCalls } : {})
+          ...(toolCalls.length ? { toolCalls } : {}),
+          ...(reasoning.length ? { reasoning: reasoning.join('') } : {})
         });
         break;
       }

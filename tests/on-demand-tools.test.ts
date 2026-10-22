@@ -171,6 +171,7 @@ describe('ordinary run tool discovery and completion', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.tools.map((t) => t.id)).toEqual([
       'agent.capabilities',
+      'agent.result',
       'agent.plan',
       'session.question'
     ]);

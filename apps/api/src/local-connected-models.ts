@@ -41,6 +41,7 @@ const resource = z.object({
   contextLength: z.number().nullable().optional(),
   maxOutputTokens: z.number().nullable().optional(),
   inferenceBudgetProtocol: z.string().optional(),
+  reasoningReplayProtocol: z.string().optional(),
   modelTypes: z.array(z.string()).optional(),
   modelFeatures: z.array(z.string()).optional(),
   protocolCapabilities: z.unknown().optional()
@@ -348,7 +349,14 @@ export class LocalConnectedModels {
                     .join('\n') ?? message.content,
                 ...(message.toolCallId ? { toolCallId: message.toolCallId } : {}),
                 ...(message.toolName ? { toolName: message.toolName } : {}),
-                ...(message.toolCalls ? { toolCalls: message.toolCalls } : {})
+                ...(message.toolCalls ? { toolCalls: message.toolCalls } : {}),
+                // Older peers retain the text/tool protocol. Do not send fields
+                // they did not negotiate or mix reasoning into visible text.
+                ...(message.role === 'assistant' &&
+                message.reasoning !== undefined &&
+                model.resource.reasoningReplayProtocol === 'assistant-reasoning-v1'
+                  ? { reasoning: message.reasoning }
+                  : {})
               };
             });
             await request.beforeInferenceDispatch?.(request, request.signal);
@@ -356,6 +364,7 @@ export class LocalConnectedModels {
               .object({
                 response: z.object({
                   content: z.string().nullable(),
+                  reasoning: z.string().optional(),
                   toolCalls: z.array(
                     z.object({ id: z.string(), name: z.string(), arguments: z.string() })
                   ),
@@ -398,6 +407,9 @@ export class LocalConnectedModels {
             // No parallel temporary result pane or alternative conversation store.
             return {
               content: result.response.content,
+              ...(result.response.reasoning !== undefined
+                ? { reasoning: result.response.reasoning }
+                : {}),
               toolCalls: result.response.toolCalls,
               ...(result.response.usage ? { usage: result.response.usage } : {})
             };

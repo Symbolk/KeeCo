@@ -1,3 +1,4 @@
+import { isDesktopVersion } from './version.js';
 import semver from 'semver';
 import { fetchUpdateFeed } from './update-feed.js';
 
@@ -22,7 +23,7 @@ export function selectManualRelease(
     catalog.schemaVersion !== 1 ||
     !Array.isArray(catalog.downloads) ||
     catalog.downloads.length > 4 ||
-    !semver.valid(currentVersion)
+    !isDesktopVersion(currentVersion)
   )
     throw new Error('update_metadata_invalid');
   const targets = new Set<string>();
@@ -32,7 +33,7 @@ export function selectManualRelease(
     if (
       !item ||
       typeof item.version !== 'string' ||
-      !semver.valid(item.version) ||
+      !isDesktopVersion(item.version) ||
       !['darwin', 'win32'].includes(String(item.platform)) ||
       !['arm64', 'x64'].includes(String(item.arch)) ||
       typeof item.url !== 'string' ||
@@ -46,7 +47,7 @@ export function selectManualRelease(
     if (targets.has(key)) throw new Error('update_metadata_invalid');
     targets.add(key);
     const suffix = item.platform === 'darwin' ? `mac-${item.arch}.dmg` : `win-${item.arch}.exe`;
-    const expected = `${root}v${item.version}/KeeCo-${item.version}-${suffix}`;
+    const expected = `${root}v${item.version}/${encodeURIComponent(`KeeCo-${item.version}-${suffix}`)}`;
     if (item.url !== expected) throw new Error('update_metadata_invalid');
     if (
       item.platform === platform &&

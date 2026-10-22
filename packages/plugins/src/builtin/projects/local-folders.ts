@@ -130,19 +130,33 @@ export class LocalProjectFolders {
     await this.projects.list(actor);
     const parent = await this.validate(selection.folder);
     const path = join(parent.path, name);
-    const validateParent = async () => { await this.projects.list(actor); await this.validate(parent); };
+    const validateParent = async () => {
+      await this.projects.list(actor);
+      await this.validate(parent);
+    };
     return {
       path,
       create: async () => {
         await validateParent();
-        try { await mkdir(path, { mode: 0o700 }); }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new ProjectError('project_conflict', '目标文件夹已经存在，请更换名称；已有内容不会被覆盖。');
-          throw new ProjectError('project_unavailable', '无法创建目标文件夹，请检查目录权限和磁盘空间。');
+        try {
+          await mkdir(path, { mode: 0o700 });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+            throw new ProjectError(
+              'project_conflict',
+              '目标文件夹已经存在，请更换名称；已有内容不会被覆盖。'
+            );
+          throw new ProjectError(
+            'project_unavailable',
+            '无法创建目标文件夹，请检查目录权限和磁盘空间。'
+          );
         }
         await validateParent();
         const folder = await this.identify(path);
-        const validate = async () => { await validateParent(); await this.validate(folder); };
+        const validate = async () => {
+          await validateParent();
+          await this.validate(folder);
+        };
         return {
           path,
           validate,
@@ -198,6 +212,12 @@ export class LocalProjectFolders {
       }
     };
   }
+  /** Resolve the unified account only after revalidating this local project. */
+  async accountId(actor: ProjectActor, id: string): Promise<string> {
+    await (await this.access(actor, id)).validate();
+    return this.projects.accountId(actor);
+  }
+
   /** Trusted span used by fixed Git operations; no HTTP/model caller supplies argv or env. */
   async withGit<T>(
     actor: ProjectActor,

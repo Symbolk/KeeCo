@@ -264,6 +264,40 @@ async function collect(root, relative) {
  * CPU. Unknown formats are refused rather than trusted.
  */
 export function nativeArchitecture(bytes) {
+  // Universal Mach-O: prove every declared slice from its own thin header.
+  // Reject truncated/overlapping tables and CPU declarations that disagree.
+  if (bytes.length >= 8 && bytes.readUInt32BE(0) === 0xcafebabe) {
+    const invalid = { format: 'mach-o', arch: null };
+    const count = bytes.readUInt32BE(4);
+    const tableEnd = 8 + count * 20;
+    if (!count || count > 8 || tableEnd > bytes.length) return invalid;
+    const architectures = [];
+    const ranges = [];
+    for (let index = 0; index < count; index++) {
+      const entry = 8 + index * 20;
+      const cpu = bytes.readUInt32BE(entry);
+      const offset = bytes.readUInt32BE(entry + 8);
+      const size = bytes.readUInt32BE(entry + 12);
+      const alignment = bytes.readUInt32BE(entry + 16);
+      if (
+        offset < tableEnd ||
+        size < 32 ||
+        offset + size > bytes.length ||
+        alignment > 31 ||
+        offset % 2 ** alignment !== 0 ||
+        ranges.some(([start, end]) => offset < end && offset + size > start) ||
+        bytes.readUInt32LE(offset) !== 0xfeedfacf ||
+        bytes.readUInt32LE(offset + 4) !== cpu ||
+        bytes.readUInt32LE(offset + 8) !== bytes.readUInt32BE(entry + 4)
+      )
+        return invalid;
+      const arch = cpu === 0x0100000c ? 'arm64' : cpu === 0x01000007 ? 'x64' : null;
+      if (!arch || architectures.includes(arch)) return invalid;
+      architectures.push(arch);
+      ranges.push([offset, offset + size]);
+    }
+    return { format: 'mach-o', arch: 'universal', architectures };
+  }
   if (bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf) {
     const cpu = bytes.readUInt32LE(4);
     if (cpu === 0x0100000c) return { format: 'mach-o', arch: 'arm64' };
@@ -313,7 +347,7 @@ function verifyNativeArchitecture(bytes, platform, arch, path) {
       `${path} is ${detected.format}; its target architecture could not be proven`
     );
   }
-  if (detected.arch !== arch) {
+  if (detected.arch !== arch && !detected.architectures?.includes(arch)) {
     throw new ReleaseStageError(
       'release_stage_native_arch_mismatch',
       `${path} is ${detected.arch}, target is ${arch}`

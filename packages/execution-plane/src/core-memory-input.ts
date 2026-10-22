@@ -8,6 +8,10 @@ import {
 } from '@keeco/agent-runtime';
 import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory';
 import {
+  validateAgentResultIndex,
+  toolFailureReadbackSupported
+} from '@keeco/plugins/builtin/sessions';
+import {
   readAgentMemory,
   type AgentMemorySource,
   type AgentMemoryContexts
@@ -217,6 +221,17 @@ export function coreMemoryInputGuard(
       )) {
         request.signal?.throwIfAborted();
         const parameters = parseEvidence(previous.arguments);
+        if (previous.tool === 'agent.result' && object(parameters) && parameters.part === 'index') {
+          validateAgentResultIndex(parameters, memoryHistoryValue(previous.content));
+          const checked = await history()?.readMany(
+            run,
+            [{ reference: previous.reference, digest: previous.digest }],
+            request.signal
+          );
+          if (checked?.length !== 1 || !isDeepStrictEqual(checked[0], previous))
+            throw new Error('core_memory_input_history_unavailable');
+          continue;
+        }
         let sourceTool: string | undefined;
         if (
           previous.tool === 'agent.result' &&
@@ -226,7 +241,10 @@ export function coreMemoryInputGuard(
           const copy = memoryHistoryValue(previous.content);
           const canonicalId = typeof copy.callId === 'string' ? copy.callId : null;
           const currentTool = canonicalId
-            ? (await runs.readToolEvidence?.(previous.runId, canonicalId))?.tool
+            ? (parameters.part === 'failure'
+                ? await runs.readNativeToolFailure?.(previous.runId, canonicalId)
+                : await runs.readToolEvidence?.(previous.runId, canonicalId)
+              )?.tool
             : undefined;
           sourceTool = protectedTools.has(String(copy.tool)) ? String(copy.tool) : currentTool;
         }
@@ -326,17 +344,32 @@ export function coreMemoryInputGuard(
         if (evidence.tool === 'memory.read') await authorizeCurrent(evidence);
         else if (evidence.tool === 'agent.result') {
           const parameters = parseEvidence(evidence.arguments.content);
+          if (object(parameters) && parameters.part === 'index') {
+            validateAgentResultIndex(parameters, parseEvidence(evidence.result.content));
+            if (!isDeepStrictEqual(await canonical(evidence.callId), evidence))
+              throw new Error('core_memory_input_evidence_changed');
+            continue;
+          }
           if (!object(parameters) || typeof parameters.callId !== 'string')
             throw new Error('core_memory_input_copy_invalid');
           const copy = parseEvidence(evidence.result.content);
           if (!object(copy) || typeof copy.callId !== 'string')
             throw new Error('core_memory_input_copy_invalid');
-          const source = await canonical(copy.callId);
+          const part = parameters.part ?? 'result';
+          const source =
+            part === 'failure'
+              ? await runs.readNativeToolFailure?.(run.id, copy.callId)
+              : await canonical(copy.callId);
           if (!source || ['agent.result', 'session.evidence.read'].includes(source.tool))
             throw new Error('core_memory_input_copy_unavailable');
-          const part = parameters.part ?? 'result';
+          if (part === 'failure' && !toolFailureReadbackSupported(source.tool))
+            throw new Error('core_memory_input_copy_unavailable');
           const original =
-            part === 'result' ? source.result : part === 'arguments' ? source.arguments : null;
+            part === 'result' || part === 'failure'
+              ? source.result
+              : part === 'arguments'
+                ? source.arguments
+                : null;
           const offset = parameters.offset ?? 0;
           const maximum = parameters.maxCharacters;
           if (
@@ -357,6 +390,7 @@ export function coreMemoryInputGuard(
               callId: source.callId,
               tool: source.tool,
               part,
+              ...(part === 'failure' ? { outcome: 'failed' } : {}),
               contentDigest: historyContentDigest(original.content),
               encoding: original.encoding,
               rangeUnit: 'utf16-code-units',
@@ -368,6 +402,11 @@ export function coreMemoryInputGuard(
             })
           )
             throw new Error('core_memory_input_copy_mismatch');
+          if (
+            part === 'failure' &&
+            !isDeepStrictEqual(await runs.readNativeToolFailure?.(run.id, source.callId), source)
+          )
+            throw new Error('core_memory_input_evidence_changed');
           if (source.tool === 'memory.read') await authorizeCurrent(source);
         } else {
           const parameters = parseEvidence(evidence.arguments.content);

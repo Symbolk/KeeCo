@@ -61,7 +61,7 @@ function descriptor(value: unknown): SessionTab | undefined {
   if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
     return { key, title, kind, projectId: value.projectId, path: value.path,
       ...(value.preview === true ? { preview: true } : {}) };
-  if ((kind === 'git' || kind === 'project-files') && text(value.projectId))
+  if ((kind === 'git' || kind === 'project-files' || kind === 'project-environment') && text(value.projectId))
     return { key, title, kind, projectId: value.projectId };
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };

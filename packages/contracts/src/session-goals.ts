@@ -58,6 +58,7 @@ export const sessionGoalCompletionReportSchema = z.strictObject({
   summary: z.string().trim().min(1).max(8000),
   criteria: z.array(z.strictObject({
     requirement: z.string().trim().min(1).max(2000),
+    purpose: z.enum(['verification', 'observation']).optional(),
     callIds: z.array(z.string().min(1).max(200)).min(1).max(20)
   })).min(1).max(50)
 });
@@ -66,6 +67,8 @@ export interface SessionGoalCompletionEvidence {
   callId: string;
   tool: string;
   resultDigest: string;
+  /** Observation alone does not establish success; omitted preserves existing verification receipts. */
+  purpose?: 'observation';
 }
 export type SessionGoalCompletion = {
   kind: 'agent_reported';

@@ -75,13 +75,6 @@
   background: transparent;
   box-shadow: none;
 }
-.sess-meeting-tabs [role='tab'][aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 2px;
-  background: var(--sess-accent);
-}
 .sess-meeting-pane[data-embedded='true'] {
   border: 0;
 }
@@ -98,7 +91,16 @@
   gap: 8px;
   color: var(--sess-muted);
   font-size: 12px;
-  margin: 0 0 24px;
+  margin: 0 0 16px;
+}
+.sess-meeting-capture-issues {
+  color: var(--sess-muted);
+  font-size: 12px;
+  margin-bottom: 16px;
+}
+.sess-meeting-capture-issues summary {
+  cursor: pointer;
+  padding-block: 6px;
 }
 .sess-meeting-summary-state > span:nth-child(2) {
   flex: 1;
@@ -123,8 +125,8 @@
   padding: 4px 6px;
 }
 .sess-meeting-note-section {
-  padding: 0 0 22px;
-  margin-bottom: 22px;
+  padding: 0 0 16px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--sess-border);
 }
 .sess-meeting-note-section:last-of-type {
@@ -420,6 +422,11 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.sess-meeting-source-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .sess-meeting-original p {
   margin: 5px 0 0;
   font-size: 15px;
@@ -443,6 +450,27 @@
   width: 100%;
   height: 34px;
   margin-top: 8px;
+}
+.sess-meeting-audio-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sess-meeting-audio-tools .ant-select {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.sess-meeting-audio-tools > button {
+  flex-shrink: 0;
+}
+.sess-meeting-audio[data-selected='true'] {
+  border-top-color: var(--sess-accent);
+}
+.sess-meeting-audio small[role='status'] {
+  display: block;
+  margin-top: 6px;
+  color: var(--sess-accent);
 }
 .sess-meeting-feedback {
   padding: 0;

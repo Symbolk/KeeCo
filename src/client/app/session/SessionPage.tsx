@@ -8,6 +8,8 @@ import type { RepositoryReviewReference } from '@keeco/contracts';
 import { WhiteboardDialog, WhiteboardSurface, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import { useUnifiedMeeting } from './useUnifiedMeeting';
+import { MeetingAgendaHandoff, useMeetingAgendaProject } from '@keeco/plugins/builtin/meeting-agenda/client';
+import { VoiceInputSettings } from '../shells/VoiceInputSettings';
 import {
   MeetingControls,
   MeetingTranscript,
@@ -38,6 +40,7 @@ import type { FileEntry } from '../workspace/FileEntries';
 import { FileOpenProvider, fileEntryKey, projectFileTabKey } from '../workspace/FileOpenContext';
 import { ProjectFileEditor } from '../workspace/ProjectFileEditor';
 import { ProjectGitWorkspace } from '../workspace/ProjectGitWorkspace';
+import { ProjectEnvironment } from '../workspace/ProjectEnvironment';
 import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
 import { FileEditingProvider } from '../../shared/agent/FileEditingState';
 import { filePreviewPresentation } from '../workspace/FilePreviewContent';
@@ -160,6 +163,7 @@ function SessionPageContent() {
   const location = useLocation();
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
+  const agendaProject = useMeetingAgendaProject(projectId, user?.accountId);
   const draftScope: SessionDraftScope = sessionId
     ? `session:${sessionId}`
     : projectId
@@ -274,6 +278,10 @@ function SessionPageContent() {
       }
     }
   );
+  const [meetingSettingsOpen, setMeetingSettingsOpen] = useState(false);
+  useEffect(() => {
+    setMeetingSettingsOpen(false);
+  }, [workspaceScope]);
   const openInteractionResource = useInteractionTabs({
     sessionId: sessionId ?? undefined,
     enabled: session.state.connection !== 'revoked',
@@ -359,6 +367,7 @@ function SessionPageContent() {
       },
       openGit: (id: string) =>
         openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' }),
+      openEnvironment: (id: string) => openTab({ key: `project-environment:${id}`, kind: 'project-environment', projectId: id, title: '项目依赖' }),
       openRepositoryComparison: (reference: RepositoryComparisonReference) => openTab(repositoryComparisonTab(reference)),
       openRepositoryReview: (reference: RepositoryReviewReference) => openTab(repositoryReviewTab(reference)),
       beforeFileChange: async (id: string, path: string) => {
@@ -379,7 +388,7 @@ function SessionPageContent() {
   }, [setProjectFilesOpener, openTab]);
   const activeWorkspaceTab = tabs.tabs.find((tab) => tab.key === tabs.active);
   const fileTreeTab = activeWorkspaceTab &&
-    (activeWorkspaceTab.kind === 'project-file' || activeWorkspaceTab.kind === 'project-files')
+    (activeWorkspaceTab.kind === 'project-file' || activeWorkspaceTab.kind === 'project-files' || activeWorkspaceTab.kind === 'project-environment')
     ? activeWorkspaceTab : undefined;
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
@@ -886,6 +895,7 @@ function SessionPageContent() {
       );
     if (tab.kind === 'git')
       return <ProjectGitWorkspace projectId={tab.projectId} actionsContainer={actionsContainer} />;
+    if (tab.kind === 'project-environment') return <ProjectEnvironment projectId={tab.projectId} />;
     if (tab.kind === 'repository-comparison') return <RepositoryComparisonWorkspace reference={tab.reference} />;
     if (tab.kind === 'repository-review') return <RepositoryReviewWorkspace reference={tab.reference} />;
     if (tab.kind === 'start')
@@ -1348,6 +1358,7 @@ function SessionPageContent() {
                       <ProjectOverview
                         key={projectId}
                         projectId={projectId}
+                        contribution={agendaProject}
                         onAvailability={projectAvailable}
                       />
                     ) : showStart ? null : (
@@ -1499,7 +1510,12 @@ function SessionPageContent() {
                     </div>
                     <SessionComposerAdapter
                       meeting={meeting}
-                      meetingControls={<MeetingControls meeting={meeting} />}
+                      meetingControls={
+                        <>
+                          {sessionId && user?.accountId && <MeetingAgendaHandoff sessionId={sessionId} accountId={user.accountId} meeting={meeting} />}
+                          <MeetingControls meeting={meeting} onConfigureSpeech={() => setMeetingSettingsOpen(true)} />
+                        </>
+                      }
                       commands={creators.commands}
                       workspaceCommands={whiteboard.commands}
                       onCreatorHumanInput={async (text) =>
@@ -1661,6 +1677,11 @@ function SessionPageContent() {
               onOpen={openFileEntry}
               onClose={() => setOpenDocument(false)}
             />
+          ) : null}
+          {meetingSettingsOpen ? (
+            <Modal title="会议语音设置" open overlaySize="standard" footer={null} onCancel={() => setMeetingSettingsOpen(false)}>
+              <VoiceInputSettings purpose="meeting" />
+            </Modal>
           ) : null}
           <Modal
             title="回到此检查点？"

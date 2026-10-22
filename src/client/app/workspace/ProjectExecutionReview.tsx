@@ -138,6 +138,15 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                   </p>
                 )}
                 {!!record.excluded.length && <p>未带入执行环境：{record.excluded.join('、')}</p>}
+                {record.result?.dependencySnapshot && (
+                  <p>
+                    依赖环境：npm · {record.result.dependencySnapshot.root || '项目根目录'}
+                    <br />
+                    <code>{record.result.dependencySnapshot.digest}</code>
+                    <br />
+                    离线安装，安装生命周期脚本已关闭。
+                  </p>
+                )}
               </details>
               {(['stdout', 'stderr'] as const).map(
                 (stream) =>
@@ -147,7 +156,12 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                         {stream === 'stdout' ? '标准输出' : '错误输出'}
                         {record.result[stream].truncated ? '（已截断）' : ''}
                       </summary>
-                      <pre>{record.result[stream].text}</pre>
+                      <pre
+                        tabIndex={0}
+                        aria-label={stream === 'stdout' ? '标准输出内容' : '错误输出内容'}
+                      >
+                        {record.result[stream].text}
+                      </pre>
                     </details>
                   )
               )}

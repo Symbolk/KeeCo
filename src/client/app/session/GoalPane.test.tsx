@@ -145,15 +145,17 @@ it('distinguishes an agent completion report from human confirmation and exposes
   const completion: NonNullable<SessionGoalView['completion']> = {
     kind: 'agent_reported', runId: 'run', inputId: 'input', finishCallId: 'finish',
     reportedAt: '2026-10-21T04:00:00.000Z', objectiveDigest: 'sha256:fixture',
-    report: { objective: goal.objective, summary: '项目测试通过。', criteria: [{ requirement: '验证实际项目测试结果', callIds: ['check'] }] },
-    evidence: [{ callId: 'check', tool: 'project.command', resultDigest: 'sha256:fixture' }]
+    report: { objective: goal.objective, summary: '项目测试通过。', criteria: [{ requirement: '复现原故障', purpose: 'observation', callIds: ['baseline'] }, { requirement: '验证实际项目测试结果', callIds: ['check'] }] },
+    evidence: [{ callId: 'baseline', tool: 'project.process.run', purpose: 'observation', resultDigest: 'sha256:baseline' }, { callId: 'check', tool: 'project.process.run', resultDigest: 'sha256:fixture' }]
   };
   api.listSessionGoals.mockResolvedValue({ goals: [{ ...goal, status: 'complete', completion }] });
   render(<GoalPane {...props} />);
   await screen.findByText('智能体报告完成');
-  expect(screen.getByText('查看完成依据（1 项）')).toBeTruthy();
-  fireEvent.click(screen.getByText('查看完成依据（1 项）'));
+  expect(screen.getByText('查看完成依据（2 项）')).toBeTruthy();
+  fireEvent.click(screen.getByText('查看完成依据（2 项）'));
   expect(screen.getByText('验证实际项目测试结果')).toBeTruthy();
+  expect(screen.getByText('观察记录：')).toBeTruthy();
+  expect(screen.getByText('观察记录说明当时的结果，不代表修复验证通过。')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '继续' })).toBeNull();
   api.listSessionGoals.mockResolvedValue({ goals: [{ ...goal, status: 'complete', completion: { kind: 'user_confirmed', confirmedBy: 'owner', reportedAt: completion.reportedAt } }] });
   fireEvent.click(screen.getByRole('button', { name: '刷新状态' }));

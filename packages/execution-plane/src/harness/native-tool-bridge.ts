@@ -111,10 +111,15 @@ export function createSqliteLedgerNativeRunResolver(
   return async (input) => {
     input.signal.throwIfAborted();
     if (!input.runtimeSessionId) throw new Error('native_run_context_required');
-    const mapped = (await database.query('SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?', [input.runtimeSessionId])).rows[0];
+    const mapped = (
+      await database.query('SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?', [
+        input.runtimeSessionId
+      ])
+    ).rows[0];
     const run = mapped ? await store.getRun(String(mapped.run_id)) : null;
     if (!run?.binding || run.status !== 'running') throw new Error('native_run_context_required');
-    if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok) throw new Error('session_authorization_revoked');
+    if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
+      throw new Error('session_authorization_revoked');
     return run;
   };
 }
@@ -237,25 +242,39 @@ export function defineNativeToolDefinitions(
           const signal = lease
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
-          const toolCatalog = spec.id === 'agent.capabilities'
-            ? exec.agent?.ctx.tools.schemas().flatMap((schema) => {
-                const definition = exec.agent?.ctx.tools.get(schema.name);
-                const pin = definition?.executionPin;
-                const sealed = run.binding?.tools.find((tool) => tool.capability === pin?.capability &&
-                  (pin.operation === undefined || tool.operations.includes(pin.operation)));
-                if (!definition || !pin || !sealed ||
-                  !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
-                    sideEffect: definition.sideEffect ?? 'external-unknown', executionPin: pin
-                  })) return [];
-                return [{
-                  id: schema.name,
-                  capabilityId: pin.capability,
-                  description: schema.description,
-                  inputSchema: pin.operation === undefined
-                    ? modelFacingToolSchema(schema.parameters, sealed) : schema.parameters
-                }];
-              })
-            : undefined;
+          const toolCatalog =
+            spec.id === 'agent.capabilities'
+              ? exec.agent?.ctx.tools.schemas().flatMap((schema) => {
+                  const definition = exec.agent?.ctx.tools.get(schema.name);
+                  const pin = definition?.executionPin;
+                  const sealed = run.binding?.tools.find(
+                    (tool) =>
+                      tool.capability === pin?.capability &&
+                      (pin.operation === undefined || tool.operations.includes(pin.operation))
+                  );
+                  if (
+                    !definition ||
+                    !pin ||
+                    !sealed ||
+                    !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
+                      sideEffect: definition.sideEffect ?? 'external-unknown',
+                      executionPin: pin
+                    })
+                  )
+                    return [];
+                  return [
+                    {
+                      id: schema.name,
+                      capabilityId: pin.capability,
+                      description: schema.description,
+                      inputSchema:
+                        pin.operation === undefined
+                          ? modelFacingToolSchema(schema.parameters, sealed)
+                          : schema.parameters
+                    }
+                  ];
+                })
+              : undefined;
           const result = await input.invoke(spec.id, record, run, signal, {
             callId: exec.callId,
             ...(toolCatalog ? { toolCatalog } : {})
@@ -263,6 +282,13 @@ export function defineNativeToolDefinitions(
           // Only this trusted first-party capability controls the loop. A
           // plugin returning the same JSON fields cannot end a user's turn.
           if (spec.id === 'session.question' && result['awaitingHuman'] === true)
+            exec.concludeTurn();
+          if (
+            spec.id === 'agent.finish' &&
+            ['completed', 'blocked'].includes(String(result['status'])) &&
+            typeof result['summary'] === 'string' &&
+            result['summary'].trim()
+          )
             exec.concludeTurn();
           return result;
         } finally {

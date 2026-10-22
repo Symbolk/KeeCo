@@ -12,6 +12,7 @@ import {
 } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgSessionModelMessages } from '@keeco/execution-plane';
+import { hydratePgSessionItems } from '../apps/api/src/session-item-hydration.js';
 
 const configPath = resolve('.local/test-database.yaml');
 
@@ -232,6 +233,64 @@ it.skipIf(!existsSync(configPath))(
       expect(
         restricted.sections.some((section) => section.sourceItemId === 'call:office-succeeded')
       ).toBe(false);
+      // Only a terminal control receipt is missing; earlier model replies are already projected.
+      for (const [id, capability, concludesTurn, outcome] of [
+        ['finish', 'agent.finish', true, 'succeeded'],
+        ['lookalike', 'plugin.finish', true, 'succeeded'],
+        ['old-finish', 'agent.finish', false, 'succeeded'],
+        ['failed-finish', 'agent.finish', true, 'failed']
+      ] as const) {
+        await pool.query(
+          `INSERT INTO agent_call_correlations(call_id,run_id,attempt_id,kind,provider_or_tool,dispatch_state,intent,receipt,receipt_recorded_at)
+          VALUES ($1,'reply',$1,'tool',$2,'completed',$3,$4,now())`,
+          [
+            id,
+            capability,
+            {
+              arguments: {},
+              schemaDigest: 'test-finalization',
+              sideEffect: 'none',
+              executionPin: { capability }
+            },
+            {
+              outcome,
+              result: {
+                isError: outcome !== 'succeeded',
+                concludesTurn,
+                value: { status: 'completed', summary: '最终核验结果' }
+              }
+            }
+          ]
+        );
+      }
+      const recovered = new PgSessionModelMessages(pool, ledger, store);
+      await recovered.reconcile(scope, 'session');
+      await recovered.reconcile(scope, 'session');
+      await new SessionItemProjection({ store }).advance(scope, 'session');
+      expect(
+        (await store.listItems(scope, 'session'))
+          .map((item) => item.itemId)
+          .filter((id) => id.includes('finish'))
+      ).toEqual(['message:reply:finish']);
+      expect(await recovered.getMessage('tenant', 'session', 'reply', 'finish')).toBe(
+        '最终核验结果'
+      );
+      const hydrated = await hydratePgSessionItems(
+        pool,
+        scope,
+        await store.listItems(scope, 'session'),
+        {
+          admission: new PgSessionAdmission(pool),
+          resources: { getSurface: async () => null }
+        }
+      );
+      expect(
+        hydrated.find((item) => item.itemId === 'message:reply:finish')?.payload
+      ).toMatchObject({ text: '最终核验结果', status: 'succeeded' });
+      expect(await recovered.getMessage('other', 'session', 'reply', 'finish')).toBeNull();
+      expect(await recovered.getMessage('tenant', 'other-session', 'reply', 'finish')).toBeNull();
+      for (const id of ['lookalike', 'old-finish', 'failed-finish'])
+        expect(await recovered.getMessage('tenant', 'session', 'reply', id)).toBeNull();
     } finally {
       await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
       await pool.end();

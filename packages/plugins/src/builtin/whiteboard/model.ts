@@ -26,6 +26,7 @@ export const objectBody = z.strictObject({
   lineWidth: z.number().min(0.5).max(24).default(2),
   // Absent on existing boards: preserve their original polyline rendering.
   brush: z.enum(['pen', 'mouse']).optional(),
+  brushEngine: z.literal('excalidraw').optional(),
   fontSize: z.number().min(10).max(120).default(18),
   points: z
     .array(z.tuple([coordinate, coordinate, z.number().min(0).max(1)]))
@@ -181,7 +182,15 @@ export function objectSvg(o: BoardObject, objects: readonly BoardObject[]) {
       smoothing: 0.5,
       streamline: 0.2,
       simulatePressure: false,
-      last: true
+      last: true,
+      ...(o.brushEngine === 'excalidraw'
+        ? {
+            thinning: 0.6,
+            streamline: 0.5,
+            simulatePressure: o.brush !== 'pen',
+            easing: (t: number) => Math.sin((t * Math.PI) / 2)
+          }
+        : {})
     });
     const first = outline[0];
     if (first) {

@@ -1,5 +1,6 @@
 import type { Composition } from '@keeco/plugins';
 import { createCodingSkillsPlugin } from '@keeco/plugins/builtin/coding';
+import { createMeetingSkillsPlugin } from '@keeco/plugins/builtin/meeting-skills';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
@@ -34,8 +35,15 @@ export async function openLocalSkills(options: {
     name: '@keeco/plugins/builtin/coding',
     plugin: createCodingSkillsPlugin(service)
   });
+  const meetings = await options.composition.mount({
+    name: '@keeco/plugins/builtin/meeting-skills',
+    plugin: createMeetingSkillsPlugin(service)
+  });
   registerSkillRoutes(options.app, {
-    prepareCatalog: (tenantId) => coding.ctx.codingSkills.ensure(tenantId),
+    prepareCatalog: async (tenantId) => {
+      await coding.ctx.codingSkills.ensure(tenantId);
+      await meetings.ctx.meetingSkills.ensure(tenantId);
+    },
     service,
     publications,
     ...(options.standard ? { standard: options.standard } : {}),

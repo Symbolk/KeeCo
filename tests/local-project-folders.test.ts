@@ -21,7 +21,6 @@ import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
 import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox } from '@keeco/execution-plane';
-import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const execute = promisify(execFile);
@@ -481,9 +480,7 @@ it(`executes in empty directories and retains directory and legacy evidence (${r
           };
         }
       };
-  const stagingRoot = realSnapshotRuntime
-    ? mkDockerMountableDir('empty-snapshot')
-    : join(root, 'empty-snapshots');
+  const stagingRoot = join(root, 'empty-snapshots');
   let calls = 0;
   let sandboxFailure: unknown;
   const service = new LocalCodeExecution(files.db, files, stagingRoot, {

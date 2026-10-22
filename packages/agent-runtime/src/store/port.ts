@@ -379,7 +379,8 @@ export interface RunStore {
     runId: string,
     callId: string
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
-  /** Exact native failure rendering for input verification, never successful source evidence. */
+  /** Exact native failure rendering for input verification and diagnostic paging,
+   * never successful source evidence. Callers enforce Run/source authorization. */
   readNativeToolFailure?(
     runId: string,
     callId: string

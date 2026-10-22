@@ -531,7 +531,7 @@ export type ContextFormed =
  */
 export interface MessageSourceMap {
   /** Host-produced historical summary; never a user input or an authorization. */
-  'run-summary': { kind: 'run-summary'; sourceDigest: string; auditRequestIds: string[]; recovery?: RunContextRecovery };
+  'run-summary': { kind: 'run-summary'; sourceDigest: string; sourceDigestKind?: 'canonical-messages-v1'; auditRequestIds: string[]; recovery?: RunContextRecovery };
   /** Trusted runtime continuation notice referencing a persisted decision. */
   decision: { kind: 'decision'; decisionId: string };
   /**

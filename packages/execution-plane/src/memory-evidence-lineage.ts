@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  validateAgentResultIndex,
+  toolFailureReadbackSupported
+} from '@keeco/plugins/builtin/sessions';
+import {
   historyContentDigest,
   sessionToolEvidence,
   type RunHistorySource,
@@ -50,7 +54,7 @@ export function memoryHistoryValue(content: string): Record<string, unknown> {
 }
 
 export interface MemoryEvidenceLineagePorts {
-  runs: Pick<RunStore, 'getHistorySource' | 'readToolEvidence'>;
+  runs: Pick<RunStore, 'getHistorySource' | 'readToolEvidence' | 'readNativeToolFailure'>;
   reader(): Pick<SessionEvidenceReader, 'readDependency'> | undefined;
 }
 
@@ -160,6 +164,20 @@ export async function authorizeMemoryCopy(
   const parameters = parse(copy.arguments);
   if (!record(parameters)) throw new Error('memory_lineage_arguments_invalid');
   const value = memoryHistoryValue(copy.content);
+  if (copy.tool === 'agent.result' && parameters.part === 'index') {
+    validateAgentResultIndex(parameters, value);
+    signal?.throwIfAborted();
+    if (
+      !isDeepStrictEqual(await ports.runs.getHistorySource(origin.id), expectedOrigin) ||
+      !isDeepStrictEqual(
+        await ports.runs.readToolEvidence(origin.id, copiedLedger.callId),
+        copiedLedger
+      )
+    )
+      throw new Error('memory_lineage_changed');
+    signal?.throwIfAborted();
+    return true;
+  }
   let source: SessionToolEvidence;
   let sourceLedger: RunToolEvidence | undefined;
   const reader = ports.reader();
@@ -167,9 +185,14 @@ export async function authorizeMemoryCopy(
   if (copy.tool === 'agent.result') {
     if (typeof parameters.callId !== 'string' || typeof value.callId !== 'string')
       throw new Error('memory_lineage_arguments_invalid');
-    const original = await ports.runs.readToolEvidence(origin.id, value.callId);
+    const original =
+      parameters.part === 'failure'
+        ? await ports.runs.readNativeToolFailure?.(origin.id, value.callId)
+        : await ports.runs.readToolEvidence(origin.id, value.callId);
     if (!original || original.callId !== value.callId)
       throw new Error('memory_lineage_source_unavailable');
+    if (parameters.part === 'failure' && !toolFailureReadbackSupported(original.tool))
+      throw new Error('memory_lineage_part_unavailable');
     if (original.tool !== 'memory.read') return 'unsupported';
     sourceLedger = original;
     const part = parameters.part ?? 'result';

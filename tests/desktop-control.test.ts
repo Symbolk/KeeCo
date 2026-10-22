@@ -1,3 +1,5 @@
+import { newEntityId } from '@keeco/ids';
+import type { AgendaReminderBatch, AgendaReminderReceipt, SystemCalendarPort } from '@keeco/contracts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,13 +106,19 @@ function session(
     log?: (event: string, detail?: string) => void;
     nonce?: string;
     chooseProject?: () => Promise<string | null>;
+    openMeeting?: (url: string) => Promise<void>;
+    systemCalendar?: SystemCalendarPort;
+    syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   } = {}
 ): HostControlSession {
   return new HostControlSession({
     nonce: options.nonce ?? NONCE,
     vault: options.vault ?? fakeVault().port,
     files: options.files ?? { resolve: () => null },
+    ...(options.systemCalendar ? { systemCalendar: options.systemCalendar } : {}),
+    ...(options.syncAgendaReminders ? { syncAgendaReminders: options.syncAgendaReminders } : {}),
     hostInfo: HOST_INFO,
+    ...(options.openMeeting ? { openMeeting: options.openMeeting } : {}),
     ...(options.chooseProject ? { chooseProject: options.chooseProject } : {}),
     ...(options.log === undefined ? {} : { log: options.log })
   });
@@ -538,4 +546,87 @@ it('keeps native project selection behind the authenticated host channel', async
   await handshake(authenticated);
   expect(parse((await authenticated.handleLine(request('pick', 'project.choose', { path: '/ignored-client-path' }))).reply)).toMatchObject({ ok: true, result: { path: '/isolated/project' } });
   expect(calls).toBe(1);
+});
+
+it('limits native meeting launch to authenticated requests and validated meeting URLs', async () => {
+  const opened: string[] = [];
+  const native = async (url: string) => {
+    opened.push(url);
+  };
+  const unauthenticated = session({ openMeeting: native });
+  expect(
+    parse(
+      (
+        await unauthenticated.handleLine(
+          request('open', 'meeting.open', { url: 'https://meeting.tencent.com/s/example' })
+        )
+      ).reply
+    ).ok
+  ).toBe(false);
+  expect(opened).toEqual([]);
+  const target = session({ openMeeting: native });
+  await handshake(target);
+  for (const url of [
+    'file:///etc/passwd',
+    'https://evil.test',
+    'https://meeting.tencent.com@evil.test/s/example'
+  ]) {
+    expect(
+      parse((await target.handleLine(request('open', 'meeting.open', { url }))).reply).error?.code
+    ).toBe('meeting_open_denied');
+  }
+  expect(opened).toEqual([]);
+  expect(
+    parse(
+      (
+        await target.handleLine(
+          request('open', 'meeting.open', { url: 'https://meeting.tencent.com/s/example' })
+        )
+      ).reply
+    ).result
+  ).toEqual({ requested: true });
+  expect(opened).toEqual(['https://meeting.tencent.com/s/example']);
+  const broken = session({
+    openMeeting: async () => {
+      throw new Error('secret native path');
+    }
+  });
+  await handshake(broken);
+  const reply = (await broken.handleLine(request('open', 'meeting.open', { url: opened[0] })))
+    .reply;
+  expect(parse(reply).error?.code).toBe('meeting_open_failed');
+  expect(reply).not.toContain('secret');
+});
+
+it('keeps native reminder synchronization behind the host handshake and bounded payload validator', async () => {
+  const batches: AgendaReminderBatch[] = [];
+  const syncAgendaReminders = async (batch: AgendaReminderBatch) => { batches.push(batch); return { supported: true, shown: [], failed: [] }; };
+  const batch = { accountId: newEntityId(), reminders: [{ eventId: newEntityId(), title: '例会', startsAt: null, revision: 'a'.repeat(64), announce: true }] };
+  const unsigned = session({ syncAgendaReminders });
+  expect(parse((await unsigned.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).ok).toBe(false);
+  expect(batches).toEqual([]);
+  const target = session({ syncAgendaReminders });
+  await handshake(target);
+  expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject({ agendaReminders: true });
+  expect(parse((await target.handleLine(request('notify', 'agenda.reminders', { batch: { ...batch, url: 'https://evil.test' } }))).reply).ok).toBe(false);
+  expect(batches).toEqual([]);
+  expect(parse((await target.handleLine(request('notify', 'agenda.reminders', { batch }))).reply).result).toEqual({ supported: true, shown: [], failed: [] });
+  expect(batches).toEqual([batch]);
+});
+
+
+it('accepts only typed native calendar operations after the authenticated handshake', async () => {
+  const calls: unknown[] = [];
+  const systemCalendar: SystemCalendarPort = async (value) => { calls.push(value); return { permission: 'not-determined' }; };
+  const unsigned = session({ systemCalendar });
+  expect(parse((await unsigned.handleLine(request('cal', 'agenda.calendar', { request: { action: 'authorize' } }))).reply).ok).toBe(false);
+  expect(calls).toEqual([]);
+  const target = session({ systemCalendar });
+  await handshake(target);
+  expect(parse((await target.handleLine(request('info', 'host.info'))).reply).result).toMatchObject({ systemCalendar: true });
+  for (const bad of [{ action: 'write' }, { action: 'read', calendarId: 'id' }, { action: 'authorize', path: '/private/data' }])
+    expect(parse((await target.handleLine(request('cal', 'agenda.calendar', { request: bad }))).reply).ok).toBe(false);
+  expect(calls).toEqual([]);
+  expect(parse((await target.handleLine(request('cal', 'agenda.calendar', { request: { action: 'authorize' } }))).reply).result).toEqual({ permission: 'not-determined' });
+  expect(calls).toEqual([{ action: 'authorize' }]);
 });

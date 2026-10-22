@@ -21,6 +21,12 @@ import type {
 import type { GenuiService } from '@keeco/plugins/builtin/interactions';
 
 export interface NativeSessionCapabilities {
+  goalCompletionPreflight?: ReturnType<
+    typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
+  >;
+  meetingEvidence?: NonNullable<
+    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingEvidence']
+  >;
   management?: import('@keeco/plugins/builtin/work-management').WorkManagement;
   h2h?: H2hService;
   intentRouter?: IntentRouterService;
@@ -61,6 +67,7 @@ import { toolUserArguments, invocationOf, withModelInvocationOrigin } from '@kee
 import { newEntityId } from '@keeco/ids';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/builtin/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
+import { authorizeSessionMeetingReceipt } from './session-meeting-evidence.js';
 import type { SkillsAdmin } from '@keeco/plugins/builtin/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/builtin/memory';
 import type { MemoryCommands } from '@keeco/plugins/builtin/memory';
@@ -151,7 +158,17 @@ export class NativeAgentTools implements ExecutionTarget {
         runtime: {
           store,
           catalog: this,
+          goalCompletionPreflight: async (run, report, signal) => {
+            const validate = this.sessionOwners?.()?.goalCompletionPreflight;
+            if (!validate) throw new Error('goal_completion_context_unavailable');
+            await validate(run, report, signal);
+          },
           officeRunEvidence: () => this.sessionOwners?.()?.officeRunEvidence ?? null,
+          meetingEvidence: async (run, evidence, signal) => {
+            const read = this.sessionOwners?.()?.meetingEvidence;
+            if (!read) throw new Error('meeting_evidence_unavailable');
+            await authorizeSessionMeetingReceipt(read, run, evidence, signal);
+          },
           memoryEvidence: async (run, evidence, signal) => {
             const memory = options.memory?.();
             if (!memory) throw new Error('core_memory_evidence_unavailable');
@@ -230,6 +247,10 @@ export class NativeAgentTools implements ExecutionTarget {
   }
   canExecute(id: string): boolean {
     return !this.closed && this.tools.some((tool) => tool.id === id);
+  }
+  async filterDiscoverable(run: RunRecord, ids: readonly string[]): Promise<ReadonlySet<string>> {
+    if (!this.permissions || run.input.principal?.subject.kind !== 'user') return new Set(ids);
+    return this.permissions.discoverable(run, ids);
   }
   describeCapability(id: string): ToolCapability | null {
     const tool = this.closed ? undefined : this.tools.find((tool) => tool.id === id);
@@ -363,7 +384,10 @@ export class NativeAgentTools implements ExecutionTarget {
     input: Record<string, unknown>,
     run: RunRecord,
     signal?: AbortSignal,
-    dispatch?: { readonly callId: string; readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[] }
+    dispatch?: {
+      readonly callId: string;
+      readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
+    }
   ): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('native_tool_owner_closed');
     this.dispatchStarted = true;
@@ -406,14 +430,18 @@ export class NativeAgentTools implements ExecutionTarget {
       effective.throwIfAborted();
       await this.assertResourcePolicy(current, id, arguments_);
       const callId = dispatch?.callId ?? newEntityId();
-      const origin = invocationOf({ run: current, call: { id: callId }, command: { capabilityId: id } },
-        { id: `tool:${current.id}:${callId}`, generation: current.leaseGeneration });
-      const result = await withModelInvocationOrigin(origin, () => callBuiltinMcp(
-        tool,
-        arguments_,
-        (_id, args, signal) => tool.run(args, current, signal, dispatch),
-        effective
-      ));
+      const origin = invocationOf(
+        { run: current, call: { id: callId }, command: { capabilityId: id } },
+        { id: `tool:${current.id}:${callId}`, generation: current.leaseGeneration }
+      );
+      const result = await withModelInvocationOrigin(origin, () =>
+        callBuiltinMcp(
+          tool,
+          arguments_,
+          (_id, args, signal) => tool.run(args, current, signal, dispatch),
+          effective
+        )
+      );
       await this.assertResourcePolicy(current, id, arguments_);
       return result;
     });
@@ -493,17 +521,23 @@ export class NativeAgentTools implements ExecutionTarget {
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
       await this.assertResourcePolicy(run, tool.id, input);
-      const output = await withModelInvocationOrigin(invocationOf({ run, call, command },
-        { id: command.attemptId, generation: command.leaseGeneration }), () => callBuiltinMcp(
-        tool,
-        input,
-        (_id, args, signal) =>
-          tool.run(args, run, signal, {
-            callId: command.callId,
-            ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
-          }),
-        runtime?.signal
-      ));
+      const output = await withModelInvocationOrigin(
+        invocationOf(
+          { run, call, command },
+          { id: command.attemptId, generation: command.leaseGeneration }
+        ),
+        () =>
+          callBuiltinMcp(
+            tool,
+            input,
+            (_id, args, signal) =>
+              tool.run(args, run, signal, {
+                callId: command.callId,
+                ...(runtime?.toolCatalog ? { toolCatalog: runtime.toolCatalog } : {})
+              }),
+            runtime?.signal
+          )
+      );
       runtime?.signal?.throwIfAborted();
       await this.assertResourcePolicy(run, tool.id, input);
       return {

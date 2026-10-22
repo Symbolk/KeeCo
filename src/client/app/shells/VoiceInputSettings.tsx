@@ -31,7 +31,11 @@ const modes = [
   }
 ] as const;
 
-export function VoiceInputSettings() {
+export function VoiceInputSettings({
+  purpose = 'dictation'
+}: {
+  purpose?: 'dictation' | 'meeting';
+}) {
   const desktopHost = Boolean(readHostBridge());
   const { t } = useTranslation();
   const fieldId = useId();
@@ -82,6 +86,7 @@ export function VoiceInputSettings() {
       (field.secret && hasSavedValue(field.name))
   );
   const dirty =
+    (purpose === 'meeting' && saved?.mode !== 'stream') ||
     provider !== saved?.provider ||
     fields.some((field) => {
       if (field.secret) return Boolean(draft[field.name]?.trim());
@@ -129,10 +134,16 @@ export function VoiceInputSettings() {
 
   return (
     <div className="voice-settings" aria-busy={loading || saving}>
-      <header className="voice-settings-intro">
-        <h3>让输入更轻松</h3>
-        <p>在对话输入框中点击麦克风，将语音转换为文字。</p>
-      </header>
+      {purpose === 'meeting' ? (
+        <p className="voice-settings-help">
+          语音服务负责实时转写，AI 整理使用会话模型。保存配置后，开始录音时验证连接。
+        </p>
+      ) : (
+        <header className="voice-settings-intro">
+          <h3>语音输入</h3>
+          <p>在输入框中点击麦克风，将语音转换为文字。</p>
+        </header>
+      )}
       {error ? (
         <div className="voice-settings-error" role="alert">
           {error}
@@ -154,32 +165,32 @@ export function VoiceInputSettings() {
         <p role="status">正在读取语音设置…</p>
       ) : saved ? (
         <>
-          <section className="voice-settings-section" aria-labelledby={`${fieldId}-mode`}>
-            <div className="voice-settings-heading">
-              <h3 id={`${fieldId}-mode`}>识别方式</h3>
-              <span>选择后自动保存</span>
-            </div>
-            <div className="voice-settings-modes" role="radiogroup" aria-label="识别方式">
-              {modes.map(({ value, label, hint, icon: Icon }) => (
-                <ChoiceCard
-                  key={value}
-                  name="voice-recognition-mode"
-                  value={value}
-                  label={label}
-                  description={
-                    value === 'browser' && desktopHost
-                      ? '桌面应用不支持浏览器识别，请选择流式识别。'
-                      : hint
-                  }
-                  checked={saved.mode === value}
-                  disabled={saving || (desktopHost && value === 'browser')}
-                  icon={<Icon size={21} />}
-                  onChange={() => void selectMode(value)}
-                />
-              ))}
-            </div>
-          </section>
-          {saved.mode === 'browser' ? (
+          {purpose !== 'meeting' ? (
+            <section className="voice-settings-section" aria-labelledby={`${fieldId}-mode`}>
+              <div className="voice-settings-heading">
+                <h3 id={`${fieldId}-mode`}>识别方式</h3>
+                <span>选择后自动保存</span>
+              </div>
+              <div className="voice-settings-modes" role="radiogroup" aria-label="识别方式">
+                {modes.map(({ value, label, hint, icon: Icon }) => (
+                  <ChoiceCard
+                    key={value}
+                    name="voice-recognition-mode"
+                    value={value}
+                    label={label}
+                    description={
+                      value === 'browser' && desktopHost ? '会议和桌面语音使用流式识别。' : hint
+                    }
+                    checked={saved.mode === value}
+                    disabled={saving || (desktopHost && value === 'browser')}
+                    icon={<Icon size={21} />}
+                    onChange={() => void selectMode(value)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+          {saved.mode === 'browser' && purpose !== 'meeting' ? (
             <p className="voice-settings-help">
               {desktopHost
                 ? '桌面应用不支持浏览器识别，请选择流式识别并配置语音服务。首次使用时，请允许 KeeCo 访问麦克风。'

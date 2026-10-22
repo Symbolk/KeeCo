@@ -55,6 +55,27 @@ type Response = {
 };
 
 describe('source documents through the Office and Document authority', () => {
+  test.each([
+    ['text', '区间合并需求.txt'],
+    ['markdown', '区间合并需求.md']
+  ] as const)(
+    'rejects code for %s with an actionable retry and preserves the requested filename',
+    async (format, title) => {
+      const { service } = setup();
+      await expect(
+        service.invoke(actor, 'create', JSON.stringify({ title, format: 'code' }), 'wrong-format')
+      ).rejects.toThrow(
+        `Retry create with the same title and format '${format}'; no document was created.`
+      );
+      const created = await service.invoke(
+        actor,
+        'create',
+        JSON.stringify({ title, format }),
+        'correct-format'
+      );
+      expect(created).toMatchObject({ format, sourceName: title, version: 1 });
+    }
+  );
   test('validates malformed command JSON before compute and commits native replacement arrays atomically', async () => {
     const { service, store } = setup();
     const created = (await service.invoke(

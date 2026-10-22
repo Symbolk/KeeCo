@@ -9,7 +9,8 @@ import {
   applyModelResponse,
   applyToolReceipts,
   initialDriverState,
-  planProgressRefusal,
+  isPlanWorkTool,
+  proposedPlan,
   nextDriverAction
 } from '@keeco/agent-runtime';
 
@@ -25,11 +26,32 @@ const plan = (status: string) => ({
 });
 
 describe('execution completion follows committed plans', () => {
+  it('can inspect persisted executions after completing the plan without reopening work', () => {
+    const state = applyModelResponse(
+      {
+        ...initialDriverState('verify completion evidence'),
+        plan: [{ text: 'fix and test', status: 'completed' as const }],
+        planReviewRequired: false
+      },
+      {
+        content: null,
+        toolCalls: [{ id: 'review', name: 'project.process.review', arguments: '{}' }]
+      }
+    );
+    expect(isPlanWorkTool('project.process.review')).toBe(false);
+    const next = applyToolReceipts(state, [
+      { toolCallId: 'review', succeeded: true, output: '{"executions":[]}' }
+    ]);
+    expect(next.plan).toEqual(state.plan);
+    expect(next.planReviewRequired).toBe(false);
+    expect(isPlanWorkTool('project.process.run')).toBe(true);
+  });
   it.each([
     'agent_creator_read',
     'skill_creator_read',
     'agent_optimize_read',
-    'skill_optimize_read'
+    'skill_optimize_read',
+    'project.process.review'
   ])('allows %s to gather evidence without acknowledging or creating a plan checkpoint', (name) => {
     for (const planReviewRequired of [false, true]) {
       const state = applyModelResponse(
@@ -40,7 +62,7 @@ describe('execution completion follows committed plans', () => {
         },
         { content: null, toolCalls: [{ id: 'read', name, arguments: '{}' }] }
       );
-      expect(planProgressRefusal(state, name)).toBeNull();
+      expect(isPlanWorkTool(name)).toBe(false);
       const next = applyToolReceipts(state, [
         { toolCallId: 'read', succeeded: true, output: '{"state":"test_failed"}' }
       ]);
@@ -57,7 +79,7 @@ describe('execution completion follows committed plans', () => {
         'web.fetch',
         'plugin_read'
       ]) {
-        expect(planProgressRefusal(next, work) !== null).toBe(planReviewRequired);
+        expect(isPlanWorkTool(work)).toBe(true);
       }
     }
   });
@@ -75,7 +97,7 @@ describe('execution completion follows committed plans', () => {
       planReviewRequired: true,
       pendingTools: [{ toolCallId: 'plan', name: 'agent.plan', arguments: arguments_ }]
     };
-    expect(planProgressRefusal(state, 'write.document')).toContain('Plan progress checkpoint:');
+    expect(proposedPlan(state)).toBeUndefined();
     for (const tool of [
       'agent.plan',
       'agent.finish',
@@ -83,7 +105,7 @@ describe('execution completion follows committed plans', () => {
       'agent.result',
       'session.evidence.read'
     ])
-      expect(planProgressRefusal(state, tool)).toBeNull();
+      expect(isPlanWorkTool(tool)).toBe(false);
   });
 
   it('preserves a progress checkpoint through recovery and does not carry it into a new request', () => {
@@ -106,7 +128,7 @@ describe('execution completion follows committed plans', () => {
     expect(state.planReviewRequired).toBe(true);
     const next = nextDriverAction(state);
     if (next.action !== 'create-model-call') throw new Error('expected model');
-    expect(next.transcript.at(-1)?.content).toContain('Plan progress checkpoint:');
+    expect(next.transcript.at(-1)?.content).toContain('Plan progress reminder:');
     expect(state.transcript.at(-1)?.content).toBe('tool failed: timeout');
     expect(state.plan?.[0]?.status).toBe('in_progress');
     // Merely reading a plan, or a failed update, cannot acknowledge the work.
@@ -339,24 +361,37 @@ describe('durable completion and transient recovery', () => {
         now: () => new Date(now)
       };
       const service = new AgentRunService(options);
-      const principal = { tenantId: 'local', workspaceId: 'default',
-        subject: { kind: 'user' as const, id: newEntityId() }, source: 'trusted-local' as const,
-        delegatedBy: null };
-      const submitted = await service.submit({
-        idempotencyKey: code,
-        prompt: 'write',
-        tools: ['write']
-      }, { principal });
+      const principal = {
+        tenantId: 'local',
+        workspaceId: 'default',
+        subject: { kind: 'user' as const, id: newEntityId() },
+        source: 'trusted-local' as const,
+        delegatedBy: null
+      };
+      const submitted = await service.submit(
+        {
+          idempotencyKey: code,
+          prompt: 'write',
+          tools: ['write']
+        },
+        { principal }
+      );
       if (submitted.outcome !== 'created') throw new Error('submit');
       await service.dispatchAll();
-      const pendingWrite = (await store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool');
+      const pendingWrite = (await store.listCalls(submitted.run.id)).find(
+        (call) => call.kind === 'tool'
+      );
       if (!pendingWrite?.approval) throw new Error('Expected exact write approval');
-      expect(await store.decideApproval({
-        runId: submitted.run.id, callId: pendingWrite.id,
-        requestDigest: pendingWrite.approval.requestDigest, decision: 'approved',
-        principal,
-        now: new Date(now)
-      })).toMatchObject({ outcome: 'decided' });
+      expect(
+        await store.decideApproval({
+          runId: submitted.run.id,
+          callId: pendingWrite.id,
+          requestDigest: pendingWrite.approval.requestDigest,
+          decision: 'approved',
+          principal,
+          now: new Date(now)
+        })
+      ).toMatchObject({ outcome: 'decided' });
       await service.dispatchAll();
       expect((await store.getRun(submitted.run.id))?.status).toBe('running');
       expect(turns).toBe(2);

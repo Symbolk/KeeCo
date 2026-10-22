@@ -1,4 +1,6 @@
 import {
+  projectEnvironmentQuerySchema,
+  projectEnvironmentStartSchema,
   projectRecoveryResolveSchema,
   projectExecutionQuerySchema,
   projectGitConflictResolveSchema,
@@ -136,22 +138,69 @@ export function registerProjectRoutes(
             .send({ error: { code: 'project_invalid', message: '请检查请求内容。' } });
         if (!(error instanceof ProjectError)) throw error;
         const status =
-          error.code === 'project_denied' || error.code === 'project_archived'
-            ? 403
-            : error.code === 'project_unavailable'
-              ? 503
-              : error.code === 'project_file_invalid_path'
-                ? 400
-                : error.code === 'project_file_not_found'
-                  ? 404
-                  : error.code === 'project_file_too_large' || error.code === 'project_file_quota'
-                    ? 413
-                    : 409;
+          error.code === 'project_environment_invalid'
+            ? 422
+            : error.code === 'project_denied' || error.code === 'project_archived'
+              ? 403
+              : error.code === 'project_unavailable'
+                ? 503
+                : error.code === 'project_file_invalid_path'
+                  ? 400
+                  : error.code === 'project_file_not_found'
+                    ? 404
+                    : error.code === 'project_file_too_large' || error.code === 'project_file_quota'
+                      ? 413
+                      : 409;
         return reply.code(status).send({ error: { code: error.code, message: error.message } });
       }
     };
   const idOf = (request: FastifyRequest) =>
     projectIdSchema.parse((request.params as { projectId: string }).projectId);
+  const environments = async (actor: ProjectActor, id: string) => {
+    await projects.get(actor, id);
+    if (!localCoding?.environments || !localFolders || !(await localFolders.has(actor, id)))
+      throw new ProjectError('project_environment_invalid', '当前项目运行端暂不支持依赖准备。');
+    return localCoding.environments;
+  };
+  app.get(
+    '/api/v1/projects/:projectId/workspace/environment',
+    use(async (actor, request) =>
+      (await environments(actor, idOf(request))).review(
+        actor,
+        idOf(request),
+        projectEnvironmentQuerySchema.parse(request.query)
+      )
+    )
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/environment/cache',
+    use(async (actor, request) =>
+      (await environments(actor, idOf(request))).cache(actor, idOf(request))
+    )
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/environment/prepare',
+    use(async (actor, request, reply) => {
+      const record = await (
+        await environments(actor, idOf(request))
+      ).start(actor, idOf(request), projectEnvironmentStartSchema.parse(request.body));
+      return reply.code(record.status === 'preparing' ? 202 : 200).send(record);
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/environment/clear',
+    use(async (actor, request) => {
+      z.strictObject({}).parse(request.body);
+      return (await environments(actor, idOf(request))).clear(actor, idOf(request));
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/environment/cancel',
+    use(async (actor, request) => {
+      const { id } = z.strictObject({ id: projectIdSchema }).parse(request.body);
+      return (await environments(actor, idOf(request))).cancel(actor, idOf(request), id);
+    })
+  );
   app.get(
     '/api/v1/projects/:projectId/workspace/executions',
     use(async (actor, request, reply) => {
@@ -161,11 +210,9 @@ export function registerProjectRoutes(
         return localCoding.execution.review(actor, projectId, query);
       if (workspace) return workspace.executionReview(actor, projectId, undefined, query);
       await projects.get(actor, projectId);
-      return reply
-        .code(503)
-        .send({
-          error: { code: 'project_workspace_unavailable', message: '项目执行环境尚未配置。' }
-        });
+      return reply.code(503).send({
+        error: { code: 'project_workspace_unavailable', message: '项目执行环境尚未配置。' }
+      });
     })
   );
   app.get(

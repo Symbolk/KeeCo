@@ -13,6 +13,12 @@ module.exports = async function afterPack(context) {
           `${context.packager.appInfo.productFilename}.app/Contents/Resources`
         )
       : join(context.appOutDir, 'resources');
+  if (platform === 'darwin') {
+    const { readFile } = require('node:fs/promises');
+    const entry = context.packager.config.extraResources.find((item) => item.to === 'native/system-calendar');
+    if (!entry || !(await readFile(entry.from)).equals(await readFile(join(resources, 'native/system-calendar'))))
+      throw new Error('Packaged system calendar helper differs from the compiled helper');
+  }
   for (const part of ['backend', 'node']) {
     const source = context.packager.config.extraResources.find((entry) => entry.to === part).from;
     const metadata = {

@@ -8,6 +8,7 @@ export {
 } from './working-set.js';
 import { agentContextSettingsSchema } from '@keeco/config';
 import {
+  estimateSerializedTextTokens,
   assertHistoryAdoption,
   historyEvidenceDigest,
   historyContentDigest,
@@ -84,24 +85,37 @@ export interface AgentContextStrategy {
   >;
 }
 
-/** Byte-based upper estimate with message framing allowance; no tokenizer identity is claimed. */
+/** Advisory density estimate with framing; never a provider token bound. */
 export function estimateContextTokens(request: {
   transcript: readonly DriverTranscriptEntry[];
   instructions?: readonly string[];
   tools?: AgentContextAssemblyRequest['tools'];
 }): number {
-  return Buffer.byteLength(JSON.stringify(request), 'utf8') + request.transcript.length * 8 + 32;
+  return estimateSerializedTextTokens(request) + request.transcript.length * 8 + 32;
 }
 
-/** Conservative pressure trigger, not a provider tokenizer or a dispatch admission decision. */
-export function automaticContextPressure(request: AgentContextAssemblyRequest, config: AgentContextConfig): boolean {
+/** Advisory pressure trigger, not a provider tokenizer or a dispatch admission decision. */
+export function automaticContextPressure(
+  request: AgentContextAssemblyRequest,
+  config: AgentContextConfig
+): boolean {
   const window = request.capacity?.contextWindowTokens;
   const reserve = Math.max(config.reservedOutputTokens, request.capacity?.maxOutputTokens ?? 0);
-  const ceiling = window === null || window === undefined
-    ? config.maxInputTokens ?? config.maxCharacters
-    : Math.min(window, config.maxInputTokens ?? window);
+  const input = {
+    transcript: request.transcript,
+    ...(request.instructions ? { instructions: request.instructions } : {}),
+    tools: request.tools
+  };
+  // A legacy character limit remains a character limit when no token capacity
+  // is known. Output tokens cannot be subtracted from that different unit.
+  if ((window === null || window === undefined) && config.maxInputTokens === undefined)
+    return JSON.stringify(input).length >= Math.floor(config.maxCharacters * 0.65);
+  const ceiling =
+    window === null || window === undefined
+      ? config.maxInputTokens!
+      : Math.min(window, config.maxInputTokens ?? window);
   const budget = Math.max(1, Math.floor((ceiling - reserve) * 0.65));
-  return estimateContextTokens({ transcript: request.transcript, ...(request.instructions ? { instructions: request.instructions } : {}), tools: request.tools }) >= budget;
+  return estimateContextTokens(input) >= budget;
 }
 
 function cloneEntry(entry: DriverTranscriptEntry): DriverTranscriptEntry {
@@ -310,9 +324,7 @@ export class AgentContextService
         } catch (error) {
           signal.throwIfAborted();
           if (!(error instanceof ReferenceMaterialChangedError)) throw error;
-          const changed = assembled.references.find(
-            (entry) => entry.id === error.sourceId
-          );
+          const changed = assembled.references.find((entry) => entry.id === error.sourceId);
           if (!changed) throw new Error('context_reference_reassembly_invalid', { cause: error });
           const signature = historyContentDigest(
             JSON.stringify([changed.id, changed.version, changed.digest])
@@ -407,10 +419,13 @@ export class AgentContextService
     timer.unref();
     try {
       const result = compactAgentContext(request, this.config);
-      const selectedStrategy = this.config.strategy === 'auto'
-        ? automaticContextPressure(request, this.config) && this.strategies.has('automatic-history-v1')
-          ? 'automatic-history-v1' : 'full'
-        : this.config.strategy;
+      const selectedStrategy =
+        this.config.strategy === 'auto'
+          ? automaticContextPressure(request, this.config) &&
+            this.strategies.has('automatic-history-v1')
+            ? 'automatic-history-v1'
+            : 'full'
+          : this.config.strategy;
       if (selectedStrategy !== 'full') {
         const strategy = this.strategies.get(selectedStrategy);
         if (!strategy) throw new Error(`Context strategy unavailable: ${selectedStrategy}`);

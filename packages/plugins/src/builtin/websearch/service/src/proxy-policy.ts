@@ -27,10 +27,54 @@ import { getProxyForUrl } from 'proxy-from-env';
 import { WebSearchError } from './types.js';
 
 export interface WebProxyOptions {
+  /** Trusted desktop host only. Never populated from request/project data. */
+  systemProxy?: (url: string) => Promise<string | null>;
   proxyMode?: 'auto' | 'direct' | 'proxy' | undefined;
   proxyUrl?: string | undefined;
   /** Additional bypass destinations, merged with NO_PROXY. */
   noProxy?: string | undefined;
+}
+
+/** Explicit config and environment routing precede OS discovery. Abort bounds host/PAC waits. */
+export async function resolveWebProxyForUrl(
+  url: URL,
+  options: WebProxyOptions,
+  signal: AbortSignal
+): Promise<string | undefined> {
+  signal.throwIfAborted();
+  const configured = webProxyForUrl(url, options);
+  if (
+    configured ||
+    options.proxyMode === 'direct' ||
+    options.proxyUrl ||
+    !options.systemProxy ||
+    bypassesProxy(options.noProxy ?? '', url)
+  )
+    return configured;
+  // Existing environment proxy routing (including its bypass) remains authoritative.
+  const protocol = url.protocol.slice(0, -1);
+  const env = (name: string) => process.env[name.toLowerCase()] || process.env[name.toUpperCase()];
+  if (env(`${protocol}_proxy`) || env('all_proxy') || bypassesProxy(env('no_proxy') || '', url))
+    return undefined;
+  const proxy = await new Promise<string | null>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    Promise.resolve()
+      .then(() => {
+        signal.throwIfAborted();
+        return options.systemProxy!(url.href);
+      })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort));
+    if (signal.aborted) abort();
+  });
+  signal.throwIfAborted();
+  if (proxy === null) return undefined;
+  // The host route must be credential-free and use the same supported transport protocols.
+  const parsed = URL.parse(proxy);
+  if (!parsed || parsed.username || parsed.password)
+    throw new WebSearchError('unavailable', 'proxy_configuration_invalid');
+  return webProxyForUrl(url, { proxyMode: 'proxy', proxyUrl: proxy });
 }
 
 function splitHostPort(entry: string): { host: string; port?: string } {

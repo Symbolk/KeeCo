@@ -14,7 +14,14 @@ The edge serves `/downloads/` directly from the read-only
 `${KEECO_SHARED}/desktop-downloads` mount, independently of the API. Publish only
 reviewed public installers, installation notes and SHA-256 checksums there;
 never use the private config, business attachments, or credentials directory.
-Versioned releases live under `desktop/v<version>/`. Upload into a separate
+Versioned releases live under `desktop/v<version>/`. Desktop releases use one
+canonical SemVer everywhere, currently `0.0.8-beta` (major/minor/patch each
+0–999). Use `desktop/v0.0.8-beta/` and
+`KeeCo-0.0.8-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
+update metadata use the same version. Historical `0.1.0-beta.N` versions are
+higher under SemVer, so moving them to this reset series requires a complete
+installer and separate upgrade acceptance, without automatic downgrades.
+Upload into a separate
 staging directory outside this mount, verify every SHA-256 on the server, then
 rename into a new version directory atomically. Never replace a published binary.
 Directory listings allow testers to choose their platform; EXE/DMG responses

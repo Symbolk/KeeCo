@@ -6,7 +6,11 @@ import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
 import { LocalConnectedModels } from '../apps/api/src/local-connected-models.js';
 import type { AccountConnection } from '@keeco/identity';
 
-function world(sourceKind: 'organization' | 'personal' = 'organization', budgetProtocol?: string) {
+function world(
+  sourceKind: 'organization' | 'personal' = 'organization',
+  budgetProtocol?: string,
+  reasoningReplayProtocol?: string
+) {
   const principal = { tenantId: 'personal-tenant', userId: 'local-user' };
   let connection: AccountConnection = {
     id: 'connection',
@@ -40,6 +44,7 @@ function world(sourceKind: 'organization' | 'personal' = 'organization', budgetP
             contextLength: 40,
             maxOutputTokens: 20,
             ...(budgetProtocol ? { inferenceBudgetProtocol: budgetProtocol } : {}),
+            ...(reasoningReplayProtocol ? { reasoningReplayProtocol } : {}),
             source: { id: 'enterprise', name: 'Test enterprise', kind: sourceKind }
           }
         ]
@@ -204,6 +209,35 @@ it('preserves local execution and rejects another local principal', async () => 
   );
   await expect(w.service.list({ ...w.principal, userId: 'other' })).rejects.toThrow();
 });
+
+it.each([undefined, 'assistant-reasoning-v1'])(
+  'negotiates assistant reasoning replay with the peer (%s)',
+  async (protocol) => {
+    const w = world('organization', undefined, protocol);
+    const base = await requestOf(w);
+    const reasoning = 'Exact provider continuity\n  😀';
+    const transcript = base.transcript.map((message) =>
+      message.role === 'assistant' ? { ...message, reasoning } : message
+    );
+    w.respond(() =>
+      Response.json({
+        response: { content: 'visible', reasoning: 'next private block', toolCalls: [] }
+      })
+    );
+    const response = await w.service.client(w.local).generate({ ...base, transcript });
+    expect(response).toMatchObject({ content: 'visible', reasoning: 'next private block' });
+    const sent = (
+      w.calls.find((call) => call.action === 'conversation')!.body.transcript as Record<
+        string,
+        unknown
+      >[]
+    )[1]!;
+    expect(sent.content).toBe('Noted');
+    if (protocol) expect(sent.reasoning).toBe(reasoning);
+    else expect(sent).not.toHaveProperty('reasoning'); // Explicit old-peer compatibility.
+    expect(transcript[1]).toHaveProperty('reasoning', reasoning);
+  }
+);
 it.each(['remote', 'reconnect', 'in-flight', 'context'] as const)(
   'refuses %s revocation/drift without fallback',
   async (kind) => {

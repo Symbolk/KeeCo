@@ -473,16 +473,18 @@
   border-radius: 50%;
 }
 
-.wb-engine .tl-container {
-  --tl-color-background: var(--bg-primary, #fff);
+/* The shared toolbar owns all commands; only the embedded drawing surface is shown. */
+.wb-engine .excalidraw .layer-ui__wrapper,
+.wb-engine .excalidraw .App-top-bar,
+.wb-engine .excalidraw .App-bottom-bar {
+  display: none;
+}
+.wb-engine .excalidraw,
+.wb-engine .excalidraw .excalidraw__canvas {
   outline: none;
 }
-.wb-engine[data-tool='stroke'] .tl-container {
-  --tl-cursor-cross: var(--wb-dot-cursor);
-  --tl-cursor-default: var(--wb-dot-cursor);
-}
-.wb-engine .tl-canvas {
-  outline: none;
+.wb-engine[data-tool='stroke'] .excalidraw .excalidraw__canvas {
+  cursor: var(--wb-dot-cursor) !important;
 }
 .wb-engine .wb-viewport {
   z-index: 2;
@@ -494,8 +496,4 @@
 .wb-done,
 .wb-context {
   z-index: 3;
-}
-/* Keep the SDK's required license notice visible and interactive, clear of our controls. */
-.wb-engine .tl-watermark_SEE-LICENSE {
-  bottom: 112px;
 }

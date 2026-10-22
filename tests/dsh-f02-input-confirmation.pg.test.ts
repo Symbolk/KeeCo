@@ -164,6 +164,56 @@ describe.skipIf(!existsSync(configPath))('P05 input confirmation (PostgreSQL)', 
     expect(row.rows[0]!.session_event_seq).toBe(0);
   });
 
+  it.each(['completed', 'blocked', 'forced'] as const)(
+    'settles a durable %s finalization without another model reply',
+    async (status) => {
+      const runId = 'run-final';
+      const { fence } = await claimedSession(runId, 'session-final');
+      const ownership = (await ledger.resolveRunForSession('session-final'))!;
+      const record = {
+        runId,
+        callId: 'tool:finish',
+        attemptId: 'finish-attempt',
+        kind: 'tool' as const,
+        providerOrTool: 'agent.finish',
+        writerFence: fence
+      };
+      await ledger.beginDispatch({
+        ...record,
+        ownership,
+        intent: {
+          arguments: {},
+          schemaDigest: 'test-finalization',
+          sideEffect: 'none',
+          executionPin: { capability: 'agent.finish' }
+        }
+      });
+      await ledger.recordReceipt(record, {
+        outcome: 'succeeded',
+        result: {
+          isError: false,
+          concludesTurn: true,
+          value: { status: status === 'forced' ? 'completed' : status, summary: '已核验的最终答复' }
+        }
+      });
+      expect(
+        await ledger.settleBridgedRun(runId, {
+          output: null,
+          writerFence: fence,
+          ...(status === 'forced' ? { forceFailure: true, failureMessage: 'control failed' } : {})
+        })
+      ).toEqual({ settled: true, outcome: status === 'completed' ? 'succeeded' : 'failed' });
+      const result = (
+        await pool.query('SELECT output,failure FROM agent_runs WHERE id=$1', [runId])
+      ).rows[0];
+      if (status === 'completed') expect(result.output).toBe('已核验的最终答复');
+      else
+        expect(result.failure.message).toBe(
+          status === 'forced' ? 'control failed' : '已核验的最终答复'
+        );
+    }
+  );
+
   it('S02: same-inputId replays compare; input_seq is monotonic and unique', async () => {
     const first = await ledger.recordRunInput({
       runId: 'run-s02',

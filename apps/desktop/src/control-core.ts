@@ -1,16 +1,21 @@
+import { systemCalendarRequest, type SystemCalendarPort } from '@keeco/contracts';
+import { hostNetworkTarget, hostNetworkRoute, type HostNetworkResolver } from '@keeco/contracts';
+import { parseAgendaReminderBatch } from './agenda-notifications.js';
+import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 /**
  * Protocol core for the private host-control channel.
  *
- * The channel exists for exactly two reasons: give the managed backend the OS
- * keychain-held master key without argv/URL/env exposure, and let it resolve
- * one-time file tokens for paths the user picked in a native dialog. Everything
- * else is refused by the op allowlist.
+ * The channel exposes explicitly allowlisted OS capabilities to the managed
+ * backend, including keychain access, native selections and system proxy
+ * resolution. Proxy resolution returns a route only; it cannot fetch content
+ * or execute commands. Other operations are refused by the op allowlist.
  *
  * This module is Electron-free on purpose so it can be exercised under plain
  * Node 24 with a fake vault.
  */
 
 import { timingSafeEqual } from 'node:crypto';
+import { meetingJoinUrl } from '@keeco/contracts';
 import {
   CONTROL_KEY_ID_PATTERN,
   CONTROL_MAX_LINE_BYTES,
@@ -45,6 +50,10 @@ export interface HostControlSessionOptions {
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
   chooseProject?: () => Promise<string | null>;
+  resolveSystemProxy?: HostNetworkResolver;
+  openMeeting?: (url: string) => Promise<void>;
+  systemCalendar?: SystemCalendarPort;
+  syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   /** Sanitized diagnostics only: event codes, never payloads or paths. */
   log?: (event: string, detail?: string) => void;
@@ -138,7 +147,20 @@ export class HostControlSession {
         case 'hello':
           return this.handleHello(envelope);
         case 'host.info':
-          return this.ok(envelope.id, { ...this.options.hostInfo });
+          return this.ok(envelope.id, { ...this.options.hostInfo, ...(this.options.resolveSystemProxy ? { systemProxy: true } : {}), ...(this.options.systemCalendar ? { systemCalendar: true } : {}), ...(this.options.syncAgendaReminders ? { agendaReminders: true } : {}) });
+        case 'network.resolveProxy': {
+          const target = hostNetworkTarget.safeParse(envelope.body['url']);
+          if (!target.success || !this.options.resolveSystemProxy)
+            return { reply: this.error(envelope.id, 'system_proxy_unavailable', 'System proxy resolution is unavailable.'), close: false };
+          try {
+            return this.ok(envelope.id, hostNetworkRoute.parse(await this.options.resolveSystemProxy(target.data)));
+          } catch {
+            return { reply: this.error(envelope.id, 'system_proxy_failed', 'System proxy resolution failed.'), close: false };
+          }
+        }
+        case 'agenda.calendar':
+          if (!this.options.systemCalendar) throw new Error('calendar_unavailable');
+          return this.ok(envelope.id, await this.options.systemCalendar(systemCalendarRequest.parse(envelope.body['request'])));
         case 'vault.status':
           return this.ok(envelope.id, await this.options.vault.status());
         case 'vault.list':
@@ -155,6 +177,22 @@ export class HostControlSession {
           if (!this.options.chooseProject)
             return { reply: this.error(envelope.id, 'project_picker_unavailable', 'Project selection is unavailable.'), close: false };
           return this.ok(envelope.id, { path: await this.options.chooseProject() });
+        case 'agenda.reminders': {
+          const batch = parseAgendaReminderBatch(envelope.body['batch']);
+          if (!batch || !this.options.syncAgendaReminders) return { reply: this.error(envelope.id, 'agenda_reminders_unavailable', 'Native agenda reminders are unavailable.'), close: false };
+          return this.ok(envelope.id, await this.options.syncAgendaReminders(batch));
+        }
+        case 'meeting.open': {
+          const url = typeof envelope.body['url'] === 'string' ? meetingJoinUrl(envelope.body['url']) : null;
+          if (!url || !this.options.openMeeting)
+            return { reply: this.error(envelope.id, 'meeting_open_denied', 'Meeting launch is unavailable or the link is invalid.'), close: false };
+          try {
+            await this.options.openMeeting(url);
+            return this.ok(envelope.id, { requested: true });
+          } catch {
+            return { reply: this.error(envelope.id, 'meeting_open_failed', 'The operating system could not open the meeting.'), close: false };
+          }
+        }
         default:
           return this.ok(envelope.id, null);
       }

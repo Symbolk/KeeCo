@@ -1,4 +1,4 @@
-// Two real personal-local hosts, SQLite owners, HTTP, browser and model protocol.
+// Real personal-local host, SQLite owner, HTTP, browser and model protocol.
 // Every business record, attachment and credential lives under a disposable root.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -25,6 +25,7 @@ const report = {
   provider: 'loopback protocol fixture (no cloud/model service)',
   checks: [],
   pageErrors: [],
+  passed: false,
   cleaned: false
 };
 const check = (name) => {
@@ -337,7 +338,10 @@ try {
           assert.ok(file.instructions?.[0]?.text.includes('node --test'), JSON.stringify(file));
           version = file.file.version;
         },
-        args: { command: ['node', '--test', 'sum.test.mjs'], timeoutMs: 10000 }
+        args: {
+          command: ['node', '--test', '--test-reporter=tap', 'sum.test.mjs'],
+          timeoutMs: 10000
+        }
       },
       {
         id: 'project.files.edit',
@@ -356,7 +360,10 @@ try {
       },
       {
         id: 'project.process.run',
-        args: { command: ['node', '--test', 'sum.test.mjs'], timeoutMs: 10000 }
+        args: {
+          command: ['node', '--test', '--test-reporter=tap', 'sum.test.mjs'],
+          timeoutMs: 10000
+        }
       },
       {
         id: 'project.git.diff',
@@ -462,16 +469,55 @@ try {
     }
   ]);
   const page = await context.newPage();
+  page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.pageErrors.push(String(error)));
-  await page.goto(`${host.origin}/session/${task.sessionId}`, { waitUntil: 'domcontentloaded' });
-  const bar = page.locator('.sess-project-context:visible');
-  await bar.getByRole('button', { name: /main.*个变更/ }).click();
-  await page.locator('.workspace-git .monaco-editor').waitFor();
+  await page.goto(`${host.origin}/session?project=${project.id}`, { waitUntil: 'networkidle' });
+  const welcome = page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true });
+  if (await welcome.isVisible()) {
+    await page.keyboard.press('Escape');
+    await welcome.waitFor({ state: 'hidden' });
+  }
+  await page.getByRole('tab', { name: '文件', exact: true }).click();
+  await page
+    .getByRole('tree', { name: '项目文件' })
+    .getByText('sum.mjs', { exact: true })
+    .click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '源代码管理', exact: true }).click();
+  await page
+    .getByRole('tree', { name: 'Git 变更文件' })
+    .getByRole('treeitem', { name: '未暂存: sum.mjs', exact: true })
+    .getByText('sum.mjs', { exact: true })
+    .click();
+  await page.locator('.project-diff [data-diff-type]').waitFor();
+  await page
+    .locator('.project-diff')
+    .getByText('export const add = (a, b) => a + b;', { exact: false })
+    .waitFor();
+  assert.ok(await page.getByRole('navigation', { name: '会话历史' }).isVisible());
+  await page.screenshot({ path: join(artifacts, 'native-code-diff.png'), animations: 'disabled' });
   await page.getByRole('button', { name: '执行记录', exact: true }).click();
   await page.getByRole('region', { name: '项目执行记录' }).waitFor();
   await page.getByText('退出码 0', { exact: false }).first().waitFor();
   await page.getByText('源码已变化，需要重新验证', { exact: false }).first().waitFor();
-  await page.screenshot({ path: join(artifacts, 'execution-review.png') });
+  const longOutput = page.getByLabel('标准输出内容').filter({ hasText: 'x'.repeat(100) });
+  const outputBounds = await longOutput.evaluate((element) => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    maximum: parseFloat(getComputedStyle(element).maxBlockSize),
+    textLength: element.textContent.length
+  }));
+  assert.ok(outputBounds.clientHeight > 0 && outputBounds.clientHeight <= outputBounds.maximum);
+  assert.ok(
+    outputBounds.scrollHeight > outputBounds.clientHeight && outputBounds.textLength > 10000
+  );
+  await longOutput.focus();
+  await longOutput.press('End');
+  await until('keyboard scroll in retained command output', () =>
+    longOutput.evaluate((element) => element.scrollTop > 0)
+  );
+  check('long output remains complete within a bounded keyboard-scrollable region');
+  await page.screenshot({ path: join(artifacts, 'execution-review.png'), animations: 'disabled' });
+  assert.deepEqual(report.pageErrors, []);
   check('shared session UI shows actual command receipts and stale source warnings');
   report.sessionId = task.sessionId;
   report.image = review.executions[0].result.image;

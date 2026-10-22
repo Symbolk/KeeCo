@@ -372,11 +372,15 @@ export function projectProcessNativeTools(
       id: 'project.process.run',
       executionTimeoutMs: 660_000,
       description:
-        "Run a command in this session's isolated project container at /workspace. command is an argv array using container executables (node, npm, python3), not host paths. Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and dependency caches; generated files are discarded and source edits must use project.files tools. The durable receipt records the tested source digest, image, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Dependencies must already exist in the image or included project files.",
+        "Run a command in this session's isolated project container at /workspace. Omit cwd for the project root; otherwise use a project-relative directory such as src, never /workspace or a host path. command is an argv array using container executables (node, npm, python3), not host paths. Network is disabled. For local folder projects, a bounded source snapshot excludes credentials, Git metadata and host dependency caches; generated files are discarded and source edits must use project.files tools. If project.environment tools are available, review and explicitly prepare locked npm dependencies first. Matching prepared archives are installed offline with lifecycle scripts disabled before this command; stale, damaged or incomplete environments fail instead of downloading. Use project.git tools for repository status and diffs, not git commands in this snapshot. The durable receipt records source digest, image, dependency binding when used, exit code, cancellation, timeout and bounded output. A zero exit code proves only this command's result. Other dependencies must already exist in the image or included project files.",
       sideEffect: 'external-unknown',
       schema: z.strictObject({
         command: z.array(z.string().min(1).max(2_000)).min(1).max(64),
-        cwd: z.string().min(1).max(512).optional(),
+        cwd: projectFilePathSchema
+          .optional()
+          .describe(
+            'Project-relative directory, for example src. Omit to run at the project root. Absolute container and host paths are not accepted.'
+          ),
         timeoutMs: z.number().int().min(1_000).max(600_000).optional()
       }),
       async run(input, run, signal, dispatch) {

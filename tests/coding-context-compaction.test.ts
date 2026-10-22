@@ -230,8 +230,33 @@ describe('automatic recoverable Coding context', () => {
     };
     expect(automaticContextPressure(request, config)).toBe(false);
     expect(automaticContextPressure({ ...request, instructions: ['x'.repeat(6000)] }, config)).toBe(
+      false
+    );
+    expect(
+      automaticContextPressure({ ...request, instructions: ['x'.repeat(24000)] }, config)
+    ).toBe(true);
+    // Unicode source weighs more than the same number of ASCII characters.
+    expect(
+      automaticContextPressure({ ...request, instructions: ['测试'.repeat(4000)] }, config)
+    ).toBe(true);
+  });
+
+  it('keeps unknown-capacity character limits separate from token reservations', () => {
+    const request: AgentContextAssemblyRequest = {
+      runId: 'r',
+      iteration: 1,
+      transcript: [{ role: 'user', content: '要求'.repeat(1200) }]
+    };
+    const config = agentContextConfigSchema.parse({
+      maxCharacters: 10000,
+      reservedOutputTokens: 8000
+    });
+    expect(automaticContextPressure(request, config)).toBe(false);
+    expect(automaticContextPressure({ ...request, instructions: ['x'.repeat(5000)] }, config)).toBe(
       true
     );
+    // An explicitly supplied token ceiling still reserves output capacity.
+    expect(automaticContextPressure(request, { ...config, maxInputTokens: 10000 })).toBe(true);
   });
 
   it('does not offload without the readback schema or across an incomplete exchange', async () => {

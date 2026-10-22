@@ -228,6 +228,12 @@ it('distinguishes successful commands against old source from current validation
           canceled: false,
           durationMs: 1000,
           image: 'immutable-image',
+          dependencySnapshot: {
+            manager: 'npm',
+            root: 'apps/web',
+            digest: 'd'.repeat(64),
+            policy: 'npm-ci-offline-ignore-scripts-v1'
+          },
           stdout: { text: 'ok 1', totalBytes: 4, truncated: true },
           stderr: { text: '', totalBytes: 0, truncated: false }
         }
@@ -238,6 +244,8 @@ it('distinguishes successful commands against old source from current validation
   expect((await screen.findByText(/源码已变化，需要重新验证/)).textContent).toContain('退出码 0');
   expect(screen.getByText('标准输出（已截断）')).toBeTruthy();
   expect(screen.getByText(/未带入执行环境/).textContent).toContain('.env');
+  expect(screen.getByText('d'.repeat(64))).toBeTruthy();
+  expect(screen.getByText(/依赖环境：npm/).textContent).toContain('apps/web');
 });
 it('does not hide failures behind an empty history', async () => {
   vi.mocked(getProjectExecutions).mockRejectedValue(new Error('项目授权已失效'));

@@ -41,6 +41,9 @@ export class ConnectionsHost extends Service {
   list(...args: Parameters<ConnectionsService['list']>) {
     return this.service.list(...args);
   }
+  listServices(...args: Parameters<ConnectionsService['listServices']>) {
+    return this.service.listServices(...args);
+  }
   select(...args: Parameters<ConnectionsService['select']>) {
     return this.service.select(...args);
   }

@@ -16,7 +16,7 @@ export class ProjectSandboxError extends Error {
     );
   }
 }
-const workspaceLabel = (directory: string) =>
+export const projectWorkspaceLabel = (directory: string) =>
   `keeco.project.workspace=${createHash('sha256').update(directory).digest('hex')}`;
 
 /** Caller holds the project advisory lock. Recover containers left by a crashed owner. */
@@ -24,7 +24,7 @@ export async function cleanupProjectSandboxes(directory: string): Promise<void> 
   try {
     const { stdout } = await exec(
       'docker',
-      ['ps', '-aq', '--filter', `label=${workspaceLabel(directory)}`],
+      ['ps', '-aq', '--filter', `label=${projectWorkspaceLabel(directory)}`],
       { timeout: 15_000 }
     );
     const ids = stdout.trim().split(/\s+/u).filter(Boolean);
@@ -55,7 +55,7 @@ export async function createProjectSandbox(input: {
     '--name',
     name,
     '--label',
-    workspaceLabel(input.directory),
+    projectWorkspaceLabel(input.directory),
     '--pull',
     'never',
     '--init',

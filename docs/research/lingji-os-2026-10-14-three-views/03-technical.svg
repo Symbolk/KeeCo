@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1200" viewBox="0 0 1920 1200" role="img" aria-labelledby="title desc"><title id="title">灵玑 OS 开发与执行技术架构</title><desc id="desc">Harness 组织行为，执行运行时承载真实任务，开发运行时生产并迭代可用能力。。灵玑 OS 目标架构，按职责表达，不代表全部能力已实现。</desc><defs>
+<marker id="326CBA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#326CBA" stroke-width="1.6"/></marker>
+<marker id="137E78" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#137E78" stroke-width="1.6"/></marker>
+<marker id="A36B26" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#A36B26" stroke-width="1.6"/></marker>
+<marker id="7551A3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#7551A3" stroke-width="1.6"/></marker>
+<marker id="597084" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="#597084" stroke-width="1.6"/></marker>
+</defs><g font-family="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1920" height="1200" rx="0" fill="#F7F9FC" stroke="none" stroke-width="1.5" />
+<text x="64" y="50" fill="#326CBA" font-size="18" font-weight="600" text-anchor="start">LINGJI OS  /  ARCHITECTURE</text>
+<text x="64" y="113" fill="#183149" font-size="46" font-weight="600" text-anchor="start">灵玑 OS 开发与执行技术架构</text>
+<text x="64" y="158" fill="#597084" font-size="24" font-weight="400" text-anchor="start">Harness 组织行为，执行运行时承载真实任务，开发运行时生产并迭代可用能力。</text>
+<text x="1856" y="111" fill="#D8E3EF" font-size="70" font-weight="500" text-anchor="end">03</text>
+<path d="M64 1138 H1856" fill="none" stroke="#597084" stroke-width="2.5" stroke-linejoin="round"   />
+<text x="64" y="1174" fill="#597084" font-size="18" font-weight="400" text-anchor="start">灵玑 OS · 目标架构 / 职责视图</text>
+<text x="1856" y="1174" fill="#597084" font-size="18" font-weight="400" text-anchor="end">2026.10.14  ·  03 / 03</text>
+<rect x="64" y="198" width="1792" height="76" rx="14" fill="#183149" stroke="#183149" stroke-width="1.5" />
+<text x="90" y="245" fill="#FFFFFF" font-size="27" font-weight="600" text-anchor="start">应用与客户端</text>
+<text x="480" y="245" fill="#DCE8F2" font-size="25" font-weight="400" text-anchor="start">AtomUI / Agent-UI   ·   会话与交互接口   ·   资源服务接口   ·   管理接口</text>
+<path d="M950 274 V330" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<text x="1103" y="310" fill="#326CBA" font-size="19" font-weight="500" text-anchor="middle">统一应用契约</text>
+<rect x="64" y="330" width="426" height="285" rx="18" fill="#FCF4E7" stroke="#A36B26" stroke-width="1.5" />
+<text x="90" y="372" fill="#A36B26" font-size="29" font-weight="600" text-anchor="start">开发运行时</text>
+<text x="90" y="407" fill="#597084" font-size="20" font-weight="400" text-anchor="start">Agent Development Runtime</text>
+<text x="90" y="449" fill="#183149" font-size="21" font-weight="400" text-anchor="start">需求分析 → 设计 → 生成与能力转化</text>
+<text x="90" y="488" fill="#183149" font-size="21" font-weight="400" text-anchor="start">构建 → 调试 → 验证 → 迭代</text>
+<text x="90" y="527" fill="#183149" font-size="21" font-weight="400" text-anchor="start">基于 Harness 开发 Agent 与组件</text>
+<text x="90" y="581" fill="#A36B26" font-size="18" font-weight="400" text-anchor="start">产物：Agent / Skill / Plugin / Workflow / UI</text>
+<rect x="550" y="330" width="800" height="285" rx="18" fill="#EDF4FD" stroke="#326CBA" stroke-width="1.5" />
+<text x="576" y="372" fill="#326CBA" font-size="29" font-weight="600" text-anchor="start">灵玑 OS Harness</text>
+<text x="576" y="407" fill="#597084" font-size="20" font-weight="400" text-anchor="start">智能体行为框架与扩展契约</text>
+<g data-card="意图与规划" data-bounds="574,431,368,70">
+<rect x="574" y="431" width="368" height="70" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="598" y="462" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">意图与规划</text>
+<text x="598" y="489" fill="#597084" font-size="17" font-weight="400" text-anchor="start">Intent / Planner</text>
+</g>
+<g data-card="执行编排与评价" data-bounds="958,431,368,70">
+<rect x="958" y="431" width="368" height="70" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="982" y="462" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">执行编排与评价</text>
+<text x="982" y="489" fill="#597084" font-size="17" font-weight="400" text-anchor="start">Orchestrator / Evaluator</text>
+</g>
+<g data-card="上下文与记忆策略" data-bounds="574,513,368,70">
+<rect x="574" y="513" width="368" height="70" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="598" y="544" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">上下文与记忆策略</text>
+<text x="598" y="571" fill="#597084" font-size="17" font-weight="400" text-anchor="start">Context / Memory</text>
+</g>
+<g data-card="协作与恢复策略" data-bounds="958,513,368,70">
+<rect x="958" y="513" width="368" height="70" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="982" y="544" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">协作与恢复策略</text>
+<text x="982" y="571" fill="#597084" font-size="17" font-weight="400" text-anchor="start">协作 · 中断 · 业务恢复</text>
+</g>
+<path d="M490 490 H550" fill="none" stroke="#A36B26" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#A36B26)" />
+<rect x="1410" y="330" width="446" height="285" rx="18" fill="#EAF6F3" stroke="#137E78" stroke-width="1.5" />
+<text x="1436" y="372" fill="#137E78" font-size="29" font-weight="600" text-anchor="start">产物评测与灵玑 Hub</text>
+<text x="1436" y="407" fill="#597084" font-size="20" font-weight="400" text-anchor="start">执行运行时的平台服务</text>
+<text x="1436" y="449" fill="#183149" font-size="20" font-weight="400" text-anchor="start">候选 → 类型评测 → 注册与发布</text>
+<text x="1436" y="488" fill="#183149" font-size="20" font-weight="400" text-anchor="start">版本 · 依赖 · 发现 · 分发</text>
+<text x="1436" y="527" fill="#183149" font-size="20" font-weight="400" text-anchor="start">Agent / Skill / Plugin / Workflow / GenUI</text>
+<text x="1436" y="581" fill="#137E78" font-size="20" font-weight="400" text-anchor="start">工作区交付物可直接交付用户</text>
+<path d="M1410 490 H1350" fill="none" stroke="#137E78" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#137E78)" />
+<text x="1380" y="469" fill="#137E78" font-size="17" font-weight="500" text-anchor="middle">装载</text>
+<path d="M277 615 V690" fill="none" stroke="#A36B26" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#A36B26)" marker-start="url(#A36B26)"/>
+<text x="402" y="658" fill="#A36B26" font-size="18" font-weight="500" text-anchor="middle">研发 / 调试与回执</text>
+<path d="M950 615 V690" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" marker-start="url(#326CBA)"/>
+<text x="1100" y="658" fill="#326CBA" font-size="18" font-weight="500" text-anchor="middle">任务 / 事件与状态</text>
+<path d="M1633 615 V690" fill="none" stroke="#137E78" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#137E78)" marker-start="url(#137E78)"/>
+<text x="1747" y="658" fill="#137E78" font-size="18" font-weight="500" text-anchor="middle">评测 / 组件供给</text>
+<rect x="64" y="690" width="1792" height="250" rx="18" fill="#EDF4FD" stroke="#326CBA" stroke-width="1.5" />
+<text x="90" y="732" fill="#326CBA" font-size="29" font-weight="600" text-anchor="start">执行运行时 · 统一任务与资源服务</text>
+<text x="1828" y="733" fill="#326CBA" font-size="20" font-weight="500" text-anchor="end">Agent Execution Runtime</text>
+<g data-card="运行与控制" data-bounds="88,754,558,71">
+<rect x="88" y="754" width="558" height="71" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="112" y="785" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">运行与控制</text>
+<text x="112" y="812" fill="#597084" font-size="18" font-weight="400" text-anchor="start">Agent 实例 · Session / Run · 调度 · 事件 · 检查点</text>
+</g>
+<g data-card="模型与能力" data-bounds="670,754,558,71">
+<rect x="670" y="754" width="558" height="71" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="694" y="785" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">模型与能力</text>
+<text x="694" y="812" fill="#597084" font-size="18" font-weight="400" text-anchor="start">模型网关 · 工具与技能调用 · 协议接入</text>
+</g>
+<g data-card="数据与资产" data-bounds="1252,754,558,71">
+<rect x="1252" y="754" width="558" height="71" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1276" y="785" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">数据与资产</text>
+<text x="1276" y="812" fill="#597084" font-size="18" font-weight="400" text-anchor="start">会话 · 记忆治理 · 资源检索 · 工作区与产物</text>
+</g>
+<g data-card="身份与安全" data-bounds="88,837,558,71">
+<rect x="88" y="837" width="558" height="71" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="112" y="868" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">身份与安全</text>
+<text x="112" y="895" fill="#597084" font-size="18" font-weight="400" text-anchor="start">统一账号 · 授权与委托 · 凭据 · 沙箱</text>
+</g>
+<g data-card="组件装配与生命周期" data-bounds="670,837,558,71">
+<rect x="670" y="837" width="558" height="71" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="694" y="868" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">组件装配与生命周期</text>
+<text x="694" y="895" fill="#597084" font-size="18" font-weight="400" text-anchor="start">Cordis / Bundle / Profile / Loader · 版本绑定</text>
+</g>
+<g data-card="运行保障" data-bounds="1252,837,558,71">
+<rect x="1252" y="837" width="558" height="71" rx="12" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="1276" y="868" fill="#326CBA" font-size="22" font-weight="600" text-anchor="start">运行保障</text>
+<text x="1276" y="895" fill="#597084" font-size="18" font-weight="400" text-anchor="start">持久回执 · 预算与成本 · 审计 · 可观测性</text>
+</g>
+<path d="M960 940 V984" fill="none" stroke="#326CBA" stroke-width="2.5" stroke-linejoin="round"  marker-end="url(#326CBA)" />
+<rect x="64" y="984" width="1792" height="117" rx="14" fill="#FFFFFF" stroke="#CDD9E3" stroke-width="1.5" />
+<text x="90" y="1023" fill="#183149" font-size="26" font-weight="600" text-anchor="start">协议与宿主适配</text>
+<text x="90" y="1064" fill="#597084" font-size="19" font-weight="400" text-anchor="start">按宿主能力装配与验收</text>
+<text x="438" y="1023" fill="#7551A3" font-size="23" font-weight="600" text-anchor="start">外部能力接入</text>
+<text x="438" y="1064" fill="#597084" font-size="21" font-weight="400" text-anchor="start">MCP / HTTP / CLI / A2A</text>
+<text x="936" y="1023" fill="#7551A3" font-size="23" font-weight="600" text-anchor="start">系统与执行适配</text>
+<text x="936" y="1064" fill="#597084" font-size="20" font-weight="400" text-anchor="start">文件 · 设备 · 进程 · 凭据 · 移动生命周期</text>
+<text x="1481" y="1023" fill="#7551A3" font-size="23" font-weight="600" text-anchor="start">数据与存储适配</text>
+<text x="1481" y="1064" fill="#597084" font-size="20" font-weight="400" text-anchor="start">SQLite / 文件 · PG / 对象存储</text>
+</g></svg>

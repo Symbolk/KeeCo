@@ -24,6 +24,10 @@ import {
   sqliteRunCoordinateKey
 } from '@keeco/plugin-platform';
 import { SqliteRunStore } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
+import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { SqliteSessionStore, SessionItemProjection } from '@keeco/session';
+import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // The ledger port reads the owner-process clock (SQLite has no server now(),
@@ -327,6 +331,70 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     );
     const stolen = await ledger.claimWriter(claimInput(run.id, 'rs-w'));
     expect(stolen.claimed).toBe(true);
+  });
+
+  it('reads a failed native SQLite receipt in pages without exposing it as successful evidence', async () => {
+    const run = await seed({
+      runId: newEntityId(),
+      taskId: newEntityId(),
+      executionKind: 'harness'
+    });
+    const { ownership } = await claimRun(run.id);
+    const intent: ToolDispatchIntent = {
+      executionPin: { capability: 'project.files.read' },
+      schemaDigest: 'sha256:' + 'a'.repeat(64),
+      sideEffect: 'none',
+      arguments: { path: 'source.ts' }
+    };
+    const record = {
+      runId: run.id,
+      callId: 'tool:failure-page',
+      attemptId: 'failure-attempt',
+      providerOrTool: 'project.files.read',
+      kind: 'tool' as const,
+      intent,
+      dispatchState: 'in-flight' as const,
+      writerFence: ownership.writerFence,
+      intentRecordedAt: iso(T0)
+    };
+    await ledger.beginDispatch({ ownership, ...record });
+    const text = 'Error: failed read\n字😀\r\n'.repeat(4000);
+    await ledger.recordReceipt(record, {
+      outcome: 'failed',
+      result: { isError: true, content: [{ type: 'text', text }] }
+    });
+    expect(await store.readToolEvidence(run.id, record.callId)).toBeNull();
+    const reader = agentRuntimeTools({ store, catalog: { describeCapability: () => null } }).find(
+      (tool) => tool.id === 'agent.result'
+    )!;
+    const first = await reader.run(
+      reader.schema.parse({
+        part: 'failure',
+        callId: 'failure-page',
+        maxCharacters: 31
+      }),
+      run
+    );
+    expect(first).toMatchObject({
+      part: 'failure',
+      outcome: 'failed',
+      callId: record.callId,
+      content: text.slice(0, 31),
+      nextOffset: 31
+    });
+    const rest = await reader.run(
+      reader.schema.parse({
+        part: 'failure',
+        callId: record.callId,
+        offset: first.nextOffset,
+        expectedDigest: first.contentDigest
+      }),
+      run
+    );
+    expect(String(first.content) + String(rest.content)).toBe(text);
+    expect(rest.nextOffset).toBeNull();
+    expect(await store.readNativeToolFailure(newEntityId(), record.callId)).toBeNull();
+    expect(await store.readToolEvidence(run.id, record.callId)).toBeNull();
   });
 
   it('beginDispatch records intents before dispatch and replays recorded receipts (L13)', async () => {
@@ -723,6 +791,128 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       code: 'bridge_settled_failed',
       message: 'provider_authentication_failed'
     });
+  });
+
+  it.each(['completed', 'blocked', 'forced'] as const)(
+    'settles a durable %s finalization without another model reply',
+    async (status) => {
+      const run = await seed();
+      const { ownership } = await claimRun(run.id);
+      const record = {
+        runId: run.id,
+        callId: 'tool:finish',
+        attemptId: 'finish-attempt',
+        kind: 'tool' as const,
+        providerOrTool: 'agent.finish',
+        writerFence: ownership.writerFence
+      };
+      await ledger.beginDispatch({
+        ...record,
+        ownership,
+        intent: {
+          arguments: {},
+          schemaDigest: 'test-finalization',
+          sideEffect: 'none',
+          executionPin: { capability: 'agent.finish' }
+        }
+      });
+      await ledger.recordReceipt(record, {
+        outcome: 'succeeded',
+        result: {
+          isError: false,
+          concludesTurn: true,
+          value: { status: status === 'forced' ? 'completed' : status, summary: '已核验的最终答复' }
+        }
+      });
+      expect(
+        await ledger.settleBridgedRun(run.id, {
+          output: null,
+          writerFence: ownership.writerFence,
+          ...(status === 'forced' ? { forceFailure: true, failureMessage: 'control failed' } : {})
+        })
+      ).toEqual({ settled: true, outcome: status === 'completed' ? 'succeeded' : 'failed' });
+      const result = await store.getRun(run.id);
+      if (status === 'completed') expect(result?.output).toBe('已核验的最终答复');
+      else
+        expect(result?.failure?.message).toBe(
+          status === 'forced' ? 'control failed' : '已核验的最终答复'
+        );
+    }
+  );
+
+  it('recovers and hydrates a terminal control reply from SQLite exactly once', async () => {
+    // This test needs the actual session schema rather than the ledger-only alias stub.
+    await database.query('DROP TABLE session_aliases');
+    const sessions = new SqliteSessionStore(database, {
+      bindSessionRun: async () => ({ outcome: 'bound' })
+    });
+    await sessions.initialize();
+    const scope = { tenantId: 'tenant-a' },
+      sessionId = 'session-final';
+    await sessions.createSession({
+      ...scope,
+      sessionId,
+      workspaceId: 'ws-1',
+      ownerType: 'human',
+      ownerId: 'owner',
+      title: '',
+      now: new Date()
+    });
+    const run = await seed();
+    await database.query("UPDATE agent_runs SET session_id=?, run_role='root' WHERE id=?", [
+      sessionId,
+      run.id
+    ]);
+    for (const [id, capability, concludesTurn, outcome] of [
+      ['finish', 'agent.finish', true, 'succeeded'],
+      ['lookalike', 'plugin.finish', true, 'succeeded'],
+      ['old-finish', 'agent.finish', false, 'succeeded'],
+      ['failed-finish', 'agent.finish', true, 'failed']
+    ] as const) {
+      await database.query(
+        `INSERT INTO agent_call_correlations(call_id,run_id,attempt_id,kind,provider_or_tool,dispatch_state,intent,receipt,intent_recorded_at,receipt_recorded_at)
+        VALUES (?,?,?,'tool',?,'completed',?,?,?,?)`,
+        [
+          id,
+          run.id,
+          id,
+          capability,
+          JSON.stringify({
+            arguments: {},
+            schemaDigest: 'test-finalization',
+            sideEffect: 'none',
+            executionPin: { capability }
+          }),
+          JSON.stringify({
+            outcome,
+            result: {
+              isError: outcome !== 'succeeded',
+              concludesTurn,
+              value: { status: 'completed', summary: '最终核验结果' }
+            }
+          }),
+          new Date().toISOString(),
+          new Date().toISOString()
+        ]
+      );
+    }
+    const evidence = new SqliteSessionMessageEvidenceSource(database, store);
+    const recovered = new SessionModelMessages(evidence, ledger, sessions);
+    expect(await evidence.runsAwaitingProjection(scope, sessionId, '', 100)).toHaveLength(1);
+    await recovered.reconcile(scope, sessionId);
+    await recovered.reconcile(scope, sessionId);
+    await new SessionItemProjection({ store: sessions }).advance(scope, sessionId);
+    expect((await sessions.listItems(scope, sessionId)).map((item) => item.itemId)).toEqual([
+      `message:${run.id}:finish`
+    ]);
+    expect(await evidence.runsAwaitingProjection(scope, sessionId, '', 100)).toEqual([]);
+    expect(await recovered.getMessage(scope.tenantId, sessionId, run.id, 'finish')).toBe(
+      '最终核验结果'
+    );
+    expect(await recovered.getMessage('other', sessionId, run.id, 'finish')).toBeNull();
+    expect(await recovered.getMessage(scope.tenantId, 'other', run.id, 'finish')).toBeNull();
+    for (const id of ['lookalike', 'old-finish', 'failed-finish'])
+      expect(await recovered.getMessage(scope.tenantId, sessionId, run.id, id)).toBeNull();
   });
 
   it('tool approvals: record idempotency, policy auto-approve, decisions, expiry, terminal cancel (L14)', async () => {

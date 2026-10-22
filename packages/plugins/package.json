@@ -28,6 +28,10 @@
       "types": "./src/builtin/whiteboard/client/index.tsx",
       "import": "./src/builtin/whiteboard/client/index.tsx"
     },
+    "./builtin/meeting-agenda/client": {
+      "types": "./src/builtin/meeting-agenda/client/index.tsx",
+      "import": "./src/builtin/meeting-agenda/client/index.tsx"
+    },
     "./builtin/meeting/client": {
       "types": "./src/builtin/meeting/client/index.tsx",
       "import": "./src/builtin/meeting/client/index.tsx"
@@ -41,11 +45,14 @@
     "dist",
     "documentation",
     "src/builtin/meeting/client",
+    "src/builtin/meeting-agenda/client",
     "src/builtin/whiteboard/client",
     "src/builtin/whiteboard/model.ts",
-    "src/builtin/coding/skills"
+    "src/builtin/coding/skills",
+    "src/builtin/meeting-skills/skills"
   ],
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@keeco/agent-context": "0.1.0",
     "@keeco/agent-platform": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
@@ -88,11 +95,12 @@
     "@keeco/tags": "0.1.0",
     "@keeco/websearch": "0.1.0",
     "@modelcontextprotocol/server": "2.0.0",
+    "@xmldom/xmldom": "0.9.12",
     "chokidar": "4.0.3",
     "fflate": "0.8.3",
+    "ical.js": "2.2.1",
     "perfect-freehand": "1.2.3",
     "pg": "8.23.0",
-    "tldraw": "5.5.2",
     "ws": "8.21.3",
     "zod": "4.6.5"
   }

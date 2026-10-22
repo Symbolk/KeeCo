@@ -194,7 +194,7 @@ try {
       const { DesktopUpdateController } = load('./dist/update-controller.js');
       const opened = [];
       const controller = await createDesktopUpdates({
-        currentVersion: '0.1.0-beta.4',
+        currentVersion: '0.0.0-beta',
         packaged: true,
         acceptance: false,
         resources: `${app.getPath('userData')}/missing-update-config`,

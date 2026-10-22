@@ -12,6 +12,13 @@ export interface ProjectCommandResult {
   canceled: boolean;
   durationMs: number;
   image: string;
+  /** Requested dependency inputs, not a claim that preparation or the command succeeded. */
+  dependencySnapshot?: {
+    manager: 'npm';
+    root: string;
+    digest: string;
+    policy: 'npm-ci-offline-ignore-scripts-v1';
+  };
   stdout: ProjectCommandOutput;
   stderr: ProjectCommandOutput;
   workspace?: {

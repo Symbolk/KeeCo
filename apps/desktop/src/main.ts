@@ -1,3 +1,5 @@
+import { createSystemCalendar } from './system-calendar.js';
+import { createSystemProxyResolver } from './system-proxy.js';
 /**
  * KeeCo desktop host — Electron main process.
  *
@@ -20,6 +22,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  Notification,
   safeStorage,
   session,
   shell,
@@ -54,6 +57,8 @@ import {
   type DesktopLayout,
   type PreparedDesktopConfig
 } from './config-bootstrap.js';
+import { installSystemAudio, supportsSystemAudio } from './system-audio.js';
+import { AgendaNotifications } from './agenda-notifications.js';
 import { HostControlServer } from './host-control.js';
 import {
   HOST_IPC,
@@ -175,12 +180,16 @@ class DesktopHost {
   private rendererRecoveryPath = '';
   private rendererRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
   private recoveryDialogOpen = false;
+  private navigationReady = false;
+  private pendingAgendaEvent: string | null = null;
 
   constructor(args: DesktopArgs) {
     this.args = args;
   }
 
   async start(): Promise<void> {
+    // Match electron-builder.yml so installed Windows shortcuts and native toasts share an identity.
+    if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.keeco.desktop' : process.execPath);
     await app.whenReady();
     // Packaged apps use their bundle icon; the npm development host otherwise
     // keeps Electron's default Dock icon. Leave its keychain identity untouched.
@@ -200,7 +209,17 @@ class DesktopHost {
     this.installMenu();
     session.defaultSession.setSpellCheckerEnabled(false);
     installWebContentsGuards(app, () => this.origin);
-    installSessionGuards(session.defaultSession, () => this.origin);
+    const systemAudio = installSystemAudio(
+      session.defaultSession,
+      () => this.window?.webContents,
+      () => this.origin,
+      () => supportsSystemAudio(
+        process.platform,
+        process.platform === 'darwin' ? process.getSystemVersion() : '',
+        app.isPackaged
+      )
+    );
+    installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
     this.registerIpc();
 
     this.updates = await createDesktopUpdates({
@@ -310,11 +329,34 @@ class DesktopHost {
       );
     });
 
+    const agendaNotifications = new AgendaNotifications({
+      supported: () => Notification.isSupported(),
+      create: (options) => new Notification(options),
+      open: (eventId) => {
+        const window = this.window;
+        if (!window || window.isDestroyed() || this.quitting || !this.origin) return;
+        this.pendingAgendaEvent = eventId;
+        this.show();
+        this.flushAgendaNavigation();
+      }
+    });
+    const reminderLease = setInterval(() => agendaNotifications.expire(), 10_000);
+    reminderLease.unref();
+    app.once('will-quit', () => { clearInterval(reminderLease); agendaNotifications.dispose(); });
+    const systemCalendar = createSystemCalendar(
+      join(process.resourcesPath, 'native', 'system-calendar'),
+      process.platform === 'darwin' && app.isPackaged
+    );
+    app.once('will-quit', () => systemCalendar.dispose());
     this.control = await HostControlServer.start({
       socketPath: this.layout.socketPath,
       noncePath: this.layout.noncePath,
       vault: this.vault,
       files: this.files,
+      resolveSystemProxy: createSystemProxyResolver((url) => session.defaultSession.resolveProxy(url)),
+      openMeeting: (url) => shell.openExternal(url),
+      systemCalendar,
+      syncAgendaReminders: async (batch) => agendaNotifications.sync(batch),
       chooseProject: async () => {
         if (!this.window) return null;
         const result = await dialog.showOpenDialog(this.window, {
@@ -584,7 +626,10 @@ class DesktopHost {
   }
 
   private installMenu(): void {
-    app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
+    app.setAboutPanelOptions({
+      applicationName: APP_NAME,
+      applicationVersion: app.getVersion()
+    });
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         applicationMenu({
@@ -658,7 +703,17 @@ class DesktopHost {
     }
   }
 
+  private flushAgendaNavigation(): void {
+    const window = this.window;
+    if (!this.navigationReady || !this.pendingAgendaEvent || !window || window.isDestroyed() || this.quitting) return;
+    const eventId = this.pendingAgendaEvent;
+    this.pendingAgendaEvent = null;
+    window.webContents.send(HOST_IPC.navigate, `/session/agenda?event=${encodeURIComponent(eventId)}`);
+  }
+
   private setMenuReady(ready: boolean): void {
+    this.navigationReady = ready;
+    this.flushAgendaNavigation();
     for (const item of Menu.getApplicationMenu()?.items ?? []) {
       for (const child of item.submenu?.items ?? []) {
         if (child.id?.startsWith('navigate:')) child.enabled = ready;
@@ -935,6 +990,11 @@ class DesktopHost {
       tray: { enabled: this.tray !== null, reason: this.trayReason },
       capabilities: {
         localBackend: backend.phase === 'ready',
+        systemAudioCapture: supportsSystemAudio(
+          process.platform,
+          process.platform === 'darwin' ? process.getSystemVersion() : '',
+          app.isPackaged
+        ),
         osKeychain: this.vaultSnapshot.state === 'available',
         arbitraryFileSystem: false,
         shellExecution: false,

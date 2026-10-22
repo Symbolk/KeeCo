@@ -80,7 +80,7 @@ Prepare local publication metadata with
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "version": "0.1.0-beta.3",
+  "version": "0.0.8-beta",
   "downloadRoot": "https://testplatform.tlaic.ac.cn/downloads/desktop/",
   "targets": [
     {
@@ -132,7 +132,22 @@ without simulated update transport.
 
 ## Test installer pipeline (2026-10-19)
 
-`npm run desktop:package -- --platform darwin --arch arm64 --version 0.1.0-beta.2`
+The current desktop version is **`0.0.8-beta`**. Use canonical SemVer
+`MAJOR.MINOR.PATCH[-prerelease][+build]`, with each numeric core component from
+0 to 999 and no leading zeroes. The version in `apps/desktop/package.json` is
+the default for packaging and installed-app acceptance. The host, installer
+filenames, download catalogs and signed updater metadata all use this exact
+version; there is no display alias or custom comparison rule. For example,
+`KeeCo-0.0.8-beta-mac-arm64.dmg` is published under `desktop/v0.0.8-beta/`.
+Subsequent patch betas can use `0.0.9-beta`; iterations for the same release
+can use `0.0.8-beta.1`, and its stable release is `0.0.8`.
+
+Historical `0.1.0-beta.N` records remain unchanged and sort above `0.0.8-beta`
+under standard SemVer. Moving those installations to the reset version series
+requires a complete installer and separate installed-upgrade acceptance; do not
+reinterpret their versions or enable automatic downgrades.
+
+`npm run desktop:package -- --platform darwin --arch arm64 --version 0.0.8-beta`
 builds the current workspace in a fresh `.local/desktop-release/<version>/<target>`
 directory. Use `--platform win32 --arch x64` for NSIS and `--platform darwin --arch x64`
 for Intel DMG. `--work <new-directory>` chooses a new build directory; existing
@@ -151,7 +166,7 @@ Mount the DMG read-only, copy KeeCo.app into a temporary installation directory,
 unmount it, then run:
 
 ```sh
-node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version 0.1.0-beta.2 --evidence .local/desktop-acceptance
+node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version 0.0.8-beta --evidence .local/desktop-acceptance
 ```
 
 This launches the **installed binary** without a development backend override,

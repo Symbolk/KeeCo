@@ -1,231 +1,251 @@
+import type { ExcalidrawElement, FileId } from '@excalidraw/excalidraw/element/types';
+import type { BinaryFileData, BinaryFiles } from '@excalidraw/excalidraw/types';
 import {
-  BaseBoxShapeTool,
-  BaseBoxShapeUtil,
-  DrawShapeUtil,
-  SVGContainer,
-  SelectionForegroundOverlayUtil,
-  T,
-  b64Vecs,
-  getPointsFromDrawSegments,
-  useEditor,
-  useValue,
-  type Editor,
-  type TLBaseShape,
-  type TLDrawShape,
-  type TLShape,
-  type TLShapeId,
-  type TLShapePartial
-} from 'tldraw';
-import { objectBody, objectSvg, type BoardObject, type ObjectBody } from '../model';
+  arrowEnds,
+  objectBody,
+  objectSvg,
+  textLines,
+  type BoardObject,
+  type ObjectBody
+} from '../model';
+
+const svgDataUrl = (svg: string) =>
+  `data:image/svg+xml;base64,${btoa(Array.from(new TextEncoder().encode(svg), (byte) => String.fromCharCode(byte)).join(''))}`;
 
 export type DrawingTool = 'select' | 'hand' | 'erase' | ObjectBody['kind'];
-type ObjectProps = { w: number; h: number; body: ObjectBody };
-declare module '@tldraw/tlschema' {
-  interface TLGlobalShapePropsMap {
-    'keeco-object': ObjectProps;
-  }
-}
-export type ObjectShape = TLBaseShape<'keeco-object', ObjectProps>;
-export interface EngineContext {
-  tool: DrawingTool;
-  color: string;
-  lineWidth: number;
-  objects: BoardObject[];
-  onEdit: (id: string) => void;
-}
-export const engineContexts = new WeakMap<Editor, EngineContext>();
+export const isLabel = (element: ExcalidrawElement) =>
+  typeof element.customData?.boardLabelFor === 'string';
+const mainId = (element: ExcalidrawElement) =>
+  isLabel(element) ? String(element.customData?.boardLabelFor) : element.id;
+export const entityForShape = (element: ExcalidrawElement, objects: readonly BoardObject[]) =>
+  objects.find((o) => o.id === mainId(element));
 
-// The document format has no rotation field; keep selection resizing without rotation gestures.
-export class BoardSelectionOverlay extends SelectionForegroundOverlayUtil {
-  override getOverlays() {
-    return super.getOverlays().filter((overlay) => overlay.props.overlayType === 'resize_handle');
-  }
-}
-
-/** SDK record keys are projections of authoritative IDs, never another entity ID owner. */
-export const shapeId = (id: string) => `shape:${id}` as TLShapeId;
-export const entityForShape = (shape: TLShape, objects: readonly BoardObject[]) =>
-  objects.find((o) => shapeId(o.id) === shape.id);
-
-export function bodyFromShape(shape: TLShape): ObjectBody {
-  if (shape.type === 'draw') {
-    const points = getPointsFromDrawSegments(
-      shape.props.segments,
-      shape.props.scaleX,
-      shape.props.scaleY
-    );
-    const minX = points.length ? Math.min(...points.map((p) => p.x)) : 0;
-    const minY = points.length ? Math.min(...points.map((p) => p.y)) : 0;
-    return objectBody.parse({
-      ...(shape.meta.documentStyle as Partial<ObjectBody> | undefined),
-      kind: 'stroke',
-      x: shape.x + minX,
-      y: shape.y + minY,
-      width: Math.max(1, ...points.map((p) => p.x - minX)),
-      height: Math.max(1, ...points.map((p) => p.y - minY)),
-      stroke: shape.meta.inkColor ?? '#111111',
-      lineWidth: shape.meta.inkWidth ?? 4,
-      brush: shape.props.isPen ? 'pen' : 'mouse',
-      locked: shape.isLocked,
-      points: points.map((p) => [p.x - minX, p.y - minY, Math.min(1, Math.max(0, p.z ?? 0.5))])
-    });
-  }
-  if (shape.type !== 'keeco-object') throw new Error('不支持的白板对象类型。');
-  const { body, w, h } = shape.props;
-  return objectBody.parse({
-    ...body,
-    x: shape.x,
-    y: shape.y,
-    width: Math.max(1, w),
-    height: Math.max(1, h),
-    locked: shape.isLocked,
-    points: body.points.map(([x, y, p]) => [(x * w) / body.width, (y * h) / body.height, p])
-  });
-}
-
-export function shapeFromObject(object: BoardObject): TLShapePartial {
-  const { id, version: _version, ...body } = object;
-  const common = { id: shapeId(id), x: body.x, y: body.y, rotation: 0, isLocked: body.locked };
-  if (body.kind === 'stroke' && body.brush)
-    return {
-      ...common,
-      type: 'draw',
-      meta: {
-        inkColor: body.stroke,
-        inkWidth: body.lineWidth,
-        documentStyle: {
-          text: body.text,
-          fill: body.fill,
-          fontSize: body.fontSize,
-          ...(body.group ? { group: body.group } : {}),
-          ...(body.from ? { from: body.from } : {}),
-          ...(body.to ? { to: body.to } : {})
-        }
-      },
-      props: {
-        segments: [
-          {
-            type: 'free',
-            path: b64Vecs.encodePoints(body.points.map(([x, y, z]) => ({ x, y, z })))
-          }
-        ],
-        color: 'black',
-        fill: 'none',
-        dash: 'draw',
-        size: 'm',
-        isComplete: true,
-        isClosed: false,
-        isPen: body.brush === 'pen',
-        scale: 1,
-        scaleX: 1,
-        scaleY: 1
-      }
-    };
-  return { ...common, type: 'keeco-object', props: { w: body.width, h: body.height, body } };
-}
-
-function ObjectGraphic({ shape }: { shape: TLShape }) {
-  const editor = useEditor();
-  const own = bodyFromShape(shape);
-  const peers = useValue(
-    'whiteboard connections',
-    () => {
-      if (own.kind !== 'arrow') return [];
-      const context = engineContexts.get(editor);
-      return (context?.objects ?? []).map((object) => {
-        const current = editor.getShape(shapeId(object.id));
-        const body = current ? bodyFromShape(current) : object;
-        return {
-          ...body,
-          id: object.id,
-          version: object.version,
-          x: body.x - shape.x,
-          y: body.y - shape.y
-        };
-      });
-    },
-    [editor, shape.x, shape.y, own.kind]
-  );
-  const object = {
-    ...own,
-    id: shape.id.slice(6),
-    version: 0,
-    x: own.x - shape.x,
-    y: own.y - shape.y
+/** SDK IDs stay transient until the document service assigns authoritative IDs. */
+export function bodyFromShape(
+  element: ExcalidrawElement,
+  original?: BoardObject,
+  tool?: DrawingTool
+): ObjectBody {
+  const { id: _id, version: _version, ...previous } = original ?? {};
+  const kind =
+    original?.kind ??
+    (
+      {
+        rectangle: tool === 'sticky' ? 'sticky' : tool === 'frame' ? 'frame' : 'rect',
+        freedraw: 'stroke',
+        line: 'stroke',
+        ellipse: 'ellipse',
+        diamond: 'diamond',
+        arrow: 'arrow',
+        text: 'text'
+      } as Record<string, ObjectBody['kind']>
+    )[element.type];
+  if (!kind) throw Error('当前白板不支持此对象类型。');
+  const body = {
+    ...previous,
+    kind,
+    x: element.x,
+    y: element.y,
+    width: Math.max(1, element.width),
+    height: Math.max(1, element.height),
+    stroke: element.strokeColor === 'transparent' ? 'none' : element.strokeColor,
+    fill: element.backgroundColor === 'transparent' ? 'none' : element.backgroundColor,
+    lineWidth:
+      kind === 'stroke' && element.type === 'freedraw'
+        ? element.strokeWidth * 4.25
+        : element.strokeWidth,
+    locked: element.locked
   };
-  return (
-    <SVGContainer>
-      <g
-        data-object-id={object.id}
-        aria-label={object.text || object.kind}
-        dangerouslySetInnerHTML={{ __html: objectSvg(object, peers) }}
-      />
-    </SVGContainer>
-  );
-}
-
-export class ObjectShapeUtil extends BaseBoxShapeUtil<ObjectShape> {
-  static override type = 'keeco-object' as const;
-  static override props = { w: T.number, h: T.number, body: T.any as T.Validator<ObjectBody> };
-  override getDefaultProps(): ObjectProps {
-    const config = engineContexts.get(this.editor);
-    const tool = config?.tool ?? 'rect';
-    const body = objectBody.parse({
-      kind: ['select', 'hand', 'erase', 'stroke'].includes(tool) ? 'rect' : tool,
-      x: 0,
-      y: 0,
-      width: 160,
-      height: 80,
-      stroke: config?.color ?? '#111111',
-      lineWidth: config?.lineWidth ?? 4,
-      fill: tool === 'sticky' ? '#fff0bb' : 'none',
-      text: tool === 'frame' ? '分区' : ''
+  if (element.type === 'freedraw' || element.type === 'line' || element.type === 'arrow') {
+    const points = element.points;
+    const minX = Math.min(0, ...points.map((p) => p[0])),
+      minY = Math.min(0, ...points.map((p) => p[1]));
+    const maxX = Math.max(0, ...points.map((p) => p[0])),
+      maxY = Math.max(0, ...points.map((p) => p[1]));
+    const converted = points.map(([x, y], i) => [
+      x - minX,
+      y - minY,
+      element.type === 'freedraw' ? (element.pressures[i] ?? 0.5) : 0.5
+    ]);
+    if (element.type === 'freedraw')
+      return objectBody.parse({
+        ...body,
+        x: element.x + minX,
+        y: element.y + minY,
+        width: Math.max(1, maxX - minX),
+        height: Math.max(1, maxY - minY),
+        points: converted,
+        brush: element.simulatePressure ? 'mouse' : 'pen',
+        brushEngine: 'excalidraw'
+      });
+    if (kind === 'arrow')
+      return objectBody.parse({ ...body, points: points.map(([x, y]) => [x, y, 0.5]) });
+    return objectBody.parse({
+      ...body,
+      x: element.x + minX,
+      y: element.y + minY,
+      width: Math.max(1, maxX - minX),
+      height: Math.max(1, maxY - minY),
+      points: converted
     });
-    return { w: 160, h: 80, body };
   }
-  override canEdit() {
-    return false;
+  // Old stroke previews keep their original renderer while native handles transform their geometry.
+  if (original?.kind === 'stroke') {
+    const padding = original.lineWidth * 2;
+    const sx = element.width / (original.width + padding * 2),
+      sy = element.height / (original.height + padding * 2);
+    return objectBody.parse({
+      ...previous,
+      x: element.x + padding * sx,
+      y: element.y + padding * sy,
+      width: Math.max(1, original.width * sx),
+      height: Math.max(1, original.height * sy),
+      locked: element.locked,
+      points: original.points.map(([x, y, p]) => [x * sx, y * sy, p])
+    });
   }
-  override canBind() {
-    return false;
-  }
-  override hideRotateHandle() {
-    return true;
-  }
-  override component(shape: ObjectShape) {
-    return <ObjectGraphic shape={shape} />;
-  }
-  override getIndicatorPath(shape: ObjectShape) {
-    const path = new Path2D();
-    path.rect(0, 0, shape.props.w, shape.props.h);
-    return path;
-  }
-  override onDoubleClick(shape: ObjectShape) {
-    const config = engineContexts.get(this.editor),
-      object = entityForShape(shape, config?.objects ?? []);
-    if (object) config?.onEdit(object.id);
-  }
+  if (element.type === 'text')
+    return objectBody.parse({ ...body, text: element.originalText, fontSize: element.fontSize });
+  return objectBody.parse(body);
 }
 
-/** Keep the SDK's draw tool, input sampling, hit testing and resize behavior.
- * Render its decoded samples through the shared document renderer so exports and old boards agree.
- */
-export class InkShapeUtil extends DrawShapeUtil {
-  override hideRotateHandle() {
-    return true;
+export function sceneFromObjects(objects: readonly BoardObject[], files: BinaryFiles = {}) {
+  const drafts: Array<Record<string, unknown>> = [];
+  const images: BinaryFileData[] = [];
+  for (const object of objects) {
+    const base = {
+      id: object.id,
+      x: object.x,
+      y: object.y,
+      width: object.width,
+      height: object.height,
+      strokeColor: object.stroke === 'none' ? 'transparent' : object.stroke,
+      backgroundColor: object.fill === 'none' ? 'transparent' : object.fill,
+      strokeWidth: object.lineWidth,
+      fillStyle: 'solid' as const,
+      strokeStyle: object.kind === 'frame' ? ('dashed' as const) : ('solid' as const),
+      roughness: 0,
+      angle: 0,
+      seed: 1,
+      version: object.version,
+      versionNonce: 0,
+      isDeleted: false,
+      locked: object.locked,
+      groupIds: [],
+      frameId: null,
+      roundness: null,
+      opacity: 100
+    };
+    if (
+      object.kind === 'image' ||
+      (object.kind === 'stroke' && object.brushEngine !== 'excalidraw')
+    ) {
+      const fileId = `preview:${object.id}:${object.version}` as FileId;
+      const padding = object.kind === 'stroke' ? object.lineWidth * 2 : 0;
+      const width = object.width + padding * 2,
+        height = object.height + padding * 2;
+      const svg = objectSvg({ ...object, x: 0, y: 0 }, []);
+      const dataURL =
+        object.kind === 'image'
+          ? object.image!
+          : svgDataUrl(
+              `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${-padding} ${-padding} ${width} ${height}">${svg}</svg>`
+            );
+      if (!files[fileId])
+        images.push({
+          id: fileId,
+          dataURL: dataURL as BinaryFileData['dataURL'],
+          mimeType: (object.kind === 'image'
+            ? dataURL.slice(5, dataURL.indexOf(';'))
+            : 'image/svg+xml') as BinaryFileData['mimeType'],
+          created: 0
+        });
+      drafts.push({
+        ...base,
+        x: object.x - padding,
+        y: object.y - padding,
+        width,
+        height,
+        type: 'image',
+        fileId,
+        status: 'saved',
+        scale: [1, 1],
+        crop: null
+      });
+    } else if (object.kind === 'stroke') {
+      drafts.push({
+        ...base,
+        type: 'freedraw',
+        strokeWidth: object.lineWidth / 4.25,
+        points: object.points.map(([x, y]) => [x, y]),
+        pressures: object.brush === 'pen' ? object.points.map((p) => p[2]) : [],
+        simulatePressure: object.brush !== 'pen',
+        lastCommittedPoint: object.points.length ? object.points.at(-1)!.slice(0, 2) : [0, 0]
+      });
+    } else if (object.kind === 'arrow') {
+      const ends = arrowEnds(object, objects);
+      drafts.push({
+        ...base,
+        type: 'arrow',
+        x: ends.x1,
+        y: ends.y1,
+        points: [
+          [0, 0],
+          [ends.x2 - ends.x1, ends.y2 - ends.y1]
+        ],
+        startBinding: null,
+        endBinding: null,
+        startArrowhead: null,
+        endArrowhead: 'arrow',
+        elbowed: false
+      });
+    } else if (object.kind === 'text') {
+      drafts.push({
+        ...base,
+        type: 'text',
+        text: object.text || ' ',
+        originalText: object.text,
+        fontFamily: 2,
+        fontSize: object.fontSize,
+        textAlign: 'left',
+        verticalAlign: 'top',
+        lineHeight: 1.4,
+        autoResize: false,
+        containerId: null
+      });
+    } else {
+      const labelId = `label:${object.id}`;
+      drafts.push({
+        ...base,
+        type:
+          object.kind === 'ellipse'
+            ? 'ellipse'
+            : object.kind === 'diamond'
+              ? 'diamond'
+              : 'rectangle',
+        boundElements: object.text ? [{ id: labelId, type: 'text' }] : null
+      });
+      if (object.text)
+        drafts.push({
+          ...base,
+          id: labelId,
+          type: 'text',
+          x: object.x + 10,
+          y: object.y + 8,
+          width: Math.max(1, object.width - 20),
+          height: Math.max(object.fontSize * 1.4, object.height - 16),
+          text: textLines(object).join('\n'),
+          originalText: object.text,
+          fontFamily: 2,
+          fontSize: object.fontSize,
+          textAlign: 'left',
+          verticalAlign: 'top',
+          lineHeight: 1.4,
+          autoResize: false,
+          containerId: object.id,
+          customData: { boardLabelFor: object.id }
+        });
+    }
   }
-  override component(shape: TLDrawShape) {
-    return <ObjectGraphic shape={shape} />;
-  }
-}
-export const ConfiguredInkShapeUtil = InkShapeUtil.configure({
-  maxPointsPerShape: 1000,
-  getCustomDisplayValues: (_editor, shape) => ({
-    strokeColor: String(shape.meta.inkColor ?? '#111111'),
-    strokeWidth: Number(shape.meta.inkWidth ?? 4)
-  })
-});
-export class ObjectShapeTool extends BaseBoxShapeTool {
-  static override id = 'keeco-object';
-  override shapeType = 'keeco-object' as const;
+  return { elements: drafts as unknown as ExcalidrawElement[], files: images };
 }

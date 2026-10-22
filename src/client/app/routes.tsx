@@ -41,6 +41,7 @@ import { uxReviewBasename } from './ux/reviewRouting';
 const AppLayout = lazy(() => import('./shells/AppLayout'));
 const SessionLayout = lazy(() => import('./session/SessionLayout'));
 const SessionPage = lazy(() => import('./session/SessionPage'));
+const MeetingAgendaPage = lazy(() => import('@keeco/plugins/builtin/meeting-agenda/client').then(module => ({ default: module.MeetingAgendaSurface })));
 const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
 const ProfileLayout = lazy(() => import('./shells/ProfileLayout'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
@@ -85,6 +86,7 @@ export const applicationRoutes: RouteObject[] = [
     element: <SessionLayout />,
     children: [
       { index: true, element: <SessionPage /> },
+      { path: 'agenda', element: <MeetingAgendaPage /> },
       { path: 'heart-to-heart', element: <PersonalCompanionEntry /> },
       { path: ':sessionId', element: <SessionPage /> }
     ]

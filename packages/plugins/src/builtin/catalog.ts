@@ -62,7 +62,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/builtin/sessions',
-    operationCount: 17,
+    operationCount: 18,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/sessions',
     capabilities: [
@@ -77,6 +77,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'session.model.embed',
       'session.attachment.read',
       'session.evidence.read',
+      'session.meeting.read',
       'session.delegate',
       'session.delegations',
       'session.surface.publish',
@@ -176,7 +177,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'project-files',
     entrypoint: '@keeco/plugins/builtin/project-files',
-    operationCount: 13,
+    operationCount: 15,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/project-files',
     capabilities: [
@@ -192,7 +193,9 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.files.copy',
       'project.files.remove_node',
       'project.process.run',
-      'project.process.review'
+      'project.process.review',
+      'project.environment.review',
+      'project.environment.prepare'
     ],
     load: lazy(() => import('./project-files/index.js'))
   },
@@ -347,7 +350,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 161;
+export const BUILTIN_OPERATION_BASELINE = 164;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

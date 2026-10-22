@@ -22,7 +22,7 @@
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
-import { nativePlanProgressRefusal } from './plan-progress.js';
+import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
 import { contextOverflowRecovery, confirmedContextOverflow, type NativeContextOverflow } from './context-overflow.js';
 import { isProviderHttpError } from '@keeco/agent-runtime';
 import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
@@ -43,8 +43,7 @@ import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
 import {
   modelFacingToolSchema,
-  ReferenceMaterialChangedError,
-  isPlanWorkTool
+  ReferenceMaterialChangedError
 } from '@keeco/agent-runtime';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
@@ -596,7 +595,7 @@ export class AgentRunBridge {
               String(assembly.agent.id) === ownership.runtimeSessionId
                 ? [
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
-                    'For work with agent.plan, keep one step in_progress at a time. After each work batch, review the actual receipts and include an explicit plan update alongside the next work batch. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
+                    'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
                   ].filter(Boolean).join('\n\n')
                 : ''
           });
@@ -625,8 +624,17 @@ export class AgentRunBridge {
               context.agent &&
               context.scope === context.agent &&
               String(context.agent.id) === ownership.runtimeSessionId
-            )
+            ) {
               result.tools = projectTools(result.tools);
+              context.signal?.throwIfAborted();
+              const reminder = nativePlanProgressReminder(
+                ownership.runId, await this.ledger.loadCorrelations(ownership.runId)
+              );
+              context.signal?.throwIfAborted();
+              if (reminder) result.contexts.push({
+                name: `keeco-plan-progress:${ownership.runId}`, text: reminder, interpolate: false
+              });
+            }
             return result;
           });
         }
@@ -1697,28 +1705,30 @@ function attachDurableToolDispatch(
     exec.signal = AbortSignal.any([previousSignal, hold.abort.signal]);
     let receiptAttempted = false;
     try {
-      const progress =
-        isPlanWorkTool(facts.executionPin?.capability ?? exec.name) &&
-        nativePlanProgressRefusal(
-          ownership.runId,
-          await ledger.loadCorrelations(ownership.runId),
-          facts.executionPin?.capability ?? exec.name
-        );
-      if (progress) {
+      const capability = facts.executionPin?.capability ?? exec.name;
+      const finalizing = capability === 'agent.finish';
+      const finalizationRefusal = finalizing
+        ? nativeFinalizationRefusal(
+            ownership.runId,
+            await ledger.loadCorrelations(ownership.runId),
+            exec.callId
+          )
+        : null;
+      if (finalizationRefusal) {
         const result: ToolExecutionResult = {
           isError: true,
           error: {
-            message: progress,
-            info: { name: 'PlanProgressRequired', code: 'plan_progress_required' }
+            message: finalizationRefusal,
+            info: { name: 'FinalizationBatchInvalid', code: 'finalization_batch_invalid' }
           },
-          content: [{ type: 'text', text: progress }]
+          content: [{ type: 'text', text: finalizationRefusal }]
         };
         receiptAttempted = true;
         await ledger.recordReceipt(record, {
           outcome: 'failed',
           toolResultVersion: 'native-tool-result-v1',
           result,
-          reason: progress
+          reason: finalizationRefusal
         });
         return result;
       }

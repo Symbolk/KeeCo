@@ -1,5 +1,6 @@
 import { RepositorySubmissions, type RepositoryHostingOptions } from '@keeco/connections';
 import { createGoalModelBudgetResolver } from './goal-model-budget.js';
+import { createGoalCompletionPreflight } from './goal-completion-preflight.js';
 import { automaticCodingContextStrategy } from './coding-current-run-context.js';
 import {
   createBusinessToolContributions,
@@ -14,6 +15,8 @@ import { createIntentRouterPlugin } from '@keeco/intent-router';
 import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/builtin/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
 import { readResourceIdentity, enterpriseModelAccessAllowed } from '@keeco/identity';
+import { createMeetingEvidenceReader, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createSessionMeetingEvidenceReader } from './session-meeting-evidence.js';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import {
   OptimizationRegistry,
@@ -2060,6 +2063,14 @@ async function composeExecutionWorkerWithPool(
         })
       : null;
   const capabilities: import('./native-agent-tools.js').NativeSessionCapabilities = {
+    goalCompletionPreflight: createGoalCompletionPreflight({
+      admission: nativeSessionAdmission,
+      goals: nativeSessionStore
+    }),
+    meetingEvidence: createSessionMeetingEvidenceReader(
+      new CapabilityPermissions(pool, options.capabilityCatalog),
+      createMeetingEvidenceReader({ store: createPgMeetingStore(pool), sessions: nativeSessionStore })
+    ),
     automations: createSessionAutomationTools({
       service: () => automation,
       lifecycle,

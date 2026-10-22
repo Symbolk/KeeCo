@@ -13,6 +13,7 @@ import {
 } from '@keeco/agent-protocol';
 import { isDeepStrictEqual } from 'node:util';
 import type { AuthorizedNativeBinding } from './native-binding.js';
+import { parameterProfileOf } from '@keeco/model-adapters';
 
 export interface ContextBudgetPolicy {
   readonly counter?: ContextTokenCounter;
@@ -29,13 +30,18 @@ export interface ContextBudgetPolicy {
  * (assembly treats the facts as advisory; dispatch stays the authority).
  */
 export function contextModelCapacityOf(binding: AuthorizedNativeBinding): ContextModelCapacity {
+  const assistantReasoning = parameterProfileOf(
+    binding.route.protocol,
+    binding.model.protocolCapabilities
+  )?.assistantReasoning;
   return {
     modelId: binding.model.id,
     routeId: binding.route.id,
     protocol: binding.route.protocol,
     upstreamModelId: binding.route.upstreamModelId,
     contextWindowTokens: binding.model.contextLength,
-    maxOutputTokens: binding.model.maxOutputTokens
+    maxOutputTokens: binding.model.maxOutputTokens,
+    ...(assistantReasoning ? { assistantReasoning } : {})
   };
 }
 

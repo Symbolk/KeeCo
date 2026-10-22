@@ -18,8 +18,11 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import yaml from 'js-yaml';
+import semver from 'semver';
 import { buildPackageManifest } from './manifest.mjs';
+import { buildSystemCalendar } from './build-system-calendar.mjs';
 import { stageRelease } from './stage.mjs';
+import { isDesktopVersion } from '../../apps/desktop/src/version.ts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const hash = (data) => createHash('sha256').update(data).digest('hex');
@@ -229,13 +232,18 @@ async function main() {
   };
   const platform = value('platform', process.platform);
   const arch = value('arch', process.arch);
-  const version = value('version', '0.1.0-beta.1');
+  const desktopPackage = JSON.parse(
+    await readFile(join(repo, 'apps/desktop/package.json'), 'utf8')
+  );
+  const version = value('version', desktopPackage.version);
   if (
     !['darwin', 'win32'].includes(platform) ||
     !['arm64', 'x64'].includes(arch) ||
-    !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version)
+    !isDesktopVersion(version)
   )
-    throw new Error('Expected darwin/win32, arm64/x64 and semantic version');
+    throw new Error(
+      'Expected darwin/win32, arm64/x64 and canonical SemVer (major/minor/patch each 0–999), e.g. 0.0.8-beta'
+    );
   const signed = args.includes('--signed');
   const updateConfigPath = value('update-config', null);
   if (updateConfigPath && !signed) throw new Error('An update-enabled build requires --signed');
@@ -280,6 +288,11 @@ async function main() {
       ? join(staging, entry.from.slice(8))
       : resolve(repo, 'apps/desktop', entry.from)
   }));
+  if (platform === 'darwin') {
+    const calendarHelper = join(work, 'native', 'system-calendar');
+    await buildSystemCalendar(calendarHelper, arch);
+    config.extraResources.push({ from: calendarHelper, to: 'native/system-calendar' });
+  }
   config.directories = {
     output: join(work, 'release'),
     buildResources: join(repo, 'apps/desktop/build')
@@ -313,7 +326,7 @@ async function main() {
       platform,
       arch
     );
-    if ((updateConfig.channel === 'stable') !== !version.includes('-'))
+    if ((updateConfig.channel === 'stable') !== (semver.prerelease(version) === null))
       throw new Error('Version does not match update channel');
     // Re-serialize only public fields, never copy an operator's file verbatim.
     const publicConfig = {

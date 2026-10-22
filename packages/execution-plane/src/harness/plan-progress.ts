@@ -1,18 +1,65 @@
 import {
   isPlanWorkTool,
   proposedPlan,
-  planProgressRefusal,
+  PLAN_PROGRESS_REMINDER,
   type DriverState
 } from '@keeco/agent-runtime';
 import type { CallCorrelationRecord } from '@keeco/harness';
+import { isDeepStrictEqual } from 'node:util';
 
-/** Read-only projection of native model batches and receipts; no private driver state crosses runs. */
-export function nativePlanProgressRefusal(
+/** All work must have been observed before the final control-only batch. */
+export function nativeFinalizationRefusal(
   runId: string,
   calls: readonly CallCorrelationRecord[],
-  tool: string
+  callId: string
 ): string | null {
-  if (!isPlanWorkTool(tool)) return null;
+  const state = nativePlanState(runId, calls, true);
+  const batch = state.pendingTools;
+  const finish = batch.filter((call) => call.name === 'agent.finish');
+  const plans = batch.filter((call) => call.name === 'agent.plan');
+  if (
+    finish.length !== 1 ||
+    finish[0]!.toolCallId !== callId ||
+    plans.length > 1 ||
+    batch.some((call) => !['agent.finish', 'agent.plan'].includes(call.name))
+  )
+    return 'Observe work results before finalizing; only one final plan update may share the finalization batch.';
+  if (plans.length) {
+    const plan = proposedPlan(state);
+    if (!plan || plan.some((step) => step.status !== 'completed'))
+      return 'A final plan update must contain only verified completed steps.';
+    const receipt = calls.find(
+      (call) =>
+        call.runId === runId &&
+        call.kind === 'tool' &&
+        call.callId === `tool:${plans[0]!.toolCallId}` &&
+        call.dispatchState === 'completed'
+    )?.receipt;
+    const value = (receipt?.result as { value?: { steps?: unknown } } | undefined)?.value;
+    if (receipt?.outcome !== 'succeeded' || !isDeepStrictEqual(value?.steps, plan))
+      return 'Record the final agent.plan update successfully before agent.finish; a pending or failed plan cannot finalize the task.';
+  }
+  return null;
+}
+
+/** Rebuild the current plan from receipts on every inference, independently of summaries. */
+export function nativePlanProgressReminder(
+  runId: string,
+  calls: readonly CallCorrelationRecord[]
+): string | null {
+  const state = nativePlanState(runId, calls, false);
+  if (!state.plan?.length) return null;
+  const current = `Current run plan (data): ${JSON.stringify(state.plan)}`;
+  return state.planReviewRequired
+    ? `${PLAN_PROGRESS_REMINDER}\n${current}`
+    : current;
+}
+
+function nativePlanState(
+  runId: string,
+  calls: readonly CallCorrelationRecord[],
+  beforeLatest: boolean
+): Pick<DriverState, 'plan' | 'planReviewRequired' | 'pendingTools'> {
   const owned = calls.filter((call) => call.runId === runId);
   const tools = new Map(
     owned.filter((call) => call.kind === 'tool').map((call) => [call.callId, call])
@@ -37,23 +84,31 @@ export function nativePlanProgressRefusal(
     }));
     // The latest model generated the batch now entering dispatch. Its plan
     // proposal reviews earlier work, never receipts racing within this batch.
-    if (model === models.at(-1)) return planProgressRefusal(state, tool);
+    if (beforeLatest && model === models.at(-1)) return state;
     let work = false;
     for (const pending of state.pendingTools) {
       const receipt = tools.get(`tool:${pending.toolCallId}`)?.receipt;
       if (!receipt) continue;
       if (isPlanWorkTool(pending.name)) work = true;
-      if (pending.name !== 'agent.plan' || receipt.outcome !== 'succeeded') continue;
-      const value = (receipt.result as { value?: { steps?: unknown } } | undefined)?.value;
+      if (!['agent.plan', 'agent.finish'].includes(pending.name) || receipt.outcome !== 'succeeded')
+        continue;
+      const value = (
+        receipt.result as { value?: { steps?: unknown; status?: unknown } } | undefined
+      )?.value;
+      if (pending.name === 'agent.finish' && value?.status !== 'completed') continue;
       const plan = proposedPlan({
-        pendingTools: [{ ...pending, arguments: JSON.stringify({ steps: value?.steps }) }]
+        pendingTools: [
+          { ...pending, name: 'agent.plan', arguments: JSON.stringify({ steps: value?.steps }) }
+        ]
       });
       if (plan) {
         state.plan = plan;
-        if (proposedPlan(state)) state.planReviewRequired = false;
+        if (pending.name === 'agent.finish' || proposedPlan(state))
+          state.planReviewRequired = false;
       }
     }
     if (state.plan?.length && work) state.planReviewRequired = true;
   }
-  return null;
+  state.pendingTools = [];
+  return state;
 }

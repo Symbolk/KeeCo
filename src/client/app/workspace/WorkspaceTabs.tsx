@@ -19,6 +19,7 @@ import {
   Monitor,
   FileDiff,
   FolderTree,
+  Package,
   FileText,
   FileSpreadsheet,
   FileType,
@@ -278,7 +279,7 @@ export function WorkspaceTabs({
                       : Monitor
                     : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
                       ? GitPullRequest
-                    : tab.kind === 'project-files'
+                    : tab.kind === 'project-environment' ? Package : tab.kind === 'project-files'
                       ? FolderTree
                       : tab.kind === 'start'
                         ? Plus

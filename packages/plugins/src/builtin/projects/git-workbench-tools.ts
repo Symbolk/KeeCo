@@ -41,7 +41,7 @@ export function projectGitWorkbenchTools(
       'review',
       'review',
       reviewToolSchema,
-      'Read the current project Git index, staged commit preview, branches, ongoing operation, or one conflict. Returns an observation revision and actual paths, identity, or unavailable reasons. This is not permission to write. Re-read after a stale observation or uncertain result.'
+      'Read the current project Git index, staged commit preview, branches, ongoing operation, or one conflict. Returns an observation revision and actual paths, identity, or unavailable reasons. view=index is staging metadata, not the changed source lines: use project.git.diff to inspect the actual patch (default unstaged; staged=true for staged changes). Do not repeatedly request this preview to obtain a diff or stage files merely to review edits. This is not permission to write. Re-read after a stale observation or uncertain result.'
     ],
     [
       'index_update',
@@ -98,7 +98,20 @@ export function projectGitWorkbenchTools(
         ...(signal ? { signal } : {})
       };
       // The table keeps each method paired with its exact validated schema.
-      return { ...(await (owner[method] as (input: typeof args) => Promise<object>)(args)) };
+      const result = await (owner[method] as (input: typeof args) => Promise<object>)(args);
+      if (name === 'review' && (input['view'] === 'index' || input['view'] === 'commit')) {
+        return {
+          ...result,
+          reviewScope: 'metadata',
+          patchIncluded: false,
+          note: 'This result contains Git operation metadata only, not changed source lines. It does not verify a code diff. To review edits, discover and call project.git.diff with the nextReads arguments; inspect each actual patch and its truncation flag before claiming the changes were reviewed. These read hints grant no permission and do not stage or commit files.',
+          nextReads: [
+            { tool: 'project.git.diff', arguments: { staged: false } },
+            { tool: 'project.git.diff', arguments: { staged: true } }
+          ]
+        };
+      }
+      return { ...result };
     }
   }));
 }

@@ -4,6 +4,7 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { MeetingAgendaNavigation } from '@keeco/plugins/builtin/meeting-agenda/client';
 /**
  * 统一 Session — layout shell (US10): history sidebar + the session surface.
  * The application host retains one history sidebar, shown within the home area.
@@ -334,6 +335,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
               <Heart size={15} aria-hidden />
               交心
             </SidebarLink>
+            <MeetingAgendaNavigation />
             <div className="sess-history-scroll">
               {status === 'authenticated' ? (
                 <PinnedSessions

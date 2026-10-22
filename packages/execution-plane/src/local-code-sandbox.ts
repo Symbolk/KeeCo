@@ -1,22 +1,42 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { CodeSandboxPort, CodeCommandResult } from '@keeco/plugins/builtin/project-files';
-import {
-  cleanupProjectSandboxes,
-  createProjectSandbox,
-  DEFAULT_PROJECT_IMAGE
-} from './project-sandbox.js';
+import { cleanupProjectSandboxes, DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
+import { createLocalSnapshotSandbox } from './local-snapshot-sandbox.js';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  createNpmDependencySnapshot,
+  npmDependencyPolicy,
+  validateNpmDependencyRoot,
+  type NpmDependencySnapshot
+} from './project-npm-dependencies.js';
 
 const execute = promisify(execFile);
 /** Uses the existing container boundary; never runs model commands on the host. */
-export function createLocalCodeSandbox(image = DEFAULT_PROJECT_IMAGE): CodeSandboxPort {
+export function createLocalCodeSandbox(
+  image = DEFAULT_PROJECT_IMAGE,
+  preparedDependencies?: NpmDependencySnapshot
+): CodeSandboxPort {
   return {
     recover: cleanupProjectSandboxes,
     async run(input) {
+      const dependencies = input.dependencies ?? preparedDependencies;
       input.signal.throwIfAborted();
       const command = validateCommandArgv(input.command);
       if (!command.ok) throw new Error(command.reason);
+      if (dependencies) {
+        validateNpmDependencyRoot(dependencies.root);
+        const root = join(input.directory, dependencies.root);
+        const actual = createNpmDependencySnapshot({
+          root: dependencies.root,
+          packageJson: await readFile(join(root, 'package.json'), { signal: input.signal }),
+          lockfile: await readFile(join(root, 'package-lock.json'), { signal: input.signal }),
+          archives: dependencies.archives
+        });
+        if (actual.digest !== dependencies.digest) throw new Error('npm_dependency_source_changed');
+      }
       const imageInfo = await execute(
         'docker',
         ['image', 'inspect', image, '--format', '{{.Id}}'],
@@ -25,28 +45,34 @@ export function createLocalCodeSandbox(image = DEFAULT_PROJECT_IMAGE): CodeSandb
       const imageId = imageInfo.stdout.trim();
       if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
         throw new Error('local_runtime_image_unavailable');
-      const sandbox = await createProjectSandbox({
+      const sandbox = await createLocalSnapshotSandbox({
         directory: input.directory,
-        cwd: input.cwd ? `/workspace/${input.cwd}` : '/workspace',
+        cwd: input.cwd,
         argv: command.argv,
         env: buildCommandEnv('/tmp', '/tmp'),
         image: imageId,
-        timeoutMs: input.timeoutMs
+        timeoutMs: input.timeoutMs,
+        signal: input.signal,
+        ...(dependencies ? { dependencies } : {})
       });
       const started = Date.now();
       const stdout = new OutputCollector(48_000, 16_000),
         stderr = new OutputCollector(48_000, 16_000);
       try {
         input.signal.throwIfAborted();
-        return await new Promise<CodeCommandResult>((resolve) => {
+        let transfer: Promise<void> | undefined;
+        let transferError: unknown;
+        const transferController = new AbortController();
+        const result = await new Promise<CodeCommandResult>((resolve) => {
           const child = spawn(sandbox.argv[0]!, sandbox.argv.slice(1), {
-            stdio: ['ignore', 'pipe', 'pipe'],
+            stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true
           });
           let canceled = false,
             timedOut = false,
             settled = false;
           const stop = () => {
+            transferController.abort();
             void sandbox
               .dispose()
               .catch(() => {})
@@ -72,6 +98,16 @@ export function createLocalCodeSandbox(image = DEFAULT_PROJECT_IMAGE): CodeSandb
               timedOut,
               durationMs: Date.now() - started,
               image: imageId,
+              ...(dependencies
+                ? {
+                    dependencySnapshot: {
+                      manager: 'npm' as const,
+                      root: dependencies.root,
+                      digest: dependencies.digest,
+                      policy: npmDependencyPolicy
+                    }
+                  }
+                : {}),
               stdout: stdout.finish(),
               stderr: stderr.finish()
             });
@@ -83,9 +119,18 @@ export function createLocalCodeSandbox(image = DEFAULT_PROJECT_IMAGE): CodeSandb
             finish(null, null);
           });
           child.on('close', finish);
+          transfer = sandbox
+            .transfer(child.stdin, AbortSignal.any([input.signal, transferController.signal]))
+            .catch((error) => {
+              transferError = error;
+              stop();
+            });
           input.signal.addEventListener('abort', abort, { once: true });
           if (input.signal.aborted) abort();
         });
+        await transfer;
+        if (transferError && !result.canceled && !result.timedOut) throw transferError;
+        return result;
       } finally {
         // No snapshot cleanup or next command until the container is gone.
         await sandbox.dispose();

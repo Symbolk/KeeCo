@@ -81,6 +81,10 @@ export class SqliteProjects implements ProjectRepository {
     if (rows.length !== 1) throw new ProjectError('project_denied', '当前账号不可访问项目。');
     return String(rows[0]!.id);
   }
+  /** Trusted resource owners reuse the same authoritative account resolution. */
+  accountId(actor: ProjectActor): Promise<string> {
+    return this.account(actor);
+  }
   private async rows(actor: ProjectActor, id?: string) {
     const account = await this.account(actor);
     return (

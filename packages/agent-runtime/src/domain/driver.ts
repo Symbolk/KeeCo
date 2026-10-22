@@ -1,7 +1,7 @@
 import type { DriverTranscriptEntry, ModelContentPart, ModelResponse } from '@keeco/agent-protocol';
 import { toolMediaParts } from '@keeco/agent-protocol';
 import { isDeepStrictEqual } from 'node:util';
-import { isPlanWorkTool, proposedPlan, PLAN_PROGRESS_CHECKPOINT } from './plan-progress.js';
+import { isPlanWorkTool, proposedPlan, PLAN_PROGRESS_REMINDER } from './plan-progress.js';
 export { toolMediaParts } from '@keeco/agent-protocol';
 export type { ModelContentPart, ModelMediaSource } from '@keeco/agent-protocol';
 export type {
@@ -53,7 +53,7 @@ export interface DriverState {
   pendingSteers?: SteerSupplement[];
   /** Only successful plan receipts from this run; never inferred from prose. */
   plan?: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
-  /** Work receipts since the last explicit review. Persisted for restart/retry, scoped to this Run. */
+  /** Work since the last plan update. Persists the progress reminder, not an execution permission. */
   planReviewRequired?: boolean;
   completionRetries?: number;
   completionFailure?: string;
@@ -256,7 +256,7 @@ function planReviewTranscript(state: DriverState): DriverTranscriptEntry[] {
     ...state.transcript,
     {
       role: 'user',
-      content: `${PLAN_PROGRESS_CHECKPOINT}\nCurrent run plan (data): ${JSON.stringify(state.plan)}`
+      content: `${PLAN_PROGRESS_REMINDER}\nCurrent run plan (data): ${JSON.stringify(state.plan)}`
     }
   ];
 }
@@ -307,6 +307,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
         {
           role: 'assistant',
           content: response.content ?? '',
+          ...(response.reasoning !== undefined ? { reasoning: response.reasoning } : {}),
           ...(response.contentParts ? { contentParts: response.contentParts } : {}),
           toolName: response.toolCalls.map((c) => c.name).join(','),
           toolCalls: response.toolCalls.map((call) => ({
@@ -339,6 +340,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
         {
           role: 'assistant',
           content: response.content ?? '',
+          ...(response.reasoning !== undefined ? { reasoning: response.reasoning } : {}),
           ...(response.contentParts ? { contentParts: response.contentParts } : {})
         },
         {

@@ -15,6 +15,8 @@ const destination = {
 };
 const profileSchema = z.strictObject({
   revision: z.string().trim().min(1).max(128),
+  /** Transport capability, not a user-selectable generation parameter. */
+  assistantReasoning: z.enum(['replay', 'omit']).optional(),
   controls: z
     .array(
       z.strictObject({
@@ -226,6 +228,8 @@ export function parameterProfileOf(
   const parsed = profileSchema.safeParse(raw);
   if (!parsed.success) invalid();
   const profile = parsed.data;
+  if (profile.assistantReasoning !== undefined && !['openai.chat', 'ark.chat'].includes(protocol))
+    invalid();
   const ids = new Set<string>();
   for (const control of profile.controls) {
     if (ids.has(control.id)) invalid();

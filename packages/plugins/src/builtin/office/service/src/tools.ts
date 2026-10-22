@@ -3,6 +3,9 @@
 import { OPERATIONS } from './arguments.js';
 import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
 
+export const OFFICE_CREATE_GUIDANCE =
+  'Choose create.arguments.format explicitly: text for plain text (.txt), markdown for Markdown (.md), code for source files with their actual code extension, docx for Word, xlsx for spreadsheets, pptx for presentations. For example, create {title:"Requirements.txt",format:"text"}; code is not the format for .txt or .md. A failed create returns no document: correct its arguments and retry create; never invent a documentId or use a format name as an ID. Use the exact documentId, version and digest from a successful receipt. Verify the saved body before reporting completion.';
+
 /** Shared model guidance for the plugin and native Session tool surfaces. */
 export const OFFICE_REPLY_GUIDANCE =
   'In user-facing progress and final replies refer to documents by filename and readable version. Document/resource/slide/element IDs, digests, plugin keys and package part names are tool addressing data: copy them unchanged in tool arguments, but do not repeat them in prose or report tables unless the user explicitly requests technical diagnostics. Describe verified page counts, titles and actual text instead. The application provides the file card and download controls; never invent a download URL.';
@@ -39,6 +42,8 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
   compose: 'Apply an explicit atomic bulk composition plan. ' + DOCX_AUTHORING_GUIDANCE,
   confirm: 'Apply a stored proposal after the human reviewer has accepted that exact proposal.',
   create:
+    OFFICE_CREATE_GUIDANCE +
+    ' ' +
     'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem. For DOCX, optional plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} saves the complete initial body atomically. Otherwise write the body with compose or transact after creation. ' +
     DOCX_AUTHORING_GUIDANCE,
   export: 'Publish the exact current document as a downloadable platform attachment.',

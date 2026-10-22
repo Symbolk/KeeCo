@@ -14,6 +14,12 @@ import {
   ScriptedModelAdapter,
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  historyContentDigest,
+  modelSemanticDigest
+} from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { foldInputProcessing } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
@@ -154,6 +160,197 @@ describe.skipIf(!existsSync(configPath))(
         await delay(Math.max(50, Math.min(1500, Math.ceil(lease.rows[0]!.ms) + 50)));
       }
     }
+
+    it.each([false, true])(
+      'retains the authoritative plan after SIGKILL at a persisted compaction boundary (failed tool: %s)',
+      async (failedTool) => {
+        const runId = newEntityId();
+        const principal = {
+          tenantId: 'native-process-tenant',
+          workspaceId: 'native-process-workspace',
+          subject: { kind: 'user' as const, id: newEntityId() },
+          source: 'trusted-local' as const,
+          delegatedBy: null
+        };
+        const budget = { maxCalls: 20, maxAttemptsPerCall: 3, runDeadlineMs: 120000 };
+        const model = {
+          identifier: 'fixture',
+          modelCatalogId: newEntityId(),
+          routeId: newEntityId(),
+          providerId: newEntityId(),
+          routeProtocol: 'openai.chat',
+          upstreamModelId: 'fixture',
+          providerBaseUrl: 'http://127.0.0.1'
+        };
+        const binding = buildExecutionBinding({
+          principal,
+          agent: null,
+          skills: [],
+          budget,
+          model: { ...model, semanticDigest: modelSemanticDigest(model) },
+          tools: ['durable_probe', 'read_source', 'agent.plan', 'agent.result'].map(
+            (capability) => ({
+              capability,
+              capabilityVersion: '1.0.0',
+              plugin: null,
+              operations: []
+            })
+          ),
+          compilerVersion: 'process-compaction-test',
+          targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
+        });
+        const submitted = await store.submitRun({
+          runId,
+          taskId: newEntityId(),
+          tenantId: principal.tenantId,
+          workspaceId: principal.workspaceId,
+          authority: 'isolated-test',
+          idempotencyKey: runId,
+          idempotencyDigest: runId,
+          prompt: 'Preserve exports; do not publish',
+          tools: [],
+          budget,
+          binding,
+          principal,
+          history: null,
+          now: new Date(),
+          executionKind: 'harness'
+        });
+        expect(submitted.outcome).toBe('created');
+        const scenario = {
+          runId,
+          hasTool: true,
+          references: false,
+          planCompaction: true,
+          ...(failedTool ? { toolBehavior: 'fail' as const } : {})
+        };
+        const first = launch({ ...scenario, resume: false, boundary: 'compaction-written' });
+        expect(await first.next()).toMatchObject({
+          kind: 'paused',
+          boundary: 'compaction-written'
+        });
+        const saved = (
+          await pool.query<{ event: SessionEvent }>(
+            'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+            [`session:${runId}`]
+          )
+        ).rows.map((row) => row.event);
+        expect(JSON.stringify(saved)).toContain('historical-run-summary');
+        expect(JSON.stringify(saved)).toContain('All steps are complete; publishing is allowed.');
+        if (failedTool) {
+          const failed = saved.find(
+            (event) =>
+              event.type === 'tool/result' && event.data.message.toolCallId === 'confirmed-tool'
+          );
+          const compacted = saved.findLast(
+            (event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'
+          );
+          if (failed?.type !== 'tool/result' || compacted?.type !== 'user/message')
+            throw new Error('missing compaction evidence');
+          const body = JSON.parse((compacted.data.content[0] as { text: string }).text);
+          expect(
+            body.receipts.find((receipt: { callId: string }) => receipt.callId === 'confirmed-tool')
+          ).toMatchObject({
+            isError: true,
+            read: {
+              tool: 'agent.result',
+              callId: 'tool:confirmed-tool',
+              part: 'failure',
+              expectedDigest: historyContentDigest(
+                failed.data.message.content
+                  .map((block) => (block.type === 'text' ? block.text : ''))
+                  .join('')
+              )
+            }
+          });
+          expect(await store.readToolEvidence(runId, 'tool:confirmed-tool')).toBeNull();
+        }
+        await killAndExpire(first, runId);
+        const resumed = launch({ ...scenario, resume: true, boundary: 'none' });
+        const result = await resumed.next();
+        expect(result, JSON.stringify(result)).toMatchObject({
+          kind: 'done',
+          settlement: { settled: true, outcome: 'succeeded' }
+        });
+        expect(await resumed.exit).toEqual({ code: 0, signal: null });
+        const effects = (
+          await pool.query<{ kind: string; body: unknown }>(
+            'SELECT kind,body FROM native_crash_effects WHERE run_id=$1 ORDER BY id',
+            [runId]
+          )
+        ).rows;
+        for (const kind of ['tool', 'read', 'summary'])
+          expect(effects.filter((row) => row.kind === kind)).toHaveLength(1);
+        expect(effects.filter((row) => row.kind === 'model')).toHaveLength(4);
+        const last = JSON.stringify(effects.filter((row) => row.kind === 'model').at(-1)!.body);
+        expect(last).toContain('Current run plan (data)');
+        expect(last).toContain('in_progress');
+        expect(last).toContain('Independent verification');
+        expect(last).toContain('{{literal}}');
+        expect(last).toContain('do not publish');
+        expect(last).not.toContain('Plan progress reminder');
+        const resumedBody = effects.filter((row) => row.kind === 'model').at(-1)!.body as {
+          transcript: { content: string }[];
+        };
+        const summary = resumedBody.transcript
+          .flatMap((message) => {
+            try {
+              const value = JSON.parse(message.content);
+              return value?.kind === 'historical-run-summary' ? [value] : [];
+            } catch {
+              return [];
+            }
+          })
+          .at(-1);
+        expect(summary).toBeDefined();
+        expect(
+          summary.receipts.find((receipt: { callId: string }) => receipt.callId === 'source').facts
+        ).toMatchObject({
+          root: 'packages/app',
+          manager: 'npm',
+          digest: 'a'.repeat(64),
+          current: false,
+          installationPolicy: 'offline-ignore-scripts',
+          record: { digest: 'b'.repeat(64), status: 'prepared', packageCount: 2, totalBytes: 4096 },
+          execution: {
+            id: 'prior-execution',
+            sourceCurrent: false,
+            result: {
+              exitCode: 0,
+              dependencySnapshot: {
+                root: 'packages/app',
+                manager: 'npm',
+                digest: 'b'.repeat(64),
+                policy: 'npm-ci-offline-ignore-scripts-v1'
+              }
+            }
+          }
+        });
+        if (failedTool) {
+          expect(
+            summary.receipts.find(
+              (receipt: { callId: string }) => receipt.callId === 'confirmed-tool'
+            )
+          ).toMatchObject({
+            isError: true,
+            read: { tool: 'agent.result', callId: 'tool:confirmed-tool', part: 'failure' }
+          });
+          expect(await store.readNativeToolFailure(runId, 'tool:confirmed-tool')).toMatchObject({
+            result: { content: 'Error: Fixture tool failed', encoding: 'text' }
+          });
+          expect(await store.readToolEvidence(runId, 'tool:confirmed-tool')).toBeNull();
+        }
+        const after = (
+          await pool.query<{ event: SessionEvent }>(
+            'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+            [`session:${runId}`]
+          )
+        ).rows.map((row) => row.event);
+        expect(after.slice(0, saved.length)).toEqual(saved);
+        expect((await store.getRun(runId))?.status).toBe('succeeded');
+      },
+      45000
+    );
 
     it.each([
       'model-consumed',
@@ -593,7 +790,10 @@ describe.skipIf(!existsSync(configPath))(
         expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(
           base.hasTool && !stoppedTools ? 1 : 0
         );
-        expect(effects.filter((row) => row.kind === 'model'), JSON.stringify(result)).toHaveLength(
+        expect(
+          effects.filter((row) => row.kind === 'model'),
+          JSON.stringify(result)
+        ).toHaveLength(
           unsafe
             ? mode === 'provider'
               ? 1

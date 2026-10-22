@@ -1,5 +1,8 @@
+import type { SpeechAudioSource } from './meetingAudioSource';
 import { ASRStreamClient } from '../../shared/api/asrStream';
 import { readHostBridge } from '../../shared/host/hostBridge';
+import { SegmentedAudioRecorder, type AudioCheckpoint } from './segmentedAudioRecorder';
+import type { CaptureInterruptionReason } from '@keeco/contracts';
 // Keep the worklet on the page origin under script-src 'self'. Small assets must
 // not be inlined as data: URLs, which the production CSP also rejects.
 import captureWorkletURL from './asrCapture.worklet.js?url&no-inline';
@@ -15,16 +18,22 @@ export interface StreamingSpeechCaptureHandlers {
 }
 
 export interface StreamingSpeechCaptureOptions {
+  preparedAudio?: SpeechAudioSource;
   asrModelId?: string | undefined;
   /** Keep a local WebM/Opus copy while sending PCM frames to ASR. */
   recordAudio?: boolean;
+  /** Meeting mode must not silently degrade to transcript-only capture. */
+  requireAudio?: boolean;
   /** Discard the optional local copy once it exceeds this bound. */
   maxRecordingBytes?: number;
+  /** Durable meeting recording replaces the bounded in-memory optional copy. */
+  audioCheckpoint?: (value: AudioCheckpoint) => Promise<void>;
 }
 
 export interface StreamingSpeechCaptureResult {
   audioBlob: Blob | null;
   audioLimitExceeded: boolean;
+  interruption?: CaptureInterruptionReason;
 }
 
 export function streamingSpeechCaptureSupported(): boolean {
@@ -74,6 +83,7 @@ export class StreamingSpeechCapture {
   private node: AudioWorkletNode | null = null;
   private sink: GainNode | null = null;
   private recorder: MediaRecorder | null = null;
+  private segmentedRecorder: SegmentedAudioRecorder | null = null;
   private recorderMimeType = 'audio/webm';
   private chunks: Blob[] = [];
   private recordedBytes = 0;
@@ -85,6 +95,14 @@ export class StreamingSpeechCapture {
   private ended: Promise<void> = Promise.resolve();
   private resolveEnded: (() => void) | null = null;
   private resolveWorkletFlush: (() => void) | null = null;
+  private interruption: CaptureInterruptionReason | undefined;
+  private releaseDeviceListeners: (() => void) | undefined;
+  private startedPerf: number | null = null;
+
+  /** Monotonic origin shared with audio checkpoints; excludes permission/connection wait. */
+  get startedAtPerformance(): number | null {
+    return this.startedPerf;
+  }
 
   constructor(
     private readonly handlers: StreamingSpeechCaptureHandlers,
@@ -94,9 +112,12 @@ export class StreamingSpeechCapture {
   async start(): Promise<void> {
     if (this.active) return;
     if (!streamingSpeechCaptureSupported()) {
+      this.options.preparedAudio?.dispose();
       throw new Error(streamingSpeechCaptureUnsupportedMessage());
     }
     this.active = true;
+    this.startedPerf = null;
+    this.interruption = undefined;
     this.stopping = null;
     this.acceptingEvents = true;
     this.chunks = [];
@@ -109,11 +130,11 @@ export class StreamingSpeechCapture {
     const client = new ASRStreamClient((event) => {
       if (!this.acceptingEvents) return;
       if (event.type === 'final') {
-        if (event.text.trim()) this.handlers.onFinal(event.text);
+        if (this.startedPerf !== null && event.text.trim()) this.handlers.onFinal(event.text);
         return;
       }
       if (event.type === 'partial') {
-        this.handlers.onPartial(event.text);
+        if (this.startedPerf !== null) this.handlers.onPartial(event.text);
         return;
       }
       if (event.type === 'ended') {
@@ -128,17 +149,42 @@ export class StreamingSpeechCapture {
     try {
       await client.open();
       if (!this.active) return;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const prepared = this.options.preparedAudio;
+      const stream = prepared?.stream ?? (await navigator.mediaDevices.getUserMedia({ audio: true }));
       if (!this.active) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       this.stream = stream;
-      if (this.options.recordAudio) this.startRecorder(stream);
+      const deviceEnded = () => {
+        if (this.active) this.fail('音频设备已断开，录音已停止；请检查设备后继续。', 'device');
+      };
+      const tracks = prepared?.tracks ?? stream.getTracks();
+      const mixerChanged = () => {
+        if (prepared && prepared.context.state !== 'running') deviceEnded();
+      };
+      if (
+        prepared &&
+        (tracks.some((track) => track.readyState !== 'live') || prepared.context.state !== 'running')
+      )
+        throw new Error('音频采集已中断，请重新开始录制');
+      prepared?.context.addEventListener('statechange', mixerChanged);
+      for (const track of tracks) track.addEventListener('ended', deviceEnded);
+      this.releaseDeviceListeners = () => {
+        for (const track of tracks) track.removeEventListener('ended', deviceEnded);
+        prepared?.context.removeEventListener('statechange', mixerChanged);
+      };
+      const origin = performance.now();
+      if (this.options.recordAudio || this.options.requireAudio) this.startRecorder(stream, origin);
+      this.startedPerf = origin;
 
       const context = new AudioContext();
       this.context = context;
       await context.resume();
+      context.onstatechange = () => {
+        if (this.active && context.state !== 'running')
+          this.fail('音频采集已暂停，录音已停止；请唤醒设备后继续。', 'device');
+      };
       await context.audioWorklet.addModule(captureWorkletURL);
       if (!this.active) return;
       const source = context.createMediaStreamSource(stream);
@@ -166,7 +212,7 @@ export class StreamingSpeechCapture {
       this.sink = sink;
     } catch (cause) {
       const message = streamingSpeechCaptureErrorMessage(cause);
-      this.cancel();
+      await this.cancel();
       throw new Error(message, { cause });
     }
   }
@@ -178,7 +224,7 @@ export class StreamingSpeechCapture {
 
   private async finishCapture(): Promise<StreamingSpeechCaptureResult> {
     if (!this.stream) {
-      this.cancel();
+      await this.cancel();
       return { audioBlob: null, audioLimitExceeded: this.recordingLimitExceeded };
     }
     if (!this.active && !this.client && !this.recorder) {
@@ -195,7 +241,7 @@ export class StreamingSpeechCapture {
       this.ended,
       new Promise<void>((resolve) => {
         timeout = globalThis.setTimeout(() => {
-          this.fail('等待语音识别结果超时，请检查服务后重试');
+          this.fail('等待语音识别结果超时，请检查服务后重试', 'timeout');
           resolve();
         }, endGraceMs);
       })
@@ -207,30 +253,34 @@ export class StreamingSpeechCapture {
     this.resolveEndedOnce();
     return {
       audioBlob: await audio,
-      audioLimitExceeded: this.recordingLimitExceeded
+      audioLimitExceeded: this.recordingLimitExceeded,
+      ...(this.interruption ? { interruption: this.interruption } : {})
     };
   }
 
-  cancel(): void {
+  cancel(): Promise<void> {
     this.active = false;
     this.acceptingEvents = false;
     this.resolveEndedOnce();
-    this.discardRecorder();
+    const saved = this.discardRecorder();
     this.chunks = [];
     this.teardownGraph();
     this.client?.close();
     this.client = null;
+    return saved;
   }
 
-  private fail(message: string): void {
+  private fail(message: string, reason: CaptureInterruptionReason = 'speech'): void {
     if (!this.acceptingEvents) return;
+    this.interruption ??= reason;
     this.active = false;
     this.acceptingEvents = false;
     this.resolveEndedOnce();
     const audio = this.stopRecorder();
     this.stopping ??= audio.then((audioBlob) => ({
       audioBlob,
-      audioLimitExceeded: this.recordingLimitExceeded
+      audioLimitExceeded: this.recordingLimitExceeded,
+      ...(this.interruption ? { interruption: this.interruption } : {})
     }));
     this.teardownGraph();
     this.client?.close();
@@ -270,8 +320,20 @@ export class StreamingSpeechCapture {
     this.resolveWorkletFlush?.();
   }
 
-  private startRecorder(stream: MediaStream): void {
-    if (typeof MediaRecorder === 'undefined') return;
+  private startRecorder(stream: MediaStream, origin: number): void {
+    if (typeof MediaRecorder === 'undefined') {
+      if (this.options.requireAudio)
+        throw new Error('当前浏览器无法保存原始录音，请使用支持录音的浏览器或桌面客户端。');
+      return;
+    }
+    if (this.options.audioCheckpoint) {
+      const recorder = new SegmentedAudioRecorder(stream, this.options.audioCheckpoint, (message) =>
+        this.fail(message, 'recording')
+      );
+      this.segmentedRecorder = recorder;
+      recorder.start(origin);
+      return;
+    }
     try {
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
@@ -302,12 +364,19 @@ export class StreamingSpeechCapture {
       };
       recorder.start(1_000);
       this.recorder = recorder;
-    } catch {
+    } catch (cause) {
       this.recorder = null;
+      if (this.options.requireAudio)
+        throw new Error('无法启动原始录音保存，请检查麦克风或更换浏览器后重试。', { cause });
     }
   }
 
   private stopRecorder(): Promise<Blob | null> {
+    if (this.segmentedRecorder) {
+      const recorder = this.segmentedRecorder;
+      this.segmentedRecorder = null;
+      return recorder.stop().then(() => null);
+    }
     const recorder = this.recorder;
     this.recorder = null;
     if (!recorder) return Promise.resolve(null);
@@ -323,7 +392,12 @@ export class StreamingSpeechCapture {
     });
   }
 
-  private discardRecorder(): void {
+  private discardRecorder(): Promise<void> {
+    let saved = Promise.resolve();
+    if (this.segmentedRecorder) {
+      saved = this.segmentedRecorder.stop();
+      this.segmentedRecorder = null;
+    }
     const recorder = this.recorder;
     this.recorder = null;
     if (recorder && recorder.state !== 'inactive') {
@@ -333,6 +407,7 @@ export class StreamingSpeechCapture {
         // Recording is best-effort and must never keep the microphone alive.
       }
     }
+    return saved;
   }
 
   private recordingBlob(): Blob | null {
@@ -342,6 +417,8 @@ export class StreamingSpeechCapture {
   }
 
   private teardownGraph(): void {
+    this.releaseDeviceListeners?.();
+    this.releaseDeviceListeners = undefined;
     this.resolveWorkletFlushOnce();
     if (this.node) this.node.port.onmessage = null;
     for (const graphNode of [this.source, this.node, this.sink]) {
@@ -356,8 +433,10 @@ export class StreamingSpeechCapture {
     this.sink = null;
     const context = this.context;
     this.context = null;
+    if (context) context.onstatechange = null;
     if (context && context.state !== 'closed') void context.close().catch(() => undefined);
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
+    this.options.preparedAudio?.dispose();
   }
 }

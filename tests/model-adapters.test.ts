@@ -193,6 +193,38 @@ function expectPublicFailure(
 }
 
 describe('openai chat adapter', () => {
+  it.each(['omit', 'replay', undefined] as const)(
+    'uses the bound reasoning transport policy on the actual HTTP request (%s)',
+    async (assistantReasoning) => {
+      const mock = await mockServer((_request, response) => respondJson(response, OPENAI_BODY));
+      const adapter = new OpenAIChatModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'test-model',
+        apiKey: 'fixture',
+        ...(assistantReasoning
+          ? {
+              parameters: {
+                protocol: 'openai.chat',
+                profile: { revision: 'transport-v1', controls: [], assistantReasoning },
+                selections: {}
+              }
+            }
+          : {})
+      });
+      const transcript = [
+        { role: 'assistant' as const, content: 'visible', reasoning: 'exact continuity' },
+        { role: 'user' as const, content: 'continue' }
+      ];
+      const original = structuredClone(transcript);
+      await adapter.generate({ transcript, tools: [] });
+      const message = (mock.requests[0]!.body!.messages as Record<string, unknown>[])[0]!;
+      if (assistantReasoning === 'omit') expect(message).not.toHaveProperty('reasoning_content');
+      else expect(message.reasoning_content).toBe('exact continuity');
+      expect(message.content).toBe('visible');
+      expect(transcript).toEqual(original);
+    }
+  );
+
   it('posts to {base}/v1/chat/completions with Bearer auth and parses tool_calls', async () => {
     const mock = await mockServer((request, response) => respondJson(response, OPENAI_BODY));
     const adapter = new OpenAIChatModelAdapter({

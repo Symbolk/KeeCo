@@ -166,6 +166,48 @@ async function fixture(native = false, part: 'result' | 'arguments' = 'result') 
 }
 
 describe('historical memory readback source lineage', () => {
+  it.each([false, true])(
+    'preserves canonical metadata indexes in history (native=%s)',
+    async (native) => {
+      const f = await fixture(native);
+      const value = { part: 'index', rangeUnit: 'entries', offset: 0, calls: [], nextOffset: null };
+      const copy: RunToolEvidence = {
+        ...f.copy,
+        arguments: { ...f.copy.arguments!, content: JSON.stringify({ part: 'index' }) },
+        result: { ...f.copy.result, content: JSON.stringify(value) }
+      };
+      f.receipts.set(copy.callId, copy);
+      f.copyTrace.invocation.arguments = copy.arguments!.content;
+      f.copyTrace.result = native
+        ? { isError: false, value, content: [{ type: 'text', text: JSON.stringify(value) }] }
+        : value;
+      f.section.text = JSON.stringify({
+        traceReference: f.itemId(f.copy.callId),
+        trace: f.copyTrace,
+        truncated: false
+      });
+      f.run.input.sessionContext!.sections = [f.section];
+      const guard = coreMemoryInputGuard(
+        f.runs,
+        () => f.memory,
+        () => f.reader
+      );
+      const request = {
+        runId: f.run.id,
+        principal: f.run.input.principal!,
+        scope: { tenantId: f.run.tenantId, workspaceId: f.run.workspaceId },
+        sessionId: 'session',
+        transcript: [{ role: 'user' as const, content: JSON.stringify([f.section]) }]
+      };
+      await guard.validate(request);
+      expect(f.memory.readMaterials).not.toHaveBeenCalled();
+      f.receipts.set(copy.callId, {
+        ...copy,
+        result: { ...copy.result, content: JSON.stringify({ ...value, content: 'injected' }) }
+      });
+      await expect(guard.validate(request)).rejects.toThrow();
+    }
+  );
   it.each([
     [false, 'receipt'],
     [false, 'arguments'],

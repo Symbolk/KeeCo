@@ -35,10 +35,12 @@ import {
 describe('personal-local composition', () => {
   it('declares the unified connector and local service profile', () => {
     expect(personalLocalProfile.map((entry) => entry.id)).toEqual([
+      'keeco-whiteboard',
       'keeco-coding-skills',
       'KeeCoMem',
       'keeco-speech',
       'keeco-meeting',
+      'keeco-meeting-agenda',
       'keeco-credentials',
       'keeco-connections',
       'keeco-connector-devices',

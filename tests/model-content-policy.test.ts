@@ -201,6 +201,11 @@ describe('resource-owned content policy at model egress', () => {
     const h = await fixture();
     for (const extra of [
       { instructions: ['SECRET instruction'] },
+      {
+        transcript: [
+          { role: 'assistant' as const, content: 'visible', reasoning: 'SECRET continuity' }
+        ]
+      },
       { transcript: [{ role: 'tool' as const, content: 'SECRET result' }] }
     ])
       await expect(h.client.generate({ ...h.request('normal'), ...extra })).rejects.toMatchObject({

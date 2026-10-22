@@ -73,6 +73,7 @@ export interface VaultSnapshot {
  */
 export interface HostCapabilities {
   localBackend: boolean;
+  systemAudioCapture?: boolean;
   osKeychain: boolean;
   /** The renderer never receives host paths; only user-picked file tokens. */
   arbitraryFileSystem: false;
@@ -162,13 +163,17 @@ export const CONTROL_FILE_TOKEN_PATTERN = /^fsel_[a-f0-9]{32}$/;
 export const CONTROL_OPS = [
   'hello',
   'host.info',
+  'network.resolveProxy',
   'vault.status',
   'vault.list',
   'vault.get',
   'vault.put',
   'vault.remove',
   'file.resolve',
-  'project.choose'
+  'project.choose',
+  'meeting.open',
+  'agenda.reminders',
+  'agenda.calendar'
 ] as const;
 
 export type ControlOp = (typeof CONTROL_OPS)[number];

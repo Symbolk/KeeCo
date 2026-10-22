@@ -814,7 +814,7 @@ describe('native Agent tools through the execution ledger', () => {
 });
 
 describe('native finalization contract', () => {
-  it('requires progress review before more work, then executes the reviewed next phase in the same round', async () => {
+  it('reminds about progress without refusing authorized work and accepts phase updates', async () => {
     let turn = 0;
     const workTurns: number[] = [];
     const research = [
@@ -838,13 +838,13 @@ describe('native finalization contract', () => {
           turn++;
           if (turn === 1) return { content: null, toolCalls: [update(research), work()] };
           if (turn <= 4) {
-            expect(request.transcript.at(-1)?.content).toContain('Plan progress checkpoint:');
+            expect(request.transcript.at(-1)?.content).toContain('Plan progress reminder:');
             if (turn === 2) return { content: null, toolCalls: [work()] };
             if (turn === 3) {
-              expect(workTurns).toEqual([1]);
+              expect(workTurns).toEqual([1, 2]);
               expect(
                 request.transcript.some((entry) => entry.content.includes('plan_progress_required'))
-              ).toBe(true);
+              ).toBe(false);
               // Keeping the current phase is legitimate; no invented completion.
               return { content: null, toolCalls: [update(research), work()] };
             }
@@ -888,7 +888,7 @@ describe('native finalization contract', () => {
     );
     if (submitted.outcome !== 'created') throw new Error('submit failed');
     await service.dispatchAll();
-    expect(workTurns).toEqual([1, 3, 4]);
+    expect(workTurns).toEqual([1, 2, 3, 4]);
     expect(await store.getRun(submitted.run.id)).toMatchObject({
       status: 'succeeded',
       output: 'Verified'

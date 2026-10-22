@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import type { SessionItemView } from '@keeco/contracts';
 import {
   readLegacySessionModelMessage,
-  readSessionModelMessage,
+  readSessionAssistantMessage,
   sessionModelMessageItemId
 } from '@keeco/execution-plane';
 import type { CallCorrelationRecord } from '@keeco/harness';
@@ -17,7 +17,7 @@ type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'fai
 type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'>;
 type NativeMessageCall = Pick<
   CallCorrelationRecord,
-  'callId' | 'kind' | 'dispatchState' | 'receipt'
+  'callId' | 'kind' | 'dispatchState' | 'receipt' | 'intent'
 >;
 
 interface HydrationSources {
@@ -72,7 +72,8 @@ export async function hydratePgSessionItems(
       args
     ),
     pool.query<NativeMessageCall & { runId: string }>(
-      `SELECT c.run_id AS "runId", c.call_id AS "callId", c.kind, c.dispatch_state AS "dispatchState", c.receipt
+      `SELECT c.run_id AS "runId", c.call_id AS "callId", c.kind, c.dispatch_state AS "dispatchState", c.receipt,
+        jsonb_build_object('executionPin', c.intent->'executionPin') AS intent
        FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
        WHERE ${bound} AND q."callId"=c.call_id)`,
       args
@@ -171,7 +172,7 @@ export async function hydrateSessionItems(
             ? (await getLegacyCalls(run.id)).find((candidate) => candidate.id === callId)
             : undefined;
         const message = call
-          ? readSessionModelMessage(call)
+          ? readSessionAssistantMessage(call)
           : legacy
             ? readLegacySessionModelMessage(legacy)
             : null;

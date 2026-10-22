@@ -1,3 +1,5 @@
+import semver from 'semver';
+import { isDesktopVersion } from './version.js';
 import { createPublicKey, verify } from 'node:crypto';
 import type { UpdateInfo } from 'electron-updater';
 
@@ -65,8 +67,8 @@ export function verifyUpdateFeed(raw: string, config: DesktopUpdateConfig): Upda
     release.channel !== config.channel ||
     !info ||
     typeof info.version !== 'string' ||
-    !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(info.version) ||
-    (config.channel === 'stable' && info.version.includes('-')) ||
+    !isDesktopVersion(info.version) ||
+    (config.channel === 'stable' && semver.prerelease(info.version) !== null) ||
     !Array.isArray(info.files) ||
     !info.files.length ||
     info.files.length > 8 ||

@@ -1,3 +1,6 @@
+import { systemCalendarRequest, systemCalendarReply, type SystemCalendarRequest, type SystemCalendarReply } from '@keeco/contracts';
+import { hostNetworkTarget, hostNetworkRoute, type HostNetworkRoute } from '@keeco/contracts';
+import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
 /**
  * OS-keychain master-key port for the managed backend.
  *
@@ -35,6 +38,8 @@ export type HostKeyErrorCode =
   | 'host_control_handshake_failed'
   | 'host_control_closed'
   | 'host_control_timeout'
+  | 'system_proxy_unavailable'
+  | 'system_proxy_failed'
   | 'host_control_protocol_error';
 
 export class HostKeyError extends Error {
@@ -375,6 +380,7 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
   private readonly transport: HostControlTransport;
   private readonly keyId: string;
   private readonly timeoutMs: number;
+  private agendaRemindersSupported: boolean | undefined;
 
   constructor(private readonly options: HostKeyProviderOptions) {
     this.transport = options.transport;
@@ -392,6 +398,52 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
         !('path' in result) || (result.path !== null && typeof result.path !== 'string'))
       throw new HostKeyError('host_control_protocol_error', 'Invalid project selection.');
     return result.path as string | null;
+  }
+
+  async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
+    if (this.agendaRemindersSupported === undefined) {
+      const info = await this.transport.request('host.info', {}, this.timeoutMs);
+      this.agendaRemindersSupported = !!info && typeof info === 'object' && 'agendaReminders' in info && info.agendaReminders === true;
+    }
+    if (!this.agendaRemindersSupported) return { supported: false, shown: [], failed: [] };
+    const result = await this.transport.request('agenda.reminders', { batch }, this.timeoutMs);
+    if (!result || typeof result !== 'object' || !('supported' in result) || typeof result.supported !== 'boolean' || !('shown' in result) || !Array.isArray(result.shown) || result.shown.length > 32 || !('failed' in result) || !Array.isArray(result.failed) || result.failed.length > 32 || [...result.shown, ...result.failed].some(item => !item || typeof item.eventId !== 'string' || typeof item.revision !== 'string'))
+      throw new HostKeyError('host_control_protocol_error', 'Invalid agenda notification receipt.');
+    return result as AgendaReminderReceipt;
+  }
+
+  async systemCalendar(body: SystemCalendarRequest): Promise<SystemCalendarReply> {
+    const request = systemCalendarRequest.parse(body);
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    if (!info || typeof info !== 'object' || !('systemCalendar' in info) || info.systemCalendar !== true)
+      return { permission: 'unavailable' };
+    const transport = this.options.projectTransport?.() ?? this.transport;
+    try {
+      return systemCalendarReply.parse(await transport.request('agenda.calendar', { request }, request.action === 'authorize' ? 185_000 : 35_000));
+    } finally { if (transport !== this.transport) await transport.close(); }
+  }
+
+  async openMeetingUrl(url: string): Promise<void> {
+    try {
+      const result = await this.transport.request('meeting.open', { url }, this.timeoutMs);
+      if (!result || typeof result !== 'object' || !('requested' in result) || result.requested !== true)
+        throw new Error('meeting_open_unconfirmed');
+    } catch {
+      throw Object.assign(new Error('无法确认桌面宿主已打开会议，请检查客户端版本并重试。'), { statusCode: 503 });
+    }
+  }
+
+  async resolveSystemProxy(url: string): Promise<HostNetworkRoute> {
+    const target = hostNetworkTarget.parse(url);
+    const transport = this.options.projectTransport?.() ?? this.transport;
+    try {
+      const info = await transport.request('host.info', {}, this.timeoutMs);
+      if (!info || typeof info !== 'object' || !('systemProxy' in info) || info.systemProxy !== true)
+        throw new HostKeyError('system_proxy_unavailable', 'The desktop host does not support system proxy resolution.');
+      return hostNetworkRoute.parse(await transport.request('network.resolveProxy', { url: target }, this.timeoutMs));
+    } finally {
+      if (transport !== this.transport) await transport.close();
+    }
   }
 
   async resolveMasterKey(): Promise<string> {
@@ -622,6 +674,8 @@ function asHostKeyError(error: unknown): HostKeyError {
  * generic on purpose: a newer host's new code must not be invented here.
  */
 const HOST_CODE_MAP: Readonly<Record<string, HostKeyErrorCode>> = {
+  system_proxy_unavailable: 'system_proxy_unavailable',
+  system_proxy_failed: 'system_proxy_failed',
   host_key_unavailable: 'host_key_unavailable',
   host_key_not_found: 'host_key_not_found',
   host_key_invalid_material: 'host_key_invalid_material',
@@ -645,6 +699,10 @@ function mapHostControlCode(rawCode: string): HostKeyErrorCode {
 
 function hostControlMessage(code: HostKeyErrorCode): string {
   switch (code) {
+    case 'system_proxy_unavailable':
+      return 'The desktop host does not support system proxy resolution.';
+    case 'system_proxy_failed':
+      return 'The system proxy route could not be resolved.';
     case 'host_key_not_found':
       return 'No key is stored under that key id.';
     case 'host_key_unavailable':

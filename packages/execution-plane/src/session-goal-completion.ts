@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   historyContentDigest,
   legacyToolEvidence,
@@ -155,7 +156,9 @@ export async function reconcileSessionGoalCompletion(options: {
   } catch {
     return;
   }
-  if (JSON.stringify(evidence) !== JSON.stringify(value.goalCompletion?.evidence)) return;
+  // JSON-backed stores may reorder object keys; evidence identities, values,
+  // purpose and array order remain authoritative.
+  if (!isDeepStrictEqual(evidence, value.goalCompletion?.evidence)) return;
   // A root's finish does not settle work delegated to children or descendants.
   const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];
   const descendants = new Set([run.runId]);

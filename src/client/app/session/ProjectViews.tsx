@@ -12,7 +12,7 @@ import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, Button as TextButton } from '@keeco/components/basic';
 import { Archive, FilePlus, FileText, Folder, GitBranch, History, Pencil } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { FileEntry } from '../workspace/FileEntries';
 import { useProjectOpen } from '../workspace/FileOpenContext';
@@ -260,10 +260,12 @@ export function ProjectMaterials({ projectId, active }: { projectId: string; act
 
 export function ProjectOverview({
   projectId,
+  contribution,
   onAvailability
 }: {
   projectId: string;
   onAvailability: (ready: boolean) => void;
+  contribution?: { key: string; label: string; content: ReactNode };
 }) {
   const location = useLocation();
   const layout = useSharedSessionLayout();
@@ -273,20 +275,27 @@ export function ProjectOverview({
   const [search, setSearch] = useState('');
   useEffect(() => {
     setTab(
-      ['sessions', 'settings', 'materials', 'files', 'memory', 'highlights'].includes(
-        requestedTab ?? ''
-      )
+      [
+        'overview',
+        'sessions',
+        'settings',
+        'materials',
+        'files',
+        'memory',
+        'highlights',
+        contribution?.key
+      ].includes(requestedTab ?? '')
         ? requestedTab!
-        : 'overview'
+        : (contribution?.key ?? 'overview')
     );
-  }, [requestedTab, projectId]);
+  }, [requestedTab, projectId, contribution?.key]);
   function selectTab(next: string) {
     if (next === 'files' && layout?.openProjectFiles && project) {
       layout.openProjectFiles(project.id, project.name);
       return;
     }
     setTab(next);
-    navigate(projectHref(projectId) + (next === 'overview' ? '' : '&tab=' + next));
+    navigate(projectHref(projectId) + '&tab=' + encodeURIComponent(next));
   }
   function startConversation() {
     navigate(projectHref(projectId) + '&compose=1');
@@ -424,6 +433,7 @@ export function ProjectOverview({
           <div className="sess-project-tabs" role="tablist" aria-label="项目内容">
             {(
               [
+                ...(contribution ? [[contribution.key, contribution.label]] : []),
                 ['overview', '概览'],
                 ['sessions', '会话'],
                 ['memory', '记忆'],
@@ -446,6 +456,7 @@ export function ProjectOverview({
               </TextButton>
             ))}
           </div>
+          {contribution && tab === contribution.key ? contribution.content : null}
           {tab === 'overview' ? (
             <section className="sess-project-home-section" aria-label="项目目标">
               <h3>项目目标</h3>

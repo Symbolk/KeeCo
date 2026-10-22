@@ -210,6 +210,7 @@ const KNOWN_SESSION_EVENT_TYPES = new Set([
   'command/done',
   'command/run',
   'compaction/end',
+  'compaction/result',
   'compaction/prune',
   'compaction/start',
   'compaction/summary',

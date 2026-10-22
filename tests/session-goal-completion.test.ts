@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import type { SessionGoalCompletionReport, SessionGoalCompletionEvidence } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { historyContentDigest, type CallRecord } from '@keeco/agent-runtime';
 import {
@@ -18,7 +19,59 @@ import {
 } from '@keeco/session';
 import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
+import { createGoalCompletionPreflight } from '../packages/execution-plane/src/goal-completion-preflight.js';
 import { goalCompletionEvidence } from '../packages/plugins/src/builtin/sessions/goal-completion-evidence.js';
+
+it('keeps an unavailable Git preview as observation without rejecting valid staging metadata', async () => {
+  const report = {
+    objective: 'Check repository state',
+    summary: 'Checked repository state',
+    criteria: [{ requirement: 'Commit is ready', callIds: ['review'] }]
+  };
+  const receipt = (value: object) => async () => ({
+    callId: 'review',
+    tool: 'project.git.review',
+    arguments: null,
+    result: { encoding: 'stored-json' as const, content: JSON.stringify(value) }
+  });
+  const unavailable = receipt({
+    revision: 'a'.repeat(64),
+    paths: [],
+    unavailableReason: 'No staged files',
+    reviewScope: 'metadata',
+    patchIncluded: false
+  });
+  await expect(goalCompletionEvidence(report, unavailable)).rejects.toThrow(
+    'goal_completion_evidence_failed'
+  );
+  await expect(
+    goalCompletionEvidence(
+      {
+        ...report,
+        criteria: [
+          {
+            requirement: 'No commit preview was available',
+            callIds: ['review'],
+            purpose: 'observation'
+          }
+        ]
+      },
+      unavailable
+    )
+  ).resolves.toEqual([expect.objectContaining({ purpose: 'observation' })]);
+  await expect(
+    goalCompletionEvidence(
+      report,
+      receipt({
+        revision: 'b'.repeat(64),
+        stagePaths: ['task.ts'],
+        unstagePaths: [],
+        reviewScope: 'metadata',
+        patchIncluded: false
+      })
+    )
+  ).resolves.toEqual([expect.objectContaining({ tool: 'project.git.review' })]);
+});
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -87,14 +140,14 @@ async function fixture(sqlite = false) {
   expect((await engine.wakeDue())[0]?.outcome).toBe('woken');
   const input = (await admission.listInputs(scope, sessionId)).at(-1)!;
   const result = { exitCode: 0, stdout: 'checks passed' };
-  const evidence = [
+  const evidence: SessionGoalCompletionEvidence[] = [
     {
       callId: 'tool:check',
       tool: 'project.process.run',
       resultDigest: historyContentDigest(JSON.stringify(result))
     }
   ];
-  const report = {
+  const report: SessionGoalCompletionReport = {
     objective: goal.objective,
     summary: '实现并检查通过。',
     criteria: [{ requirement: '实现并通过检查', callIds: ['check'] }]
@@ -165,6 +218,43 @@ async function fixture(sqlite = false) {
     evidence
   };
 }
+
+it.each([false, true])(
+  'rejects a shortened goal before finish and accepts correction (%s SQLite)',
+  async (sqlite) => {
+    const f = await fixture(sqlite);
+    const validate = createGoalCompletionPreflight({ admission: f.admission, goals: f.store });
+    const run = {
+      id: f.run.runId,
+      tenantId: f.scope.tenantId,
+      input: { sessionContext: { sessionId: f.sessionId, answeringInputSeq: f.input.inputSeq } }
+    } as import('@keeco/agent-runtime').RunRecord;
+    await expect(validate(run, { ...f.report, objective: '实现' })).rejects.toThrow(
+      `Expected objective: ${JSON.stringify(f.goal.objective)}`
+    );
+    await expect(validate(run, f.report)).resolves.toBeUndefined();
+    expect((await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!.completion ?? null).toBeNull();
+    for (const other of [
+      { ...run, id: newEntityId() },
+      { ...run, tenantId: newEntityId() },
+      { ...run, runRole: 'child' as const },
+      {
+        ...run,
+        input: {
+          ...run.input,
+          sessionContext: { ...run.input.sessionContext!, answeringInputSeq: 1 }
+        }
+      }
+    ])
+      await expect(validate(other, f.report)).rejects.toThrow('goal_completion_context_required');
+    const canceled = new AbortController();
+    canceled.abort();
+    await expect(validate(run, f.report, canceled.signal)).rejects.toThrow();
+    // The preflight does not mark the goal complete or replace reconciliation.
+    await f.reconcile();
+    await expect(validate(run, f.report)).rejects.toThrow('goal_completion_context_required');
+  }
+);
 
 it.each([false, true])(
   'completes only from the goal run receipt and persists one completion (%s SQLite)',
@@ -498,5 +588,163 @@ it.each(['not a command result', 'null', '{}'])(
         result: { content, encoding: 'stored-json' }
       }))
     ).rejects.toThrow('goal_completion_evidence_failed');
+  }
+);
+
+it('accepts a reproduced failure as observation while requiring a separate passing verification', async () => {
+  const f = await fixture();
+  const report = {
+    ...f.report,
+    criteria: [
+      {
+        requirement: '先运行测试确认原故障',
+        purpose: 'observation' as const,
+        callIds: ['baseline']
+      },
+      { requirement: '修复后通过测试', callIds: ['passing'] }
+    ]
+  };
+  const read = async (callId: string) => ({
+    callId,
+    tool: 'project.process.run',
+    arguments: null,
+    result: {
+      encoding: 'stored-json' as const,
+      content: JSON.stringify({
+        status: 'completed',
+        sourceCurrent: callId === 'passing',
+        result: { exitCode: callId === 'baseline' ? 1 : 0 }
+      })
+    }
+  });
+  await expect(goalCompletionEvidence(report, read)).resolves.toEqual([
+    expect.objectContaining({ callId: 'baseline', purpose: 'observation' }),
+    expect.objectContaining({ callId: 'passing' })
+  ]);
+  // An observation cannot waive verification when the same receipt is also
+  // used for a claim of success, including across two separate criteria.
+  report.criteria[1]!.callIds = ['baseline'];
+  await expect(goalCompletionEvidence(report, read)).rejects.toThrow(
+    'goal_completion_evidence_failed'
+  );
+});
+
+it.each([
+  { status: 'completed', result: { exitCode: 1 }, sourceCurrent: false, passes: true },
+  { status: 'completed', result: { exitCode: 0 }, sourceCurrent: null, passes: true },
+  { status: 'completed', result: { exitCode: null, timedOut: true }, passes: true },
+  { status: 'completed', result: { exitCode: null, canceled: true }, passes: true },
+  { status: 'completed', result: { exitCode: null, signal: 'SIGTERM' }, passes: true },
+  { status: 'running', result: null, passes: false },
+  { status: 'interrupted', result: null, passes: false },
+  { status: 'completed', result: {}, passes: false },
+  { status: 'completed', result: { exitCode: 'failed' }, passes: false }
+])(
+  'only accepts a finished, structured command result as an observation (%j)',
+  async ({ passes, ...value }) => {
+    const f = await fixture();
+    const report = {
+      ...f.report,
+      criteria: [{ ...f.report.criteria[0]!, purpose: 'observation' as const }]
+    };
+    const checked = goalCompletionEvidence(report, async () => ({
+      callId: 'check',
+      tool: 'project.process.run',
+      arguments: null,
+      result: { content: JSON.stringify(value), encoding: 'stored-json' }
+    }));
+    if (passes) await expect(checked).resolves.toMatchObject([{ purpose: 'observation' }]);
+    else await expect(checked).rejects.toThrow('goal_completion_evidence_failed');
+  }
+);
+
+it.each(['agent.plan', 'agent.result', 'agent.finish', 'missing'])(
+  'cannot use %s as an independent observation',
+  async (tool) => {
+    const f = await fixture();
+    await expect(
+      goalCompletionEvidence(
+        {
+          ...f.report,
+          criteria: [
+            {
+              ...f.report.criteria[0]!,
+              purpose: 'observation' as const
+            }
+          ]
+        },
+        async () =>
+          tool === 'missing'
+            ? null
+            : {
+                callId: 'check',
+                tool,
+                arguments: null,
+                result: { content: '{}', encoding: 'stored-json' }
+              }
+      )
+    ).rejects.toThrow('goal_completion_evidence_required');
+  }
+);
+
+it.each(['valid', 'missing-purpose', 'changed-purpose', 'changed-receipt', 'failed-verification'])(
+  'revalidates and persists observation purposes through SQLite settlement: %s',
+  async (mode) => {
+    const f = await fixture(true);
+    const baseline = { status: 'completed', sourceCurrent: false, result: { exitCode: 1 } };
+    f.report.criteria.unshift({
+      requirement: '先复现故障',
+      purpose: 'observation',
+      callIds: ['baseline']
+    });
+    f.evidence.unshift({
+      callId: 'tool:baseline',
+      tool: 'project.process.run',
+      purpose: 'observation',
+      resultDigest: historyContentDigest(JSON.stringify(baseline))
+    });
+    const run: RunFacts = {
+      ...f.run,
+      nativeCalls: [
+        {
+          ...f.run.nativeCalls![0]!,
+          callId: 'tool:baseline',
+          receipt: { outcome: 'succeeded', result: { value: baseline } }
+        },
+        ...f.run.nativeCalls!
+      ]
+    };
+    if (mode === 'missing-purpose') delete f.evidence[0]!.purpose;
+    if (mode === 'changed-purpose') f.report.criteria[0]!.purpose = 'verification';
+    if (mode === 'changed-receipt') baseline.result.exitCode = 2;
+    if (mode === 'failed-verification')
+      (run.nativeCalls![1]!.receipt!.result as { value: { exitCode: number } }).value.exitCode = 1;
+    await f.reconcile(run);
+    const goal = (await f.store.getGoal(f.scope, f.sessionId, f.goal.id))!;
+    expect(goal.status).toBe(mode === 'valid' ? 'complete' : 'budget_exhausted');
+    await f.db!.close();
+    const reopened = await SqliteDatabase.open(f.path);
+    try {
+      const store = new SqliteSessionStore(reopened, {
+        bindSessionRun: async () => ({ outcome: 'bound' })
+      });
+      await store.initialize();
+      expect(await store.getGoal(f.scope, f.sessionId, f.goal.id)).toEqual(goal);
+      if (mode === 'valid')
+        expect(goal.completion).toMatchObject({
+          report: {
+            criteria: [
+              expect.objectContaining({ purpose: 'observation' }),
+              expect.objectContaining({ callIds: ['check'] })
+            ]
+          },
+          evidence: [
+            expect.objectContaining({ purpose: 'observation' }),
+            expect.objectContaining({ callId: 'tool:check' })
+          ]
+        });
+    } finally {
+      await reopened.close();
+    }
   }
 );

@@ -53,8 +53,10 @@ export function measureModelInputSize(input: ModelInputSizeRequest): ModelInputS
   for (const entry of input.transcript) {
     const bytes = textBytes(entry.content);
     if (entry.role === 'user') components.userContent += bytes;
-    else if (entry.role === 'assistant') components.assistantContent += bytes;
-    else if (entry.role === 'tool') {
+    else if (entry.role === 'assistant') {
+      components.assistantContent += bytes;
+      if (entry.reasoning !== undefined) components.assistantContent += textBytes(entry.reasoning);
+    } else if (entry.role === 'tool') {
       components.toolResults += bytes;
       const tool = entry.toolName ?? null;
       const group = byTool.get(tool) ?? { tool, entries: 0, contentBytes: 0 };

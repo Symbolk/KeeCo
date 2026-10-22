@@ -157,6 +157,7 @@
     "src/builtin/credentials/service/**",
     "src/builtin/connections/service/**",
     "src/builtin/meeting/client",
+    "src/builtin/meeting-agenda/client",
     "src/builtin/whiteboard/client"
   ]
 }

@@ -30,6 +30,7 @@ const cookie = `keeco_whiteboard_acceptance=${randomBytes(32).toString('hex')}`;
 let db, fiber, app, vite, browser, page;
 const checks = [];
 const errors = [];
+const externalRequests = new Set();
 const report = {
   checks,
   errors,
@@ -128,13 +129,26 @@ try {
   ]);
   page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:'))
+      errors.push(message.text());
+  });
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (
+      url.protocol.startsWith('http') &&
+      url.hostname !== '127.0.0.1' &&
+      url.hostname !== 'localhost'
+    )
+      externalRequests.add(url.origin);
+  });
   await page.goto(`${address}/__whiteboard`);
   await page.getByRole('button', { name: '新建白板', exact: true }).click();
   const canvas = page.getByRole('application', { name: '无限白板' });
   await canvas.waitFor();
   assert.equal(await page.getByText('从一个想法开始').count(), 0);
-  assert.equal(await canvas.locator('.tl-grid').count(), 0);
-  assert.equal(await canvas.getAttribute('data-engine'), 'tldraw');
+  assert.equal(await canvas.locator('.layer-ui__wrapper').isVisible(), false);
+  assert.equal(await canvas.getAttribute('data-engine'), 'excalidraw');
   await page.screenshot({ path: join(output, 'blank.png') });
   const rect = await canvas.boundingBox();
   const stroke = async (tool, x, y, dx, dy) => {
@@ -154,7 +168,18 @@ try {
   };
   await stroke('矩形', 180, 180, 200, 110);
   await page.getByRole('button', { name: '选择', exact: true }).click();
-  const firstShape = await canvas.locator('[data-object-id]').first().boundingBox();
+  const firstObject = (
+    await root.whiteboard.read(
+      { accountId, source: 'human' },
+      await page.evaluate(() => window.__boardId)
+    )
+  ).objects[0];
+  const firstShape = {
+    x: rect.x + firstObject.x + 40,
+    y: rect.y + firstObject.y + 40,
+    width: firstObject.width,
+    height: firstObject.height
+  };
   await page.mouse.dblclick(
     firstShape.x + firstShape.width / 2,
     firstShape.y + firstShape.height / 2
@@ -165,12 +190,22 @@ try {
   await page.getByRole('button', { name: '保存文字', exact: true }).click();
   await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
   await stroke('画笔', 220, 400, 180, -60);
-  assert.equal(await canvas.locator('[data-object-id]').count(), 2);
+  assert.equal(Number(await canvas.getAttribute('data-object-count')), 2);
   checks.push('手写、图形、中文文字及后端保存');
   await page.getByRole('button', { name: '撤销', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 1);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 1
+  );
   await page.getByRole('button', { name: '重做', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 2
+  );
   checks.push('空画布无引导文案与网格；工具栏撤销和重做恢复真实对象');
   const activeBoardId = await page.evaluate(() => window.__boardId);
   const snapshot = () => root.whiteboard.read({ accountId, source: 'human' }, activeBoardId);
@@ -210,10 +245,14 @@ try {
   await page.mouse.up();
   assert.equal((await resized).status(), 200);
   await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
-  assert.equal((await snapshot()).objects.find((o) => o.id === box.id).width, movedBox.width + 40);
-  assert.equal(
-    (await snapshot()).objects.find((o) => o.id === box.id).height,
-    movedBox.height + 20
+  assert.ok(
+    Math.abs((await snapshot()).objects.find((o) => o.id === box.id).width - movedBox.width - 40) <
+      0.01
+  );
+  assert.ok(
+    Math.abs(
+      (await snapshot()).objects.find((o) => o.id === box.id).height - movedBox.height - 20
+    ) < 0.01
   );
   await page.getByRole('button', { name: '橡皮', exact: true }).click();
   const erased = waitMutation();
@@ -222,10 +261,20 @@ try {
   await page.mouse.move(rect.x + box.x + 40 + 100, rect.y + box.y + 40 + 60, { steps: 8 });
   await page.mouse.up();
   assert.equal((await erased).status(), 200);
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 1);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 1
+  );
   await page.getByRole('button', { name: '撤销', exact: true }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
-  checks.push('tldraw 原生拖动、缩放对象与橡皮，后端撤销恢复；未编辑笔迹版本保持不变');
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 2
+  );
+  checks.push('Excalidraw 原生拖动、缩放对象与橡皮，后端撤销恢复；未编辑笔迹版本保持不变');
   const rejectSave = (route) =>
     route.request().method() === 'POST'
       ? route.fulfill({
@@ -261,7 +310,12 @@ try {
       );
       await page.getByRole('button', { name: '撤销', exact: true }).click();
     } else await page.getByRole('button', { name: '放弃未保存操作', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+    await page.waitForFunction(
+      () =>
+        Number(
+          document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+        ) === 2
+    );
   }
   checks.push('保存失败保留预览并阻止关闭；重试只保存一次，放弃恢复后端；实体 ID 均为 UUID v7');
   const editorModule = [
@@ -271,7 +325,12 @@ try {
   ][0];
   assert.ok(editorModule);
   await vite.environments.client.reloadModule(editorModule);
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 2);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 2
+  );
   checks.push('编辑器 HMR 后已保存内容保持且无重复写入');
   await page.getByRole('button', { name: '选择', exact: true }).click();
   await page.mouse.click(rect.x + 1000, rect.y + 500);
@@ -321,7 +380,12 @@ try {
       ]
     }
   });
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 5);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 5
+  );
   checks.push('真实工具贡献读取授权选区并新增可编辑节点与连线');
   const forNote = await call('whiteboard.inspect', { boardId, scopeId });
   await call('whiteboard.note', {
@@ -341,7 +405,7 @@ try {
   await page.getByRole('button', { name: '关闭笔记目录' }).click();
   checks.push('真实笔记工具保存独立成果并在白板标签内发现');
   await stroke('画笔', 560, 420, 170, 30);
-  assert.equal(await canvas.locator('[data-object-id]').count(), 6);
+  assert.equal(Number(await canvas.getAttribute('data-object-count')), 6);
   await menu('历史');
   await page
     .getByLabel('修改历史')
@@ -349,7 +413,12 @@ try {
     .filter({ hasText: '智能体' })
     .getByRole('button', { name: '撤销此修改' })
     .click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 3);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 3
+  );
   await menu('历史');
   checks.push('撤销智能体图形保留用户后续笔迹');
   await menu('整理成笔记');
@@ -401,7 +470,12 @@ try {
   await page.screenshot({ path: join(output, 'board.png') });
   await page.reload();
   await page.getByRole('button', { name: /未命名白板/ }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-object-id]').length === 3);
+  await page.waitForFunction(
+    () =>
+      Number(
+        document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count')
+      ) === 3
+  );
   checks.push('关闭页面后从后端恢复白板与笔记');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: join(output, 'narrow.png') });
@@ -432,7 +506,7 @@ try {
   const drawRect = await canvas.boundingBox();
   assert.ok(Math.abs(drawRect.width - drawRect.height) < 2, 'square drawing surface');
   assert.match(
-    await canvas.locator('.tl-canvas').evaluate((el) => window.getComputedStyle(el).cursor),
+    await canvas.locator('canvas.interactive').evaluate((el) => window.getComputedStyle(el).cursor),
     /data:image\/svg/
   );
   await page.mouse.move(drawRect.x + 180, drawRect.y + 220);
@@ -445,7 +519,16 @@ try {
   await page.mouse.up();
   assert.equal((await drawingSaved).status(), 200);
   await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
-  assert.match(await canvas.locator('[data-object-id] path').first().getAttribute('d'), /Q/);
+  assert.ok(
+    await canvas.locator('canvas.static').evaluate((c) => {
+      const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let ink = 0;
+      for (let i = 0; i < pixels.length; i += 4)
+        if (pixels[i] < 80 && pixels[i + 1] < 80 && pixels[i + 2] < 80 && pixels[i + 3] > 100)
+          ink++;
+      return ink > 100;
+    })
+  );
   const drawingSnapshot = await root.whiteboard.read(
     { accountId, source: 'human' },
     await page.evaluate(() => window.__dialogBoard)
@@ -453,6 +536,7 @@ try {
   assert.equal(drawingSnapshot.objects[0].width, 295);
   assert.equal(drawingSnapshot.objects[0].x, 140);
   assert.equal(drawingSnapshot.objects[0].lineWidth, 4);
+  assert.equal(drawingSnapshot.objects[0].brushEngine, 'excalidraw');
   assert.equal(await canvas.evaluate((el) => window.getComputedStyle(el).outlineStyle), 'none');
   await page.waitForFunction(() => !document.querySelector('button[aria-label="文字"]').disabled);
   await page.screenshot({ path: join(output, 'dialog.png'), animations: 'disabled' });
@@ -482,12 +566,74 @@ try {
   await composer.press('Enter');
   await dialog.waitFor();
   await canvas.waitFor();
-  assert.equal(await canvas.locator('[data-object-id]').count(), 0);
+  assert.equal(Number(await canvas.getAttribute('data-object-count')), 0);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await composer.inputValue(), '');
   assert.equal(await page.evaluate(() => Boolean(window.__submitted)), false);
   checks.push('/whiteboard 斜杠指令创建空白弹窗并可正常取消，不发送消息');
+  await composer.fill('/whiteboard');
+  await composer.press('Enter');
+  await canvas.waitFor();
+  const compatibilityId = await page.evaluate(() => window.__dialogBoard);
+  const legacy = await root.whiteboard.command({ accountId, source: 'human' }, compatibilityId, {
+    action: 'apply',
+    batch: {
+      key: 'legacy-preview',
+      creates: [
+        {
+          ref: 'legacy',
+          body: {
+            kind: 'stroke',
+            x: 100,
+            y: 120,
+            width: 120,
+            height: 60,
+            lineWidth: 8,
+            brush: 'mouse',
+            stroke: '#111111',
+            points: [
+              [0, 0, 0.5],
+              [60, 60, 0.5],
+              [120, 0, 0.5]
+            ]
+          }
+        }
+      ]
+    }
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-engine=excalidraw]')?.getAttribute('data-object-count') === '1'
+  );
+  await page.waitForFunction(() => {
+    const c = document.querySelector('canvas.static');
+    if (!c) return false;
+    const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let ink = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 80 && pixels[i + 3] > 100) ink++;
+    return ink > 100;
+  });
+  const loadedLegacy = await root.whiteboard.read({ accountId, source: 'human' }, compatibilityId);
+  assert.deepEqual(loadedLegacy.objects, legacy.objects);
+  const dotRect = await canvas.boundingBox();
+  const dotSaved = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && /\/whiteboards\/[^/]+$/.test(r.url())
+  );
+  await page.mouse.click(dotRect.x + 300, dotRect.y + 300);
+  assert.equal((await dotSaved).status(), 200);
+  await page.getByRole('status', { name: '已保存', exact: true }).waitFor({ state: 'attached' });
+  const dotted = await root.whiteboard.read({ accountId, source: 'human' }, compatibilityId);
+  assert.equal(dotted.objects.length, 2);
+  assert.deepEqual(dotted.objects[0], legacy.objects[0]);
+  assert.equal(dotted.objects[1].brushEngine, 'excalidraw');
+  assert.ok(dotted.objects[1].width <= 1 && dotted.objects[1].height <= 1);
+  await page.screenshot({ path: join(output, 'legacy-and-dot.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  checks.push('旧笔迹真实画布显示且数据不被改写；单击可保存圆点');
+  assert.deepEqual([...externalRequests], []);
+  checks.push('绘制全程无需第三方网络服务或远程字体');
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

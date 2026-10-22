@@ -52,6 +52,7 @@
  * cross-referenced; consolidation behind one export is an A01 freeze item.
  */
 import {
+  readNativeFinalization,
   runDeadlineExceeded,
   validNativeReferenceRevision,
   type RunRecord,
@@ -1737,14 +1738,15 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         } as BridgeRunSettlement;
       const last = (
         await this.database.query(
-          `SELECT receipt FROM agent_call_correlations
+          `SELECT kind, intent, receipt FROM agent_call_correlations
            WHERE run_id = ? AND receipt_recorded_at IS NOT NULL
              AND dispatch_state = 'completed'
              AND provider_or_tool <> 'bridge-settlement'
-           ORDER BY receipt_recorded_at DESC LIMIT 1`,
+           ORDER BY receipt_recorded_at DESC,
+             CASE WHEN provider_or_tool = 'agent.finish' THEN 0 ELSE 1 END, call_id DESC LIMIT 1`,
           [runId]
         )
-      ).rows[0] as { receipt: string | null } | undefined;
+      ).rows[0] as { kind: string; intent: string | null; receipt: string | null } | undefined;
       const receipt = last?.receipt
         ? (JSON.parse(last.receipt) as {
             outcome?: string;
@@ -1754,11 +1756,24 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         : undefined;
       // No durable receipts at all → the loop never produced a settled
       // external result; idle quiescence is NOT success (R01.4, R04.8).
-      const failed = fallback.forceFailure === true || !receipt || receipt.outcome !== 'succeeded';
+      const finalization = last
+        ? readNativeFinalization({
+            kind: last.kind,
+            intent: last.intent ? JSON.parse(last.intent) : undefined,
+            receipt
+          })
+        : null;
+      const failed =
+        fallback.forceFailure === true ||
+        !receipt ||
+        receipt.outcome !== 'succeeded' ||
+        finalization?.status === 'blocked';
       const output =
-        !failed && typeof receipt?.result?.text === 'string'
-          ? receipt.result.text
-          : (fallback.output ?? '');
+        !failed && finalization
+          ? finalization.summary
+          : !failed && typeof receipt?.result?.text === 'string'
+            ? receipt.result.text
+            : (fallback.output ?? '');
       await this.database.transaction([
         failed
           ? {
@@ -1768,6 +1783,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
                   code: fallback.failureCode ?? 'bridge_receipt_failed',
                   message:
                     fallback.failureMessage ??
+                    (finalization?.status === 'blocked' ? finalization.summary : undefined) ??
                     receipt?.reason ??
                     'Execution ended without a successful receipt'
                 }),

@@ -177,6 +177,14 @@ export const capabilityDefinitions = [
     description: '在任务绑定的项目环境中执行命令，遵守项目沙箱限制。',
     domain: '命令',
     delegated: false
+  },
+  {
+    id: 'project.environment.prepare',
+    title: '准备项目依赖',
+    description:
+      '按项目锁文件从公共 npm registry 下载并校验依赖包；不执行安装脚本，不上传项目源码。',
+    domain: '命令',
+    delegated: false
   }
 ] as const;
 export type CapabilityId = (typeof capabilityDefinitions)[number]['id'];
@@ -599,14 +607,44 @@ export class CapabilityPermissions {
     capability: string,
     args: Record<string, unknown>
   ): Promise<PermissionOffer | null> {
+    const principal = run.input.principal;
+    if (!principal || principal.subject.kind !== 'user') return null;
+    const definition = this.definition(capability, run);
+    if (!definition?.registered || (definition.tenantId && definition.tenantId !== run.tenantId))
+      return null;
+    return this.offerFromContext(
+      run,
+      capability,
+      args,
+      await this.contexts(permissionSource(principal), capability)
+    );
+  }
+
+  /** Account/policy availability only. Execution still checks concrete resource arguments. */
+  async discoverable(
+    run: RunRecord,
+    capabilities: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    const principal = run.input.principal;
+    if (!principal || principal.subject.kind !== 'user') return new Set();
+    const ids = [...new Set(capabilities)];
+    const current = await this.contextsFor(permissionSource(principal), ids);
+    return new Set(
+      ids.filter((id) => this.offerFromContext(run, id, {}, current.capabilities.get(id)!))
+    );
+  }
+
+  private offerFromContext(
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    context: Awaited<ReturnType<CapabilityPermissions['contexts']>>
+  ): PermissionOffer | null {
     const definition = this.definition(capability, run),
       principal = run.input.principal;
     if (!definition?.registered || !principal || principal.subject.kind !== 'user') return null;
     if (definition.tenantId && definition.tenantId !== run.tenantId) return null;
-    const { contexts, enabled, authorizationScope } = await this.contexts(
-      permissionSource(principal),
-      capability
-    );
+    const { contexts, enabled, authorizationScope } = context;
     if (
       !enabled ||
       !authorizationScope ||

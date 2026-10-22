@@ -15,9 +15,18 @@ export async function goalCompletionEvidence(
     'session.evidence.read'
   ]);
   for (const callId of new Set(report.criteria.flatMap((criterion) => criterion.callIds))) {
+    // An explicit historical observation cannot waive another criterion's
+    // verification of the same call. Older reports retain success semantics.
+    const observation = report.criteria
+      .filter((criterion) => criterion.callIds.includes(callId))
+      .every((criterion) => criterion.purpose === 'observation');
     const receipt = await read(callId);
     if (!receipt || excluded.has(receipt.tool))
       throw new Error('goal_completion_evidence_required');
+    const failed = () =>
+      new Error(
+        `goal_completion_evidence_failed: ${receipt.callId} (${receipt.tool}). This receipt does not establish ${observation ? 'a finished, recorded command result' : 'successful verification'}. Use agent.result part=index to locate original receipts. A historical failure may support a criterion with purpose=observation, never a claim that a fix passed; keep a separate verification criterion with current passing results. Missing or unfinished results cannot be completed observations.`
+      );
     // Tool transport success alone is not a successful command/test receipt.
     let value: unknown;
     try {
@@ -26,28 +35,51 @@ export async function goalCompletionEvidence(
       /* Plain text is retained as evidence. */
     }
     if (receipt.tool === 'project.process.run' && (!value || typeof value !== 'object'))
-      throw new Error('goal_completion_evidence_failed');
+      throw failed();
     if (value && typeof value === 'object') {
       const data = value as Record<string, unknown>;
+      // A successful metadata lookup may explain why no commit can be
+      // reviewed. Keep that as an observation, not successful completion.
+      if (
+        !observation &&
+        receipt.tool === 'project.git.review' &&
+        typeof data.unavailableReason === 'string' &&
+        data.unavailableReason.trim()
+      )
+        throw failed();
       if (receipt.tool === 'project.process.run') {
         // Desktop commands return a durable execution record; server commands
-        // return the command result directly. Both need a successful exit.
+        // return the command result directly. Both need a finished result;
+        // observation permits its actual failure/termination as a historical fact.
         const result = data.result === undefined ? data : data.result;
         const command =
           result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
         if (
           !command ||
-          command.exitCode !== 0 ||
-          command.timedOut === true ||
-          command.canceled === true ||
-          command.signal != null ||
-          data.sourceCurrent === false ||
-          data.sourceCurrent === null ||
+          !(
+            Number.isSafeInteger(command.exitCode) ||
+            (command.exitCode === null &&
+              (command.timedOut === true ||
+                command.canceled === true ||
+                command.cancelled === true ||
+                (typeof command.signal === 'string' && command.signal.length > 0)))
+          ) ||
           (data.result !== undefined && data.status !== 'completed')
         )
-          throw new Error('goal_completion_evidence_failed');
+          throw failed();
+        if (
+          !observation &&
+          (command.exitCode !== 0 ||
+            command.timedOut === true ||
+            command.canceled === true ||
+            command.cancelled === true ||
+            command.signal != null ||
+            data.sourceCurrent === false ||
+            data.sourceCurrent === null)
+        )
+          throw failed();
         const workspace = command.workspace;
-        if (workspace && typeof workspace === 'object') {
+        if (!observation && workspace && typeof workspace === 'object') {
           const sync = workspace as Record<string, unknown>;
           if (
             sync.scanTruncated === true ||
@@ -55,24 +87,26 @@ export async function goalCompletionEvidence(
               (key) => Array.isArray(sync[key]) && sync[key].length > 0
             )
           )
-            throw new Error('goal_completion_evidence_failed');
+            throw failed();
         }
       }
       if (
-        data.ok === false ||
-        data.success === false ||
-        data.timedOut === true ||
-        data.canceled === true ||
-        data.cancelled === true ||
-        (data.exitCode !== undefined && data.exitCode !== 0) ||
-        ['failed', 'canceled', 'cancelled', 'error', 'interrupted'].includes(String(data.status))
+        !observation &&
+        (data.ok === false ||
+          data.success === false ||
+          data.timedOut === true ||
+          data.canceled === true ||
+          data.cancelled === true ||
+          (data.exitCode !== undefined && data.exitCode !== 0) ||
+          ['failed', 'canceled', 'cancelled', 'error', 'interrupted'].includes(String(data.status)))
       )
-        throw new Error('goal_completion_evidence_failed');
+        throw failed();
     }
     result.push({
       callId: receipt.callId,
       tool: receipt.tool,
-      resultDigest: historyContentDigest(receipt.result.content)
+      resultDigest: historyContentDigest(receipt.result.content),
+      ...(observation ? { purpose: 'observation' as const } : {})
     });
   }
   return result;

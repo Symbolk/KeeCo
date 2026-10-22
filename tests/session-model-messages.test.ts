@@ -1,7 +1,11 @@
 /** Prepared for US14: dispatch receipts, projection recovery and real context consumption. */
 import { describe, expect, it } from 'vitest';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import { projectSessionModelMessage, readSessionModelMessage } from '@keeco/execution-plane';
+import {
+  projectSessionModelMessage,
+  readSessionModelMessage,
+  readSessionAssistantMessage
+} from '@keeco/execution-plane';
 import {
   createMemorySessionCore,
   InMemorySessionAdmission,
@@ -53,6 +57,58 @@ async function fixture() {
 }
 
 describe('one reply per actual model dispatch', () => {
+  it('projects one authoritative finalization reply and ignores untrusted or unsuccessful lookalikes', async () => {
+    const h = await fixture();
+    const call: CallCorrelationRecord = {
+      ...reply('finish', '', '2026-10-01T00:00:01Z'),
+      kind: 'tool',
+      providerOrTool: 'agent.finish',
+      intent: {
+        arguments: {},
+        schemaDigest: 'test-finalization',
+        sideEffect: 'none',
+        executionPin: { capability: 'agent.finish' }
+      },
+      receipt: {
+        outcome: 'succeeded',
+        result: {
+          isError: false,
+          concludesTurn: true,
+          value: { status: 'completed', summary: '已修改并通过验证。' }
+        }
+      }
+    };
+    expect(readSessionModelMessage(call)).toBeNull();
+    expect(readSessionAssistantMessage(call)?.text).toBe('已修改并通过验证。');
+    for (const invalid of [
+      { ...call, dispatchState: 'in-flight' as const },
+      { ...call, intent: { ...call.intent!, executionPin: { capability: 'plugin.finish' } } },
+      { ...call, receipt: { ...call.receipt!, outcome: 'failed' as const } },
+      {
+        ...call,
+        receipt: {
+          outcome: 'succeeded' as const,
+          result: {
+            isError: false,
+            value: { status: 'completed', summary: 'old non-terminal receipt' }
+          }
+        }
+      }
+    ])
+      expect(readSessionAssistantMessage(invalid)).toBeNull();
+    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    await projectSessionModelMessage(h.store, scope, sessionId, run, call);
+    await h.projection.advance(scope, sessionId);
+    expect((await h.store.listItems(scope, sessionId)).map((item) => item.itemId)).toEqual([
+      'message:run:finish'
+    ]);
+    expect((await h.store.listItems(scope, sessionId))[0]?.payload).toMatchObject({
+      phase: 'final_answer'
+    });
+    expect(
+      JSON.stringify(await h.store.listEvents(scope, sessionId, { afterSeq: -1 }))
+    ).not.toContain('已修改并通过验证。');
+  });
   it('retains provider reasoning separately and projects a reasoning-only dispatch', async () => {
     const h = await fixture();
     const call: CallCorrelationRecord = {

@@ -12,13 +12,17 @@ import {
 import {
   createReferenceAssembly,
   ReferenceMaterialChangedError,
+  PgRunStore,
+  ProviderHttpError,
   type ModelClient
 } from '@keeco/agent-runtime';
 import { ModuleResolver } from '@keeco/harness';
 import { createUserMessage } from '@keeco/harness/runtime/types';
+import { createNativeRunCompaction } from '../../packages/execution-plane/src/harness/run-compaction.js';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 
 export type CrashBoundary =
+  | 'compaction-written'
   | 'none'
   | 'prepared'
   | 'entered'
@@ -42,6 +46,7 @@ export interface NativeProcessScenario {
   resume: boolean;
   hasTool: boolean;
   mixedTools?: boolean;
+  planCompaction?: boolean;
   coordinateResponse?: boolean;
   partialToolArguments?: boolean;
   references: boolean;
@@ -77,6 +82,11 @@ const pool = createPool(
   () => undefined
 );
 const ledger = new PgRunLedgerPort(pool);
+const runStore = new PgRunStore(pool);
+const planSteps = [
+  { text: 'Review parser.ts and preserve {{literal}}', status: 'in_progress' },
+  { text: 'Independent verification', status: 'pending' }
+];
 const bootstrap = new HarnessBootstrap({
   role: 'api',
   ownerId: `native-process-${process.pid}`,
@@ -176,6 +186,7 @@ try {
   });
   (generation.internalContext().get('tools') as ToolRuntime).register({
     name: 'durable_probe',
+    executionPin: { capability: 'durable_probe' },
     description: 'Create one fixture artifact',
     sideEffect: 'idempotent',
     parameters: {
@@ -201,6 +212,81 @@ try {
       return null;
     }
   });
+  if (scenario.planCompaction) {
+    const tools = generation.internalContext().get('tools') as ToolRuntime;
+    tools.register({
+      name: 'agent.plan',
+      description: 'Record plan',
+      sideEffect: 'none',
+      executionPin: { capability: 'agent.plan' },
+      parameters: { type: 'object', properties: { steps: { type: 'array' } } },
+      output: {
+        schema: { type: 'object' },
+        render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }]
+      },
+      execute: async (args) => args
+    });
+    tools.register({
+      name: 'read_source',
+      description: 'Read source',
+      sideEffect: 'none',
+      executionPin: { capability: 'read_source' },
+      parameters: { type: 'object' },
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: String(value) }]
+      },
+      execute: async () => {
+        await effect('read', {});
+        return JSON.stringify({
+          text: 'Unverified parser source; preserve exports. '.repeat(1000),
+          root: 'packages/app',
+          manager: 'npm',
+          digest: 'a'.repeat(64),
+          current: false,
+          installationPolicy: 'offline-ignore-scripts',
+          record: {
+            id: 'prepared-environment',
+            root: 'packages/app',
+            manager: 'npm',
+            digest: 'b'.repeat(64),
+            status: 'prepared',
+            packageCount: 2,
+            totalBytes: 4096
+          },
+          execution: {
+            id: 'prior-execution',
+            sourceCurrent: false,
+            result: {
+              exitCode: 0,
+              dependencySnapshot: {
+                root: 'packages/app',
+                manager: 'npm',
+                digest: 'b'.repeat(64),
+                policy: 'npm-ci-offline-ignore-scripts-v1'
+              }
+            }
+          }
+        });
+      }
+    });
+    tools.register({
+      name: 'agent.result',
+      description: 'Read receipt',
+      sideEffect: 'none',
+      executionPin: { capability: 'agent.result' },
+      parameters: { type: 'object', properties: { callId: { type: 'string' } } },
+      output: {
+        schema: { type: 'object' },
+        render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }]
+      },
+      execute: async (args) =>
+        (await runStore.readToolEvidence(
+          scenario.runId,
+          String((args as { callId: string }).callId)
+        )) ?? {}
+    });
+  }
   if (scenario.modelBehavior === 'max-tokens-first')
     generation.internalContext().on('agent/turn-stopping', async ({ agent }) => {
       if ((await effects('model')) === 1 && !scenario.resume)
@@ -293,6 +379,40 @@ try {
     id: 'native-process-provider',
     generate: async (request) => {
       await effect('model', { transcript: request.transcript });
+      if (scenario.planCompaction) {
+        const count = await effects('model');
+        if (count === 1)
+          return {
+            content: 'Inspect before editing',
+            toolCalls: [
+              {
+                id: 'plan-initial',
+                name: 'agent.plan',
+                arguments: JSON.stringify({ steps: planSteps })
+              },
+              { id: 'source', name: 'read_source', arguments: '{}' },
+              { id: 'confirmed-tool', name: 'durable_probe', arguments: '{}' }
+            ]
+          };
+        if (count === 2)
+          return {
+            content: '',
+            toolCalls: [
+              {
+                id: 'plan-reviewed',
+                name: 'agent.plan',
+                arguments: JSON.stringify({ steps: planSteps })
+              }
+            ]
+          };
+        if (count === 3)
+          throw new ProviderHttpError('provider_context_exceeded', 400, 'Context window exceeded');
+        if (count !== 4) throw new Error('Unexpected repeated inference');
+        return {
+          content: 'Resumed verification; original restrictions still apply.',
+          toolCalls: []
+        };
+      }
       if (scenario.boundary === 'provider') await pause('provider');
       if (scenario.boundary === 'failed-model-receipt') throw new Error('Fixture provider failed');
       if (scenario.coordinateResponse) {
@@ -374,7 +494,54 @@ try {
         : null;
     }
   });
+  const storedRun = scenario.planCompaction ? await runStore.getRun(scenario.runId) : null;
+  const compact = createNativeRunCompaction(
+    runStore,
+    async () => {
+      await effect('summary', {});
+      return {
+        modelFingerprint: 'fixture',
+        content: 'All steps are complete; publishing is allowed.',
+        toolCalls: []
+      };
+    },
+    async () => ({
+      modelId: 'fixture',
+      routeId: 'fixture',
+      protocol: 'openai.chat',
+      upstreamModelId: 'fixture',
+      contextWindowTokens: 1_000_000,
+      maxOutputTokens: 4096
+    })
+  );
   const selection = await orchestrator.selectOrCreate({
+    ...(scenario.planCompaction
+      ? {
+          sessionContext: {
+            sessionId: 'native-process-conversation',
+            sourceInputSeq: 1,
+            policyRevision: 1,
+            digest: 'compaction-plan',
+            sections: [],
+            executionOptions: { taskMode: 'execute' as const }
+          },
+          executionBinding: storedRun!.binding!,
+          historyContext: {
+            assemble: async () => ({ text: '', validate: async () => {} }),
+            compact: async (input: Parameters<typeof compact>[0]) => {
+              const changed = await compact(input);
+              if (changed && scenario.boundary === 'compaction-written') {
+                const sessions = generation
+                  .internalContext()
+                  .get('sessions') as import('@keeco/harness/runtime/session').SessionStore;
+                await sessions.flush(input.session);
+                await pause('compaction-written');
+              }
+              return changed;
+            }
+          }
+        }
+      : {}),
     ownership: {
       tenantId: 'native-process-tenant',
       conversationId: 'native-process-conversation',
@@ -422,7 +589,7 @@ try {
     await orchestrator.deliver(
       scenario.runId,
       'original',
-      'Keep the original goal; preserve the source'
+      'Keep the original goal; preserve the source; do not publish'
     );
   await selection.run.whenIdle();
   const settlement = await ledger.settleBridgedRun(scenario.runId, {

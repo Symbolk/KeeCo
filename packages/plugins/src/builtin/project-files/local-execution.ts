@@ -5,6 +5,7 @@ import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import { LocalCodeFiles, allowedCodePath } from './local-files.js';
+import type { LocalProjectEnvironments, ProjectDependencySnapshot } from './local-environments.js';
 import {
   projectExecutionQuerySchema,
   type ProjectExecutionQuery,
@@ -29,6 +30,7 @@ export interface CodeSandboxPort {
     cwd: string;
     timeoutMs: number;
     signal: AbortSignal;
+    dependencies?: ProjectDependencySnapshot;
   }): Promise<CodeCommandResult>;
 }
 export class LocalCodeExecution {
@@ -38,7 +40,8 @@ export class LocalCodeExecution {
     private readonly db: SqliteDatabase,
     private readonly files: LocalCodeFiles,
     private readonly directory: string,
-    private readonly sandbox: CodeSandboxPort
+    private readonly sandbox: CodeSandboxPort,
+    private readonly environments?: LocalProjectEnvironments
   ) {}
   async initialize() {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -205,12 +208,21 @@ export class LocalCodeExecution {
         }
         await input.validate();
         effective.throwIfAborted();
+        const dependencies = await this.environments?.forCommand(
+          input.actor,
+          input.projectId,
+          input.cwd ?? '',
+          snapshot
+        );
+        await input.validate();
+        effective.throwIfAborted();
         record.result = await this.sandbox.run({
           directory: staging,
           command: input.command,
           cwd: input.cwd ?? '',
           timeoutMs: Math.max(1000, Math.min(input.timeoutMs ?? 60_000, 600_000)),
-          signal: effective
+          signal: effective,
+          ...(dependencies ? { dependencies } : {})
         });
         record.status = 'completed';
         await input.validate();

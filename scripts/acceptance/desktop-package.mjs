@@ -17,7 +17,10 @@ if (!args.includes('--app') || !args.includes('--evidence') || process.platform 
 }
 const app = resolve(arg('--app'));
 const evidence = resolve(arg('--evidence'));
-const expectedVersion = args.includes('--version') ? arg('--version') : '0.1.0-beta.1';
+const desktopPackage = JSON.parse(
+  await readFile(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8')
+);
+const expectedVersion = args.includes('--version') ? arg('--version') : desktopPackage.version;
 const root = await mkdtemp(join(tmpdir(), 'keeco-installed-'));
 const data = join(root, 'data');
 const executable = join(app, 'Contents/MacOS/KeeCo');

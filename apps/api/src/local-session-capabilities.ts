@@ -28,6 +28,7 @@ import {
 } from '@keeco/plugins/builtin/interactions';
 import {
   SessionResourceAuthority,
+  createGoalCompletionPreflight,
   DocumentStoreRevisionSource,
   SessionArtifacts,
   SqliteOfficeCallEvidenceSource
@@ -172,6 +173,10 @@ export async function openLocalSessionCapabilities(options: {
     kick: options.kick
   });
   return {
+    goalCompletionPreflight: createGoalCompletionPreflight({
+      admission: options.admission,
+      goals: store
+    }),
     surfaces,
     resources,
     delivery,

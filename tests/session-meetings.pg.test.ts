@@ -334,6 +334,12 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await plugin;
   cleanup.push(() => plugin.dispose());
   const actor = { accountId: registered.json().accountId, userId: me.id, tenantId: me.tenantId };
+  const originalEvidence = await root.meeting.evidence(actor, sessionId, {});
+  expect(originalEvidence.items).toEqual(saved.sources);
+  expect(originalEvidence.next).toBeNull();
+  expect(originalEvidence.audio.savedAttachments).toBe(saved.audioIds.length);
+  await expect(root.meeting.evidence({ ...actor, accountId: stranger.json().accountId }, sessionId, {})).rejects.toMatchObject({ statusCode: 403 });
+  report.checks.push('postgres_meeting_evidence_matches_original_sources_and_rejects_other_account');
   await post(path, { action: 'start' });
   await post(path, {
     action: 'append',

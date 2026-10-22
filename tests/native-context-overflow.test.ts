@@ -15,6 +15,7 @@ import {
 } from '../packages/execution-plane/src/harness/context-overflow.js';
 import { createNativeRunCompaction } from '../packages/execution-plane/src/harness/run-compaction.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { historyContentDigest } from '@keeco/agent-runtime';
 
 async function fixture() {
   const f = await evidenceFixture();
@@ -121,6 +122,50 @@ async function fixture() {
 }
 
 describe('native context overflow recovery', () => {
+  it('verifies persisted summary sources independently of JSON object key ordering', async () => {
+    const f = await fixture();
+    expect(await contextOverflowRecovery(f.options)!.reduce(f.controller.signal)).toBe(true);
+    const reorder = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(reorder)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(
+              Object.entries(value)
+                .sort(([a], [b]) => b.localeCompare(a))
+                .map(([key, child]) => [key, reorder(child)])
+            )
+          : value;
+    const events = reorder(f.session.workingEvents()) as ReturnType<Session['workingEvents']>;
+    const calls = reorder([f.call]) as CallCorrelationRecord[];
+    expect(reducedContextRecoveryInput(events, calls, f.run.id)).toEqual(f.input);
+    const summary = events.findLast(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'
+    )!;
+    summary.sourceEventSeqs!.push(summary.sourceEventSeqs![0]!);
+    expect(reducedContextRecoveryInput(events, calls, f.run.id)).toBeNull();
+  });
+  it('retains legacy digest checks and rejects unknown digest versions', async () => {
+    const f = await fixture();
+    expect(await contextOverflowRecovery(f.options)!.reduce(f.controller.signal)).toBe(true);
+    const events = structuredClone(f.session.workingEvents());
+    const summary = events.findLast(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'
+    );
+    if (summary?.type !== 'user/message' || summary.data.source.kind !== 'run-summary')
+      throw new Error('missing summary');
+    const source = summary.sourceEventSeqs!.map((seq) => {
+      const event = events.find((entry) => entry.seq === seq)!;
+      if (event.type === 'user/message') return event.data;
+      if (event.type === 'assistant/message' || event.type === 'tool/result')
+        return event.data.message;
+      throw new Error('invalid source');
+    });
+    delete summary.data.source.sourceDigestKind;
+    summary.data.source.sourceDigest = historyContentDigest(JSON.stringify(source));
+    expect(reducedContextRecoveryInput(events, [f.call], f.run.id)).toEqual(f.input);
+    Object.assign(summary.data.source, { sourceDigestKind: 'unrecognized-version' });
+    expect(reducedContextRecoveryInput(events, [f.call], f.run.id)).toBeNull();
+  });
   it('reduces only after confirmed rejection, flushes once and preserves a verifiable restart boundary', async () => {
     const f = await fixture();
     expect(

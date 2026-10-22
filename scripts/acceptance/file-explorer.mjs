@@ -26,6 +26,7 @@ const report = {
   nativeChooser: 'deterministic host port',
   realModel: false,
   checks: [],
+  pageErrors: [],
   passed: false,
   cleaned: false
 };
@@ -128,7 +129,7 @@ try {
   }
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
-  const errors = [];
+  const errors = report.pageErrors;
   report.uiWarnings = [];
   page.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning')

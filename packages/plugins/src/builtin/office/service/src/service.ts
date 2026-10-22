@@ -128,10 +128,15 @@ function response(
 
 function sourceNameFromTitle(title: string, format: OfficeFormat): string {
   if (format === 'code') {
+    const detected = formatForFilename(title);
+    if (detected === 'text' || detected === 'markdown')
+      throw invalidRequest(
+        `This filename requires format '${detected}', not 'code'. Retry create with the same title and format '${detected}'; no document was created.`
+      );
     if (
       Buffer.byteLength(title, 'utf8') > 255 ||
       !validDocumentSourceName(title) ||
-      formatForFilename(title) !== 'code'
+      detected !== 'code'
     )
       throw invalidRequest('code creation requires a portable source filename');
     return title;

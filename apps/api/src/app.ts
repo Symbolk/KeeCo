@@ -3,9 +3,13 @@ import { createRequestedSessionCompaction } from './session-context-compaction.j
 import { PgProjects } from '@keeco/plugins/builtin/sessions';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { RepositorySubmissions } from '@keeco/connections';
-import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
+import {
+  createGoalModelBudgetResolver,
+  createGoalCompletionPreflight
+} from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
 import { createCodingSkillsPlugin } from '@keeco/plugins/builtin/coding';
+import { createMeetingSkillsPlugin } from '@keeco/plugins/builtin/meeting-skills';
 import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
 import { createGiteeConnectorPlugin } from '@keeco/plugins/builtin/connections/gitee';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
@@ -47,6 +51,7 @@ import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execu
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { enterpriseContextsOfAccount, readResourceIdentity } from '@keeco/identity';
 import { createMeetingPlugin, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createSessionMeetingEvidenceReader } from '@keeco/execution-plane';
 import { mountSessionMeetings } from './session-meetings.js';
 import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
 import {
@@ -1912,7 +1917,7 @@ async function buildAppCore(
               const verdict: BridgeRunSettlement = await apiRunLedger!.settleBridgedRun(runId, {
                 output: null,
                 failureCode: 'bridge_settled_failed',
-                ...(settlement.controlFailure ? { failureMessage: settlement.controlFailure } : {}),
+                ...(settlement.controlFailure ? { failureMessage: settlement.controlFailure, forceFailure: true } : {}),
                 writerFence: settlement.writerFence
               });
               if (!verdict.settled) {
@@ -7103,6 +7108,10 @@ async function buildAppCore(
       });
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
+        meetingEvidence: createSessionMeetingEvidenceReader(
+          new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
+          (actor, sessionId, query) => runtime.context.meeting.evidence(actor, sessionId, query)
+        ),
         management: new WorkManagement({
           pool,
           permissions: new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
@@ -7138,6 +7147,10 @@ async function buildAppCore(
           ? { attachments: createSessionAttachmentReader(documentAttachments, officeHost) }
           : {}),
         delegations: sessionDelegation,
+        goalCompletionPreflight: createGoalCompletionPreflight({
+          admission: unifiedSessionAdmission,
+          goals: unifiedSessionStore
+        }),
         resources: sessionSurfaceResources,
         genui: runtime.context.genui,
         titles: sessionTitles,
@@ -8407,8 +8420,12 @@ async function buildAppCore(
     // authorizes catalog access; private drafts always remain author-scoped.
     if (pool) {
       const coding = skills ? await runtime.composition.mount({ name: '@keeco/plugins/builtin/coding', plugin: createCodingSkillsPlugin(skills) }) : null;
+      const meetingSkills = skills ? await runtime.composition.mount({ name: '@keeco/plugins/builtin/meeting-skills', plugin: createMeetingSkillsPlugin(skills) }) : null;
       registerSkillRoutes(app, {
-        ...(coding ? { prepareCatalog: (tenantId: string) => coding.ctx.codingSkills.ensure(tenantId) } : {}),
+        ...(coding && meetingSkills ? { prepareCatalog: async (tenantId: string) => {
+          await coding.ctx.codingSkills.ensure(tenantId);
+          await meetingSkills.ctx.meetingSkills.ensure(tenantId);
+        } } : {}),
         enterpriseSource,
         service: skills,
         publications: skillPublications,

@@ -152,6 +152,9 @@
   overflow-wrap: anywhere;
 }
 .workspace-executions pre {
+  max-block-size: 18rem;
+  overflow: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;

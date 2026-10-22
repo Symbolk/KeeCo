@@ -39,12 +39,20 @@ export function installWebContentsGuards(app: App, trustedOrigin: TrustedOriginP
   });
 }
 
-export function installSessionGuards(session: Session, trustedOrigin: TrustedOriginProvider): void {
+export function installSessionGuards(
+  session: Session,
+  trustedOrigin: TrustedOriginProvider,
+  allowSystemAudio: (contents: WebContents | null) => boolean = () => false
+): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const origin = trustedOrigin();
     const requestingUrl = details.requestingUrl || contents.getURL();
     if (origin === null || !sameOrigin(requestingUrl, origin)) {
       callback(false);
+      return;
+    }
+    if (permission === 'display-capture') {
+      callback(details.isMainFrame === true && allowSystemAudio(contents));
       return;
     }
     if (permission === 'media') {
@@ -68,6 +76,8 @@ export function installSessionGuards(session: Session, trustedOrigin: TrustedOri
     if (origin === null) return false;
     const requestingUrl = requestingOrigin || contents?.getURL() || '';
     if (!sameOrigin(requestingUrl, origin)) return false;
+    if (permission === 'display-capture')
+      return details.isMainFrame === true && allowSystemAudio(contents);
     if (permission === 'media') {
       return (
         details.isMainFrame === true &&

@@ -1,6 +1,5 @@
 import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
-import { planProgressRefusal } from './domain/plan-progress.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import { directExternalCapability } from './execution/direct-external.js';
 import type { GraphDriverState } from './graph/driver-state.js';
@@ -2803,10 +2802,6 @@ export class AgentRunService {
       error: { code, message }
     });
     const input = claim.command.input;
-    if (this.driver.id === 'keeco.agent-loop' && isDriverState(claim.run.driverState)) {
-      const progress = planProgressRefusal(claim.run.driverState, claim.command.capabilityId);
-      if (progress) return failed('plan_progress_required', progress);
-    }
     const admission = input['admission'];
     if (
       typeof admission === 'object' &&

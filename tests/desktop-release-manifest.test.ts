@@ -472,6 +472,48 @@ describe('release staging assembler', () => {
     });
   });
 
+  it('validates universal Mach-O slices for both targets and refuses forged slice tables', async () => {
+    const universal = Buffer.alloc(112);
+    universal.writeUInt32BE(0xcafebabe, 0);
+    universal.writeUInt32BE(2, 4);
+    for (const [index, arch] of (['arm64', 'x64'] as const).entries()) {
+      const slice = machO(arch);
+      const entry = 8 + index * 20;
+      universal.writeUInt32BE(slice.readUInt32LE(4), entry);
+      universal.writeUInt32BE(48 + index * 32, entry + 8);
+      universal.writeUInt32BE(32, entry + 12);
+      slice.copy(universal, 48 + index * 32);
+    }
+    const runtime = await makeSourceTree('keeco-universal-node-', [['bin/node', 'node\n']]);
+    const backend = await makeSourceTree('keeco-universal-backend-', [
+      ['native/events.node', universal]
+    ]);
+    for (const arch of ['arm64', 'x64']) {
+      await stage.stageRelease({
+        plan: { platform: 'darwin', arch, runtime, backend },
+        output: join(await makeRoot('keeco-universal-out-'), 's')
+      });
+    }
+    for (const [offset, value] of [
+      [4, 100],
+      [16, 0],
+      [20, 9999],
+      [36, 48],
+      [28, 0x0100000c]
+    ]) {
+      const forged = Buffer.from(universal);
+      forged.writeUInt32BE(value!, offset!);
+      expect(stage.nativeArchitecture(forged).arch).toBeNull();
+    }
+    expect(stage.nativeArchitecture(universal.subarray(0, 60)).arch).toBeNull();
+    await expect(
+      stage.stageRelease({
+        plan: { platform: 'win32', arch: 'x64', runtime, backend },
+        output: join(await makeRoot('keeco-universal-out-'), 's')
+      })
+    ).rejects.toMatchObject({ code: 'release_stage_native_format_mismatch' });
+  });
+
   it('refuses a non-empty output directory and leaves it untouched', async () => {
     const plan = await plannedFixture();
     const output = await makeRoot('keeco-stage-out-');

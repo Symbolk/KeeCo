@@ -68,6 +68,7 @@ const conversationInput = resourceInput.extend({
       z.strictObject({
         role: z.enum(['user', 'assistant', 'tool']),
         content: z.string().max(256_000),
+        reasoning: z.string().max(256_000).optional(),
         toolCallId: reference.optional(),
         toolName: reference.optional(),
         toolCalls: z.array(toolCall).max(64).optional()
@@ -183,6 +184,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           contextLength: model.contextLength,
           maxOutputTokens: model.maxOutputTokens,
           inferenceBudgetProtocol: 'single-inference-v1',
+          reasoningReplayProtocol: 'assistant-reasoning-v1',
           modelTypes: model.modelTypes,
           modelFeatures: model.modelFeatures,
           protocolCapabilities: model.protocolCapabilities,

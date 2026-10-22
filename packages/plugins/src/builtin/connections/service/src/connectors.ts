@@ -438,6 +438,8 @@ export class ConnectionsService {
     readonly connectorId: string;
     readonly visibility: ConnectorVisibility;
     readonly account: Record<string, unknown>;
+    /** Trusted host reservation persisted before an OAuth exchange. Never accept from renderer input. */
+    readonly reservedConnectionId?: string;
   }): Promise<ConnectionView> {
     const adapter = this.requireAdapter(input.connectorId);
     const registration = this.registrations.get(input.connectorId)!;
@@ -455,37 +457,58 @@ export class ConnectionsService {
         'connector_scope_insufficient',
         'Select operations supported by this connector'
       );
-    const connectionId = newEntityId();
+    const connectionId = input.reservedConnectionId ?? newEntityId();
+    if (!CONNECTION_ID.test(connectionId))
+      throw new ConnectionError('connector_invalid_input', 'Invalid connection reservation');
     if (!(await this.store.describeRecord(input.tenantId, this.keyOf(connectionId))).writable)
       throw new ConnectionError(
         'connector_unavailable',
         'Encrypted credential storage is not available'
       );
-    const credential = await adapter.connect(input.account);
-    if (this.registrations.get(adapter.id) !== registration)
-      throw new ConnectionError('connector_unavailable', 'Connector was removed while connecting');
-    // Revalidate identity after the external authentication step, before committing.
-    if (ownerAccountId !== (await this.accountId(input.tenantId, input.userId)))
-      throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
-    const record: ConnectionRecord = {
-      connectionId,
-      connectorId: adapter.id,
-      ownerAccountId,
-      visibility: input.visibility,
-      accountLabel:
-        typeof input.account['accountLabel'] === 'string' && input.account['accountLabel'].trim()
-          ? input.account['accountLabel'].trim().slice(0, 200)
-          : (adapter.accountLabel?.(credential) ?? `${adapter.title} account`),
-      grantedOperations: [...new Set(granted as string[])],
-      status: 'active',
-      connectedAt: new Date().toISOString(),
-      revokedAt: null,
-      expiresAt: null,
-      credentialRevision: 1,
-      credential
-    };
-    await this.store.modifyRecord(input.tenantId, this.keyOf(connectionId), () => record);
-    return viewOf(record);
+    const saved = await this.store.modifyRecord(
+      input.tenantId,
+      this.keyOf(connectionId),
+      async (existing) => {
+        if (existing !== undefined) {
+          const prior = parseRecord(existing, connectionId);
+          if (prior.ownerAccountId !== ownerAccountId || prior.connectorId !== adapter.id ||
+              prior.visibility !== input.visibility || effectiveConnectionStatus(prior) !== 'active' ||
+              prior.grantedOperations.length !== new Set(granted).size ||
+              prior.grantedOperations.some((operation) => !granted.includes(operation)))
+            throw new ConnectionError('connector_invalid_input', 'Connection reservation is no longer usable');
+          if (ownerAccountId !== (await this.accountId(input.tenantId, input.userId)))
+            throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
+          if (this.registrations.get(adapter.id) !== registration)
+            throw new ConnectionError('connector_unavailable', 'Connector was removed while connecting');
+          return undefined;
+        }
+        const credential = await adapter.connect(input.account);
+        if (this.registrations.get(adapter.id) !== registration)
+          throw new ConnectionError('connector_unavailable', 'Connector was removed while connecting');
+        // Revalidate identity after the external authentication step, before committing.
+        if (ownerAccountId !== (await this.accountId(input.tenantId, input.userId)))
+          throw new ConnectionError('connector_unauthorized', 'Account changed while connecting');
+        const record: ConnectionRecord = {
+          connectionId,
+          connectorId: adapter.id,
+          ownerAccountId,
+          visibility: input.visibility,
+          accountLabel:
+            typeof input.account['accountLabel'] === 'string' && input.account['accountLabel'].trim()
+              ? input.account['accountLabel'].trim().slice(0, 200)
+              : (adapter.accountLabel?.(credential) ?? `${adapter.title} account`),
+          grantedOperations: [...new Set(granted as string[])],
+          status: 'active',
+          connectedAt: new Date().toISOString(),
+          revokedAt: null,
+          expiresAt: null,
+          credentialRevision: 1,
+          credential
+        };
+        return record;
+      }
+    );
+    return viewOf(parseRecord(saved, connectionId));
   }
 
   async list(
@@ -504,6 +527,11 @@ export class ConnectionsService {
       devices.push(...rows);
     }
     return [...(await this.listAccounts(tenantId, accountId)), ...devices];
+  }
+
+  /** Service grants use account authority; device inventory has a separate presented-proof boundary. */
+  async listServices(tenantId: string, userId: string): Promise<readonly ConnectionView[]> {
+    return this.listAccounts(tenantId, await this.accountId(tenantId, userId));
   }
 
   private async listAccounts(

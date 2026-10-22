@@ -51,7 +51,14 @@ export class SqliteSessionMessageEvidenceSource implements SessionMessageEvidenc
       `SELECT r.id, r.run_role, json_extract(r.input, '$.sessionContext.sourceInputSeq') AS source_input_seq,
         json_extract(r.input, '$.sessionContext.answeringInputSeq') AS answering_input_seq
        FROM agent_runs r WHERE r.tenant_id=? AND r.session_id=? AND r.id>? AND r.run_role<>'child'
-       AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id AND c.kind='model'
+       AND (EXISTS (SELECT 1 FROM agent_call_correlations c WHERE c.run_id=r.id
+         AND (c.kind='model' OR (c.kind='tool'
+           AND json_extract(c.intent, '$.executionPin.capability')='agent.finish'
+           AND json_extract(c.receipt, '$.outcome')='succeeded'
+           AND json_extract(c.receipt, '$.result.isError')=0
+           AND json_extract(c.receipt, '$.result.concludesTurn')=1
+           AND json_extract(c.receipt, '$.result.value.status') IN ('completed','blocked')
+           AND COALESCE(json_extract(c.receipt, '$.result.value.summary'),'')<>''))
          AND c.dispatch_state='completed' AND c.provider_or_tool<>'bridge-settlement'
          AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=r.session_id
            AND e.source_kind='run' AND e.source_id=r.id

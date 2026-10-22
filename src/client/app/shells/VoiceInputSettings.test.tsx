@@ -32,6 +32,22 @@ async function openSettings() {
 }
 
 describe('VoiceInputSettings', () => {
+  it('configures meeting streaming without navigating or silently changing the saved dictation mode', async () => {
+    vi.mocked(fetchAsrPreference).mockResolvedValue({ ...configured, mode: 'browser' });
+    render(<VoiceInputSettings purpose="meeting" />);
+    await screen.findByRole('form', { name: '个人语音服务' });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(updateAsrPreference).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '保存语音服务' }));
+    await waitFor(() =>
+      expect(updateAsrPreference).toHaveBeenCalledWith({
+        mode: 'stream',
+        provider: 'xfyun_rtasr',
+        providerConfig: { appId: 'saved-app' }
+      })
+    );
+    await screen.findByText('个人语音服务已保存');
+  });
   it('prevents choosing browser recognition inside the desktop app', async () => {
     vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
     await openSettings();

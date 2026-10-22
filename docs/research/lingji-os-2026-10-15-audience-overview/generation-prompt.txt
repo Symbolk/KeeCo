@@ -1,0 +1,58 @@
+Create a finished Chinese promotional one-page infographic, a new image, landscape aspect ratio 16:10, preferably 3200x2000 or highest available resolution. This is the application/service overview of 灵玑 OS for individuals, software vendors and enterprises. It must read as an official, polished software product brochure, not a technical architecture chart. Clear simplified Chinese, accurately spelled and beautifully typeset, generous spacing, strong hierarchy, all labels large and legible. Light white and pale ice-blue background, restrained royal blue headings, cyan/teal/purple accents to distinguish four audience columns, delicate tasteful glossy isometric illustrations. Elegant enterprise style compatible with a blue Chinese corporate presentation. No fake logos, no watermark, no QR codes, no code, no fabricated claims or metrics.
+
+Composition: full-width title and a short definition at top (about 15%). Four equally weighted vertical audience zones across the middle (about 67%), ordered software vendors, individuals and SMEs, large enterprises, enterprise groups. Each has a distinct compact illustration at the top: developer connecting ready-made building blocks to a business app; person using laptop beside a small office/storefront; enterprise office with connected business workflows; multiple subsidiary buildings and many tiny agent nodes around a central governance center. These are refined concept illustrations, NOT actual UI screenshots. Thin subtle separators instead of many nested cards. Four columns have a category label, bold benefit headline, then three short clearly separated text groups. No extra technical jargon beyond exact content below. A shared foundation ribbon across the bottom visually serves all four audiences; second line describes 灵玑 Hub. Tiny but readable factual boundary note at bottom. Do not draw a maturity ladder, do not imply people must become employees or small businesses must become groups. Four different ways of using one common foundation.
+
+Exact Chinese copy:
+TOP TITLE:
+灵玑 OS 应用与服务全景
+SUBTITLE:
+面向个人与组织的智能体运行与治理基础软件
+
+COLUMN 1:
+软件服务商
+复用共性底座，专注行业业务
+少做重复建设
+框架适配、模型接入、任务运行与管控，形成成套支撑
+你来定义业务
+聚焦业务规则、行业流程与用户体验
+按需集成
+通过组件与接口，将共性能力接入自己的产品
+
+COLUMN 2:
+个人与中小企业
+开箱即用，按需扩展
+直接使用
+通过应用完成资料处理、办公与日常任务
+按需增加能力
+从灵玑 Hub 选择技能、插件与智能体
+保留自主权
+自己的账号与数据，按授权使用外部服务
+
+COLUMN 3:
+大型企业
+接入现有系统，融入业务流程
+复用已有投入
+连接既有 AI 平台、业务系统与企业数据
+落实安全准入
+明确能力准入、人员权限与数据使用边界
+支撑可靠运行
+关键操作可审批，结果可核验，故障可恢复
+
+COLUMN 4:
+大型企业集团
+多来源智能体，集中治理
+面向规模化需求
+覆盖跨厂商、跨部门的千级、万级智能体治理需求
+统一准入与授权
+统一目录、版本与权限，按职责分配能力
+看得清，也管得住
+运行监控、成本用量、异常处置与责任追溯
+
+SHARED BOTTOM RIBBON:
+业务由你定义，运行与治理由灵玑支撑
+SECOND BOTTOM LINE:
+灵玑 Hub 社区生态：能力发现、评测发布、共享复用与生态共建
+FOOTNOTE:
+应用与能力规划示意，交付范围以版本验收为准；管控覆盖实际接入的资源与执行链路。
+
+Important: use the exact text, don't add capacity achievement claims, do not print annotation labels like COLUMN 1 or FOOTNOTE. No unwanted text or additional English slogans. Make the four illustrations visually relate to each user's business needs. Prioritize clear value communication, not implementation modules.

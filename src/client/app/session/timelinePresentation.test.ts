@@ -1014,6 +1014,19 @@ it.each(Object.entries(externalAgentNames))('%s groups peer commentary, checklis
   expect(ids(turn.process?.entries)).toEqual(['commentary', 'plan', 'command']);
 });
 
+it.each(['succeeded', 'failed'])('keeps the native finalization reply visible after later controls (%s)', (status) => {
+  const entries = presentationEntries(state([
+    item('commentary', 'agent_message', { runId: 'r1', callId: 'model', text: 'Checking' }),
+    item('finish', 'call', { runId: 'r1', callId: 'tool:finish', tool: 'agent.finish', status: 'succeeded' }),
+    item('final', 'agent_message', { runId: 'r1', callId: 'tool:finish', phase: 'final_answer', text: 'Verified result', status: 'succeeded' }),
+    item('plan', 'plan', { runId: 'r1', steps: [{ text: 'Verify', status: 'completed' }] }),
+    item('run:r1', 'agent_message', { runId: 'r1', lastEventType: 'run.settled', text: status === 'succeeded' ? 'Verified result' : '', status })
+  ]));
+  const turn = onlyTurn(entries);
+  expect(turn.answer && idOf(turn.answer)).toBe('final');
+  expect(ids(turn.process?.entries)).not.toContain('final');
+});
+
 it('retains imported peer turns and their plans on the shared timeline without a fake run', () => {
   const externalActivity = {
     provider: 'codex',

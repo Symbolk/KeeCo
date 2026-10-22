@@ -295,6 +295,17 @@ export function lookupProtocol(protocol: string): ProtocolDescriptor | undefined
   return BY_ID.get(protocol.trim().toLowerCase());
 }
 
+/**
+ * Whether a protocol can back the agent-runtime ModelClient loop. Lives here,
+ * in the pure registry (not the provider factory), so Node-free closures
+ * (the mobile trusted bundle's model catalog service) get the SAME answer
+ * without pulling the provider adapter factories; the factory re-exports it
+ * unchanged for existing barrel consumers.
+ */
+export function isLanguageProtocol(protocol: string): boolean {
+  return lookupProtocol(protocol)?.modelClient === true;
+}
+
 export function protocolIds(): string[] {
   return PROTOCOL_CATALOG.map((item) => item.id);
 }

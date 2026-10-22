@@ -1,8 +1,14 @@
 import type { DriverTranscriptEntry, ModelContentPart, ModelResponse } from '@keeco/agent-protocol';
-import { toolMediaParts } from '@keeco/agent-protocol';
-import { isDeepStrictEqual } from 'node:util';
+// Deep import (not the Node barrel): the barrel installs Node crypto
+// defaults as a side effect, which is correct on Node but would put a
+// node:crypto import into Node-free closures (the mobile trusted bundle)
+// that reach this module. The module itself is dependency-free.
+import { toolMediaParts } from '@keeco/agent-protocol/tool-media';
+import { requireDefaultAgentRuntimeDeepEqual } from '../platform-facilities.js';
 import { isPlanWorkTool, proposedPlan, PLAN_PROGRESS_REMINDER } from './plan-progress.js';
-export { toolMediaParts } from '@keeco/agent-protocol';
+// Re-export from the deep module too: the barrel value export would drag the
+// barrel's Node-default side effect into Node-free closures.
+export { toolMediaParts } from '@keeco/agent-protocol/tool-media';
 export type { ModelContentPart, ModelMediaSource } from '@keeco/agent-protocol';
 export type {
   DriverTranscriptToolCall,
@@ -164,7 +170,10 @@ export function sameSteerParts(
   if (right === undefined || right.length === 0) return false;
   if (left.length !== right.length) return false;
   return left.every((part, index) =>
-    isDeepStrictEqual(part as unknown as object, right[index] as unknown as object)
+    requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(
+      part as unknown as object,
+      right[index] as unknown as object
+    )
   );
 }
 

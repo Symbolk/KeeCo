@@ -90,9 +90,15 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * `account.bootstrap` / `account.current` — the first domain operations the
  * shared UI drives through this bridge, backed by the trusted engine's REAL
  * identity authority (never a Kotlin account implementation).
+ * v1.2 (2026-10-23, phase 5b) adds the durable conversation-slice operations
+ * `session.list` / `session.create` / `session.history`,
+ * `model.settings.get` / `model.settings.save` and `agent.catalog` — all
+ * backed by the trusted engine's REAL stores (the same SQLite owners the
+ * desktop composition uses) on the same single driver the identity authority
+ * claimed.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 1;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 2;
 
 /**
  * Control-envelope bound (edge-cloud protocols §10: control messages 256 KiB;
@@ -149,7 +155,15 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'host.describe',
   'host.events',
   'account.bootstrap',
-  'account.current'
+  'account.current',
+  'session.list',
+  'session.create',
+  'session.history',
+  'model.settings.get',
+  'model.settings.save',
+  'model.provider.save',
+  'model.model.save',
+  'agent.catalog'
 ] as const;
 export type MobileNativeOperation = (typeof MOBILE_NATIVE_OPERATIONS)[number];
 
@@ -407,7 +421,19 @@ export function isValidNativeBridgeChannel(value: unknown): value is string {
  * Strict per-operation payload schema. `host.describe` takes NO payload;
  * `host.events` takes null or `{ topic }` only; `account.bootstrap` takes
  * null, `{}`, or `{ userAgent }` (≤256 chars, the only audit metadata a
- * device host may honestly attach); `account.current` takes null. Unknown
+ * device host may honestly attach); `account.current` takes null.
+ * v1.2: `session.list` / `model.settings.get` / `agent.catalog` take null;
+ * `session.create` takes null or `{ title }` (string ≤200); `session.history`
+ * takes `{ sessionId }` with an optional integer `limit` (1..200);
+ * `model.settings.save` takes `{ defaultModelId }` (string, required) with an
+ * optional `defaultModelName` string; `model.provider.save` takes
+ * `{ providerKey, name, baseUrl }` to create or `{ providerId, ...patch }` to
+ * update, with an OPTIONAL WRITE-ONLY `apiKey` (sealed in the native OS
+ * keystore, never read back); `model.model.save` takes
+ * `{ providerId, modelId, displayName?, contextLength?, maxOutputTokens? }`.
+ * NULL EQUALS ABSENT for every optional field across all operations — the
+ * native validator mirrors this rule exactly. `model.settings.save` accepts
+ * no `apiKey` (provider keys belong to `model.provider.save` only). Unknown
  * fields are refused. There is deliberately no generic passthrough: a payload
  * this protocol has not frozen is malformed, not best-effort accepted.
  */
@@ -423,16 +449,285 @@ export function validateMobileNativeOperationPayload(
     }
     return { ok: true, value: null };
   }
-  if (operation === 'account.current') {
+  if (
+    operation === 'account.current' ||
+    operation === 'session.list' ||
+    operation === 'model.settings.get' ||
+    operation === 'agent.catalog'
+  ) {
     if (payload !== null) {
       return invalidDetail(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
-          'account.current takes no payload'
+          `${operation} takes no payload`
         )
       );
     }
     return { ok: true, value: null };
+  }
+  if (operation === 'session.create') {
+    if (payload === null) return { ok: true, value: null };
+    const keys = Object.keys(payload);
+    if (keys.length > 1 || (keys.length === 1 && keys[0] !== 'title')) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.create payload accepts at most a title field'
+        )
+      );
+    }
+    if (keys.length === 1) {
+      const title = payload['title'];
+      if (typeof title !== 'string' || title.length > 200) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'session.create title must be a string of at most 200 characters'
+          )
+        );
+      }
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'session.history') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.history requires { sessionId }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    const allowed = keys.every((key) => key === 'sessionId' || key === 'limit');
+    if (
+      keys.length === 0 ||
+      keys.length > 2 ||
+      !allowed ||
+      typeof payload['sessionId'] !== 'string' ||
+      payload['sessionId'].length === 0
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.history requires { sessionId } and at most an integer limit'
+        )
+      );
+    }
+    const limit = payload['limit'];
+    // null equals absent (mirrored by the native validator).
+    if (
+      limit !== undefined &&
+      limit !== null &&
+      (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 200)
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.history limit must be an integer between 1 and 200'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'model.provider.save') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.provider.save requires a provider payload'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    const allowed = ['providerId', 'providerKey', 'name', 'baseUrl', 'apiKey', 'status'];
+    if (keys.some((key) => !allowed.includes(key))) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status'
+        )
+      );
+    }
+    const has = (key: string): boolean => payload[key] !== undefined && payload[key] !== null;
+    for (const key of keys) {
+      const value = payload[key];
+      if (value === null) continue; // null equals absent for optional fields
+      if (key === 'apiKey') {
+        if (typeof value !== 'string' || value.length < 8 || value.length > 4096) {
+          return invalidDetail(
+            nativeBridgeFailure(
+              'mobile_bridge_malformed_envelope',
+              'model.provider.save apiKey must be a string of 8..4096 characters'
+            )
+          );
+        }
+      } else if (typeof value !== 'string' || value.length === 0) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            `model.provider.save ${key} must be a non-empty string when present`
+          )
+        );
+      }
+    }
+    const creating = !has('providerId');
+    if (creating) {
+      if (!has('providerKey') || !has('name') || !has('baseUrl')) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'model.provider.save create requires providerKey, name and baseUrl'
+          )
+        );
+      }
+      const providerKey = payload['providerKey'];
+      if (typeof providerKey !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/u.test(providerKey)) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'model.provider.save providerKey must be a lowercase slug'
+          )
+        );
+      }
+      const baseUrl = payload['baseUrl'];
+      if (typeof baseUrl !== 'string' || !/^https?:\/\/[^\s]{1,500}$/u.test(baseUrl)) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'model.provider.save baseUrl must be an http(s) URL'
+          )
+        );
+      }
+    } else if (has('providerKey')) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.provider.save cannot change providerKey; providerId addresses the row'
+        )
+      );
+    }
+    const status = payload['status'];
+    if (
+      status !== undefined &&
+      status !== null &&
+      status !== 'active' &&
+      status !== 'disabled'
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.provider.save status must be active or disabled'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'model.model.save') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.model.save requires { providerId, modelId }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    const allowed = ['providerId', 'modelId', 'displayName', 'contextLength', 'maxOutputTokens'];
+    if (keys.some((key) => !allowed.includes(key))) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.model.save accepts only providerId/modelId/displayName/contextLength/maxOutputTokens'
+        )
+      );
+    }
+    for (const key of ['providerId', 'modelId', 'displayName']) {
+      const value = payload[key];
+      if (value === null || value === undefined) {
+        if (key === 'displayName') continue; // optional
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            `model.model.save requires a non-empty ${key}`
+          )
+        );
+      }
+      if (typeof value !== 'string' || value.length === 0) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            `model.model.save ${key} must be a non-empty string`
+          )
+        );
+      }
+      if (key === 'modelId' && value.length > 255) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'model.model.save modelId must be at most 255 characters'
+          )
+        );
+      }
+      if (key === 'displayName' && value.length > 200) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'model.model.save displayName must be at most 200 characters'
+          )
+        );
+      }
+    }
+    for (const key of ['contextLength', 'maxOutputTokens']) {
+      const value = payload[key];
+      if (value === undefined || value === null) continue;
+      if (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > 10_000_000) {
+        return invalidDetail(
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            `model.model.save ${key} must be a positive integer when present`
+          )
+        );
+      }
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'model.settings.save') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.settings.save requires { defaultModelId }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (keys.some((key) => key !== 'defaultModelId' && key !== 'defaultModelName')) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.settings.save payload accepts only defaultModelId/defaultModelName'
+        )
+      );
+    }
+    if (typeof payload['defaultModelId'] !== 'string' || payload['defaultModelId'].length === 0) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.settings.save requires a non-empty defaultModelId string'
+        )
+      );
+    }
+    const name = payload['defaultModelName'];
+    if (name !== undefined && typeof name !== 'string') {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.settings.save defaultModelName must be a string when present'
+        )
+      );
+    }
+    return { ok: true, value: payload };
   }
   if (operation === 'account.bootstrap') {
     if (payload === null) return { ok: true, value: null };

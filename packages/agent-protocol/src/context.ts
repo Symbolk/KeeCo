@@ -2,7 +2,7 @@ import type { AgentInputValidation } from './context-input.js';
 import type { ContextModelCapacity } from './context-budget.js';
 
 import type { DriverTranscriptEntry } from './messages.js';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 import type { ExecutionPrincipal } from './invocation.js';
 import type { ModelToolSpec } from './model.js';
 
@@ -73,9 +73,8 @@ export function sessionContextTranscript(
             ['succeeded', 'failed', 'cancelled'].includes(String(trace.outcome))
           ) {
             // Namespace historical ids: providers may reuse ids across Runs.
-            const id = `history_${createHash('sha256')
-              .update(JSON.stringify([trace.runId, trace.callId, invocation.id]))
-              .digest('hex')
+            const id = `history_${requireDefaultAgentProtocolHash()
+              .sha256Hex(JSON.stringify([trace.runId, trace.callId, invocation.id]))
               .slice(0, 32)}`;
             return [
               {

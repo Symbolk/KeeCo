@@ -1,6 +1,22 @@
-import { SecretsBox, SecretsError } from '@keeco/secrets';
+// The portable subpath: identical `SecretsError` class, zero Node builtins —
+// this module sits inside the mobile trusted bundle's closure.
+import { SecretsError } from '@keeco/secrets/portable';
 import { CatalogError } from './catalog/types.js';
 import type { ProviderRecord } from './catalog/types.js';
+
+/**
+ * Structural credential-box port: the envelope operations the resolver needs.
+ * `SecretsBox` (the legacy AES-256-GCM envelope authority on Node) conforms
+ * as-is; a non-Node host supplies its own OS-keystore-backed box with the
+ * same seal/open semantics (the mobile trusted bundle adapts the native
+ * secrets facility this way). `decrypt` THROWS on any failure — a stored
+ * credential that cannot be opened is never a missing-value answer.
+ */
+export interface SealedCredentialBox {
+  encrypt(plaintext: string, aad?: Uint8Array): string;
+  decrypt(ciphertext: string, aad?: Uint8Array): string;
+  sealedByActiveKey?(ciphertext: string, aad?: Uint8Array): boolean;
+}
 
 /** View-layer credential state, mirroring the legacy provider contract. */
 export type CredentialStatus = 'ok' | 'unavailable' | 'missing';
@@ -29,7 +45,9 @@ export interface ProviderCredentialView {
  * plaintext) via `modelhub_credential_unavailable`.
  */
 export class ProviderCredentialResolver {
-  constructor(private readonly box: SecretsBox) {}
+  // Structural: any SealedCredentialBox (SecretsBox on Node, a native
+  // keystore adapter on mobile) — same seal/open semantics, same failures.
+  constructor(private readonly box: SealedCredentialBox) {}
 
   /** Seal a plaintext key for storage. Legacy rows stay decryptable unchanged. */
   seal(plaintext: string): string {
@@ -66,6 +84,9 @@ export class ProviderCredentialResolver {
   /** Rotation-window read: cipher sealed by a non-active key needs re-encryption. */
   needsReencryption(credentialRef: string): boolean {
     if (!credentialRef) return false;
+    // A box without key-ring reporting (the mobile keystore adapter: one
+    // always-active device key) honestly reports "not stale".
+    if (typeof this.box.sealedByActiveKey !== 'function') return false;
     try {
       return !this.box.sealedByActiveKey(credentialRef);
     } catch {

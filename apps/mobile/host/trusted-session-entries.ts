@@ -1,0 +1,702 @@
+/**
+ * Trusted-bundle session/Run/model-settings entries (phase 5b, 2026-10-23;
+ * repaired round 2026-10-23 after the in-progress review).
+ *
+ * SAME OWNERS, no second authority: the durable conversation slice runs the
+ * desktop personal-local composition's exact store classes inside the trusted
+ * bundle —
+ *  - `SqliteRunStore` (`@keeco/agent-runtime/portable`) — the Run ledger
+ *    (`agent_runs` migrations by its own owner);
+ *  - `SqliteSessionStore` + `SqliteRunBindingPort` (`@keeco/session/portable`)
+ *    — sessions/memberships/inputs/events/items/goals owner
+ *    (constructor `(database, runs)`, `initialize()` applies its migrations);
+ *  - `SqliteModelCatalogStore` + `SqliteClaimPreferencePort`
+ *    (`@keeco/model-gateway/portable`) — providers/models/routes and the
+ *    account-keyed default-model preference owner — and, OVER that store,
+ *    the SAME `ModelCatalogService` the desktop gateway runs: every provider/
+ *    model/preference write below goes through the service's own
+ *    create/update/preference methods (actor scoping, field rules, conflict
+ *    verdicts, no-dead-defaults, the auto-managed catalog_default route).
+ *    The service's former Node couplings were PORTED, not duplicated: its
+ *    protocol lookup is the pure `@keeco/model-adapters/providers/catalog`
+ *    registry, its resolution core lives in the Node-free `resolver-core`,
+ *    and its credential boundary is the structural `SealedCredentialBox`
+ *    port (SecretsBox on Node; here a Keystore-backed adapter over the
+ *    native secrets facility). The entries add NO catalog policy of their
+ *    own — only ABI shape validation and CatalogError → typed-entry mapping.
+ *
+ * All of them share the ONE `MobileSqliteDriver` the identity authority
+ * already owns (one SQLite file, per-domain schema versions — every store
+ * migrates under its own domain key, exactly as on the desktop composition).
+ * Their Node hashing/deep-equal seams are installed from the SAME native
+ * crypto facility identity uses; the deep-equal seam gets
+ * `@keeco/contracts/json-domain`'s VALIDATED comparator — it equals
+ * `util.isDeepStrictEqual` inside the JSON domain these packages actually
+ * compare and THROWS outside it instead of approximating Node semantics.
+ *
+ * Authorization is by construction: every entry first revalidates the live
+ * session token through the identity authority and derives the actor
+ * (tenantId / owner userId / accountId) from that resolution — the entries
+ * accept NO caller-supplied tenant/user/account. A session not owned by the
+ * resolved principal is `not_found`, never leaked. Provider/model rows are
+ * created with `ownerUserId = actor.userId` (the personal/MaaS scope) and
+ * every update/delete passes that owner to the store so foreign rows read as
+ * missing — ownership is VALIDATED by the store, never granted by the caller.
+ *
+ * Provider API keys are WRITE-ONLY: when the payload carries `apiKey`, the
+ * entry seals it through the native secrets facility (OS keystore) and only
+ * the opaque sealed reference reaches the store's `credentialRef`. The
+ * plaintext never crosses the ABI back to the UI and no entry reads it back.
+ * Without the facility the payload is REFUSED typed.
+ *
+ * Honest boundaries of THIS slice: no execution yet. Runs created here stay
+ * pending in the ledger until the execution milestone drives them; message
+ * history reads back exactly what is durably persisted (and may be empty);
+ * the agent catalog reports the one built-in agent WITHOUT claiming
+ * execution availability.
+ */
+import { newEntityId } from '@keeco/ids';
+import { SecretsError, type SecretsErrorCode } from '@keeco/secrets/portable';
+import {
+  SqliteRunStore,
+  setDefaultAgentRuntimeHash,
+  setDefaultAgentRuntimeDeepEqual
+} from '@keeco/agent-runtime/portable';
+import { jsonDomainDeepEqual } from '@keeco/contracts/json-domain';
+import {
+  setDefaultAgentProtocolHash,
+  setDefaultAgentProtocolDeepEqual
+} from '@keeco/agent-protocol/platform-facilities';
+import {
+  SqliteSessionStore,
+  SqliteRunBindingPort,
+  setDefaultSessionsHash,
+  type SessionRunBindingPort
+} from '@keeco/session/portable';
+import {
+  SqliteModelCatalogStore,
+  SqliteClaimPreferencePort,
+  ModelCatalogService,
+  TenantScopeModelAccessPolicy,
+  ProviderCredentialResolver,
+  type CatalogAccountResolver,
+  type SealedCredentialBox,
+  type CatalogActor,
+  type ProviderInput,
+  type ProviderUpdateInput,
+  type ModelInput,
+  CatalogError
+} from '@keeco/model-gateway/portable';
+
+import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import type { MobileSqliteDriver } from './sqlite-driver.js';
+import type { TrustedAccountView } from './trusted-entries.js';
+
+/** Facilities the entries need beyond identity's. Sealing is optional-honest. */
+export interface TrustedSessionFacilities {
+  sha256Hex(text: string): string;
+  now(): number;
+  /**
+   * OS-keystore sealing of a provider API key (write-only): returns the
+   * opaque sealed value the catalog row stores in `credentialRef`.
+   */
+  sealSecret?(plaintext: string): string;
+  /**
+   * Opens a sealed credential reference for the adapter boundary.
+   * Returns null ONLY when the ref names nothing stored; corrupt/tag-fail/
+   * locked/invalidated outcomes THROW (the dispatch layer's typed errors) —
+   * they are never reported as an absence.
+   */
+  openSecret?(ref: string): string | null;
+}
+
+export interface TrustedSessionStores {
+  readonly runs: SqliteRunStore;
+  readonly sessions: SqliteSessionStore;
+  readonly catalog: SqliteModelCatalogStore;
+  readonly preferences: SqliteClaimPreferencePort;
+  /**
+   * The REAL catalog application service over the same store — the SAME
+   * create/update/preference policy the desktop gateway runs, composed with
+   * the tenant-scoped access policy and a keystore-backed credential box.
+   */
+  readonly catalogService: ModelCatalogService;
+}
+
+/**
+ * Opens the durable stores on the ONE driver, after identity has claimed it.
+ * Migration order is the desktop composition's: run schema first (the session
+ * binding's ledger queries read `agent_runs`), then the sessions domain, then
+ * the model catalog. `SqliteProjects` admission tables belong to the same
+ * sessions migration set.
+ */
+export async function openTrustedSessionStores(
+  driver: MobileSqliteDriver,
+  facilities: TrustedSessionFacilities,
+  resolveAccountId: (tenantId: string, userId: string) => Promise<string | null>
+): Promise<TrustedSessionStores> {
+  setDefaultAgentRuntimeHash({ sha256Hex: (text) => facilities.sha256Hex(text) });
+  setDefaultAgentRuntimeDeepEqual({ deepStrictEqual: jsonDomainDeepEqual });
+  setDefaultAgentProtocolHash({ sha256Hex: (text) => facilities.sha256Hex(text) });
+  setDefaultAgentProtocolDeepEqual({ deepStrictEqual: jsonDomainDeepEqual });
+  setDefaultSessionsHash({ sha256Hex: (text) => facilities.sha256Hex(text) });
+
+  // agent-runtime schema first (the sessions binding reads `agent_runs`),
+  // exactly as the desktop composition (`run-ledger.ts`) orders it.
+  const runs = await SqliteRunStore.open(driver);
+  const runBinding: SessionRunBindingPort = new SqliteRunBindingPort(driver);
+  const sessions = new SqliteSessionStore(driver, runBinding);
+  await sessions.initialize();
+  const accountResolver: CatalogAccountResolver = {
+    resolveAccountId: (tenantId, userId) => resolveAccountId(tenantId, userId)
+  };
+  const catalog = new SqliteModelCatalogStore(driver, accountResolver);
+  await catalog.initialize();
+  const preferences = new SqliteClaimPreferencePort(driver);
+  // The credential box adapts the native secrets facility to the structural
+  // `SealedCredentialBox` port (same seal/open semantics; SecretsBox on Node).
+  // Without the facilities the box REFUSES — no plaintext fallback, ever.
+  // `open` is wired NOW: the service's describe/resolve (masked credential
+  // status for saved providers) needs real opens. Native open failures are
+  // re-typed as SecretsError with the domain's code vocabulary (never raw
+  // platform text), so ProviderCredentialResolver maps them to
+  // `modelhub_credential_unavailable`; a provider row whose ref resolves to
+  // nothing is a BROKEN stored credential, not an ordinary absence. The
+  // plaintext still never crosses the ABI — only masked/boolean views do.
+  const openSecretOrRefuse = (ref: string): string => {
+    if (typeof facilities.openSecret !== 'function') {
+      throw new SecretsError(
+        'secret_crypto_missing',
+        'this build provides no native secret opening facility'
+      );
+    }
+    let opened: string | null;
+    try {
+      opened = facilities.openSecret(ref);
+    } catch (error) {
+      // Dispatch-layer failures carry 'keeco_secret_open_failed: <KIND>: …'
+      // with FIXED redacted native text; classify by kind, drop the rest.
+      const kind = error instanceof Error ? error.message : String(error);
+      const code: SecretsErrorCode = kind.includes('CORRUPT')
+        ? 'secret_ciphertext_malformed'
+        : kind.includes('INVALIDATED')
+          ? 'secret_key_locked'
+          : kind.includes('UNAVAILABLE')
+            ? 'secret_key_unavailable'
+            : 'secret_decrypt_failed';
+      throw new SecretsError(code, 'the stored credential could not be opened');
+    }
+    if (opened === null) {
+      // null means ONLY "ref names nothing stored"; a provider that HAS a
+      // credentialRef pointing there is broken, never credential-less.
+      throw new SecretsError(
+        'secret_decrypt_failed',
+        'the stored credential reference does not resolve to a stored secret'
+      );
+    }
+    return opened;
+  };
+  const keystoreBox: SealedCredentialBox = {
+    encrypt: (plaintext) => {
+      if (typeof facilities.sealSecret !== 'function') {
+        throw new TrustedEntryFailure(
+          'trusted_entry_failed',
+          'this build provides no native secret sealing facility; refusing the api key rather than persisting plaintext'
+        );
+      }
+      return facilities.sealSecret(plaintext);
+    },
+    decrypt: (ref) => openSecretOrRefuse(ref)
+  };
+  const credentials = new ProviderCredentialResolver(keystoreBox);
+  // Honest probe: provider NETWORK discovery does not exist in this slice —
+  // a typed refusal, never a fabricated model list.
+  const probe = {
+    discoverModels: async (): Promise<never> => {
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        503,
+        'model discovery requires the network facility, which this build does not provide'
+      );
+    },
+    checkProtocol: async (): Promise<never> => {
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        503,
+        'protocol checks require the network facility, which this build does not provide'
+      );
+    }
+  };
+  const policy = new TenantScopeModelAccessPolicy(catalog);
+  const catalogService = new ModelCatalogService(catalog, credentials, probe, policy);
+  return { runs, sessions, catalog, preferences, catalogService };
+}
+
+// -- view sanitation ---------------------------------------------------------
+
+export interface TrustedSessionListItem {
+  sessionId: string;
+  title: string;
+  lifecycle: string;
+  /** Optimistic-concurrency revision for product edits (rename/archive). */
+  revision: number;
+  mainRunId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrustedSessionDetail extends TrustedSessionListItem {
+  ownerId: string;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function failInvalid(detail: string): never {
+  throw new TrustedEntryFailure('trusted_payload_invalid', detail);
+}
+
+function failEntry(detail: string): never {
+  throw new TrustedEntryFailure('trusted_entry_failed', detail);
+}
+
+/**
+ * Runs a catalog-service call, mapping the service's OWN verdicts (scope
+ * violations, conflicts, dead defaults, unavailable probes) to typed entry
+ * failures. Anything the service did not classify propagates unchanged —
+ * the entry never invents catalog policy.
+ */
+async function throughCatalog<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof CatalogError) {
+      failEntry(error.message);
+    }
+    throw error;
+  }
+}
+
+const PROVIDER_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
+const HTTPS_URL_PATTERN = /^https?:\/\/[^\s]{1,500}$/u;
+const MODEL_ID_MAX = 255;
+const API_KEY_MIN = 8;
+const API_KEY_MAX = 4096;
+
+/** null and absent mean the same thing for every optional field (3-layer rule). */
+function optionalString(payload: Record<string, unknown>, key: string): string | undefined {
+  const value = payload[key];
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== 'string') failInvalid(`${key} must be a string when present`);
+  return value;
+}
+
+/** Required non-empty string field, optionally shape-checked (protocol bounds). */
+function requireField(
+  payload: Record<string, unknown>,
+  key: string,
+  pattern?: RegExp,
+  shapeLabel?: string
+): string {
+  const value = optionalString(payload, key);
+  if (value === undefined || value.length === 0) {
+    failInvalid(`model save requires a non-empty ${key}`);
+  }
+  if (pattern !== undefined && !pattern.test(value)) {
+    failInvalid(`${key} must be ${shapeLabel ?? 'a valid value'}`);
+  }
+  return value;
+}
+
+// -- the entries -------------------------------------------------------------
+
+/**
+ * Builds the session/Run/model-setting entry handlers. `stores` is a GETTER:
+ * the engine may suspend/close between calls, so each entry re-resolves the
+ * live stores (and the engine core refuses calls while not initialized).
+ * `resolveAccount` revalidates the live session on EVERY call — the same
+ * authority `account.current` uses; no entry trusts a cached principal.
+ */
+export function buildTrustedSessionEntries(
+  stores: () => TrustedSessionStores,
+  resolveAccount: () => Promise<TrustedAccountView | null>,
+  facilities: TrustedSessionFacilities
+): Map<string, TrustedEntryHandler> {
+  const requireAccount = async () => {
+    const account = await resolveAccount();
+    if (account === null) {
+      throw new TrustedEntryFailure(
+        'trusted_entry_failed',
+        'no live local account session; bootstrap first'
+      );
+    }
+    if (account.ownerUser === null) {
+      throw new TrustedEntryFailure(
+        'trusted_entry_failed',
+        'the local account has no owner user projection; the conversation slice requires one'
+      );
+    }
+    return {
+      accountId: account.accountId,
+      tenantId: account.ownerUser.tenantId,
+      userId: account.ownerUser.userId
+    };
+  };
+
+  // The SAME principal the catalog service scopes by on the desktop gateway:
+  // the live session's tenant/user, never admin (the mobile slice is the
+  // personal/MaaS 'own' scope only).
+  const requireCatalogActor = async (): Promise<{
+    base: { accountId: string; tenantId: string; userId: string };
+    actor: CatalogActor;
+  }> => {
+    const base = await requireAccount();
+    return { base, actor: { tenantId: base.tenantId, userId: base.userId, admin: false } };
+  };
+
+  const sessionList: TrustedEntryHandler = async (payload) => {
+    if (payload !== null && payload !== undefined) failInvalid('session.list takes no payload');
+    const actor = await requireAccount();
+    const page = await stores().sessions.listSessions(
+      { tenantId: actor.tenantId, workspaceId: 'personal' },
+      actor.userId,
+      { limit: 50 }
+    );
+    const sessions: TrustedSessionListItem[] = page.sessions.map((session) => ({
+      sessionId: session.id,
+      title: session.title,
+      lifecycle: session.lifecycle,
+      revision: session.revision,
+      mainRunId: session.mainRunId,
+      createdAt: new Date(session.createdAt).toISOString(),
+      updatedAt: new Date(session.updatedAt).toISOString()
+    }));
+    return { sessions, nextCursor: page.nextCursor };
+  };
+
+  const sessionCreate: TrustedEntryHandler = async (payload) => {
+    // null, undefined and {} are the same call: an untitled draft session.
+    let title = '';
+    if (payload !== null && payload !== undefined) {
+      if (!isObject(payload)) failInvalid('session.create requires an object payload');
+      const keys = Object.keys(payload);
+      if (keys.some((key) => key !== 'title')) {
+        failInvalid('session.create accepts at most a title string');
+      }
+      const provided = payload['title'];
+      if (provided !== null && provided !== undefined) {
+        if (typeof provided !== 'string') failInvalid('session.create title must be a string');
+        if (provided.length > 200) {
+          failInvalid('session.create title must be at most 200 characters');
+        }
+        title = provided;
+      }
+    }
+    const actor = await requireAccount();
+    const record = await stores().sessions.createSession({
+      sessionId: newEntityId(), // UUID v7 minted by the trusted owner only
+      tenantId: actor.tenantId,
+      workspaceId: 'personal',
+      ownerType: 'human',
+      ownerId: actor.userId,
+      title,
+      now: new Date(facilities.now())
+    });
+    const detail: TrustedSessionDetail = {
+      sessionId: record.id,
+      title: record.title,
+      lifecycle: record.lifecycle,
+      revision: record.revision,
+      mainRunId: record.mainRunId ?? null,
+      createdAt: new Date(record.createdAt).toISOString(),
+      updatedAt: new Date(record.updatedAt).toISOString(),
+      ownerId: record.ownerId
+    };
+    return detail;
+  };
+
+  const sessionHistory: TrustedEntryHandler = async (payload) => {
+    if (!isObject(payload) || typeof payload['sessionId'] !== 'string') {
+      failInvalid('session.history requires { sessionId }');
+    }
+    const keys = Object.keys(payload);
+    if (keys.some((key) => key !== 'sessionId' && key !== 'limit')) {
+      failInvalid('session.history accepts at most { sessionId, limit }');
+    }
+    // null limit = absent (agreed with the protocol and native validators).
+    const rawLimit = payload['limit'];
+    if (
+      rawLimit !== null &&
+      rawLimit !== undefined &&
+      (!Number.isSafeInteger(rawLimit) || (rawLimit as number) < 1 || (rawLimit as number) > 200)
+    ) {
+      failInvalid('session.history limit must be an integer between 1 and 200');
+    }
+    const limit =
+      rawLimit === null || rawLimit === undefined
+        ? 50
+        : Math.min(Math.max(rawLimit as number, 1), 200);
+    const actor = await requireAccount();
+    const record = await stores().sessions.getSession(
+      { tenantId: actor.tenantId },
+      String(payload['sessionId'])
+    );
+    if (record === null || record.ownerId !== actor.userId) {
+      // Foreign or missing session: one honest verdict, no existence leak.
+      failEntry('session not found for this account');
+    }
+    // Durable transcript CONTENT: the items the projection folded, with their
+    // payloads — the actual persisted material the shared UI renders (user
+    // inputs and, once the execution stage appends them, agent outputs).
+    // Honestly empty until then; never fabricated metadata-only rows.
+    const items = await stores().sessions.listItems(
+      { tenantId: actor.tenantId },
+      record.id,
+      { limit }
+    );
+    return {
+      sessionId: record.id,
+      title: record.title,
+      lifecycle: record.lifecycle,
+      revision: record.revision,
+      mainRunId: record.mainRunId ?? null,
+      createdAt: new Date(record.createdAt).toISOString(),
+      updatedAt: new Date(record.updatedAt).toISOString(),
+      items: items.map((item) => ({
+        itemId: item.itemId,
+        sessionId: item.sessionId,
+        kind: item.kind,
+        parentItemId: item.parentItemId,
+        revision: item.revision,
+        throughCursor: item.throughCursor,
+        audience: item.audience,
+        payload: item.payload
+      }))
+    };
+  };
+
+  const modelSettingsGet: TrustedEntryHandler = async (payload) => {
+    if (payload !== null && payload !== undefined) {
+      failInvalid('model.settings.get takes no payload');
+    }
+    const { actor } = await requireCatalogActor();
+    const service = stores().catalogService;
+    const preference = await throughCatalog(() => service.getPreference(actor, 'personal'));
+    const providers = await throughCatalog(() => service.listProviders(actor, 'own'));
+    const models = await throughCatalog(() => service.listModels(actor, 'own'));
+    return {
+      defaultModelId: preference?.defaultModelId ?? null,
+      defaultModelName: preference?.defaultModelName ?? null,
+      // The service's OWN JSON-facing views. Providers drop only
+      // `apiKeyPreview` (no masked plaintext crosses the ABI in this slice —
+      // `hasCredential`/`credentialStatus` carry the whole truth); models are
+      // the service's ModelView verbatim — the SAME wire shape the desktop
+      // catalog routes return.
+      providers: providers.map(({ apiKeyPreview: _drop, ...provider }) => provider),
+      models
+    };
+  };
+
+  const modelSettingsSave: TrustedEntryHandler = async (payload) => {
+    if (!isObject(payload)) failInvalid('model.settings.save requires an object payload');
+    for (const key of Object.keys(payload)) {
+      if (key !== 'defaultModelId' && key !== 'defaultModelName') {
+        // Keys belong to model.provider.save (sealed through the native
+        // secrets facility), never to the preference row.
+        if (key === 'apiKey') {
+          failInvalid('api keys are saved through model.provider.save, not the default-model preference');
+        }
+        failInvalid('model.settings.save accepts only defaultModelId/defaultModelName');
+      }
+    }
+    if (typeof payload['defaultModelId'] !== 'string' || payload['defaultModelId'] === '') {
+      failInvalid('model.settings.save requires a non-empty defaultModelId');
+    }
+    // null defaultModelName = absent (agreed with the protocol and native
+    // validators); the display name is derived by the SERVICE from the
+    // resolved model, exactly as on desktop.
+    const requestedName = optionalString(payload, 'defaultModelName');
+    if (requestedName !== undefined && requestedName.length > 200) {
+      failInvalid('model.settings.save defaultModelName must be at most 200 characters');
+    }
+    const { actor } = await requireCatalogActor();
+    // The service's own no-dead-defaults policy decides: a preferred model
+    // that does not resolve for this principal is a typed refusal, 'auto'
+    // clears the row — the entry adds nothing to that rule.
+    const preference = await throughCatalog(() =>
+      stores().catalogService.savePreference(actor, {
+        modelScope: 'personal',
+        defaultModelId: payload['defaultModelId'] as string,
+        defaultModelName: requestedName ?? null
+      })
+    );
+    return {
+      defaultModelId: preference.defaultModelId,
+      defaultModelName: preference.defaultModelName
+    };
+  };
+
+  /**
+   * Provider CRUD through the REAL catalog application service — the SAME
+   * createProvider/updateProvider the desktop gateway runs, with the actor
+   * scoping, field rules and conflict verdicts that live in the service, not
+   * here. `apiKey` is write-only: the service seals it through the injected
+   * credential box (the native secrets facility underneath); only the opaque
+   * reference is stored and only `hasCredential` comes back across the ABI.
+   */
+  const modelProviderSave: TrustedEntryHandler = async (payload) => {
+    if (!isObject(payload)) failInvalid('model.provider.save requires an object payload');
+    const allowed = ['providerId', 'providerKey', 'name', 'baseUrl', 'apiKey', 'status'];
+    for (const key of Object.keys(payload)) {
+      if (!allowed.includes(key)) {
+        failInvalid('model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status');
+      }
+    }
+    const apiKey = optionalString(payload, 'apiKey');
+    if (apiKey !== undefined && (apiKey.length < API_KEY_MIN || apiKey.length > API_KEY_MAX)) {
+      failInvalid('model.provider.save apiKey must be 8..4096 characters');
+    }
+    const name = optionalString(payload, 'name');
+    if (name !== undefined && (name.length === 0 || name.length > 100)) {
+      failInvalid('model.provider.save name must be 1..100 characters');
+    }
+    const baseUrl = optionalString(payload, 'baseUrl');
+    if (baseUrl !== undefined && !HTTPS_URL_PATTERN.test(baseUrl)) {
+      failInvalid('model.provider.save baseUrl must be an http(s) URL');
+    }
+    const status = optionalString(payload, 'status');
+    if (status !== undefined && status !== 'active' && status !== 'disabled') {
+      failInvalid('model.provider.save status must be active or disabled');
+    }
+    const { actor } = await requireCatalogActor();
+    const service = stores().catalogService;
+
+    const providerId = optionalString(payload, 'providerId');
+    if (providerId !== undefined && optionalString(payload, 'providerKey') !== undefined) {
+      // providerKey is immutable and addresses creation only (protocol rule,
+      // mirrored by the contracts and native validators).
+      failInvalid('model.provider.save cannot change providerKey; providerId addresses the row');
+    }
+    const view = await throughCatalog(() =>
+      providerId === undefined
+        ? service.createProvider(actor, {
+            providerKey: requireField(payload, 'providerKey', PROVIDER_KEY_PATTERN, 'a lowercase slug'),
+            name: requireField(payload, 'name'),
+            baseUrl: requireField(payload, 'baseUrl', HTTPS_URL_PATTERN, 'an http(s) URL'),
+            apiKey: apiKey ?? null,
+            status: status ?? 'active'
+          } satisfies ProviderInput)
+        : service.updateProvider(actor, providerId, {
+            ...(name !== undefined ? { name } : {}),
+            ...(baseUrl !== undefined ? { baseUrl } : {}),
+            ...(status !== undefined ? { status } : {}),
+            ...(apiKey !== undefined ? { apiKey } : {})
+          } satisfies ProviderUpdateInput)
+    );
+    // The service's ProviderView minus the masked-preview field (same rule
+    // as settings.get): the create/update wire shape matches the desktop
+    // catalog routes.
+    const { apiKeyPreview: _drop, ...providerView } = view;
+    return { provider: providerView };
+  };
+
+  /**
+   * Manual model registration through the REAL service's createModel —
+   * provider scope check, conflict verdict and the auto-managed
+   * catalog_default route (priority 100, weight 100, protocol 'openai.chat')
+   * all belong to the service. Discovery from the provider's network
+   * endpoint honestly does not exist in this slice — this is the MANUAL
+   * configuration path and it must work offline.
+   */
+  const modelModelSave: TrustedEntryHandler = async (payload) => {
+    if (!isObject(payload)) failInvalid('model.model.save requires an object payload');
+    const allowed = [
+      'providerId',
+      'modelId',
+      'displayName',
+      'contextLength',
+      'maxOutputTokens'
+    ];
+    for (const key of Object.keys(payload)) {
+      if (!allowed.includes(key)) {
+        failInvalid('model.model.save accepts only providerId/modelId/displayName/contextLength/maxOutputTokens');
+      }
+    }
+    const providerId = requireField(payload, 'providerId');
+    const modelId = requireField(payload, 'modelId');
+    if (modelId.length > MODEL_ID_MAX) {
+      failInvalid('model.model.save modelId must be at most 255 characters');
+    }
+    const displayName = optionalString(payload, 'displayName') ?? modelId;
+    if (displayName.length > 200) {
+      failInvalid('model.model.save displayName must be at most 200 characters');
+    }
+    const boundedNumber = (value: unknown, label: string): number | null => {
+      if (value === null || value === undefined) return null;
+      if (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > 10_000_000) {
+        failInvalid(`model.model.save ${label} must be a positive integer when present`);
+      }
+      return value as number;
+    };
+    const contextLength = boundedNumber(payload['contextLength'], 'contextLength');
+    const maxOutputTokens = boundedNumber(payload['maxOutputTokens'], 'maxOutputTokens');
+
+    const { actor } = await requireCatalogActor();
+    const view = await throughCatalog(() =>
+      stores().catalogService.createModel(actor, {
+        providerId,
+        modelId,
+        upstreamModelId: modelId,
+        displayName,
+        modelTypes: ['chat'],
+        contextLength,
+        maxOutputTokens,
+        modelSource: 'manual',
+        status: 'enabled',
+        protocol: 'openai.chat'
+      } satisfies ModelInput)
+    );
+    // The service's ModelView verbatim.
+    return { model: view };
+  };
+
+  /**
+   * The native agent catalog: the ONE built-in agent this runtime itself will
+   * execute. Truthful identity fields only — no ratings, no usage counts, no
+   * plugin metadata, and NO execution-availability claim: `executionAvailable`
+   * stays false until the Run pump actually exists in the bundle, and `missing`
+   * names the concrete capability gap. The desktop agent-authoring projection
+   * (apps/api agent-center) is a different, Node-coupled authority; when the
+   * execution milestone lands, this entry integrates the REAL installed-agent
+   * descriptors instead of this single built-in row.
+   */
+  const agentCatalog: TrustedEntryHandler = async (payload) => {
+    if (payload !== null && payload !== undefined) {
+      failInvalid('agent.catalog takes no payload');
+    }
+    await requireAccount();
+    return {
+      agents: [
+        {
+          id: 'keeco-agent',
+          name: 'KeeCo Agent',
+          description: '内置 KeeCo 智能体，运行在本机受信执行域',
+          builtIn: true,
+          executionAvailable: false,
+          missing: ['model_execution_stream']
+        }
+      ]
+    };
+  };
+
+  return new Map<string, TrustedEntryHandler>([
+    ['session.list', sessionList],
+    ['session.create', sessionCreate],
+    ['session.history', sessionHistory],
+    ['model.settings.get', modelSettingsGet],
+    ['model.settings.save', modelSettingsSave],
+    ['model.provider.save', modelProviderSave],
+    ['model.model.save', modelModelSave],
+    ['agent.catalog', agentCatalog]
+  ]);
+}

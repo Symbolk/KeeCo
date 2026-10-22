@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as portableSha256Hex } from '@keeco/contracts/sha256';
 import { z } from 'zod';
 
 const scalar = z.union([z.string().max(1024), z.number().finite(), z.boolean()]);
@@ -288,11 +288,10 @@ function canonical(value: unknown): unknown {
 }
 
 export function parameterProfileDigest(profile: ModelParameterProfile | null): string | undefined {
-  return profile
-    ? `sha256:${createHash('sha256')
-        .update(JSON.stringify(canonical(profile)))
-        .digest('hex')}`
-    : undefined;
+  // Byte-identical portable SHA-256 (audited @noble/hashes over UTF-8):
+  // the same digest node:crypto produced, with no Node builtin in the graph
+  // (mobile trusted closure; parity pinned by the contracts tests).
+  return profile ? `sha256:${portableSha256Hex(JSON.stringify(canonical(profile)))}` : undefined;
 }
 
 export function resolveModelParameters(

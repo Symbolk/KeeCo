@@ -1,8 +1,13 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from './platform-hash.js';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectView, ProjectRepositoryLink } from '@keeco/contracts';
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
-import { ProjectError, type PgProjects, type ProjectActor } from './projects-pg.js';
+// ProjectError comes from its own Node-free module: importing it from
+// projects-pg.js would pull node:crypto and pg into every SQLite-only
+// closure (the mobile trusted bundle). The PgProjects/ProjectActor types
+// are type-only and erase.
+import { ProjectError } from './project-errors.js';
+import type { PgProjects, ProjectActor } from './projects-pg.js';
 import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from './sqlite.js';
 
 export type ProjectRepository = Pick<
@@ -148,16 +153,14 @@ export class SqliteProjects implements ProjectRepository {
       `project-create:${actor.tenantId}:${actor.userId}`,
       async () => {
         const account = await this.account(actor);
-        const digest = createHash('sha256')
-          .update(
-            JSON.stringify([
-              input.name,
-              input.description,
-              ...(folder ? [folder] : []),
-              ...(publication ? [publication.repository] : [])
-            ])
-          )
-          .digest('hex');
+        const digest = requireDefaultSessionsHash().sha256Hex(
+          JSON.stringify([
+            input.name,
+            input.description,
+            ...(folder ? [folder] : []),
+            ...(publication ? [publication.repository] : [])
+          ])
+        );
         const prior = (
           await this.database.query(
             'SELECT digest,project_id FROM project_commands WHERE tenant_id=? AND owner_user_id=? AND command_key=?',

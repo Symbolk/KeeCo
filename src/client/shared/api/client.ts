@@ -167,7 +167,11 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     // The shared request options admit `signal: null` (fetch's own RequestInit
     // convention); the native seam takes a strict `AbortSignal | undefined`,
     // so normalize null to undefined instead of casting the wrong type away.
-    options.signal ?? undefined
+    options.signal ?? undefined,
+    // JSON request body (when the caller set one): a MAPPED native operation
+    // may consume it with its own strict payload validation; unmapped paths
+    // never see it cross the bridge.
+    options.body
   );
   if (nativeResponse) {
     // Same 401 observation as the fetch path: an honest 401 from the trusted

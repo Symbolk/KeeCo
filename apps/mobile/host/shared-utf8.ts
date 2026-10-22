@@ -67,6 +67,15 @@ export class SharedTextEncoder {
 }
 
 /**
+ * NO TextDecoder is installed here (R1B): a lossy partial decoder as a realm
+ * GLOBAL would silently corrupt later consumers (provider SSE streaming uses
+ * `{stream:true}` and ArrayBuffer inputs this bundle cannot honor). Bare-
+ * realm DECODE needs are served by the NARROW port
+ * `@keeco/contracts/utf8` (`decodeUtf8Bytes`), which refuses everything
+ * outside its exact shape and is never installed on `globalThis`.
+ */
+
+/**
  * Installs the shared encoder as `globalThis.TextEncoder` only when the
  * runtime has none. Evaluated at the TOP of the trusted bundle (before any
  * module that touches UTF-8), so later `new TextEncoder()` calls inside the

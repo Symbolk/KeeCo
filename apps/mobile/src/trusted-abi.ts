@@ -401,10 +401,34 @@ export interface TrustedClockFacility {
   now(): number;
 }
 
+/**
+ * Write-first secret sealing (phase 5b, 2026-10-23). Native, synchronous,
+ * OS-keystore-backed: `seal` returns an OPAQUE reference string; `open`
+ * resolves one back. Failure classification is TYPED and never collapses:
+ * a reference that simply does not exist answers null; a CORRUPT envelope
+ * (tampered/failed authentication tag), an INVALIDATED or UNAVAILABLE
+ * keystore key, or a refused operation THROWS — a stored secret that cannot
+ * be opened is a facility failure the caller must surface, never a
+ * missing-value answer. The master key never leaves the OS keystore and
+ * neither value is ever routed to the UI bridge — provider API keys written
+ * through `model.provider.save` are sealed here and only the trusted
+ * execution domain may `open` them again.
+ */
+export interface TrustedSecretsFacility {
+  seal(plaintext: string): string;
+  open(ref: string): string | null;
+}
+
 export interface TrustedFacilities {
   crypto: TrustedCryptoFacility;
   sqlite: TrustedSqliteFacility;
   clock: TrustedClockFacility;
+  /**
+   * Optional (ABI 1.0 hosts may omit it): provider-credential sealing. When
+   * absent, `model.provider.save` refuses a payload carrying `apiKey` typed
+   * instead of persisting plaintext anywhere.
+   */
+  secrets?: TrustedSecretsFacility;
 }
 
 export interface TrustedEngineSettings {
@@ -454,6 +478,16 @@ export function validateTrustedInitializePayload(
   const clock = facilities['clock'];
   if (!isPlainObject(clock) || typeof clock['now'] !== 'function') {
     return { ok: false, reason: 'clock facility must provide now()' };
+  }
+  const secrets = facilities['secrets'];
+  if (secrets !== undefined && secrets !== null) {
+    if (
+      !isPlainObject(secrets) ||
+      typeof secrets['seal'] !== 'function' ||
+      typeof secrets['open'] !== 'function'
+    ) {
+      return { ok: false, reason: 'secrets facility must provide seal() and open()' };
+    }
   }
   const settings = raw['settings'];
   if (!isPlainObject(settings)) {

@@ -34,9 +34,10 @@
  *
  * What this module deliberately is NOT:
  * - Not a generic native fetch/SQL/eval proxy. Only the frozen operations
- *   `host.describe`, `account.bootstrap`, `account.current` exist here, each
- *   with a strict payload; there is no pass-through of URLs, paths or
- *   arbitrary methods.
+ *   `host.describe`, `account.bootstrap`, `account.current`, `session.list`,
+ *   `session.create`, `session.history`, `model.settings.get`,
+ *   `model.settings.save`, `agent.catalog` exist here, each with a strict
+ *   payload; there is no pass-through of URLs, paths or arbitrary methods.
  * - Not an account authority. `accountId`, owner user id, tenant, roles all
  *   come from the trusted engine's sanitized view of the REAL identity
  *   record; this module maps shapes only and fabricates nothing. No admin
@@ -281,12 +282,25 @@ function bridgeFailureResponse(error: unknown, path: string): Response {
  *  - GET  /api/public/v1/auth-mode      → the honest posture of this host
  *  - POST /api/v1/auth/local-default    → trusted `account.bootstrap`
  *  - GET  /api/center/v1/me | /api/v1/me → trusted `account.current`
+ *  - GET  /api/v1/sessions              → trusted `session.list` (durable rows
+ *    from the SAME SqliteSessionStore the desktop composition owns)
+ *  - GET  /api/self/v1/models/default   → trusted `model.settings.get`
+ *  - POST /api/self/v1/models/default   → trusted `model.settings.save`
+ *    (write-only: an apiKey in the body is a typed refusal, never persisted)
+ *  - GET/POST /api/self/v1/maas/providers[/update] → trusted
+ *    `model.settings.get` (list) / `model.provider.save` (create/update; the
+ *    apiKey stays write-only — sealed in the OS keystore by the engine)
+ *  - GET/POST /api/self/v1/maas/models  → trusted `model.settings.get` /
+ *    `model.model.save`
+ *  - GET  /api/self/v1/agent-center/agents → trusted `agent.catalog` (the ONE
+ *    built-in native agent; external agents stay desktop-only)
  * Every other `/api/*` path answers the typed 503 above.
  */
 export async function handleMobileNativeApiRequest(
   method: string,
   path: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  body?: unknown
 ): Promise<Response | null> {
   if (!path.startsWith('/api/')) return null;
   // Abort semantics match fetch: an already-aborted caller never reaches the
@@ -318,7 +332,14 @@ export async function handleMobileNativeApiRequest(
     ...(signal !== undefined ? { signal } : {}),
     timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS
   };
-  const route = `${method} ${path}`;
+  // Query parameters travel appended to the path (apiURL); split them off
+  // for route matching and read the few the mapped routes consume.
+  const querySeparator = path.indexOf('?');
+  const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
+  const query = new URLSearchParams(
+    querySeparator >= 0 ? path.slice(querySeparator + 1) : ''
+  );
+  const route = `${method} ${barePath}`;
   try {
     if (route === 'GET /api/public/v1/auth-mode') {
       // This host's real posture: the trusted engine's identity bootstrap IS
@@ -341,6 +362,242 @@ export async function handleMobileNativeApiRequest(
       if (view === null) return transportFailureResponse(path);
       const me = meResponseFromAccount(view);
       return me ?? unavailableResponse(path);
+    }
+    if (route === 'GET /api/v1/sessions') {
+      // Durable session rows from the trusted store, mapped to the shared
+      // SessionSummary wire shape — field by field, nothing synthesized.
+      const page = await bridge.request('session.list', null, options);
+      if (!isObject(page) || !Array.isArray(page['sessions'])) {
+        return transportFailureResponse(path);
+      }
+      const sessions = page['sessions']
+        .map((raw) => {
+          if (!isObject(raw)) return null;
+          const id = raw['sessionId'];
+          const title = raw['title'];
+          const lifecycle = raw['lifecycle'];
+          const revision = raw['revision'];
+          const mainRunId = raw['mainRunId'];
+          const createdAt = raw['createdAt'];
+          const updatedAt = raw['updatedAt'];
+          if (
+            typeof id !== 'string' ||
+            typeof title !== 'string' ||
+            typeof lifecycle !== 'string' ||
+            typeof revision !== 'number' ||
+            (mainRunId !== null && typeof mainRunId !== 'string') ||
+            typeof createdAt !== 'string' ||
+            typeof updatedAt !== 'string'
+          ) {
+            return null;
+          }
+          return {
+            id,
+            title,
+            lifecycle,
+            revision,
+            mainRunId,
+            createdAt,
+            updatedAt
+          };
+        });
+      // A malformed row is a TRANSPORT failure, not a silently dropped
+      // session — the trusted entry's contract is exact, so anything else
+      // means the seam itself is broken and must be reported.
+      if (sessions.some((session) => session === null)) {
+        return transportFailureResponse(path);
+      }
+      const nextCursor = page['nextCursor'];
+      return jsonResponse(200, {
+        sessions,
+        ...(typeof nextCursor === 'string' ? { nextCursor } : {})
+      });
+    }
+    if (route === 'GET /api/self/v1/models/default') {
+      const settings = await bridge.request('model.settings.get', null, options);
+      if (!isObject(settings)) return transportFailureResponse(path);
+      const defaultModelId = settings['defaultModelId'];
+      const defaultModelName = settings['defaultModelName'];
+      const effective = typeof defaultModelId === 'string' ? defaultModelId : null;
+      return jsonResponse(200, {
+        defaultModelId: effective ?? '',
+        effectiveModelId: effective,
+        displayName: typeof defaultModelName === 'string' ? defaultModelName : null,
+        // Honest availability: no model execution exists in the trusted host
+        // yet, so a configured default is a durable PREFERENCE, not a model
+        // the composer can already run.
+        available: false
+      });
+    }
+    if (route === 'POST /api/self/v1/models/default') {
+      const requested =
+        isObject(body) && typeof body['defaultModelId'] === 'string'
+          ? body['defaultModelId']
+          : null;
+      if (requested === null) {
+        return jsonResponse(400, {
+          error: { code: 'model_default_invalid', message: '缺少 defaultModelId' }
+        });
+      }
+      const saved = await bridge.request(
+        'model.settings.save',
+        { defaultModelId: requested },
+        options
+      );
+      if (!isObject(saved)) return transportFailureResponse(path);
+      const effective = saved['defaultModelId'];
+      return jsonResponse(200, {
+        defaultModelId: typeof effective === 'string' ? effective : '',
+        effectiveModelId: typeof effective === 'string' ? effective : null,
+        displayName:
+          typeof saved['defaultModelName'] === 'string' ? saved['defaultModelName'] : null,
+        available: false
+      });
+    }
+    if (
+      route === 'GET /api/self/v1/maas/providers' ||
+      route === 'GET /api/self/v1/maas/models'
+    ) {
+      // The SAME service views the desktop catalog routes return, from the
+      // one trusted `model.settings.get` read; wrapped in the shared list
+      // envelope. Nothing is synthesized per-row.
+      const settings = await bridge.request('model.settings.get', null, options);
+      if (!isObject(settings)) return transportFailureResponse(path);
+      const listKey = route.endsWith('/providers') ? 'providers' : 'models';
+      const rows = settings[listKey];
+      if (!Array.isArray(rows) || rows.some((row) => !isObject(row))) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, { data: rows });
+    }
+    if (route === 'POST /api/self/v1/maas/providers') {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'provider_invalid', message: '缺少服务商配置' }
+        });
+      }
+      // Frozen bridge vocabulary: forward only the six provider fields the
+      // native protocol defines (the desktop create schema's extra knobs
+      // have no trusted-op equivalent and must not be silently dropped).
+      const payload: Record<string, unknown> = {};
+      for (const field of ['providerKey', 'name', 'baseUrl', 'apiKey', 'status']) {
+        const value = body[field];
+        if (value !== undefined && value !== null) payload[field] = value;
+      }
+      const created = await bridge.request('model.provider.save', payload, options);
+      if (!isObject(created) || !isObject(created['provider'])) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(201, { data: created['provider'] });
+    }
+    if (route === 'POST /api/self/v1/maas/providers/update') {
+      const id = query.get('id');
+      if (id === null) {
+        return jsonResponse(400, {
+          error: { code: 'provider_id_required', message: '缺少服务商 id' }
+        });
+      }
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'provider_invalid', message: '缺少服务商配置' }
+        });
+      }
+      // The update is addressed by the query id, not the body; forward only
+      // the frozen bridge vocabulary (same rule as create).
+      const payload: Record<string, unknown> = { providerId: id };
+      for (const field of ['name', 'baseUrl', 'apiKey', 'status']) {
+        const value = body[field];
+        if (value !== undefined && value !== null) payload[field] = value;
+      }
+      const updated = await bridge.request('model.provider.save', payload, options);
+      if (!isObject(updated) || !isObject(updated['provider'])) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, { data: updated['provider'] });
+    }
+    if (route === 'POST /api/self/v1/maas/models') {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'model_invalid', message: '缺少模型配置' }
+        });
+      }
+      // Frozen bridge vocabulary again (providerId/modelId/displayName/
+      // contextLength/maxOutputTokens); the desktop create schema's extra
+      // fields have no trusted-op equivalent in this slice.
+      const payload: Record<string, unknown> = {};
+      for (const field of [
+        'providerId',
+        'modelId',
+        'displayName',
+        'contextLength',
+        'maxOutputTokens'
+      ]) {
+        const value = body[field];
+        if (value !== undefined && value !== null) payload[field] = value;
+      }
+      const created = await bridge.request('model.model.save', payload, options);
+      if (!isObject(created) || !isObject(created['model'])) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(201, { data: created['model'] });
+    }
+    if (route === 'GET /api/self/v1/agent-center/agents') {
+      const catalog = await bridge.request('agent.catalog', null, options);
+      if (!isObject(catalog) || !Array.isArray(catalog['agents'])) {
+        return transportFailureResponse(path);
+      }
+      // Presentation-only completion of the shared AgentCatalogView: the
+      // trusted entry owns the IDENTITY facts (id/name/description/builtIn
+      // and the honest executionAvailable/missing report); this mapping owns
+      // only the cosmetic catalog fields the shared card renderer requires.
+      // The card's `status` is NOT synthesized as enabled: an agent whose
+      // entry reports executionAvailable:false is listed disabled — the
+      // catalog never claims a capability the trusted host does not have.
+      const agents = catalog['agents']
+        .map((raw) => {
+          if (!isObject(raw)) return null;
+          const id = raw['id'];
+          const name = raw['name'];
+          const description = raw['description'];
+          const executionAvailable = raw['executionAvailable'];
+          if (
+            typeof id !== 'string' ||
+            typeof name !== 'string' ||
+            typeof description !== 'string' ||
+            typeof executionAvailable !== 'boolean'
+          ) {
+            return null;
+          }
+          return {
+            enterpriseProvided: false,
+            id,
+            key: id,
+            name,
+            subtitle: '内置智能体',
+            description,
+            plugin: 'builtin',
+            department: 'personal',
+            tags: [],
+            listTags: [],
+            icon: 'sparkles',
+            accent: '#3b82f6',
+            // Neutral presentation defaults required by the shared view
+            // shape; no user-facing rating or usage claim exists natively.
+            rating: 0,
+            usageCount: 0,
+            launchMode: 'session',
+            launchRoute: '/session',
+            launchQuery: { agentId: id },
+            status: executionAvailable ? 'enabled' : 'disabled',
+            source: 'builtin'
+          };
+        });
+      // Same rule as sessions: one malformed row fails the whole response
+      // typed instead of shrinking the catalog behind the user's back.
+      if (agents.some((agent) => agent === null)) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(200, { data: agents, total: agents.length, hasMore: false });
     }
   } catch (error) {
     return bridgeFailureResponse(error, path);

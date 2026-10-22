@@ -347,3 +347,124 @@ describe('unbacked paths and carrier misbehavior', () => {
     await observed;
   });
 });
+
+describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
+  it('GET /api/v1/sessions maps to session.list and answers the shared SessionSummary shape', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'session.list'
+        ? resultEnvelope(key, {
+            sessions: [
+              {
+                sessionId: '0192abba-0000-7000-8000-000000000010',
+                title: 'durable conversation',
+                lifecycle: 'open',
+                revision: 1,
+                mainRunId: null,
+                createdAt: '2026-10-23T00:00:00.000Z',
+                updatedAt: '2026-10-23T00:00:00.000Z'
+              }
+            ],
+            nextCursor: null
+          })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest('GET', '/api/v1/sessions');
+    expect(response?.status).toBe(200);
+    const body = (await response?.json()) as { sessions: Record<string, unknown>[] };
+    expect(body.sessions).toEqual([
+      {
+        id: '0192abba-0000-7000-8000-000000000010',
+        title: 'durable conversation',
+        lifecycle: 'open',
+        revision: 1,
+        mainRunId: null,
+        createdAt: '2026-10-23T00:00:00.000Z',
+        updatedAt: '2026-10-23T00:00:00.000Z'
+      }
+    ]);
+    expect(calls.map((call) => call.operation)).toContain('session.list');
+  });
+
+  it('a malformed session.list result is a typed transport failure, never a fake list', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'session.list'
+        ? resultEnvelope(key, { sessions: 'nope' })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest('GET', '/api/v1/sessions');
+    expect(response?.status).toBe(503);
+    expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
+  });
+
+  it('GET/POST /api/self/v1/models/default round-trips model.settings.get/save; available stays honest false', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'model.settings.get'
+        ? resultEnvelope(key, {
+            defaultModelId: 'model-echo-1',
+            defaultModelName: 'Echo',
+            providers: []
+          })
+        : call.operation === 'model.settings.save'
+          ? resultEnvelope(key, { defaultModelId: 'model-echo-1', defaultModelName: 'Echo' })
+          : describeResult(key)
+    );
+    const read = await handleMobileNativeApiRequest('GET', '/api/self/v1/models/default');
+    expect(read?.status).toBe(200);
+    expect(await read?.json()).toEqual({
+      defaultModelId: 'model-echo-1',
+      effectiveModelId: 'model-echo-1',
+      displayName: 'Echo',
+      available: false
+    });
+
+    const write = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/self/v1/models/default',
+      undefined,
+      { defaultModelId: 'model-echo-1', apiKey: 'sk-never-forwarded' }
+    );
+    expect(write?.status).toBe(200);
+    // The bridge payload carries ONLY the frozen field — an apiKey never
+    // crosses, even if the caller set one in the HTTP body.
+    const save = calls.find((call) => call.operation === 'model.settings.save');
+    expect(save?.payload).toEqual({ defaultModelId: 'model-echo-1' });
+  });
+
+  it('GET /api/self/v1/agent-center/agents maps the native built-in into the shared catalog view', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'agent.catalog'
+        ? resultEnvelope(key, {
+            agents: [
+              {
+                id: 'keeco-agent',
+                name: 'KeeCo Agent',
+                description: 'built-in',
+                builtIn: true,
+                executionAvailable: false,
+                missing: ['model_execution_stream']
+              }
+            ]
+          })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/agent-center/agents'
+    );
+    expect(response?.status).toBe(200);
+    const body = (await response?.json()) as {
+      data: { id: string; name: string; source: string; status: string }[];
+      total: number;
+    };
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({
+      id: 'keeco-agent',
+      name: 'KeeCo Agent',
+      source: 'builtin',
+      // Honest availability: the entry reports executionAvailable:false, so
+      // the card is disabled — the mapping never synthesizes 'enabled'.
+      status: 'disabled'
+    });
+    expect(body.total).toBe(1);
+  });
+});

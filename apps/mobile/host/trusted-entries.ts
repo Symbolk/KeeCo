@@ -37,11 +37,26 @@
  *   `identity.resolve`). Payloads are validated exactly — garbage refuses
  *   typed, never coerced. The session token lives ONLY in this closure — it
  *   is never returned across the ABI.
+ * - phase 5b durable conversation entries (2026-10-23, repaired round):
+ *   `session.list` / `session.create` / `session.history`,
+ *   `model.settings.get` / `model.settings.save`,
+ *   `model.provider.save` / `model.model.save`, `agent.catalog` —
+ *   registered during initialize by `trusted-session-entries.ts` over the
+ *   REAL SqliteRunStore / SqliteSessionStore / SqliteModelCatalogStore on
+ *   the SAME driver (one owner file, per-domain schema versions). Every
+ *   call revalidates the live account through `resolveCurrent`; no entry
+ *   accepts a caller-supplied tenant/user/account. Provider API keys are
+ *   WRITE-ONLY: sealed through the optional native secrets facility (OS
+ *   keystore) inside model.provider.save, never read back across the ABI and
+ *   refused typed when the facility is absent; agent.catalog claims NO
+ *   execution availability.
  *
- * Honest boundaries: this is the identity slice. No networking, no fetch, no
- * timers, no filesystem beyond the injected SQLite binding, no UI-facing
- * UUID generator (`@keeco/ids` v7 ids are minted here, inside the trusted
- * context, with the native CSPRNG only).
+ * Honest boundaries: this is the identity + durable-data slice. No
+ * networking, no fetch, no timers, no filesystem beyond the injected SQLite
+ * binding, no model execution yet (Runs stay pending in the ledger until
+ * the execution milestone), no UI-facing UUID generator (`@keeco/ids` v7
+ * ids are minted here, inside the trusted context, with the native CSPRNG
+ * only).
  */
 import './shared-utf8.js'; // evaluated FIRST: installs TextEncoder when absent
 
@@ -59,6 +74,11 @@ import {
   mobileLocalDefaultMetadata
 } from './local-identity.js';
 import type { SqliteAccountIdentityStore } from '@keeco/identity/portable';
+import {
+  buildTrustedSessionEntries,
+  openTrustedSessionStores,
+  type TrustedSessionStores
+} from './trusted-session-entries.js';
 
 /**
  * Sanitized account view — the ONLY account data that crosses the ABI.
@@ -113,6 +133,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     // Trusted closure state — the session token NEVER leaves it.
     let driver: MobileSqliteDriver | undefined;
     let accounts: SqliteAccountIdentityStore | undefined;
+    let sessionStores: TrustedSessionStores | undefined;
     let sessionToken: string | null = null;
     let bootstrapped = false;
     let bootstrapInFlight: Promise<TrustedAccountView> | null = null;
@@ -243,7 +264,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           // getRandomValues as the realm crypto ONLY when the realm has none
           // (a native-provided crypto is never clobbered). uuid resolves
           // `crypto.getRandomValues` lazily on first use, i.e. after this.
-          const realm = globalThis as { crypto?: { getRandomValues?: unknown } };
+          const realm = globalThis as {
+            crypto?: { getRandomValues?: unknown };
+          };
           if (
             realm.crypto === undefined ||
             typeof realm.crypto.getRandomValues !== 'function'
@@ -253,6 +276,11 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 facilities.crypto.getRandomValues(bytes)
             };
           }
+          // No structuredClone polyfill: a JSON round-trip clone silently
+          // CHANGES values (Date→string, undefined dropped, NaN→null) instead
+          // of throwing, which is worse than an honest absence. Nothing in
+          // this slice's execution path clones yet; when a real need appears
+          // it gets a validated-domain implementation, not a fake global.
           // Fail-closed takeover: everything acquired here is released on
           // any failure. The raw binding's lifecycle is OURS until the
           // driver has successfully taken it over: an open failure is
@@ -297,8 +325,63 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               now: () => new Date(facilities.clock.now())
             });
             driver = opened;
+            // Phase 5b durable slice: the conversation stores open on the
+            // SAME driver, after identity has claimed it. Any failure here
+            // takes the same fail-closed path as identity's own open — the
+            // stores' Node seams are installed from the SAME native crypto
+            // facility identity uses.
+            sessionStores = await openTrustedSessionStores(
+              opened,
+              {
+                sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                now: () => facilities.clock.now(),
+                // Provider-key sealing AND opening (absent on hosts without
+                // the facility: model.provider.save then refuses keys typed,
+                // and saved credentials read 'unavailable'). open returns
+                // null ONLY for a ref that names nothing stored; native
+                // corrupt/tag-fail/locked failures throw typed errors.
+                ...(facilities.secrets
+                  ? {
+                      sealSecret: (plaintext: string) => facilities.secrets!.seal(plaintext),
+                      openSecret: (ref: string) => facilities.secrets!.open(ref)
+                    }
+                  : {})
+              },
+              async (tenantId, userId) => {
+                // Only the LIVE account's owner may resolve to its
+                // accountId — the identity authority decides, never a
+                // caller-supplied pair.
+                const live = await resolveCurrent();
+                if (
+                  live !== null &&
+                  live.ownerUser !== null &&
+                  live.ownerUser.tenantId === tenantId &&
+                  live.ownerUser.userId === userId
+                ) {
+                  return live.accountId;
+                }
+                return null;
+              }
+            );
+            const requireSessionStores = (): TrustedSessionStores => {
+              if (!sessionStores) {
+                throw new TrustedEntryFailure(
+                  'trusted_not_initialized',
+                  'the trusted session stores are not initialized'
+                );
+              }
+              return sessionStores;
+            };
+            for (const [name, handler] of buildTrustedSessionEntries(
+              requireSessionStores,
+              resolveCurrent,
+              { sha256Hex: (text) => facilities.crypto.sha256Hex(text), now: () => facilities.clock.now() }
+            )) {
+              entries.set(name, handler);
+            }
           } catch {
             accounts = undefined;
+            sessionStores = undefined;
             let released = true;
             try {
               await opened.close();
@@ -338,6 +421,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           // Idempotent and retryable: the driver reference is cleared only
           // AFTER its close resolves, so a failed close can be retried.
           accounts = undefined;
+          sessionStores = undefined;
           sessionToken = null;
           if (driver) {
             const closing = driver;

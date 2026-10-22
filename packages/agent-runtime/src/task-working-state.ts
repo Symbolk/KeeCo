@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import type { RunRecord, CallRecord } from './domain/state.js';
 import { isDriverState } from './domain/driver.js';
+import { requireDefaultAgentRuntimeHash } from './platform-facilities.js';
 
 export interface WorkingCallFact {
   readonly callId: string;
@@ -200,9 +200,7 @@ function canonical(value: unknown): unknown {
   return value;
 }
 const digest = (value: unknown) =>
-  `sha256:${createHash('sha256')
-    .update(JSON.stringify(canonical(value)))
-    .digest('hex')}`;
+  `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(JSON.stringify(canonical(value)))}`;
 
 export function legacyWorkingCall(call: CallRecord): WorkingCallFact {
   return {

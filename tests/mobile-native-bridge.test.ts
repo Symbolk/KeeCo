@@ -73,7 +73,7 @@ import {
  * isolated verification.
  */
 
-const PROTOCOL = { major: 1, minor: 1 };
+const PROTOCOL = { major: 1, minor: 2 };
 const KEY = `nb-${'1'.repeat(32)}`;
 const FOREIGN_KEY = `nb-${'9'.repeat(32)}`;
 const CHANNEL = `nbc-${'ab'.repeat(16)}`;
@@ -277,7 +277,7 @@ describe('native bridge client adapter', () => {
   it('answers host.describe over the loopback with the negotiated protocol and report', async () => {
     const { bridge } = loopback();
     const handshake = await bridge.describe();
-    expect(handshake.protocol).toEqual({ major: 1, minor: 1 });
+    expect(handshake.protocol).toEqual({ major: 1, minor: 2 });
     expect(handshake.description.platformLabel).toBe('android-test');
     expect(handshake.description.capabilities).toEqual({
       verified_mobile_runtime: true,
@@ -291,7 +291,15 @@ describe('native bridge client adapter', () => {
     const ahead = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 1, minor: 5 } });
     const aheadCarrier = new LoopbackCarrier((envelope) => ahead.handle(envelope));
     const aheadBridge = createMobileNativeBridge({ carrier: aheadCarrier, newKey: keyFactory });
-    await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 1 } });
+    await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 2 } });
+    // EXPLICIT older-host compatibility: a same-major host still on minor 1 is
+    // accepted and the session negotiates DOWN to the shared older minor —
+    // additive v1.2 operations ride `request()` per-operation availability,
+    // not protocol rejection. Only a foreign MAJOR is refused (test below).
+    const older = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 1, minor: 1 } });
+    const olderCarrier = new LoopbackCarrier((envelope) => older.handle(envelope));
+    const olderBridge = createMobileNativeBridge({ carrier: olderCarrier, newKey: keyFactory });
+    await expect(olderBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 1 } });
   });
 
   it('refuses a host that speaks a different protocol major', async () => {
@@ -1601,5 +1609,71 @@ describe('native bridge environment mapping', () => {
     });
     expect(resolveMobileTier(environment, 'M1').ok).toBe(true);
     expect(resolveMobileTier(environment, 'M2').ok).toBe(true);
+  });
+});
+
+describe('v1.2 durable conversation operations carry strict payloads', () => {
+  it('no-payload operations refuse even an empty object', () => {
+    for (const operation of ['session.list', 'model.settings.get', 'agent.catalog'] as const) {
+      expect(validateMobileNativeOperationPayload(operation, null).ok).toBe(true);
+      expect(validateMobileNativeOperationPayload(operation, {}).ok).toBe(false);
+    }
+  });
+
+  it('session.create accepts null, {}, or a bounded title only', () => {
+    expect(validateMobileNativeOperationPayload('session.create', null).ok).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.create', {}).ok).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.create', { title: 'chat' }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.create', { title: 'x'.repeat(201) }).ok
+    ).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.create', { extra: 1 }).ok).toBe(false);
+  });
+
+  it('session.history requires a sessionId with an optional bounded integer limit', () => {
+    expect(
+      validateMobileNativeOperationPayload('session.history', { sessionId: 's1' }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.history', { sessionId: 's1', limit: 50 }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.history', { sessionId: 's1', limit: 0 }).ok
+    ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('session.history', { sessionId: 's1', limit: 201 }).ok
+    ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('session.history', { sessionId: 's1', limit: 1.5 }).ok
+    ).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.history', null).ok).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.history', { limit: 5 }).ok).toBe(false);
+  });
+
+  it('model.settings.save requires defaultModelId and refuses apiKey at the protocol layer', () => {
+    expect(
+      validateMobileNativeOperationPayload('model.settings.save', {
+        defaultModelId: 'model-echo-1'
+      }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('model.settings.save', {
+        defaultModelId: 'model-echo-1',
+        defaultModelName: 'Echo'
+      }).ok
+    ).toBe(true);
+    // The provider key belongs to the native secure store, never a payload.
+    expect(
+      validateMobileNativeOperationPayload('model.settings.save', {
+        defaultModelId: 'model-echo-1',
+        apiKey: 'sk-live'
+      }).ok
+    ).toBe(false);
+    expect(validateMobileNativeOperationPayload('model.settings.save', null).ok).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('model.settings.save', { defaultModelName: 'Echo' }).ok
+    ).toBe(false);
   });
 });

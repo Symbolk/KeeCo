@@ -14,10 +14,11 @@
  * the same key, the read-then-write window cannot interleave inside the store.
  */
 
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash, requireDefaultSessionsKeyOrder } from './platform-hash.js';
 import { SqliteProjects } from './projects-sqlite.js';
 import { newEntityId } from '@keeco/ids';
 import type { SessionItemView } from '@keeco/contracts';
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import {
   SessionError,
   effectiveRole,
@@ -245,17 +246,88 @@ function mapGoalRow(row: Row): SessionGoalRecord {
 const stable = (value: unknown): string => {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  // Key order comes from the sessions key-order port: Node installs the
+  // store's ORIGINAL `localeCompare` (persisted fingerprints reproduce
+  // byte-for-byte); the portable fallback is deterministic code-unit order
+  // for realms without locale machinery (fresh mobile databases only — no
+  // legacy rows exist there).
   const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
-    a.localeCompare(b)
+    requireDefaultSessionsKeyOrder().compare(a, b)
   );
   return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stable(entry)}`).join(',')}}`;
 };
 
+// -- portable base64url (phase 5b) -------------------------------------------
+// The cursor is `${ISO}|${id}` UTF-8, base64url-encoded — previously via
+// Node's Buffer. This hand-rolled codec produces the EXACT same bytes (UTF-8
+// via TextEncoder, RFC 4648 §5 alphabet, no padding) so cursors issued by
+// any runtime round-trip in any other, with no Node builtin in the graph.
+// Parity is pinned by tests comparing against Buffer directly.
+
+const BASE64URL_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+function encodeBase64Url(bytes: Uint8Array): string {
+  let out = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const b0 = bytes[index]!;
+    const b1 = bytes[index + 1];
+    const b2 = bytes[index + 2];
+    out += BASE64URL_ALPHABET[b0 >>> 2]!;
+    out += BASE64URL_ALPHABET[((b0 & 0x03) << 4) | ((b1 ?? 0) >>> 4)]!;
+    if (b1 === undefined) break;
+    out += BASE64URL_ALPHABET[((b1 & 0x0f) << 2) | ((b2 ?? 0) >>> 6)]!;
+    if (b2 === undefined) break;
+    out += BASE64URL_ALPHABET[b2 & 0x3f]!;
+  }
+  return out;
+}
+
+function decodeBase64Url(text: string): Uint8Array {
+  const lookup = new Map<string, number>();
+  for (let index = 0; index < BASE64URL_ALPHABET.length; index += 1) {
+    lookup.set(BASE64URL_ALPHABET[index]!, index);
+  }
+  const clean = text.replace(/=+$/u, '');
+  const bytes = new Uint8Array(Math.floor((clean.length * 6) / 8));
+  let buffer = 0;
+  let bits = 0;
+  let position = 0;
+  for (const char of clean) {
+    const value = lookup.get(char);
+    if (value === undefined) {
+      throw new SessionError('cursor_invalid', 'invalid session list cursor');
+    }
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[position] = (buffer >>> bits) & 0xff;
+      position += 1;
+    }
+  }
+  return bytes;
+}
+
+const utf8Codec = (): { encode(text: string): Uint8Array; decode(bytes: Uint8Array): string } => {
+  // Encoding: TextEncoder is universal on Node ≥ 11 and installed by the
+  // trusted bundle's shared-utf8 prologue in a bare realm. Decoding uses the
+  // NARROW pure port `decodeUtf8Bytes` — byte-identical to the
+  // `Buffer.toString('utf8')` the cursor codec used before the seam, with NO
+  // TextDecoder dependency (a bare realm has none, and no lossy global is
+  // ever installed).
+  const encoder = new TextEncoder();
+  return {
+    encode: (text) => encoder.encode(text),
+    decode: (bytes) => decodeUtf8Bytes(bytes)
+  };
+};
+
 const encodeCursor = (at: Date, id: string): string =>
-  Buffer.from(`${at.toISOString()}|${id}`, 'utf8').toString('base64url');
+  encodeBase64Url(utf8Codec().encode(`${at.toISOString()}|${id}`));
 
 function decodeCursor(cursor: string): [string, string] {
-  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const decoded = utf8Codec().decode(decodeBase64Url(cursor));
   const separator = decoded.lastIndexOf('|');
   if (separator < 0) throw new SessionError('cursor_invalid', 'invalid session list cursor');
   return [decoded.slice(0, separator), decoded.slice(separator + 1)];
@@ -721,11 +793,9 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         let managementDigest: string | undefined;
         if (input.management) {
           if (input.ownerType !== 'human') throw new Error('session_management_identity_denied');
-          managementDigest = createHash('sha256')
-            .update(
-              JSON.stringify([input.title, input.workspaceId, input.management.projectId ?? null])
-            )
-            .digest('hex');
+          managementDigest = requireDefaultSessionsHash().sha256Hex(
+            JSON.stringify([input.title, input.workspaceId, input.management.projectId ?? null])
+          );
           const prior = (
             await this.database.query(
               'SELECT digest,session_id FROM session_management_creations WHERE tenant_id=? AND owner_user_id=? AND command_key=?',
@@ -1371,7 +1441,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         bindContext: {
           sessionId: input.sessionId,
           policyRevision: num(session['policy_revision']),
-          digest: createHash('sha256').update(JSON.stringify([])).digest('hex'),
+          digest: requireDefaultSessionsHash().sha256Hex(JSON.stringify([])),
           sourceInputSeq: num(session['next_input_seq']),
           sections: []
         },
@@ -1602,7 +1672,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
       );
       for (const row of result.rows) {
         const payload = (json(row['payload']) as Record<string, unknown> | null) ?? {};
-        const fingerprint = `row-sha256:${createHash('sha256').update(stable(row)).digest('hex')}`;
+        const fingerprint = `row-sha256:${requireDefaultSessionsHash().sha256Hex(stable(row))}`;
         items.push(
           sessionItemEvidence(
             mapItemRow(row, {

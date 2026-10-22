@@ -75,7 +75,41 @@ const REQUIRED_INPUT_PATTERN = /node_modules\/uuid\//u;
 const ALIASES = {
   '@keeco/identity/portable': resolve(repoRoot, 'packages/identity/src/portable.ts'),
   '@keeco/storage/driver': resolve(repoRoot, 'packages/storage/src/driver.ts'),
-  '@keeco/ids': resolve(repoRoot, 'packages/ids/src/index.ts')
+  '@keeco/ids': resolve(repoRoot, 'packages/ids/src/index.ts'),
+  // Phase 5b durable conversation slice: the SAME owner sources, aliased so
+  // the bundle never depends on a stale dist build.
+  '@keeco/agent-runtime/portable': resolve(repoRoot, 'packages/agent-runtime/src/portable.ts'),
+  '@keeco/agent-protocol/platform-facilities': resolve(
+    repoRoot,
+    'packages/agent-protocol/src/platform-facilities.ts'
+  ),
+  '@keeco/agent-protocol/tool-media': resolve(repoRoot, 'packages/agent-protocol/src/tool-media.ts'),
+  // agent-runtime's context-evidence re-export uses this subpath (NOT the
+  // full barrel, which installs the Node platform facilities); pinned to src
+  // like every other workspace specifier the bundle reaches.
+  '@keeco/agent-protocol/context-evidence': resolve(
+    repoRoot,
+    'packages/agent-protocol/src/context-evidence.ts'
+  ),
+  '@keeco/session/portable': resolve(
+    repoRoot,
+    'packages/plugins/src/builtin/sessions/service/src/portable.ts'
+  ),
+  '@keeco/model-gateway/portable': resolve(repoRoot, 'packages/model-gateway/src/portable.ts'),
+  // The service closure's remaining workspace specifiers, also pinned to src:
+  // the pure protocol registry (deep import, NOT the adapter barrel) and the
+  // portable contracts/secrets subpaths (workspace exports otherwise resolve
+  // to possibly-stale dist builds). The registry specifier is the EXTENSION-
+  // LESS subpath the package's "./*" exports map actually defines ("./*" →
+  // "./dist/*.js"; a ".js"-suffixed subpath would look for catalog.js.js).
+  '@keeco/model-adapters/providers/catalog': resolve(
+    repoRoot,
+    'packages/model-adapters/src/providers/catalog.ts'
+  ),
+  '@keeco/contracts/sha256': resolve(repoRoot, 'packages/contracts/src/sha256.ts'),
+  '@keeco/contracts/json-domain': resolve(repoRoot, 'packages/contracts/src/json-domain.ts'),
+  '@keeco/contracts/utf8': resolve(repoRoot, 'packages/contracts/src/utf8.ts'),
+  '@keeco/secrets/portable': resolve(repoRoot, 'packages/secrets/src/portable.ts')
 };
 
 const result = await build({

@@ -1,5 +1,5 @@
 import { assertHistoryAdoption, type AgentHistoryAdoption } from './context-history.js';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 import type { InvocationContext } from './invocation.js';
 import { projectReferenceAssembly, type AgentReferenceAssembly } from './context-references.js';
 import {
@@ -59,17 +59,15 @@ export function assertContextPackInvocation(
   }
 }
 export function contextInputDigest(input: ModelInputSizeRequest): string {
-  return `sha256:${createHash('sha256')
-    .update(
-      JSON.stringify(
-        canonical({
-          transcript: input.transcript,
-          instructions: input.instructions ?? [],
-          tools: input.tools ?? []
-        })
-      )
+  return `sha256:${requireDefaultAgentProtocolHash().sha256Hex(
+    JSON.stringify(
+      canonical({
+        transcript: input.transcript,
+        instructions: input.instructions ?? [],
+        tools: input.tools ?? []
+      })
     )
-    .digest('hex')}`;
+  )}`;
 }
 
 export function createContextPackManifest(

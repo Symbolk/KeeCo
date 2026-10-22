@@ -1,4 +1,7 @@
-import { createHash } from 'node:crypto';
+// Portability seam (phase 5b): hashing routes through the shared facility
+// port (Node default installed by the barrel; portable hosts install their
+// own) so this module stays Node-builtin-free.
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import type { ExecutionPrincipal } from '../execution/binding.js';
 import type { CallRecord, RunRecord } from './state.js';
@@ -136,24 +139,21 @@ function canonical(value: unknown): string {
 }
 
 export function approvalDigest(run: RunRecord, call: CallRecord): string {
-  return createHash('sha256')
-    .update(
-      canonical({
-        runId: run.id,
-        tenantId: run.tenantId,
-        workspaceId: run.workspaceId,
-        subject: run.input.principal?.subject ?? null,
-        binding: run.binding?.closureDigest ?? null,
-        mode: run.input.approvalMode,
-        callId: call.id,
-        generation: call.generation,
-        capabilityId: call.capabilityId,
-        capabilityVersion: call.capabilityVersion,
-        sideEffect: call.sideEffect,
-        input: call.input
-      })
-    )
-    .digest('hex');
+  const text = canonical({
+    runId: run.id,
+    tenantId: run.tenantId,
+    workspaceId: run.workspaceId,
+    subject: run.input.principal?.subject ?? null,
+    binding: run.binding?.closureDigest ?? null,
+    mode: run.input.approvalMode,
+    callId: call.id,
+    generation: call.generation,
+    capabilityId: call.capabilityId,
+    capabilityVersion: call.capabilityVersion,
+    sideEffect: call.sideEffect,
+    input: call.input
+  });
+  return requireDefaultAgentRuntimeHash().sha256Hex(text);
 }
 
 /**

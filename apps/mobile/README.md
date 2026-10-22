@@ -252,11 +252,14 @@ binding + singleton marker + audit + a live session as one transaction batch,
 and the singleton constraint makes a second default structurally impossible.
 `host/local-identity.ts` is the host seam over it:
 
-- `openMobileLocalIdentity(driver, { sessionTtlMs, rememberMeTtlMs, now? })`
+- `openMobileLocalIdentity(driver, { sessionTtlMs, rememberMeTtlMs, crypto, now? })`
   checks the driver shape and both TTLs (positive safe integers, remember-me
   not shorter than the live session) before opening, so a zero-length session
   cannot be created by accident. The returned store is A02's — this module
-  owns no policy, no default and no credential.
+  owns no policy, no default and no credential. Since the shared-portability
+  slice (2026-10-22) the seam consumes `@keeco/identity/portable` and
+  **requires** the explicit native crypto capability — no Node fallback
+  exists on this path.
 - `localDefaultAccountId(result)` reads the id from
   `login.principal.authentication.accountId`, keeping identity's nesting out of
   the caller. The first call bootstraps; every later call — and every restart
@@ -265,13 +268,19 @@ and the singleton constraint makes a second default structurally impossible.
   metadata honestly: a device host has no HTTP request, so `ip` is `null`
   rather than a placeholder address, and `deviceKey` appears only when given.
 
-Not re-exported from the browser-safe barrel, for the same reason as the
-authorization cache (`@keeco/identity` imports `pg` and Cordis at package level).
+Not re-exported from the browser-safe barrel. The identity closure itself is
+now Node/pg/Cordis-free (see `LOCAL-IDENTITY-PORTABILITY.md` and
+`npm run verify:identity-closure -w @keeco/mobile`); the authorization cache
+and other host seams still need a Node-compatible device runtime.
 
 Evidence source: `tests/mobile-local-identity.test.ts` (first bootstraps the
 default; the second call returns the same account with a new session; restart
 over the same file answers the same account; TTL and driver-shape refusals;
-honest metadata), **ran green in the T1259 gate (E-MDRV; see the run-status note above)**.
+honest metadata; explicit-crypto resolve; mid-batch bootstrap failure leaves
+no partial default; singleton-race retry outside the coordination scope),
+**ran green in the T1259 gate (E-MDRV; see the run-status note above) for the
+pre-slice assertions; the portability additions are source-only until the
+supervisor's unified verification**.
 
 ## M1 local host composition (source only, unverified)
 

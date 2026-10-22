@@ -61,7 +61,7 @@ import {
   type MobileLocalHost,
   type MobileLocalQueueOptions
 } from './local-host.js';
-import type { MobileLocalIdentityOptions } from './local-identity.js';
+import type { MobileLocalIdentitySettings } from './local-identity.js';
 import {
   openMobileRunLedger,
   type MobileRunLedgerOptions,
@@ -79,7 +79,8 @@ export interface MobileAppShell {
 export interface MobileAppLocalOptions {
   /** The owner driver; the assembly takes ownership through the local host. */
   readonly driver: SqliteDriverPort;
-  readonly identity: MobileLocalIdentityOptions;
+  /** Identity TTL/clock settings; crypto is injected from `crypto` below. */
+  readonly identity: MobileLocalIdentitySettings;
   /** Native identity crypto bridge, required by the authorization cache. */
   readonly crypto: IdentityCryptoPort;
   /** The platform keystore the device credential lives in. */

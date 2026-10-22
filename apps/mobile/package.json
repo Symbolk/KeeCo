@@ -7,6 +7,16 @@
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/plugin-platform": "0.1.0",
-    "@keeco/storage": "0.1.0"
+    "@keeco/storage": "0.1.0",
+    "@capacitor/core": "8.5.3",
+    "@capacitor/android": "8.5.3",
+    "@capacitor/ios": "8.5.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "verify:identity-closure": "node scripts/verify-identity-closure.mjs"
   }
 }

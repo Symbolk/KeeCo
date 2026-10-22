@@ -1,4 +1,4 @@
-import type { AccountLogin, AccountPrincipal } from './account-identity.js';
+import type { AccountLogin, AccountPrincipal } from './account-contract.js';
 
 /**
  * Neutral account use-case transaction port (interfaces.md §4: "抽出账号

@@ -37,7 +37,6 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *    details — engine failure text and any identity data beyond the
  *    sanitized view never cross.
  *  - `session.list` / `session.create` / `session.history`,
- *    `model.settings.get` / `model.settings.save`,
  *    `model.provider.save` / `model.model.save`, `agent.catalog`
  *    (v1.2, phase 5b): the SAME forwarding ladder against the trusted
  *    engine's durable conversation stores (the SQLite Run/session/model
@@ -48,16 +47,27 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *    in the AndroidKeyStore by the trusted engine, never read back; the
  *    response carries only `hasCredential`); `model.settings.save` accepts
  *    NO `apiKey` — it belongs to `model.provider.save` only.
+ *  - `navigation.back.consume` (v1.3, phase 5c): the page's answer to one
+ *    hardware back intent pushed by KeecoBackNavigation over the channel.
+ *    Not a trusted entry — it settles the back adapter's pending intent
+ *    only; the strict `{ requestId, consumed }` mirror lives here.
+ *    v1.4 (same phase, this round) adds host→page PUSHES beside requests:
+ *    `navigation.back` intents now carry `issuedAt` (epoch ms) so the page
+ *    can refuse intents older than the shared decision window, and a typed
+ *    `ime.visibility` push reports the host's insets-derived keyboard state
+ *    (snapshot on channel earn, one event per transition). No new request
+ *    operations; the request catalog above is unchanged.
  */
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 2L
+    private const val PROTOCOL_MINOR = 4L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
     private const val MAX_SESSION_ID = 128
     private val KEY_PATTERN = Regex("^nb-[0-9a-f]{8,64}$")
+    private val BACK_REQUEST_ID_PATTERN = Regex("^nbk-[0-9a-f]{8,64}$")
     private val CURSOR_PATTERN = Regex("^[A-Za-z0-9._:-]{1,128}$")
     private val PROVIDER_KEY_PATTERN = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
     private val HTTPS_URL_PATTERN = Regex("^https?://[^\\s]{1,500}$")
@@ -79,7 +89,8 @@ object KeecoNativeBridge {
         "model.settings.save",
         "model.provider.save",
         "model.model.save",
-        "agent.catalog"
+        "agent.catalog",
+        "navigation.back.consume"
     )
     private val TRUSTED_ENTRIES = mapOf(
         "account.bootstrap" to "account.bootstrap",
@@ -223,8 +234,58 @@ object KeecoNativeBridge {
             "model.provider.save", "model.model.save", "agent.catalog" ->
                 // The guard above proved payload is null or a map.
                 dispatchTrustedEntry(operation, payload as Map<*, *>?, keyString, reply)
+            "navigation.back.consume" -> consumeBackIntent(payload, keyString, reply)
             else -> reply(failureResponse(keyString, "mobile_bridge_unknown_operation"))
         }
+    }
+
+    /**
+     * `navigation.back.consume` (v1.3): the page's typed answer to ONE
+     * hardware back intent. Payload is EXACTLY `{ requestId, consumed }` with
+     * a host-minted `nbk-` token (the page only ever echoes it) and a
+     * boolean; anything else is malformed. A token that matches the pending
+     * intent settles the decision; a stale or foreign token is an honest
+     * operation failure — the adapter's deadline already decided that press.
+     */
+    private fun consumeBackIntent(
+        payload: Map<*, *>?,
+        key: String,
+        reply: (String) -> Unit
+    ) {
+        val keys = payload?.keys?.filterIsInstance<String>() ?: emptyList()
+        val requestId = payload?.get("requestId")
+        val consumed = payload?.get("consumed")
+        val wellFormed = payload != null &&
+            keys.size == payload.size &&
+            keys.size == 2 &&
+            keys.all { it == "requestId" || it == "consumed" } &&
+            requestId is String &&
+            BACK_REQUEST_ID_PATTERN.matches(requestId) &&
+            consumed is Boolean
+        if (!wellFormed) {
+            reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+            return
+        }
+        if (!KeecoBackNavigation.consumeBackIntent(requestId as String, consumed as Boolean)) {
+            reply(
+                failureResponse(
+                    key,
+                    "mobile_bridge_operation_failed",
+                    "the back intent is no longer pending"
+                )
+            )
+            return
+        }
+        reply(
+            TrustedWire.write(
+                linkedMapOf(
+                    "kind" to "result",
+                    "protocol" to protocolOf(),
+                    "key" to key,
+                    "result" to linkedMapOf("acknowledged" to true)
+                )
+            )
+        )
     }
 
     /**

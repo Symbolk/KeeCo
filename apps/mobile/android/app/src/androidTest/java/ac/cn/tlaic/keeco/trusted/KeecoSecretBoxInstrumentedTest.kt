@@ -78,11 +78,19 @@ class KeecoSecretBoxInstrumentedTest {
         try {
             val box = box()
             val ref = box.seal("credential-b-1234567890")
-            // Flip one character in the base64 payload: GCM must reject it.
-            val tampered = ref.dropLast(2) + run {
-                val last = ref.takeLast(2).first()
-                (if (last == 'A') 'B' else 'A')
-            } + ref.takeLast(1)
+            // Flip one base64 character that is GUARANTEED significant: the
+            // envelope ends with the 16-byte GCM tag, and a flip 8 chars from
+            // the end lands inside it, well away from the tail. (Flipping the
+            // second-to-last character — the original choice — is a coin
+            // flip: when the base64 length ≡ 3 (mod 4) that char's low bits
+            // are decoder-ignored, and an A↔B-style flip decodes to the
+            // IDENTICAL bytes, so nothing was thrown ~5% of runs.)
+            val flipAt = ref.length - 8
+            val original = ref[flipAt]
+            val tampered = ref.substring(0, flipAt) +
+                (if (original == 'A') 'B' else 'A') +
+                ref.substring(flipAt + 1)
+            assertTrue("tamper must actually change the envelope", tampered != ref)
             val failure = assertThrows(KeecoKeystore.KeystoreFailure::class.java) {
                 box.open(tampered)
             }

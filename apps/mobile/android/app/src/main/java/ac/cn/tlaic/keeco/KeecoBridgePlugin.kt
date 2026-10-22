@@ -16,6 +16,32 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.ByteArrayInputStream
 
+/** Outcome of trying to push one back intent to the page. */
+internal enum class BackPushOutcome {
+    /** The intent was posted to the verified main frame's channel. */
+    PUSHED,
+    /** A document is loaded but never spoke on the channel: UNKNOWN. */
+    PAGE_WITHOUT_CHANNEL,
+    /**
+     * A main-frame navigation started but no document committed yet
+     * (initial load, reload): the page's state is UNKNOWN, so the press is
+     * neither deliverable nor provably unowned — preserve, never exit.
+     */
+    PAGE_LOADING,
+    /** No main-frame navigation EVER started on this channel: no UI owner can exist. */
+    NO_LOADED_PAGE
+}
+
+/** Main-frame document lifecycle observed by the hardened WebViewClient. */
+internal enum class MainFrameLoadState {
+    /** No navigation has started since the channel was (re)installed. */
+    NEVER_STARTED,
+    /** A main-frame navigation started; no document committed yet. */
+    LOADING,
+    /** A main-frame document is committed. */
+    LOADED
+}
+
 /**
  * KeeCo named WebView boundary (phase 4).
  *
@@ -72,6 +98,207 @@ class KeecoBridgePlugin : Plugin() {
 
         /** Bridge replies (including async trusted-account settlements) post here. */
         private val replyHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+        /**
+         * Main-frame DOCUMENT state, fenced per generation AND per WebView
+         * instance: the generation bumps on every actual main-frame
+         * navigation (reload or document load; in-app SPA route changes do
+         * NOT bump it) and again whenever the channel is installed on a new
+         * WebView or detached from a dying one — so a recreation's fresh
+         * load fences the previous instance's proxy, and a DESTROYED
+         * instance's late detach (onDestroy can run after the replacement's
+         * onCreate) can never wipe the replacement's state. The load state
+         * distinguishes "never any UI" from "loading" (the back adapter
+         * must never treat a loading page as provably unowned). The reply
+         * proxy is earned only by the CURRENT generation's verified main
+         * frame and cleared BEFORE the new frame may earn its own.
+         */
+        private val frameStateLock = Any()
+        private var channelWebView: WebView? = null
+        private var frameGeneration = 0L
+        private var mainFrameLoadState = MainFrameLoadState.NEVER_STARTED
+        private var mainFrameReplyProxy: JavaScriptReplyProxy? = null
+
+        /** The host's last insets-derived IME visibility, if any was observed. */
+        private var lastImeOpen: Boolean? = null
+
+        internal fun currentFrameGeneration(): Long =
+            synchronized(frameStateLock) { frameGeneration }
+
+        /** Instrumented-test read of the main-frame document lifecycle. */
+        internal fun mainFrameLoadStateForTest(): MainFrameLoadState =
+            synchronized(frameStateLock) { mainFrameLoadState }
+
+        /**
+         * The channel is being installed on a WebView (a fresh Bridge
+         * instance — app start or activity recreation): fence EVERYTHING
+         * the previous instance left behind (generation, load state, proxy)
+         * and cancel any pending back intent as UNKNOWN. The previous
+         * instance's late lifecycle events are no-ops against this state.
+         */
+        private fun onChannelInstalled(webView: WebView) {
+            synchronized(frameStateLock) {
+                channelWebView = webView
+                frameGeneration += 1
+                mainFrameLoadState = MainFrameLoadState.NEVER_STARTED
+                mainFrameReplyProxy = null
+            }
+            KeecoBackNavigation.onFrameGenerationChanged()
+        }
+
+        /**
+         * The owning activity is being destroyed. Instance-scoped: a detach
+         * for a WebView that is no longer the channel's (the replacement
+         * already installed itself) changes nothing; a real last detach
+         * clears the proxy and load state so nothing can push to a dead
+         * frame, and cancels pending intents as UNKNOWN. The identity check
+         * and the fencing run in ONE lock hold — a concurrent install must
+         * never be fenced by a stale detach landing between the two.
+         */
+        @JvmName("onWebViewDetached")
+        internal fun onWebViewDetached(webView: WebView?) {
+            val fenced = synchronized(frameStateLock) {
+                val current = channelWebView ?: return@synchronized false
+                if (webView !== null && current !== webView) return@synchronized false
+                channelWebView = null
+                frameGeneration += 1
+                mainFrameLoadState = MainFrameLoadState.NEVER_STARTED
+                mainFrameReplyProxy = null
+                true
+            }
+            if (fenced) KeecoBackNavigation.onFrameGenerationChanged()
+        }
+
+        /**
+         * Called by the hardened WebViewClient when an actual main-frame
+         * navigation STARTS: fence the generation, drop the old frame's
+         * proxy, record LOADING (unknown state — never "no UI"), and cancel
+         * any pending back intent as UNKNOWN (its consulted document is
+         * going away).
+         */
+        private fun onMainFrameNavigationStarted() {
+            synchronized(frameStateLock) {
+                frameGeneration += 1
+                mainFrameLoadState = MainFrameLoadState.LOADING
+                mainFrameReplyProxy = null
+            }
+            KeecoBackNavigation.onFrameGenerationChanged()
+        }
+
+        /** Called when the (main-frame) document finished committing. */
+        private fun onMainFrameLoadFinished() {
+            synchronized(frameStateLock) { mainFrameLoadState = MainFrameLoadState.LOADED }
+        }
+
+        /** Called from onPostMessage AFTER the exact origin/main-frame checks. */
+        private fun onVerifiedMainFrameMessage(proxy: JavaScriptReplyProxy) {
+            val snapshotIme: Boolean?
+            synchronized(frameStateLock) {
+                mainFrameReplyProxy = proxy
+                snapshotIme = lastImeOpen
+            }
+            // A fresh document earns the channel: immediately push the IME
+            // SNAPSHOT so a rotated/reloaded page knows the CURRENT keyboard
+            // state instead of waiting for the next transition.
+            if (snapshotIme != null) pushImeVisibility(snapshotIme)
+        }
+
+        /**
+         * One typed host-initiated push, posted only if the captured
+         * (generation, proxy) pair is STILL current when the runnable runs:
+         * a navigation, reload, recreation or detach that happened in
+         * between invalidates the queued delivery — an event an invalidated
+         * frame would have received must never be delivered at all.
+         */
+        private fun postPush(envelope: String, generation: Long, proxy: JavaScriptReplyProxy) {
+            replyHandler.post {
+                val stillCurrent = synchronized(frameStateLock) {
+                    frameGeneration == generation && mainFrameReplyProxy === proxy
+                }
+                if (!stillCurrent) return@post
+                try {
+                    proxy.postMessage(envelope)
+                } catch (_: Exception) {
+                    // The frame went away mid-push; the deadline records
+                    // UNKNOWN — never an exit.
+                }
+            }
+        }
+
+        /**
+         * Pushes ONE typed hardware-back intent to the verified main frame in
+         * the shim's fixed event shape (`__keecoEvent`), so it lands in the
+         * page's carrier.onEvent listeners — the same receive path every
+         * other host-initiated message uses. `issuedAt` (epoch ms) lets the
+         * page refuse intents older than the shared decision window. The
+         * queued delivery re-checks the pending intent, the generation and
+         * the proxy identity BEFORE the page ever sees it. The outcomes are
+         * the adapter's to classify (fail-closed vs UNKNOWN).
+         */
+        internal fun pushBackIntent(requestId: String): BackPushOutcome {
+            val proxy: JavaScriptReplyProxy?
+            val generation: Long
+            val loadState: MainFrameLoadState
+            synchronized(frameStateLock) {
+                proxy = mainFrameReplyProxy
+                generation = frameGeneration
+                loadState = mainFrameLoadState
+            }
+            when (loadState) {
+                MainFrameLoadState.NEVER_STARTED -> return BackPushOutcome.NO_LOADED_PAGE
+                MainFrameLoadState.LOADING -> return BackPushOutcome.PAGE_LOADING
+                MainFrameLoadState.LOADED -> Unit
+            }
+            if (proxy == null) return BackPushOutcome.PAGE_WITHOUT_CHANNEL
+            val event = org.json.JSONObject()
+                .put("kind", "navigation.back")
+                .put("requestId", requestId)
+                .put("issuedAt", System.currentTimeMillis())
+            replyHandler.post {
+                // The press may have been invalidated (deadline, reload,
+                // pause) between the decision to push and delivery: an
+                // expired intent must not reach the page at all.
+                if (!KeecoBackNavigation.isBackIntentCurrent(requestId)) return@post
+                postPush(org.json.JSONObject().put("__keecoEvent", event).toString(), generation, proxy)
+            }
+            return BackPushOutcome.PUSHED
+        }
+
+        /**
+         * Reports/pushes the host's insets-derived IME visibility (bridge
+         * v1.4 `ime.visibility`). Called by the activity's insets listener
+         * on every change; the push rides the SAME verified-main-frame
+         * channel and generation fencing as every other host push (a
+         * keyboard snapshot is state, not a decision — it is safe to
+         * deliver whenever the frame is still the current one).
+         */
+        // @JvmName defeats the JVM name-mangling of `internal` members so the
+        // activity's JAVA code can call Companion.reportImeVisibility exactly
+        // as Kotlin does — a deliberate same-package bridge, NOT a JavaScript
+        // interface: this stays unreachable from the WebView.
+        @JvmName("reportImeVisibility")
+        internal fun reportImeVisibility(open: Boolean) {
+            val changed = synchronized(frameStateLock) {
+                val was = lastImeOpen
+                lastImeOpen = open
+                was != open
+            }
+            if (changed) pushImeVisibility(open)
+        }
+
+        private fun pushImeVisibility(open: Boolean) {
+            val proxy: JavaScriptReplyProxy?
+            val generation: Long
+            synchronized(frameStateLock) {
+                proxy = mainFrameReplyProxy
+                generation = frameGeneration
+            }
+            if (proxy == null) return
+            val event = org.json.JSONObject()
+                .put("kind", "ime.visibility")
+                .put("open", open)
+            postPush(org.json.JSONObject().put("__keecoEvent", event).toString(), generation, proxy)
+        }
 
         /**
          * Fixed document-start carrier shim. No data, no capability claims:
@@ -240,7 +467,10 @@ class KeecoBridgePlugin : Plugin() {
                 )
         }
 
-        // 5. The ONE named channel, exact origin, main frames only.
+        // 5. The ONE named channel, exact origin, main frames only. Installing
+        //    it on THIS WebView fences whatever a previous instance/channel
+        //    left behind (state, proxy, generation) BEFORE this frame loads.
+        onChannelInstalled(webView)
         WebViewCompat.addWebMessageListener(
             webView,
             CHANNEL_NAME,
@@ -256,6 +486,9 @@ class KeecoBridgePlugin : Plugin() {
                     // Trust NO JS-provided claim: origin AND frame are checked
                     // from the platform's own values here, never the payload.
                     if (!isExactLocalOrigin(sourceOrigin) || !isMainFrame) return
+                    // A message that passed the checks earns the push proxy
+                    // for native-initiated pushes (see pushBackIntent).
+                    onVerifiedMainFrameMessage(jsReplyProxy)
                     val raw = message.data ?: return
                     if (raw.length > MAX_ENVELOPE_BYTES) {
                         jsReplyProxy.postMessage(
@@ -293,6 +526,22 @@ class KeecoBridgePlugin : Plugin() {
 
     /** Hardened interception: reserved routes and foreign subresources die here. */
     private class HardenedWebViewClient(bridge: Bridge) : BridgeWebViewClient(bridge) {
+
+        /**
+         * An actual MAIN-FRAME navigation started (SPA route changes do not
+         * reach this callback): fence the document generation, drop the old
+         * frame's reply proxy and cancel any pending back intent as UNKNOWN.
+         */
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+            onMainFrameNavigationStarted()
+        }
+
+        /** The document committed; from here a loaded page exists to consult. */
+        override fun onPageFinished(view: WebView, url: String) {
+            super.onPageFinished(view, url)
+            onMainFrameLoadFinished()
+        }
 
         override fun shouldOverrideUrlLoading(
             view: WebView,

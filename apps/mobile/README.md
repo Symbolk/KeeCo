@@ -529,6 +529,112 @@ stale-generation drops, malformed-event termination, bounded replay dedup,
 host assembly refusals incl. handler-forged channels, environment mapping and
 honest tier admission) — **written, not run** (development freeze).
 
+## Trusted engine ABI + closed identity bundle (phase 3, source only, unverified)
+
+The portable identity now has a native execution seam: a CLOSED bundle a
+native trusted engine evaluates, with a versioned ABI. Full contract:
+[`TRUSTED-ABI.md`](./TRUSTED-ABI.md) — this is the summary. The ABI is a
+**candidate** until the supervisor's unified verification passes.
+
+- `src/trusted-abi.ts` — the one definition site of the seam vocabulary:
+  ABI 1.0 (strictly parsed), the settlement envelope (bounded plain-JSON
+  results, closed failure vocabulary), the call-id shape and the facility
+  validators. Pure; both native adaptations and tests validate with exactly
+  these helpers.
+- `host/trusted-engine-core.ts` — the generic mechanics: once-only
+  initialization (once-only even after a refused initialize), SYNCHRONOUS
+  admission gates with serialized async lifecycle work (suspend/close refuse
+  invokes immediately at request time; close during initialize never leaves
+  a ready engine; concurrent close callers JOIN one attempt; a FAILED close
+  stays closed to admission in the retryable `close_failed` state — no
+  restore-to-ready), bounded (64) ephemeral pending correlation where a
+  duplicate pending callId is a typed host-misuse error thrown
+  SYNCHRONOUSLY (never a settlement — the original keeps its waiter),
+  admission order duplicate → closed → suspended → not-initialized →
+  unknown-entry → overflow, ASYNC-only settlements (never a serialized
+  Promise) with drain a documented barrier awaiting the REAL task chain
+  through delivery, bounded local cancellation facts
+  (committed work is never claimed undone; deadlines are a native
+  obligation — the core has no timers), throwing-sink failures recorded as
+  `outcome_unknown`, never claimed delivered. No business logic.
+- `host/trusted-entries.ts` — the bundle entry (NO module exports: its single
+  top-level side effect assigns `globalThis.keecoTrusted` to the bundle
+  object, so the evaluated IIFE global IS that object — no namespace
+  wrapper, no host-side unwrapping): installs the shared UTF-8 encoder
+  FIRST (`host/shared-utf8.ts`, WHATWG-conforming incl. lone surrogates and
+  input conversion — bare JSC has no TextEncoder), then on initialize
+  installs the facility CSPRNG as the realm's `crypto.getRandomValues` (so
+  `uuid` mints ids with NATIVE random only), passes the native clock into
+  the identity authority, and builds the REAL authority over the injected
+  facilities (`MobileSqliteDriver` + `openMobileLocalIdentity`, no second
+  store) with fail-closed resource takeover (a failed RELEASE keeps the
+  handle for the close retry). Two entries:
+  `account.bootstrap` (ONCE per engine instance; concurrent calls join the
+  one in-flight attempt; later calls only revalidate — a revoked/expired
+  session never silently re-authenticates on retry) and `account.current`
+  (revalidated via `identity.resolve`; missing/revoked reads as `null`).
+  Garbage payloads refuse typed. The
+  session token lives only in the bundle closure — it never crosses the
+  ABI. No SQL/path/secret/arbitrary-method entry exists; the phase-1
+  bridge vocabulary was intentionally NOT extended.
+- `host/trusted-engine-host.ts` — the executable reference host
+  (`adoptTrustedBundle`): strict ABI check + whole-engine-surface check
+  before install, settlement validation gate, ONE serial queue for calls
+  AND lifecycle (a queued invoke can never run after close), bounded
+  settlement history, host-owned per-call deadlines (native obligation
+  restated: elapsed waiters get a host refusal, never a fabricated result),
+  `abandon()` for explicit outcome-unknown resolution.
+- `scripts/build-trusted.mjs` → `npm run build:trusted` — produces
+  `dist-trusted/trusted-identity.js` (IIFE; the global is assigned by the
+  entry itself and proven at runtime by the bare-VM test below — the build
+  makes no source-shape claims) AND verifies the graph in the same step (no
+  Node builtins — rejected before resolution — no `pg`, no Cordis, pinned
+  `uuid` resolving its browser condition for the native-CSPRNG random
+  path). `dist-trusted` is not a webDir and is never
+  copied into the UI.
+- Evidence: `tests/trusted-engine-vm.test.ts` evaluates the CLOSED bundle in
+  a bare VM context (no Node/DOM globals; TextEncoder neutralized) and
+  drives it through the reference host with the Node SQLite TEST
+  binding on mkdtemp-scoped temp DBs removed in `finally` (the runtime
+  global-shape proof; bootstrap/reopen
+  stable accountId; concurrent bootstrap joining one attempt; sanitized
+  view/no credential leak, entry-boundary
+  facility failure redaction, invalid facilities, strict ABI refusals
+  including `'01.0'`, UTF-8 boundary, cancellation facts with committed
+  work standing,
+  clock-driven expiry with no silent re-login, suspend/resume/close with
+  immediate admission gates), PLUS
+  direct core lifecycle-race tests with per-attempt controllable hooks
+  (close during initialize, concurrent/failed close with explicit retry,
+  duplicate callIds incl. after suspend, sync-throwing handlers, throwing
+  sinks, suspend-drain-resume ordering) and shared-validator unit tests
+  (cross-realm plain objects ACCEPTED, accessors rejected unexecuted,
+  oversize/depth/node bounds, closed failure vocabulary) — no sleeps,
+  every wait is a drain or an awaited completion. **Written, not run**
+  (development freeze). Pre-native verification only; not device evidence.
+
+## Local shared-UI packaging (phase 3, source only, unverified)
+
+- `npm run build:ui` (`scripts/build-ui.mjs`) bundles the EXISTING client
+  app (`src/client/app/main.tsx` through the existing shared pages) with the
+  EXISTING client Vite config — loaded as the config file so its aliases and
+  defines apply unchanged — overriding only what a local container needs:
+  output to `apps/mobile/dist-ui` (the Capacitor webDir), relative asset
+  base, and the three remote CDN webfont `<link>`s stripped (the build FAILS
+  if the output HTML still references a remote stylesheet — local boot never
+  depends on a remote font). The default web/desktop build is untouched.
+- `capacitor.config.json` — Capacitor 8.5.3: appId `ac.cn.tlaic.keeco`,
+  appName KeeCo, webDir `dist-ui`, `androidScheme https`, mixed content and
+  cleartext refused, NO production `server.url`.
+- **Config alone is not a security boundary.** Per the Android container
+  review, Capacitor's default WebView bridge carries legacy fallbacks,
+  generic plugin dispatch and reserved file routes; the native shell must
+  fail-closed around the trusted engine (evaluate only `dist-trusted`, never
+  dev-server URLs), which is exactly what the trusted ABI above assumes.
+  The Android scaffold is generated by the supervisor after handover; no
+  native/Gradle source is written in this phase and `apps/mobile/ios` is
+  untouched.
+
 ## What can continue without hardware or signing
 
 These are software work items A05 can still implement before a device exists:

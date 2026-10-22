@@ -20,6 +20,11 @@
  * - `coordinate` is an in-process mutex per key, never a transaction;
  * - `close` drains `beforeClose` barriers first; a failed barrier rejects the
  *   close with `sqlite_dependents_not_drained` and leaves the driver usable.
+ *   Once the native release BEGINS, honesty inverts: a native close failure
+ *   rejects typed, keeps the driver closed to new work and retains the
+ *   binding so an explicit `close()` retries the release; concurrent callers
+ *   join one attempt, and `closed` is only ever set after the native binding
+ *   confirmed its own close.
  *
  * Deliberate differences from the desktop transport, stated rather than
  * simulated:
@@ -38,6 +43,7 @@ import {
   SqliteOwnerError,
   classifySqliteFailure,
   isSqliteOwnerErrorCode,
+  type SqliteOwnerErrorCode,
   type SqliteDriverPort,
   type SqliteDriverResult,
   type SqliteDriverStatement,
@@ -62,6 +68,23 @@ export interface MobileSqliteDriverOptions {
    * second migration of the same domain.
    */
   beforeMigrate?: (facts: { domain: string; version: number; path: string }) => Promise<void>;
+}
+
+/**
+ * Open failure carrying the native release disposition: when
+ * `bindingRetained` is true the driver could NOT release the host binding
+ * either, so the caller still owns the raw handle and must retry its
+ * release — the failed open never silently swallows a failed cleanup.
+ */
+export class MobileSqliteOpenError extends SqliteOwnerError {
+  constructor(
+    code: SqliteOwnerErrorCode,
+    message: string,
+    readonly bindingRetained: boolean
+  ) {
+    super(code, message);
+    this.name = 'MobileSqliteOpenError';
+  }
 }
 
 export class MobileSqliteDriver implements SqliteDriverPort {
@@ -109,8 +132,12 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     try {
       driver.bootstrap();
     } catch (error) {
-      driver.releaseBinding();
-      throw driver.typedFailure(error, 'open');
+      const failure = driver.typedFailure(error, 'open');
+      // Fail-closed AND honest about cleanup: a failed release keeps the
+      // caller in charge of the raw binding (it must retry the native
+      // close) instead of reporting a takeover that never completed.
+      const release = driver.tryReleaseBinding();
+      throw new MobileSqliteOpenError(failure.code, failure.message, !release.released);
     }
     return driver;
   }
@@ -213,7 +240,7 @@ export class MobileSqliteDriver implements SqliteDriverPort {
   }
 
   beforeClose(drain: () => Promise<void>): () => void {
-    if (this.closed || this.closeRequested !== undefined) {
+    if (this.closed || this.closing || this.closeRequested !== undefined) {
       throw new SqliteOwnerError('sqlite_owner_closed');
     }
     this.barriers.add(drain);
@@ -224,34 +251,58 @@ export class MobileSqliteDriver implements SqliteDriverPort {
 
   async close(): Promise<void> {
     if (this.closed) return;
-    this.closeRequested ??= (async () => {
-      const results = await Promise.allSettled([...this.barriers].map((drain) => drain()));
-      const failed = results.filter(
-        (result): result is PromiseRejectedResult => result.status === 'rejected'
-      );
-      if (failed.length > 0) {
-        throw new SqliteOwnerError(
-          'sqlite_dependents_not_drained',
-          failed
-            .map((result) =>
-              result.reason instanceof Error ? result.reason.message : String(result.reason)
-            )
-            .join(' · ')
-        );
-      }
-      this.closing = true;
-      await this.tail.catch(() => undefined);
-      try {
-        this.binding.executeScript('PRAGMA wal_checkpoint(TRUNCATE)');
-      } finally {
-        this.releaseBinding();
-        this.closed = true;
-      }
-    })().catch((error: unknown) => {
+    // Concurrent callers JOIN one attempt (including its failure); a failed
+    // attempt never pins the failure — an explicit close() starts a new one.
+    this.closeRequested ??= this.attemptClose().catch((error: unknown) => {
       this.closeRequested = undefined;
       throw error;
     });
     return this.closeRequested;
+  }
+
+  private async attemptClose(): Promise<void> {
+    const results = await Promise.allSettled([...this.barriers].map((drain) => drain()));
+    const failed = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    );
+    if (failed.length > 0) {
+      // Before any release begins: the driver stays fully usable.
+      throw new SqliteOwnerError(
+        'sqlite_dependents_not_drained',
+        failed
+          .map((result) =>
+            result.reason instanceof Error ? result.reason.message : String(result.reason)
+          )
+          .join(' · ')
+      );
+    }
+    this.closing = true;
+    await this.tail.catch(() => undefined);
+    // A checkpoint failure must not lose the REAL close result: the native
+    // release runs regardless, and its outcome decides retryability below.
+    let checkpointError: unknown;
+    try {
+      this.binding.executeScript('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (error) {
+      checkpointError = error;
+    }
+    try {
+      this.binding.close();
+    } catch (error) {
+      // Native release FAILED: reject honestly, never declare closed. New
+      // work stays refused (closing) and the handle is retained so an
+      // explicit close() retries the release; the release result outranks
+      // a checkpoint failure because it is the state callers may retry.
+      throw error instanceof SqliteOwnerError ? error : this.typedFailure(error, 'query');
+    }
+    this.closed = true;
+    if (checkpointError !== undefined) {
+      // Released and closed for real; the checkpoint failure still crosses
+      // typed — reported, never swallowed — but nothing is left to retry.
+      throw checkpointError instanceof SqliteOwnerError
+        ? checkpointError
+        : this.typedFailure(checkpointError, 'query');
+    }
   }
 
   private enqueue<T>(work: () => T): Promise<T> {
@@ -356,11 +407,13 @@ export class MobileSqliteDriver implements SqliteDriverPort {
     return new SqliteOwnerError(classifySqliteFailure(error, context), message);
   }
 
-  private releaseBinding(): void {
+  /** Releases the native binding, REPORTING the outcome instead of swallowing it. */
+  private tryReleaseBinding(): { released: boolean } {
     try {
       this.binding.close();
+      return { released: true };
     } catch {
-      // A native handle may already be released; close must stay idempotent.
+      return { released: false };
     }
   }
 }

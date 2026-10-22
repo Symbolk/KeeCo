@@ -26,6 +26,10 @@ runtime/mobile-auth-build/
 output/
 apps/desktop/staging/
 apps/desktop/release/
+# Generated mobile container outputs: the trusted bundle and the Capacitor
+# webDir are build products (npm run build:trusted / build:ui), not source.
+apps/mobile/dist-trusted/
+apps/mobile/dist-ui/
 
 # Local recordings and generated presentation/video artifacts are not source.
 # Keep them out of Git staging and automatic workspace diff snapshots.

@@ -63,8 +63,11 @@ proof, not an execution proof.
 
 Explicitly NOT provided by this bundle: timers, `fetch`, `AbortController`,
 `TextEncoder`-based hashing, file paths, network. The full trusted-engine ABI
-(install facilities, entrypoint invocation, completion/cancel/drain) is the
-next phase.
+(install facilities, entrypoint invocation, completion/cancel/drain) is now
+pinned in [`TRUSTED-ABI.md`](./TRUSTED-ABI.md) with a closed bundle
+(`npm run build:trusted` → `dist-trusted/trusted-identity.js`) whose
+`account.bootstrap` / `account.current` entries run this exact portable
+identity inside the native trusted context.
 
 ## Honest boundaries
 

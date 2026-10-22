@@ -17,6 +17,8 @@
     "esbuild": "0.28.2"
   },
   "scripts": {
-    "verify:identity-closure": "node scripts/verify-identity-closure.mjs"
+    "verify:identity-closure": "node scripts/verify-identity-closure.mjs",
+    "build:trusted": "node scripts/build-trusted.mjs",
+    "build:ui": "node scripts/build-ui.mjs"
   }
 }

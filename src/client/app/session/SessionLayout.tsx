@@ -4,6 +4,7 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Drawer } from '@keeco/components/basic';
 import { MeetingAgendaNavigation } from '@keeco/plugins/builtin/meeting-agenda/client';
 /**
  * 统一 Session — layout shell (US10): history sidebar + the session surface.
@@ -22,12 +23,16 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search } from 'lucide-react';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import {
+  hasOwnedRouteBack,
+  useNativeRouteBackClaim
+} from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
 import { ProjectNavigation, type ProjectDisplayMode } from './ProjectNavigation';
 import './session.css';
@@ -57,6 +62,12 @@ interface SessionLayoutProps {
   navigation?: ReactNode;
   /** Session/project navigation belongs to the home area, not other applications. */
   historyAvailable?: boolean;
+  /**
+   * Host-owned refusal for a native hardware-BACK route pop (the workspace
+   * host's document-dirty warnings). Returning false refuses the pop, the
+   * same protection beforeunload gives the page on the web.
+   */
+  routeBackRefusal?: () => boolean;
 }
 
 /** Nested session routes reuse the host's history rather than mount a second sidebar. */
@@ -66,7 +77,12 @@ export default function SessionLayout(props: SessionLayoutProps) {
   return <SessionLayoutHost {...props} />;
 }
 
-function SessionLayoutHost({ children, navigation, historyAvailable = true }: SessionLayoutProps) {
+function SessionLayoutHost({
+  children,
+  navigation,
+  historyAvailable = true,
+  routeBackRefusal
+}: SessionLayoutProps) {
   const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
   const setProjectFilesOpener = useCallback(
     (open: ((id: string, name: string) => void) | undefined) => {
@@ -75,6 +91,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
     []
   );
   const location = useLocation();
+  const navigate = useNavigate();
   const navigationGuard = useRef<(() => boolean) | undefined>(undefined);
   const setDraftNavigationGuard = useCallback((guard: (() => boolean) | undefined) => {
     navigationGuard.current = guard;
@@ -115,6 +132,23 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
   } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyVisible = historyAvailable && historyOpen;
+  // The route-level hardware BACK claim (native carrier only; asked only
+  // when NO overlay is open — the shared Drawer/Modal claims outrank it).
+  // Refusal by the existing draft/document guard authority CONSUMES the
+  // press; an owned route back pops the EXISTING router exactly once (the
+  // answer comes from the router's own history index — never a second stack
+  // or a window.history.back double pop); only "no owned back and nothing
+  // refused" reports unconsumed so the native side may run the platform
+  // default back.
+  useNativeRouteBackClaim(() => {
+    if (navigationGuard.current && !navigationGuard.current()) return true;
+    if (routeBackRefusal && !routeBackRefusal()) return true;
+    if (hasOwnedRouteBack()) {
+      navigate(-1);
+      return true;
+    }
+    return false;
+  });
   useEffect(() => {
     setHistoryOpen(!mobile);
   }, [mobile]);
@@ -256,34 +290,11 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
     [historyVisible, setDraftNavigationGuard, mobile, setProjectFilesOpener]
   );
 
-  return (
-    <SharedSessionLayout.Provider value={context}>
-      <div
-        className={`sess-root${navigation ? ' unified-workspace' : ''}`}
-        data-history-open={historyVisible}
-        onClickCapture={(event) => {
-          const anchor = (event.target as Element).closest('a');
-          if (
-            (anchor?.getAttribute('href')?.startsWith('/session') ||
-              anchor?.classList.contains('sess-new-session')) &&
-            navigationGuard.current &&
-            !navigationGuard.current()
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
-      >
-        {navigation}
-        {mobile && historyVisible && (
-          <ControlButton
-            className="sess-history-dismiss"
-            aria-label="关闭会话历史"
-            onClick={() => setHistoryOpen(false)}
-          />
-        )}
-        <nav className="sess-history" aria-label="会话历史" hidden={!historyVisible}>
-          <div className="sess-history-content">
+  // ONE history definition; the desktop sidebar and the compact shared Drawer
+  // are two presentations of the same single content (no duplicated mount, no
+  // second panel). The drawer owns width, breakpoints and safe areas.
+  const historyContent = (
+    <div className="sess-history-content">
             <div className="sess-history-tools">
               <SidebarLink
                 kind="shortcut"
@@ -297,7 +308,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                 <Plus size={15} />
                 新会话
               </SidebarLink>
-              {!navigation && (
+              {(!navigation || mobile) && (
                 <SidebarIconButton
                   htmlType="button"
                   className="sess-icon-button"
@@ -446,9 +457,48 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
               </div>
             </div>
           </div>
-        </nav>
+  );
+
+  return (
+    <SharedSessionLayout.Provider value={context}>
+      <div
+        className={`sess-root${navigation ? ' unified-workspace' : ''}`}
+        data-history-open={historyVisible}
+        onClickCapture={(event) => {
+          const anchor = (event.target as Element).closest('a');
+          if (
+            (anchor?.getAttribute('href')?.startsWith('/session') ||
+              anchor?.classList.contains('sess-new-session')) &&
+            navigationGuard.current &&
+            !navigationGuard.current()
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {navigation}
+        {mobile ? (
+          <Drawer
+            title="项目与会话"
+            placement="right"
+            overlaySize="navigation"
+            destroyOnHidden
+            rootClassName="sess-history-drawer"
+            open={historyVisible}
+            onClose={() => setHistoryOpen(false)}
+          >
+            <nav className="sess-history sess-history-sheet" aria-label="会话历史">
+              {historyContent}
+            </nav>
+          </Drawer>
+        ) : (
+          <nav className="sess-history" aria-label="会话历史" hidden={!historyVisible}>
+            {historyContent}
+          </nav>
+        )}
         <WorkspaceSearch
-          open={!navigation && historyAvailable && searchOpen}
+          open={(!navigation || mobile) && historyAvailable && searchOpen}
           signedIn={status === 'authenticated'}
           initialCategory="sessions"
           onClose={() => setSearchOpen(false)}

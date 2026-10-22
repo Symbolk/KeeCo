@@ -96,9 +96,41 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * backed by the trusted engine's REAL stores (the same SQLite owners the
  * desktop composition uses) on the same single driver the identity authority
  * claimed.
+ * v1.3 (2026-10-23, phase 5c) adds the navigation/back vocabulary: the typed
+ * host-initiated push `navigation.back` (a hardware back intent, delivered to
+ * `onEvent` listeners with a host-minted `nbk-` correlation token) and the
+ * reply operation `navigation.back.consume` (`{ requestId, consumed }`). The
+ * page answers EXACTLY ONE bounded intent this way, and SILENCE (no reply:
+ * deadline expiry, a broken owner, an undeliverable intent) means UNKNOWN —
+ * never an implicit "not consumed": the native side preserves the app and
+ * allows the press to be repeated. Only an explicit `consumed:false` for the
+ * CURRENT pending token releases the platform default back. The adapter is
+ * not a navigation API, not a router authority and never an eval channel;
+ * the push is optional per host, so a v1.2-only host (e.g. an older iOS
+ * build) changes nothing on the page.
+ * v1.4 (2026-10-23, phase 5c) tightens and widens the push vocabulary:
+ * `navigation.back` now carries `issuedAt` (host epoch ms) so the page can
+ * bound an intent's validity by the SAME decision window the native side
+ * enforces (`MOBILE_NATIVE_BACK_DECISION_WINDOW_MS`) — a stale event queued
+ * on a busy JS thread must never mutate UI after the native side already
+ * gave up on it — and adds the `ime.visibility` push ({ open }), the host's
+ * authoritative insets-derived keyboard state (a neutral snapshot usable by
+ * any host; a page without it keeps its browser heuristic). Stream events
+ * are untouched: `host.events` acceptance/channel/cursor semantics are
+ * exactly as in v1.3.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 2;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 4;
+
+/**
+ * The decision window BOTH sides of the hardware-BACK adapter share: the
+ * native host clears a pending intent after this many milliseconds and the
+ * page refuses to act on (or re-act for) an intent older than this. Keeping
+ * one constant means a slow-but-within-window reply is honored and a reply
+ * the native side has already given up on is silently dropped — never
+ * treated as a fresh decision.
+ */
+export const MOBILE_NATIVE_BACK_DECISION_WINDOW_MS = 350;
 
 /**
  * Control-envelope bound (edge-cloud protocols §10: control messages 256 KiB;
@@ -163,7 +195,8 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'model.settings.save',
   'model.provider.save',
   'model.model.save',
-  'agent.catalog'
+  'agent.catalog',
+  'navigation.back.consume'
 ] as const;
 export type MobileNativeOperation = (typeof MOBILE_NATIVE_OPERATIONS)[number];
 
@@ -319,6 +352,79 @@ export interface MobileNativeEventEnvelope {
   readonly event: unknown;
 }
 
+/**
+ * v1.3/v1.4 host-initiated push: ONE hardware back intent. This is
+ * deliberately NOT a stream event envelope (no key/channel/cursor — there
+ * was no page request); it rides the carrier's `onEvent` listeners as a
+ * fixed, typed object and is answered by the `navigation.back.consume`
+ * request operation echoing the host-minted `requestId`. `issuedAt` (v1.4)
+ * is the host's epoch-ms mint time: the page refuses to act on an intent
+ * older than `MOBILE_NATIVE_BACK_DECISION_WINDOW_MS` because the native
+ * side has already cleared it as UNKNOWN by then — acting on it would
+ * desynchronize the page from the adapter's own decision. As everywhere in
+ * this module, the shape check is not authentication — the native side only
+ * pushes to the verified exact-origin main frame.
+ */
+export interface MobileNativeBackIntentEvent {
+  readonly kind: 'navigation.back';
+  /** Host-minted `nbk-` token; the page echoes it in the consume reply. */
+  readonly requestId: string;
+  /** Host epoch-ms mint time; bounds the intent's page-side validity. */
+  readonly issuedAt: number;
+}
+
+export function isMobileNativeBackIntentEvent(
+  value: unknown
+): value is MobileNativeBackIntentEvent {
+  return (
+    isObject(value) &&
+    value['kind'] === 'navigation.back' &&
+    typeof value['requestId'] === 'string' &&
+    BACK_REQUEST_ID_PATTERN.test(value['requestId']) &&
+    typeof value['issuedAt'] === 'number' &&
+    Number.isFinite(value['issuedAt'])
+  );
+}
+
+/**
+ * v1.4 host-initiated push: the host's authoritative keyboard (IME)
+ * visibility, derived from real window insets — not a viewport guess. A
+ * snapshot is pushed when the channel is earned and on every change, so a
+ * fresh or rotated document learns the CURRENT state instead of waiting for
+ * the next transition. Neutral by design: any host (Android now, iOS later)
+ * may report it, and a page that never receives it keeps its browser
+ * heuristic — the event never claims capabilities or drives navigation.
+ */
+export interface MobileNativeImeVisibilityEvent {
+  readonly kind: 'ime.visibility';
+  readonly open: boolean;
+}
+
+export function isMobileNativeImeVisibilityEvent(
+  value: unknown
+): value is MobileNativeImeVisibilityEvent {
+  return (
+    isObject(value) &&
+    value['kind'] === 'ime.visibility' &&
+    typeof value['open'] === 'boolean'
+  );
+}
+
+/** Every host-initiated push kind this protocol version defines. */
+export type MobileNativePushEvent =
+  | MobileNativeBackIntentEvent
+  | MobileNativeImeVisibilityEvent;
+
+/**
+ * The full event vocabulary a carrier's `onEvent` listener may receive:
+ * stream event envelopes (answering a page request) plus the typed
+ * host-initiated pushes. A listener that does not recognize a shape ignores
+ * it — stream validation/isolation is unchanged and never widened.
+ */
+export type MobileNativeCarrierEvent =
+  | MobileNativeEventEnvelope
+  | MobileNativePushEvent;
+
 /** `ok:false` carries the typed protocol failure for the caller to answer with. */
 export type MobileNativeValidation<T> =
   | { ok: true; value: T }
@@ -333,6 +439,13 @@ const KEY_PATTERN = /^nb-[0-9a-f]{8,64}$/u;
 const CHANNEL_PATTERN = /^nbc-[0-9a-f]{8,64}$/u;
 const CURSOR_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 const LABEL_PATTERN = /^[\w .-]{0,64}$/u;
+/**
+ * Correlation token a native host mints for ONE hardware back intent. The
+ * `nbk-` prefix keeps it out of the request-key namespace (those are minted
+ * by the page): the page may only ECHO a token the host itself issued, so a
+ * crafted reply cannot preempt an intent that was never sent.
+ */
+const BACK_REQUEST_ID_PATTERN = /^nbk-[0-9a-f]{8,64}$/u;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -431,6 +544,9 @@ export function isValidNativeBridgeChannel(value: unknown): value is string {
  * update, with an OPTIONAL WRITE-ONLY `apiKey` (sealed in the native OS
  * keystore, never read back); `model.model.save` takes
  * `{ providerId, modelId, displayName?, contextLength?, maxOutputTokens? }`.
+ * v1.3: `navigation.back.consume` takes EXACTLY `{ requestId, consumed }`,
+ * where `requestId` is a host-minted `nbk-` token being echoed back — the
+ * page invents no token and attaches nothing else to the reply.
  * NULL EQUALS ABSENT for every optional field across all operations — the
  * native validator mirrors this rule exactly. `model.settings.save` accepts
  * no `apiKey` (provider keys belong to `model.provider.save` only). Unknown
@@ -724,6 +840,32 @@ export function validateMobileNativeOperationPayload(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
           'model.settings.save defaultModelName must be a string when present'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'navigation.back.consume') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'navigation.back.consume requires { requestId, consumed }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (
+      keys.length !== 2 ||
+      keys.some((key) => key !== 'requestId' && key !== 'consumed') ||
+      typeof payload['requestId'] !== 'string' ||
+      !BACK_REQUEST_ID_PATTERN.test(payload['requestId']) ||
+      typeof payload['consumed'] !== 'boolean'
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'navigation.back.consume accepts only a host-issued nbk- requestId and a consumed boolean'
         )
       );
     }
@@ -1102,9 +1244,11 @@ export interface MobileNativeBridgeCarrier {
   /**
    * Optional stream channel. Must support concurrent listeners; a platform
    * shim multiplexes if the native side has a single callback slot. May
-   * invoke a listener synchronously during registration.
+   * invoke a listener synchronously during registration. A listener may
+   * receive ANY carrier event — stream envelopes for its own requests and
+   * the typed host-initiated pushes (v1.3/v1.4); unknown shapes are ignored.
    */
-  onEvent?(listener: (event: MobileNativeEventEnvelope) => void): () => void;
+  onEvent?(listener: (event: MobileNativeCarrierEvent) => void): () => void;
 }
 
 /**
@@ -1522,7 +1666,7 @@ export function createMobileNativeBridge(
       // (the optional-property check below would not narrow inside the
       // promise closure).
       const onEventChannel:
-        | ((listener: (event: MobileNativeEventEnvelope) => void) => () => void)
+        | ((listener: (event: MobileNativeCarrierEvent) => void) => () => void)
         | undefined = activeCarrier.onEvent?.bind(activeCarrier);
       if (onEventChannel === undefined) {
         throw nativeBridgeError(

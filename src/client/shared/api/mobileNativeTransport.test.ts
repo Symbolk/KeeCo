@@ -62,9 +62,9 @@ function installCarrier(
 
 const describeResult = (key: string, capabilities: Record<string, boolean> = READY_CAPABILITIES) => ({
   kind: 'result',
-  protocol: { major: 1, minor: 1 },
+  protocol: { major: 1, minor: 4 },
   key,
-  result: { protocol: { major: 1, minor: 1 }, capabilities, platformLabel: 'android' }
+  result: { protocol: { major: 1, minor: 4 }, capabilities, platformLabel: 'android' }
 });
 
 const accountView = {
@@ -83,7 +83,7 @@ const accountView = {
 
 const resultEnvelope = (key: string, result: unknown) => ({
   kind: 'result',
-  protocol: { major: 1, minor: 1 },
+  protocol: { major: 1, minor: 4 },
   key,
   result
 });

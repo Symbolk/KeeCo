@@ -230,6 +230,25 @@
     padding-inline: 18px;
   }
 }
+
+/* 极矮触摸视口（横屏软键盘 ~122px）：与 AgentInputComposer.css 的同一
+   条件配对——内容区的留白让位，composer（压缩后 ~104px）完整留在键盘
+   上方，欢迎内容在滚动区里让位。 */
+@media (max-height: 320px) and (pointer: coarse) {
+  .workspace-home-content {
+    padding-bottom: 8px;
+  }
+  .workspace-home-composer {
+    padding-top: 6px;
+  }
+  /* The scroll area may shrink to a zero box, but its own padding still
+     forms a floor (12px top + 12px bottom) that pushes the composer below
+     the keyboard — zero it so only the composer's real height counts. */
+  .workspace-home-scroll {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
 @container (max-width: 620px) {
   .workspace-home-content {
     padding: 0 18px 16px;

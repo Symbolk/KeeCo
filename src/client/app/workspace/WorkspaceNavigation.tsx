@@ -1,129 +1,31 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
-import {
-  Bell,
-  Bot,
-  Boxes,
-  Brain,
-  CalendarClock,
-  Folder,
-  MessageSquare,
-  MoreHorizontal,
-  PanelLeft,
-  Puzzle,
-  Search,
-  Settings2,
-  Shield,
-  Sparkles,
-  UserRound,
-  Workflow
-} from 'lucide-react';
+import { Link, useLocation, type Location } from 'react-router-dom';
+import { Bell, MoreHorizontal, PanelLeft, Search, Settings2, UserRound } from 'lucide-react';
+// (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { Button, Popover } from '@keeco/components/basic';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import logoMark from '../../shared/assets/logo-mark.png';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
-
-const entries = [
-  {
-    key: 'home',
-    label: '会话',
-    title: '会话',
-    href: '/',
-    Icon: MessageSquare,
-    matches: (path: string, search: string) =>
-      ((path === '/' || path === '/desktop') && !new URLSearchParams(search).has('purpose')) ||
-      /^\/session(\/|$)/.test(path)
-  },
-  {
-    key: 'resources',
-    label: '资料',
-    title: '文件与资料',
-    href: '/files',
-    Icon: Folder,
-    matches: (path: string) => /^\/(files|highlights)(\/|$)/.test(path)
-  },
-  {
-    key: 'memory',
-    label: '记忆',
-    title: '记忆',
-    href: '/memory/personal',
-    Icon: Brain,
-    matches: (path: string) => path.startsWith('/memory')
-  },
-  {
-    key: 'agents',
-    label: '智能体',
-    title: '智能体中心',
-    href: '/market/agents',
-    Icon: Bot,
-    matches: (path: string) => /^\/(market\/agents?|workspace)(\/|$)/.test(path)
-  },
-  {
-    key: 'skills',
-    label: '技能',
-    title: '技能',
-    href: '/market/skills',
-    Icon: Sparkles,
-    matches: (path: string) => /^\/(market\/skills?|skills)(\/|$)/.test(path)
-  },
-  {
-    key: 'plugins',
-    label: '插件',
-    title: '插件',
-    href: '/market/plugins',
-    Icon: Puzzle,
-    matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
-  },
-  {
-    key: 'automation',
-    label: '自动化',
-    title: '自动化任务',
-    href: '/automations',
-    Icon: CalendarClock,
-    matches: (path: string) => path.startsWith('/automations')
-  },
-  {
-    key: 'authorizations',
-    label: '授权',
-    title: '能力与授权',
-    href: '/authorizations',
-    Icon: Shield,
-    matches: (path: string) => path === '/authorizations'
-  }
-];
-
-const moreEntries = [
-  {
-    label: 'GenUI',
-    href: '/market/genui',
-    Icon: Sparkles,
-    matches: (path: string) => /^\/market\/genui(\/|$)/.test(path)
-  },
-  {
-    label: '模型',
-    href: '/market/models',
-    Icon: Boxes,
-    matches: (path: string) => /^\/(market\/models|maas)(\/|$)/.test(path)
-  },
-  {
-    label: '工作流',
-    href: '/market/workflows',
-    Icon: Workflow,
-    matches: (path: string) => /^\/market\/workflows?(\/|$)/.test(path)
-  }
-];
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { WorkspaceMobileNav } from './WorkspaceMobileNav';
+import {
+  workspaceNavEntries as entries,
+  workspaceNavMoreEntries as moreEntries
+} from './workspaceNavEntries';
 
 export function WorkspaceNavigation({
   surfaces,
-  homeActive
+  homeActive,
+  activateApplication
 }: {
   surfaces: { id: string; location: Location }[];
   homeActive: boolean;
+  activateApplication: (id: string, fallback: string) => void;
 }) {
   const location = useLocation();
-  const navigate = useNavigate();
+  const mobile = useCompactViewport();
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
@@ -135,7 +37,7 @@ export function WorkspaceNavigation({
   const moreMenu = useRef<HTMLDivElement>(null);
   const focusMoreMenu = useRef(false);
   const moreMenuId = useId();
-  const moreActive = moreEntries.some((item) => item.matches(location.pathname));
+  const moreActive = moreEntries.some((item) => item.matches(location.pathname, location.search));
   useEffect(() => setMoreOpen(false), [location.pathname, location.search]);
   useEffect(() => {
     if (!moreOpen || !focusMoreMenu.current) return;
@@ -159,6 +61,27 @@ export function WorkspaceNavigation({
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
   }, []);
+
+  if (mobile)
+    return (
+      <>
+        {/* The phone replaces the left rail with the bottom bar; the same
+            session history panel, retained surfaces and activation authority
+            stay in charge. */}
+        <WorkspaceMobileNav surfaces={surfaces} activateApplication={activateApplication} />
+        <WorkspaceSearch
+          open={searchOpen}
+          signedIn={status === 'authenticated'}
+          onClose={() => setSearchOpen(false)}
+          beforeNavigate={history?.beforeNavigate}
+          onLogin={() => {
+            setSearchOpen(false);
+            requestLogin('manual');
+          }}
+        />
+      </>
+    );
+
   return (
     <>
       <nav className="workspace-rail" aria-label="主导航">
@@ -234,7 +157,7 @@ export function WorkspaceNavigation({
                     key={href}
                     to={href}
                     role="menuitem"
-                    aria-current={matches(location.pathname) ? 'page' : undefined}
+                    aria-current={matches(location.pathname, location.search) ? 'page' : undefined}
                     onClick={() => setMoreOpen(false)}
                   >
                     <Icon size={18} aria-hidden />

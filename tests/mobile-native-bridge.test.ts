@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   MOBILE_NATIVE_BRIDGE_MAX_EARLY_EVENTS,
   MOBILE_NATIVE_BRIDGE_MAX_REMEMBERED_CURSORS,
+  MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR,
+  MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR,
   MobileNativeBridgeError,
   createMobileNativeBridge,
   readNativeBridgeCarrier,
   validateMobileNativeOperationPayload,
   type MobileNativeBridgeCarrier,
+  type MobileNativeCarrierEvent,
   type MobileNativeEventEnvelope,
   type MobileNativeFailureEnvelope,
   type MobileNativeRequestEnvelope,
@@ -73,7 +76,16 @@ import {
  * isolated verification.
  */
 
-const PROTOCOL = { major: 1, minor: 2 };
+/**
+ * The CURRENT contract version, imported (not restated): when the contract
+ * minor advances these expectations follow it, while the explicit
+ * older-host (minor 1) / ahead-host (minor 5) compatibility tests below pin
+ * the negotiation rules against fixed literals.
+ */
+const PROTOCOL = {
+  major: MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR,
+  minor: MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR
+};
 const KEY = `nb-${'1'.repeat(32)}`;
 const FOREIGN_KEY = `nb-${'9'.repeat(32)}`;
 const CHANNEL = `nbc-${'ab'.repeat(16)}`;
@@ -89,7 +101,10 @@ let keyCounter = 0;
 class LoopbackCarrier implements MobileNativeBridgeCarrier {
   readonly requests: MobileNativeRequestEnvelope[] = [];
   readonly cancelled: string[] = [];
-  private readonly listeners = new Set<(event: MobileNativeEventEnvelope) => void>();
+  // The carrier's event vocabulary includes host pushes (navigation.back,
+  // ime.visibility), not only stream envelopes — same union the contract's
+  // carrier.onEvent now types.
+  private readonly listeners = new Set<(event: MobileNativeCarrierEvent) => void>();
 
   constructor(
     private readonly dispatch: (envelope: MobileNativeRequestEnvelope) => Promise<unknown>
@@ -104,7 +119,7 @@ class LoopbackCarrier implements MobileNativeBridgeCarrier {
     this.cancelled.push(requestKey);
   }
 
-  onEvent(listener: (event: MobileNativeEventEnvelope) => void): () => void {
+  onEvent(listener: (event: MobileNativeCarrierEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -124,7 +139,7 @@ class ScriptedStreamCarrier implements MobileNativeBridgeCarrier {
   private unsubscribeCount = 0;
   private lastKey = KEY;
   private resolveRequest: ((response: unknown) => void) | null = null;
-  private readonly listeners = new Set<(event: MobileNativeEventEnvelope) => void>();
+  private readonly listeners = new Set<(event: MobileNativeCarrierEvent) => void>();
 
   request(envelope: MobileNativeRequestEnvelope): Promise<unknown> {
     this.requests.push(envelope);
@@ -139,7 +154,7 @@ class ScriptedStreamCarrier implements MobileNativeBridgeCarrier {
     this.cancelled.push(requestKey);
   }
 
-  onEvent(listener: (event: MobileNativeEventEnvelope) => void): () => void {
+  onEvent(listener: (event: MobileNativeCarrierEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.unsubscribeCount += 1;
@@ -277,7 +292,7 @@ describe('native bridge client adapter', () => {
   it('answers host.describe over the loopback with the negotiated protocol and report', async () => {
     const { bridge } = loopback();
     const handshake = await bridge.describe();
-    expect(handshake.protocol).toEqual({ major: 1, minor: 2 });
+    expect(handshake.protocol).toEqual(PROTOCOL);
     expect(handshake.description.platformLabel).toBe('android-test');
     expect(handshake.description.capabilities).toEqual({
       verified_mobile_runtime: true,
@@ -291,7 +306,7 @@ describe('native bridge client adapter', () => {
     const ahead = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 1, minor: 5 } });
     const aheadCarrier = new LoopbackCarrier((envelope) => ahead.handle(envelope));
     const aheadBridge = createMobileNativeBridge({ carrier: aheadCarrier, newKey: keyFactory });
-    await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 2 } });
+    await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: PROTOCOL });
     // EXPLICIT older-host compatibility: a same-major host still on minor 1 is
     // accepted and the session negotiates DOWN to the shared older minor —
     // additive v1.2 operations ride `request()` per-operation availability,

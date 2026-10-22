@@ -3,7 +3,9 @@
   "appName": "KeeCo",
   "webDir": "dist-ui",
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "resolveServiceWorkerRequests": false
   },
   "server": {
     "androidScheme": "https",

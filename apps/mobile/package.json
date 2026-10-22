@@ -19,6 +19,7 @@
   "scripts": {
     "verify:identity-closure": "node scripts/verify-identity-closure.mjs",
     "build:trusted": "node scripts/build-trusted.mjs",
+    "sync:native-trusted": "node scripts/sync-native-trusted.mjs",
     "build:ui": "node scripts/build-ui.mjs"
   }
 }

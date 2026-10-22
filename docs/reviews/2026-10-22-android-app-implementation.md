@@ -131,3 +131,29 @@ R3 已生成约 38 MiB 的调试 APK，`apksigner verify` 通过，签名用途�
 未限定模块的 `assembleDebugAndroidTest` 会构建生成的空 Cordova 库自己的测试 APK，其过时 Kotlin 依赖存在重复类冲突；应用专属目标通过，未声称全模块构建通过。标准生成的 Windows wrapper 保持 CRLF；生成 build.gradle 有一行尾随空格，不影响上述验证。
 
 原生检查点不等于完整应用：共享页面依旧缺少本地业务传输接入，聊天未验收。现已启动下一轮 Claude `zai/glm-5.3` 实际实现，将共享 UI 接入同一身份、Session、Run 和模型网关，要求真实流式回复与重启持久化；继续推进，不以底座测试通过结束目标。
+
+## 2026-10-23：共享账号页面实际安装验证，聊天仍未完成
+
+共享提交 `588fbec3311dccd30008f6f1968cca5894cb8a7d` 将既有桥协议和客户端移入 `@keeco/contracts/mobile-native-bridge`，保留移动入口重导出；共享 UI 的本地认证经原生受信账号权威取得 accountId 和真实 owner 投影。Android 提交 `6c5cfa50be7e61f1ff89e047610a60e3e10a0d7e` 将这些有限操作接入实际 QuickJS 宿主。实现仍由 Claude Code `zai/glm-5.3` 完成。Web 默认 fetch 路径保持通过针对性回归。
+
+实际验证：客户端 136/136、受信与共享逻辑 286/286，客户端与聚焦工具类型检查、改动范围 lint 通过；Web 与移动 UI 构建通过。最新 UI 经 Capacitor sync 打入 APK，正常 app 范围 Gradle 构建通过，JVM 29/29、隔离 Android 模拟器 33/33（18.747 秒）。没有排除构建任务。安装后清空隔离应用数据冷启动，成功自动进入共享会话页面，Activity 启动 541ms 仅为单次诊断值，不是性能验收。截图 `.local/mobile-claude/phase5a-r3-screen.png`，相关日志 `phase5a-r3-*`。
+
+APK：`.local/mobile-artifacts/phase5a/keeco-account-debug.apk`，SHA-256 `5fae2732b6ec91c7b2667d1ec894148fc62ba264b382c6d71221ff165d880072`，仅 Android Debug 签名用途。当前页面明确显示“智能体目录加载失败”；尚无会话/Run/模型配置及执行流。安全区注入存在 document 尚未可用的报错，窄屏有布局裁切，后续继续修复。以上不构成可用聊天应用或完整目标验收。正在继续同一模型的会话、模型配置与执行实现。
+
+### 后续会话候选未通过，继续修复
+
+Phase5b 静态交接新增会话/Run/模型存储装配、桥 v1.2 和部分 UI 映射，但未提供可用模型供应商配置或聊天执行。实际后端类型构建失败 4 处；新依赖编译后受信包仍因 2 个 Node 内置模块依赖拒绝构建；客户端测试 140/140 通过，但类型检查仍有 2 处错误，范围 lint 失败。Node 本地回归 75 文件、633 项中 622 通过、4 失败、7 跳过；其中 3 项是新平台能力默认初始化破坏直接模块引用，另 1 项是未修改的本地插件清单断言不匹配。日志 `.local/mobile-claude/phase5b-*`，详细审查 `.local/mobile-claude/phase5b-in-progress-review.md`。
+
+候选代码未提交或发布给 iOS，也未拿旧受信包/旧 APK 充当新版本验证。相同 Claude 模型正在修复。另已收到用户移动导航调整授权，设计存于 `docs/plans/2026-10-23-mobile-navigation-design.md`，纳入下一轮 Claude 提示；计划在受信核心可评审检查点后以独立共享 UI 提交实施，继续保留完整聊天闭环目标。
+
+### 会话与模型目录检查点通过（2026-10-23，聊天执行尚未实现）
+
+共享提交 `3243f6c522b153e084880edec22328e087f6f941` 复用既有 SqliteSessionStore、SqliteRunStore、ModelCatalogService 与模型授权规则，增加中立平台端口和桥 1.2 有限操作。新增模型供应商/模型/默认值读写由真实目录服务处理；API Key 由 Android Keystore AES-GCM 封装为密文，随目录事务保存，避免事务失败留下独立秘密文件。Node 的平台默认实现与移动受限实现分别装配；移动比较器明确拒绝其不支持的非 JSON 类型，不宣称完整 Node 对象语义。手机库迁入旧数据尚未验收。
+
+修复后后端构建、受信闭包构建、前端与聚焦类型、parity 严格类型及范围 lint 通过。新增 bare-VM 7 项、哈希/比较/UTF-8 parity 10 项、桥协议 50 项通过；受影响前端传输与认证 70 项通过。Node 针对性回归原 183 项中仅 3 个旧协议断言失败，随后桥套件全部通过，已有 RunStore/RunBinding 与模型/会话用例通过。曾启动全量前端套件后主动中止，**不记为全量通过**；此前未修改的组合配置断言差异及 PostgreSQL 未验收范围仍保留。
+
+原生构建通过，JVM 29/29；R2 新原生代码安装到独立 API36 模拟器后 instrumentation 38/38，0 跳过，20.792 秒，包括真实 Keystore 封装、随机 nonce、密文篡改拒绝及旧 slot 读取。最终 TypeScript 修正与最新共享 UI 再经 Capacitor sync 和正常 app Gradle 打包、安装、冷启动成功；单次 Activity 726ms 仅是诊断。截图 `.local/mobile-claude/phase5b-final-screen-late.png` 仍显示桌面左栏占宽、输入区裁切，尚无发送/流式回复闭环。原生新提交见 Git 中 `feat(android): forward catalog operations with keystore sealed credentials`。
+
+最终调试 APK `.local/mobile-artifacts/phase5b/keeco-catalog-debug.apk`，SHA-256 `5bf72227a147d326a25d40c48c5f913c03bd5af72ce5dcec4dab0ac8a38c27b3`；签名和 zipalign 16 KiB 对齐检查通过，仍仅 Android Debug 签名，不是真机或商店发布验收。应用/测试包已卸载，ADB 调试端口已移除，隔离数据已清理。
+
+下一轮同一 Claude `zai/glm-5.3` 已开始用户授权的共享手机导航，作为独立共享 UI 里程碑；随后继续真实模型配置界面、Session 输入与 Run 执行、流式事件、取消/恢复及系统能力。上述阶段提交和 APK 均不构成完整目标完成。

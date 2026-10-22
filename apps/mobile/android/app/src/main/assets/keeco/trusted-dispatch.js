@@ -101,6 +101,30 @@
     }
   };
 
+  /*
+   * Secrets facility (provider api keys): seal returns an opaque keystore
+   * ref; open returns the plaintext or null ONLY when the ref names nothing
+   * stored. Typed native failures (corrupt envelope / tag mismatch / key
+   * invalidated / unavailable) cross as Error objects and are NEVER mapped
+   * to null — a broken stored credential must not read as an absence.
+   */
+  var secretsFacility = {
+    seal: function (plaintext) {
+      var outcome = JSON.parse(__keecoSeal(String(plaintext)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_seal_failed: ' + outcome.__error__);
+      }
+      return outcome.value;
+    },
+    open: function (ref) {
+      var outcome = JSON.parse(__keecoOpen(String(ref)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_open_failed: ' + outcome.__error__);
+      }
+      return outcome.value === null ? null : outcome.value;
+    }
+  };
+
   globalThis.__keecoEngine = null;
 
   globalThis.__keecoAbiVersion = function () {
@@ -131,7 +155,8 @@
           facilities: {
             crypto: cryptoFacility,
             sqlite: sqliteBinding,
-            clock: clockFacility
+            clock: clockFacility,
+            secrets: secretsFacility
           },
           settings: {
             sessionTtlMs: pending.sessionTtlMs,

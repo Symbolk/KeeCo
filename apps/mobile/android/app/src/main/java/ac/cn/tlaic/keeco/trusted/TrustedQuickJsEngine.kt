@@ -38,6 +38,7 @@ class TrustedQuickJsEngine private constructor(
     private val jsDispatcher: CoroutineDispatcher,
     private val quickJs: QuickJs,
     private val rawBinding: KeecoSqliteBinding,
+    private val secretBox: KeecoSecretBox,
     private val onSettlement: (callId: String, envelopeJson: String) -> Unit
 ) {
 
@@ -88,6 +89,7 @@ class TrustedQuickJsEngine private constructor(
             bundleSource: String,
             dispatchSource: String,
             rawBinding: KeecoSqliteBinding,
+            secretBox: KeecoSecretBox,
             onSettlement: (callId: String, envelopeJson: String) -> Unit
         ): TrustedQuickJsEngine {
             val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -98,7 +100,7 @@ class TrustedQuickJsEngine private constructor(
             quickJs.memoryLimit = MEMORY_LIMIT_BYTES
             quickJs.maxStackSize = STACK_LIMIT_BYTES
             quickJs.evaluationTimeoutMillis = EVALUATION_TIMEOUT_MS
-            val engine = TrustedQuickJsEngine(dispatcher, quickJs, rawBinding, onSettlement)
+            val engine = TrustedQuickJsEngine(dispatcher, quickJs, rawBinding, secretBox, onSettlement)
             try {
                 engine.installBindings()
                 engine.evaluateFixed(bundleSource, "keeco/trusted-identity.js")
@@ -147,6 +149,27 @@ class TrustedQuickJsEngine private constructor(
         }
         quickJs.function("__keecoToken") { _: Array<Any?> -> KeecoCrypto.randomUrlSafeToken() }
         quickJs.function("__keecoNow") { _: Array<Any?> -> System.currentTimeMillis() }
+        // Secrets facility (seal/open, JSON-in/JSON-out like sqlite): the
+        // result envelope is {"value": …} or {"__error__": "<kind>: <detail>"}
+        // — a null value from open() means ONLY "no such ref exists".
+        quickJs.function("__keecoSeal") { args: Array<Any?> ->
+            val plaintext = args.getOrNull(0) as? String
+                ?: throw IllegalArgumentException("seal requires a string plaintext")
+            try {
+                TrustedWire.write(mapOf("value" to secretBox.seal(plaintext)))
+            } catch (e: KeecoKeystore.KeystoreFailure) {
+                TrustedWire.write(mapOf("__error__" to "${e.kind}: ${e.message}"))
+            }
+        }
+        quickJs.function("__keecoOpen") { args: Array<Any?> ->
+            val ref = args.getOrNull(0) as? String
+                ?: throw IllegalArgumentException("open requires a string ref")
+            try {
+                TrustedWire.write(mapOf("value" to secretBox.open(ref)))
+            } catch (e: KeecoKeystore.KeystoreFailure) {
+                TrustedWire.write(mapOf("__error__" to "${e.kind}: ${e.message}"))
+            }
+        }
         quickJs.function("__keecoSqlite") { args: Array<Any?> ->
             engineSqlite(
                 args.getOrNull(0) as? String

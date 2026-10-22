@@ -36,24 +36,62 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *    engine's settlement to the shared envelope vocabulary with FIXED
  *    details — engine failure text and any identity data beyond the
  *    sanitized view never cross.
+ *  - `session.list` / `session.create` / `session.history`,
+ *    `model.settings.get` / `model.settings.save`,
+ *    `model.provider.save` / `model.model.save`, `agent.catalog`
+ *    (v1.2, phase 5b): the SAME forwarding ladder against the trusted
+ *    engine's durable conversation stores (the SQLite Run/session/model
+ *    owners on the one driver identity claimed — provider/model writes go
+ *    through the REAL catalog application service inside the engine).
+ *    Payload schemas are frozen per operation below;
+ *    `model.provider.save` carries an OPTIONAL WRITE-ONLY `apiKey` (sealed
+ *    in the AndroidKeyStore by the trusted engine, never read back; the
+ *    response carries only `hasCredential`); `model.settings.save` accepts
+ *    NO `apiKey` — it belongs to `model.provider.save` only.
  */
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 1L
+    private const val PROTOCOL_MINOR = 2L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
+    private const val MAX_TITLE = 200
+    private const val MAX_SESSION_ID = 128
     private val KEY_PATTERN = Regex("^nb-[0-9a-f]{8,64}$")
     private val CURSOR_PATTERN = Regex("^[A-Za-z0-9._:-]{1,128}$")
+    private val PROVIDER_KEY_PATTERN = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
+    private val HTTPS_URL_PATTERN = Regex("^https?://[^\\s]{1,500}$")
+    private val PROVIDER_SAVE_FIELDS = listOf(
+        "providerId", "providerKey", "name", "baseUrl", "apiKey", "status"
+    )
+    private val MODEL_SAVE_FIELDS = listOf(
+        "providerId", "modelId", "displayName", "contextLength", "maxOutputTokens"
+    )
     private val OPERATIONS = setOf(
         "host.describe",
         "host.events",
         "account.bootstrap",
-        "account.current"
+        "account.current",
+        "session.list",
+        "session.create",
+        "session.history",
+        "model.settings.get",
+        "model.settings.save",
+        "model.provider.save",
+        "model.model.save",
+        "agent.catalog"
     )
-    private val TRUSTED_ACCOUNT_ENTRIES = mapOf(
+    private val TRUSTED_ENTRIES = mapOf(
         "account.bootstrap" to "account.bootstrap",
-        "account.current" to "account.current"
+        "account.current" to "account.current",
+        "session.list" to "session.list",
+        "session.create" to "session.create",
+        "session.history" to "session.history",
+        "model.settings.get" to "model.settings.get",
+        "model.settings.save" to "model.settings.save",
+        "model.provider.save" to "model.provider.save",
+        "model.model.save" to "model.model.save",
+        "agent.catalog" to "agent.catalog"
     )
 
     /**
@@ -180,18 +218,22 @@ object KeecoNativeBridge {
                     )
                 }
             }
-            "account.bootstrap", "account.current" ->
+            "account.bootstrap", "account.current", "session.list", "session.create",
+            "session.history", "model.settings.get", "model.settings.save",
+            "model.provider.save", "model.model.save", "agent.catalog" ->
                 // The guard above proved payload is null or a map.
-                dispatchTrustedAccount(operation, payload as Map<*, *>?, keyString, reply)
+                dispatchTrustedEntry(operation, payload as Map<*, *>?, keyString, reply)
             else -> reply(failureResponse(keyString, "mobile_bridge_unknown_operation"))
         }
     }
 
     /**
-     * Forwards one account operation to the LIVE trusted engine entry.
+     * Forwards one trusted-entry operation (account.* v1.1; session.* /
+     * model.settings.* / agent.catalog v1.2) to the LIVE trusted engine entry
+     * of the same name.
      *
      * Honest refusal ladder, each rung typed with a FIXED detail:
-     *  1. malformed payload (schema above) — malformed envelope;
+     *  1. malformed payload (schema below) — malformed envelope;
      *  2. no live held host / host not READY — operation unavailable (the
      *     page retries; this is the honest state while the async lifecycle
      *     coordinator is still converging or after a failed bootstrap);
@@ -199,17 +241,15 @@ object KeecoNativeBridge {
      *     failed, with the engine's failure CODE mapped to a fixed
      *     explanation; the engine's detail text never crosses.
      */
-    private fun dispatchTrustedAccount(
+    private fun dispatchTrustedEntry(
         operation: String,
         payload: Map<*, *>?,
         key: String,
         reply: (String) -> Unit
     ) {
-        // The catalog maps both account operations; the when-arm above is
-        // the only caller, so getValue cannot miss.
-        val entry = TRUSTED_ACCOUNT_ENTRIES.getValue(operation)
+        val entry = TRUSTED_ENTRIES.getValue(operation)
         val payloadJson = when (operation) {
-            "account.current" -> {
+            "account.current", "session.list", "model.settings.get", "agent.catalog" -> {
                 if (payload != null) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
@@ -227,6 +267,62 @@ object KeecoNativeBridge {
                 } else {
                     TrustedWire.write(mapOf("userAgent" to payload["userAgent"]!!))
                 }
+            }
+            "session.create" -> {
+                if (!validSessionCreatePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                if (payload == null || !payload.containsKey("title")) "null"
+                else TrustedWire.write(mapOf("title" to payload["title"]!!))
+            }
+            "session.history" -> {
+                if (!validSessionHistoryPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                val body = linkedMapOf<String, Any?>(
+                    "sessionId" to payload!!["sessionId"]
+                )
+                val limit = payload["limit"]
+                if (limit != null) body["limit"] = limit
+                TrustedWire.write(body)
+            }
+            "model.settings.save" -> {
+                if (!validModelSettingsSavePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                val body = linkedMapOf<String, Any?>(
+                    "defaultModelId" to payload!!["defaultModelId"]
+                )
+                val name = payload["defaultModelName"]
+                if (name != null) body["defaultModelName"] = name
+                TrustedWire.write(body)
+            }
+            "model.provider.save" -> {
+                if (!validModelProviderSavePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                val body = linkedMapOf<String, Any?>()
+                for (field in PROVIDER_SAVE_FIELDS) {
+                    val value = payload!![field]
+                    if (value != null) body[field] = value
+                }
+                TrustedWire.write(body)
+            }
+            "model.model.save" -> {
+                if (!validModelModelSavePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                val body = linkedMapOf<String, Any?>()
+                for (field in MODEL_SAVE_FIELDS) {
+                    val value = payload!![field]
+                    if (value != null) body[field] = value
+                }
+                TrustedWire.write(body)
             }
             else -> {
                 reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
@@ -259,7 +355,7 @@ object KeecoNativeBridge {
                 failureResponse(
                     key,
                     "mobile_bridge_operation_failed",
-                    "the trusted account call did not settle"
+                    "the trusted entry call did not settle"
                 )
             } else if (settlement.ok) {
                 TrustedWire.write(
@@ -279,6 +375,124 @@ object KeecoNativeBridge {
             }
             reply(envelope)
         }
+    }
+
+    /**
+     * session.create accepts null, {}, or { title: 0..200 chars } only (the
+     * shared v1.2 validator refuses every other key).
+     */
+    private fun validSessionCreatePayload(payload: Map<*, *>?): Boolean {
+        if (payload == null || payload.isEmpty()) return true
+        if (payload.size > 1 || !payload.containsKey("title")) return false
+        val title = payload["title"] ?: return false
+        return title is String && title.length <= MAX_TITLE
+    }
+
+    /**
+     * session.history requires { sessionId: 1..128 chars } with an optional
+     * integer limit in 1..200; every other key is refused.
+     */
+    private fun validSessionHistoryPayload(payload: Map<*, *>?): Boolean {
+        if (payload == null || payload.isEmpty()) return false
+        val sessionId = payload["sessionId"]
+        if (sessionId !is String || sessionId.isEmpty() || sessionId.length > MAX_SESSION_ID) {
+            return false
+        }
+        val keys = payload.keys.filterIsInstance<String>()
+        if (keys.size != payload.size) return false
+        if (keys.any { it != "sessionId" && it != "limit" }) return false
+        val limit = payload["limit"]
+        if (limit == null) return true
+        if (limit !is Long || limit < 1 || limit > 200) return false
+        return true
+    }
+
+    /**
+     * model.settings.save requires { defaultModelId: non-empty string } with
+     * an optional string defaultModelName. An `apiKey` key is REFUSED here at
+     * the protocol layer — provider keys land only in the AndroidKeyStore
+     * secure-store facility (ABI 1.1), never in a bridge payload.
+     */
+    private fun validModelSettingsSavePayload(payload: Map<*, *>?): Boolean {
+        if (payload == null) return false
+        val modelId = payload["defaultModelId"]
+        if (modelId !is String || modelId.isEmpty()) return false
+        val keys = payload.keys.filterIsInstance<String>()
+        if (keys.size != payload.size) return false
+        if (keys.any { it != "defaultModelId" && it != "defaultModelName" }) return false
+        val name = payload["defaultModelName"]
+        if (name != null && name !is String) return false
+        return true
+    }
+
+    /**
+     * model.provider.save (mirror of the shared v1.2 validator): accepts only
+     * providerId/providerKey/name/baseUrl/apiKey/status; NULL EQUALS ABSENT
+     * for every optional field. Create (no providerId) requires providerKey
+     * (lowercase slug), name and an http(s) baseUrl; update refuses providerKey
+     * (immutable — providerId addresses the row). apiKey is WRITE-ONLY: a
+     * string of 8..4096 chars that the trusted engine seals in the OS
+     * keystore before storage; it is never read back across this bridge.
+     */
+    private fun validModelProviderSavePayload(payload: Map<*, *>?): Boolean {
+        if (payload == null) return false
+        val keys = payload.keys.filterIsInstance<String>()
+        if (keys.size != payload.size) return false
+        if (keys.any { it !in PROVIDER_SAVE_FIELDS }) return false
+        fun has(field: String): Boolean {
+            val value = payload[field]
+            return value != null
+        }
+        for (field in keys) {
+            val value = payload[field] ?: continue // null equals absent
+            if (field == "apiKey") {
+                if (value !is String || value.length < 8 || value.length > 4096) return false
+            } else if (value !is String || value.isEmpty()) {
+                return false
+            }
+        }
+        val creating = !has("providerId")
+        if (creating) {
+            if (!has("providerKey") || !has("name") || !has("baseUrl")) return false
+            val providerKey = payload["providerKey"] as String
+            if (!PROVIDER_KEY_PATTERN.matches(providerKey)) return false
+            val baseUrl = payload["baseUrl"] as String
+            if (!HTTPS_URL_PATTERN.matches(baseUrl)) return false
+        } else if (has("providerKey")) {
+            return false
+        }
+        val status = payload["status"]
+        if (status != null && status != "active" && status != "disabled") return false
+        return true
+    }
+
+    /**
+     * model.model.save (mirror of the shared v1.2 validator): requires
+     * non-empty providerId and modelId (≤255), optional displayName (≤200)
+     * and positive-integer contextLength/maxOutputTokens (≤10,000,000);
+     * null equals absent for every optional field.
+     */
+    private fun validModelModelSavePayload(payload: Map<*, *>?): Boolean {
+        if (payload == null) return false
+        val keys = payload.keys.filterIsInstance<String>()
+        if (keys.size != payload.size) return false
+        if (keys.any { it !in MODEL_SAVE_FIELDS }) return false
+        for (field in listOf("providerId", "modelId")) {
+            val value = payload[field]
+            if (value !is String || value.isEmpty()) return false
+        }
+        if ((payload["modelId"] as String).length > 255) return false
+        val displayName = payload["displayName"]
+        if (displayName != null &&
+            (displayName !is String || displayName.isEmpty() || displayName.length > 200)
+        ) {
+            return false
+        }
+        for (field in listOf("contextLength", "maxOutputTokens")) {
+            val value = payload[field] ?: continue
+            if (value !is Long || value < 1 || value > 10_000_000L) return false
+        }
+        return true
     }
 
     /**

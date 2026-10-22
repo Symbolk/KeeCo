@@ -1,6 +1,7 @@
 package ac.cn.tlaic.keeco.trusted
 
 import android.content.Context
+import android.util.Base64
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -58,6 +59,9 @@ class KeecoKeystore private constructor(
         // refused outright, never normalized — no traversal, no collision.
         private val SLOT_KEY = Regex("^[a-z0-9][a-z0-9._-]{0,127}$")
         private val ALIAS_SUFFIX = Regex("^[a-z0-9-]{1,32}$")
+
+        /** Versioned prefix of a self-contained envelope string (no file). */
+        private const val ENVELOPE_PREFIX = "ksec1."
 
         /**
          * Opens the single-slot store under the canonical alias. [aliasSuffix]
@@ -137,7 +141,71 @@ class KeecoKeystore private constructor(
         } catch (e: Exception) {
             throw KeystoreFailure(KeystoreFailure.Kind.REFUSED, "slot read failed")
         }
-        // Envelope: version:int32 BE | nonceLen:byte | nonce | ciphertext+tag
+        return decryptEnvelope(envelope)
+    }
+
+    // ---- self-contained envelopes (no file I/O) --------------------------
+    //
+    // The SAME master key, cipher and binary envelope format as the slots,
+    // but the envelope travels as an opaque versioned STRING the CALLER
+    // stores (e.g. the catalog's credentialRef column, inside its own
+    // transaction). Sealing writes NO file — a failed/conflicting store
+    // transaction can never orphan a secret.
+
+    /** Seals [plaintext] into an opaque self-contained envelope string. */
+    fun sealEnvelope(plaintext: String): String {
+        val plain = plaintext.toByteArray(Charsets.UTF_8)
+        if (plain.isEmpty() || plain.size > MAX_PLAINTEXT_BYTES) {
+            throw KeystoreFailure(KeystoreFailure.Kind.REFUSED, "value out of bounds")
+        }
+        val envelope = encryptToEnvelope(plain)
+        return ENVELOPE_PREFIX + Base64.encodeToString(envelope, Base64.NO_WRAP)
+    }
+
+    /** Opens an envelope string produced by [sealEnvelope]. */
+    fun openEnvelope(ref: String): String {
+        if (!ref.startsWith(ENVELOPE_PREFIX)) {
+            throw KeystoreFailure(KeystoreFailure.Kind.REFUSED, "not a sealed envelope reference")
+        }
+        val envelope = try {
+            Base64.decode(ref.removePrefix(ENVELOPE_PREFIX), Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            throw KeystoreFailure(KeystoreFailure.Kind.CORRUPT, "envelope is not valid base64")
+        }
+        if (envelope.size > MAX_ENVELOPE_BYTES) {
+            throw KeystoreFailure(KeystoreFailure.Kind.CORRUPT, "envelope exceeds the size bound")
+        }
+        return decryptEnvelope(envelope)
+    }
+
+    /** Envelope: version:int32 BE | nonceLen:byte | nonce | ciphertext+tag */
+    private fun encryptToEnvelope(plain: ByteArray): ByteArray {
+        val nonce = ByteArray(GCM_NONCE_BYTES)
+        KeecoCrypto.nextBytes(nonce)
+        val sealed = try {
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
+            cipher.init(
+                Cipher.ENCRYPT_MODE,
+                obtainKey(create = true),
+                GCMParameterSpec(GCM_TAG_BYTES * 8, nonce)
+            )
+            cipher.doFinal(plain)
+        } catch (e: KeystoreFailure) {
+            throw e
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            throw KeystoreFailure(KeystoreFailure.Kind.INVALIDATED, "the key was invalidated by the OS")
+        } catch (e: Exception) {
+            throw KeystoreFailure(KeystoreFailure.Kind.UNAVAILABLE, "encryption failed")
+        }
+        val envelope = ByteArray(5 + nonce.size + sealed.size)
+        envelope[0] = 0; envelope[1] = 0; envelope[2] = 0; envelope[3] = 1
+        envelope[4] = nonce.size.toByte()
+        nonce.copyInto(envelope, 5)
+        sealed.copyInto(envelope, 5 + nonce.size)
+        return envelope
+    }
+
+    private fun decryptEnvelope(envelope: ByteArray): String {
         if (envelope.size < 6) {
             throw KeystoreFailure(KeystoreFailure.Kind.CORRUPT, "envelope too short")
         }
@@ -183,28 +251,9 @@ class KeecoKeystore private constructor(
         if (plain.isEmpty() || plain.size > MAX_PLAINTEXT_BYTES) {
             throw KeystoreFailure(KeystoreFailure.Kind.REFUSED, "value out of bounds")
         }
-        val nonce = ByteArray(GCM_NONCE_BYTES)
-        KeecoCrypto.nextBytes(nonce)
-        val sealed = try {
-            val cipher = Cipher.getInstance(CIPHER_TRANSFORMATION)
-            cipher.init(
-                Cipher.ENCRYPT_MODE,
-                obtainKey(create = true),
-                GCMParameterSpec(GCM_TAG_BYTES * 8, nonce)
-            )
-            cipher.doFinal(plain)
-        } catch (e: KeystoreFailure) {
-            throw e
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            throw KeystoreFailure(KeystoreFailure.Kind.INVALIDATED, "the key was invalidated by the OS")
-        } catch (e: Exception) {
-            throw KeystoreFailure(KeystoreFailure.Kind.UNAVAILABLE, "encryption failed")
-        }
-        val envelope = ByteArray(5 + nonce.size + sealed.size)
-        envelope[0] = 0; envelope[1] = 0; envelope[2] = 0; envelope[3] = 1
-        envelope[4] = nonce.size.toByte()
-        nonce.copyInto(envelope, 5)
-        sealed.copyInto(envelope, 5 + nonce.size)
+        // Same envelope helper as sealEnvelope(): one encryption path, one
+        // format, one key — the slot file just adds persistence.
+        val envelope = encryptToEnvelope(plain)
         val file = slotFile(key)
         directory.mkdirs()
         val tmp = File(directory, "${file.name}.tmp")

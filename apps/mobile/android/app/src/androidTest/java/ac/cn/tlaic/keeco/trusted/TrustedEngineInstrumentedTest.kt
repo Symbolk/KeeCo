@@ -31,10 +31,21 @@ class TrustedEngineInstrumentedTest {
             "engine-fixtures/$name"
         )
 
+    /** Isolated keystore alias for the engine's secret box (never production). */
+    private val secretAliasSuffix = "engine-test"
+
     private class Fixture(
         val host: TrustedHost,
         val binding: KeecoSqliteBinding
     )
+
+    /** Deletes the fixture database AND the isolated keystore slots. */
+    private fun cleanup(file: File) {
+        file.parentFile?.deleteRecursively()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        File(context.filesDir, "secure-storage/keeco.trusted.v1.$secretAliasSuffix")
+            .deleteRecursively()
+    }
 
     /** Opens an isolated engine over a fixture database (NOT the default one). */
     private fun open(file: File): Fixture {
@@ -44,8 +55,9 @@ class TrustedEngineInstrumentedTest {
         val dispatch = context.assets.open("keeco/trusted-dispatch.js")
             .bufferedReader(Charsets.UTF_8).use { it.readText() }
         val binding = KeecoSqliteBinding.open(file)
+        val secretBox = KeecoSecretBox(KeecoKeystore.open(context, aliasSuffix = secretAliasSuffix))
         val sink = java.util.concurrent.atomic.AtomicReference<((String, String) -> Unit)?>()
-        val engine = TrustedQuickJsEngine.create(bundle, dispatch, binding) { callId, json ->
+        val engine = TrustedQuickJsEngine.create(bundle, dispatch, binding, secretBox) { callId, json ->
             sink.get()?.invoke(callId, json)
         }
         val host = TrustedHost.adopt(engine)
@@ -85,7 +97,7 @@ class TrustedEngineInstrumentedTest {
                 fixture.host.close().get(60, TimeUnit.SECONDS)
             }
         } finally {
-            file.parentFile?.deleteRecursively()
+            cleanup(file)
         }
     }
 
@@ -114,7 +126,7 @@ class TrustedEngineInstrumentedTest {
                 second.host.close().get(60, TimeUnit.SECONDS)
             }
         } finally {
-            file.parentFile?.deleteRecursively()
+            cleanup(file)
         }
     }
 
@@ -140,7 +152,7 @@ class TrustedEngineInstrumentedTest {
                 fixture.host.close().get(60, TimeUnit.SECONDS)
             }
         } finally {
-            file.parentFile?.deleteRecursively()
+            cleanup(file)
         }
     }
 
@@ -172,7 +184,7 @@ class TrustedEngineInstrumentedTest {
                 reopened.host.close().get(60, TimeUnit.SECONDS)
             }
         } finally {
-            file.parentFile?.deleteRecursively()
+            cleanup(file)
         }
     }
 
@@ -193,7 +205,7 @@ class TrustedEngineInstrumentedTest {
                 fixture.host.close().get(60, TimeUnit.SECONDS)
             }
         } finally {
-            file.parentFile?.deleteRecursively()
+            cleanup(file)
         }
     }
 }

@@ -427,8 +427,12 @@ object TrustedHostHolder {
             } catch (e: KeecoSqliteBinding.BindingFailure) {
                 throw HolderException(e.code, e.message ?: "open failed")
             }
+            // The keystore must exist before the engine so the secrets
+            // facility (provider-key seal/open) is bound at adoption time.
+            val keystore = KeecoKeystore.open(appContext)
+            val secretBox = KeecoSecretBox(keystore)
             val engine = try {
-                TrustedQuickJsEngine.create(bundle, dispatch, rawBinding) { callId, json ->
+                TrustedQuickJsEngine.create(bundle, dispatch, rawBinding, secretBox) { callId, json ->
                     sink.get()?.invoke(callId, json)
                 }
             } catch (e: Exception) {
@@ -453,7 +457,6 @@ object TrustedHostHolder {
             }
             val host = TrustedHost.adopt(engine)
             sink.set { callId, json -> host.onRawSettlement(callId, json) }
-            val keystore = KeecoKeystore.open(appContext)
             val newHeld = HeldHost(host, keystore)
             held.set(newHeld)
             HeldHandle(host, keystore)

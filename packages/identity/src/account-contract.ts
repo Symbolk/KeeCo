@@ -63,3 +63,19 @@ export interface AccountLogin {
   token: string;
   principal: AccountPrincipal;
 }
+
+/**
+ * The account's OWNER USER row, read from the same identity tables the
+ * bootstrap wrote (`identity_accounts.owner_user_id` → `identity_users`).
+ * Mobile trusted hosts use this to derive the shared UI's `/me` view from
+ * the real identity record — same authority, read-only, no second store.
+ */
+export interface AccountOwnerUserView {
+  accountId: string;
+  userId: string;
+  tenantId: string;
+  email: string;
+  displayName: string;
+  status: string;
+  roles: string[];
+}

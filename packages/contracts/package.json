@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mobile-native-bridge": {
+      "types": "./dist/mobile-native-bridge.d.ts",
+      "import": "./dist/mobile-native-bridge.js"
+    },
     "./session-a2ui": {
       "types": "./dist/session-a2ui.d.ts",
       "import": "./dist/session-a2ui.js"

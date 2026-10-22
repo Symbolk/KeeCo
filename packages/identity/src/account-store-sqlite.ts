@@ -7,6 +7,7 @@ import {
 import {
   AccountIdentityError,
   type AccountLogin,
+  type AccountOwnerUserView,
   type AccountPrincipal
 } from './account-contract.js';
 import {
@@ -543,6 +544,47 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
           userAgent: metadata.userAgent
         }
       }
+    };
+  }
+
+  /**
+   * The account's owner-user row, derived ONLY from the persisted binding
+   * (`identity_accounts.owner_user_id` → `identity_users`), never from the
+   * input: the same rule as the role projection at bootstrap. A missing or
+   * dangling binding answers null — no fabricated user, no fallback rows.
+   * Read-only; the schema and the bootstrap writer stay the one authority.
+   */
+  async ownerUser(accountId: string): Promise<AccountOwnerUserView | null> {
+    const row = (
+      await this.db.query(
+        `SELECT a.id AS account_id,u.id AS user_id,u.tenant_id,u.email,u.display_name,u.status,u.roles
+         FROM identity_accounts a
+         JOIN identity_users u ON u.id=a.owner_user_id
+         WHERE a.id=? AND a.status='active' AND a.authentication_mode='account'`,
+        [accountId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    let roles: string[] = [];
+    const rawRoles = row['roles'];
+    if (typeof rawRoles === 'string' && rawRoles.length > 0) {
+      try {
+        const parsed: unknown = JSON.parse(rawRoles);
+        if (Array.isArray(parsed)) {
+          roles = parsed.filter((role): role is string => typeof role === 'string');
+        }
+      } catch {
+        roles = []; // a corrupt projection reads as no roles, never as a guess
+      }
+    }
+    return {
+      accountId: String(row['account_id']),
+      userId: String(row['user_id']),
+      tenantId: String(row['tenant_id']),
+      email: String(row['email']),
+      displayName: String(row['display_name']),
+      status: String(row['status']),
+      roles
     };
   }
 

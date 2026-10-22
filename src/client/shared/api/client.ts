@@ -4,6 +4,7 @@ import { ApiError, readErrorMessage } from './errors';
 import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from './session';
 import { getActiveTenantScope } from './tenantScope';
 import { fetchReadWithRecovery } from './readRecovery';
+import { handleMobileNativeApiRequest } from './mobileNativeTransport';
 
 export const TENANT_CONTEXT_QUERY = 'tenantId';
 
@@ -155,6 +156,30 @@ function shouldHideResponseBody(status: number, body: unknown): boolean {
 
 /** Issue an authenticated API request while leaving the response body available for streaming. */
 export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+  // Mobile trusted-host transport: inside the verified native container a
+  // bounded set of API paths is answered by real native operations and every
+  // unbacked path answers a typed 503 instead of a localhost fetch that has
+  // no server. Without a carrier this returns null and the web/desktop path
+  // below is byte-for-byte the previous behavior.
+  const nativeResponse = await handleMobileNativeApiRequest(
+    options.method ?? (options.body !== undefined || options.rawBody !== undefined ? 'POST' : 'GET'),
+    path,
+    // The shared request options admit `signal: null` (fetch's own RequestInit
+    // convention); the native seam takes a strict `AbortSignal | undefined`,
+    // so normalize null to undefined instead of casting the wrong type away.
+    options.signal ?? undefined
+  );
+  if (nativeResponse) {
+    // Same 401 observation as the fetch path: an honest 401 from the trusted
+    // host (no live session) must mark the session absent and surface the
+    // auth challenge exactly like the web backend would, never bypass it.
+    await observeUnauthorized(nativeResponse, {
+      tolerate401: options.tolerate401,
+      unauthenticated: options.unauthenticated
+    });
+    return nativeResponse;
+  }
+
   const {
     recoverRead,
     body,

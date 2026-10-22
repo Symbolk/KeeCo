@@ -20,7 +20,12 @@ export {
   type SqliteOwnerResult,
   type SqliteOwnerStatement
 } from './account-store-sqlite.js';
-export { AccountIdentityError, type AccountPrincipal, type AccountLogin } from './account-contract.js';
+export {
+  AccountIdentityError,
+  type AccountPrincipal,
+  type AccountLogin,
+  type AccountOwnerUserView
+} from './account-contract.js';
 export {
   LoginDeviceError,
   describeLoginDevice,

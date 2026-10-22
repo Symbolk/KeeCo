@@ -308,9 +308,14 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
       expect(current.ok).toBe(true);
       if (!current.ok) return;
       expect(isView(current.result)).toBe(true);
+      // The sanitized view (TRUSTED-ABI.md §4, v1.0+): exactly these keys —
+      // the phase 5a additions (email, ownerUser) are still derived identity
+      // data, never secrets, never engine-internal paths.
       expect(Object.keys(current.result as Record<string, unknown>).sort()).toEqual([
         'accountId',
-        'displayName'
+        'displayName',
+        'email',
+        'ownerUser'
       ]);
       const raw = JSON.stringify(host.settlements());
       expect(raw).not.toContain('acs_');

@@ -61,17 +61,27 @@ Request (UI → host):
 
 - `key`: correlation key minted by the client (`nb-` + 8–64 hex). Never an
   entity ID, never a secret.
-- `operation`: bounded vocabulary, currently `host.describe` (request/response)
-  and `host.events` (stream-only; `request()` refuses it and `stream()` refuses
-  everything else). Adding an operation is a protocol minor bump adopted by
-  every host.
+- `operation`: bounded vocabulary, currently `host.describe` (request/response),
+  `host.events` (stream-only; `request()` refuses it and `stream()` refuses
+  everything else), and — since v1.1 (phase 5a, 2026-10-23) — the
+  trusted-account request operations `account.bootstrap` /
+  `account.current`, forwarded by the host to the trusted engine entries of
+  the same names with payloads validated exactly as specified below. Adding
+  an operation is a protocol minor bump adopted by every host.
 - `payload`: plain object or null under a STRICT per-operation schema —
-  `host.describe` takes NO payload; `host.events` takes null or
+  `host.describe` and `account.current` take NO payload; `account.bootstrap`
+  takes null or `{ "userAgent": string (≤256) }` and nothing else;
+  `host.events` takes null or
   `{ "topic": string (1..128) }` and nothing else. Unknown fields are refused
   by both ends; there is no generic passthrough. Response shapes are typed
   per operation too: a `host.describe` result that is not a valid host
   description refuses `mobile_bridge_response_invalid` instead of being
-  returned.
+  returned. An `account.*` result is the trusted engine's sanitized account
+  view (TRUSTED-ABI.md §4); an engine refusal maps to
+  `mobile_bridge_operation_failed` with a FIXED per-code detail — engine
+  failure text, tokens and identity data beyond the sanitized view never
+  cross. A host with no live trusted engine, or one whose readiness has not
+  converged, answers the honest `mobile_bridge_operation_unavailable`.
 - `afterCursor`: stream resume only; opaque host-issued cursor
   (`^[A-Za-z0-9._:-]{1,128}$`). Refused client-side before the wire if mangled.
 - Every envelope is bounded to 256 KiB measured in UTF-8 bytes, enforced

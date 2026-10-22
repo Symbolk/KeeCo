@@ -224,8 +224,8 @@ recorded `outcome_unknown` and surfaced in `sinkFailures()`.
 
 | name | payload | result |
 | --- | --- | --- |
-| `account.bootstrap` | `null`, `undefined`, or `{ userAgent?: string }` — anything else refuses `trusted_payload_invalid` | `{ accountId, displayName }` |
-| `account.current` | `null` | `{ accountId, displayName }` or `null` |
+| `account.bootstrap` | `null`, `undefined`, or `{ userAgent?: string }` — anything else refuses `trusted_payload_invalid` | `{ accountId, displayName, email, ownerUser }` |
+| `account.current` | `null` | `{ accountId, displayName, email, ownerUser }` or `null` |
 
 `account.bootstrap` is **once per engine instance**: the first call creates
 the one default account and its session; CONCURRENT calls join that single
@@ -243,6 +243,20 @@ session token (`acs_…`), keys, hashing material and the SQLite path NEVER
 cross the ABI — they live only in the bundle's closure. A missing or revoked
 identity reads as `null` (no current account); an authority ERROR fails
 typed/redacted; there is no fallback identity and no replacement.
+
+**Owner-user view (phase 5a, 2026-10-23).** Since the shared-UI chat slice
+the account result additionally carries `ownerUser`: the account's OWNER USER
+row read through the identity authority itself
+(`SqliteAccountIdentityStore.ownerUser` → `identity_accounts.owner_user_id`
+→ `identity_users`), i.e. `{ userId, tenantId, email, displayName, status,
+roles }` exactly as the bootstrap's own role projection persisted it (for the
+local default: `active` and `['tenant_admin']`). This is how the shared UI's
+`/me` view is derived from the REAL identity record with no fabricated user,
+role or grant: a dangling owner binding reads as `ownerUser: null` (honest
+absence the UI renders as typed unavailability), and a corrupt roles
+projection reads as an empty `roles` array, never an invented role. ABI 1.0
+is unchanged — the extension is additive on the result object, and old
+consumers reading only `accountId`/`displayName` keep working.
 
 There is intentionally NO SQL, path, secret or arbitrary-method entry: the UI
 cannot reach facilities directly; it can only name these entries.

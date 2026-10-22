@@ -60,10 +60,28 @@ import {
 } from './local-identity.js';
 import type { SqliteAccountIdentityStore } from '@keeco/identity/portable';
 
-/** Sanitized account view — the ONLY account data that crosses the ABI. */
+/**
+ * Sanitized account view — the ONLY account data that crosses the ABI.
+ *
+ * Since the phase-5 chat slice (2026-10-23) the view additionally carries the
+ * account's OWNER USER row, read through the identity authority itself
+ * (`ownerUser`): userId/tenantId/email/status/roles are the REAL persisted
+ * projection (the bootstrap's own `identity_user_roles` → `roles` column),
+ * never a UI-facing guess or a fabricated admin grant. The session token,
+ * session id, credential rows and every digest still NEVER cross the ABI.
+ */
 export interface TrustedAccountView {
   accountId: string;
   displayName: string;
+  email: string;
+  ownerUser: {
+    userId: string;
+    tenantId: string;
+    email: string;
+    displayName: string;
+    status: string;
+    roles: string[];
+  } | null;
 }
 
 /** Bundle global shape (pinned in TRUSTED-ABI.md). */
@@ -109,13 +127,34 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       return accounts;
     };
 
-    const sanitized = (principal: {
+    const sanitized = async (principal: {
       authentication: { accountId: string };
       displayName: string;
-    }): TrustedAccountView => ({
-      accountId: principal.authentication.accountId,
-      displayName: principal.displayName
-    });
+      email: string;
+    }): Promise<TrustedAccountView> => {
+      const store = requireAccounts();
+      const accountId = principal.authentication.accountId;
+      // A READ FAILURE IS NOT PROOF THE OWNER IS MISSING. It propagates as a
+      // typed entry failure (the engine core degrades it to a redacted
+      // `trusted_entry_failed` settlement); only a genuinely absent row is an
+      // honest `ownerUser: null` — never a silently degraded fake view.
+      const owner = await store.ownerUser(accountId);
+      return {
+        accountId,
+        displayName: principal.displayName,
+        email: principal.email,
+        ownerUser: owner === null
+          ? null
+          : {
+              userId: owner.userId,
+              tenantId: owner.tenantId,
+              email: owner.email,
+              displayName: owner.displayName,
+              status: owner.status,
+              roles: [...owner.roles]
+            }
+      };
+    };
 
     /** Revalidate through the authority; null = no live session. */
     const resolveCurrent = async (): Promise<TrustedAccountView | null> => {
@@ -161,7 +200,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             )
           );
           sessionToken = login.login.token; // stays in the trusted closure
-          return sanitized(login.login.principal);
+          return await sanitized(login.login.principal);
         } catch {
           throw new TrustedEntryFailure(
             'trusted_entry_failed',

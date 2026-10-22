@@ -73,7 +73,7 @@ import {
  * isolated verification.
  */
 
-const PROTOCOL = { major: 1, minor: 0 };
+const PROTOCOL = { major: 1, minor: 1 };
 const KEY = `nb-${'1'.repeat(32)}`;
 const FOREIGN_KEY = `nb-${'9'.repeat(32)}`;
 const CHANNEL = `nbc-${'ab'.repeat(16)}`;
@@ -277,7 +277,7 @@ describe('native bridge client adapter', () => {
   it('answers host.describe over the loopback with the negotiated protocol and report', async () => {
     const { bridge } = loopback();
     const handshake = await bridge.describe();
-    expect(handshake.protocol).toEqual({ major: 1, minor: 0 });
+    expect(handshake.protocol).toEqual({ major: 1, minor: 1 });
     expect(handshake.description.platformLabel).toBe('android-test');
     expect(handshake.description.capabilities).toEqual({
       verified_mobile_runtime: true,
@@ -291,7 +291,7 @@ describe('native bridge client adapter', () => {
     const ahead = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 1, minor: 5 } });
     const aheadCarrier = new LoopbackCarrier((envelope) => ahead.handle(envelope));
     const aheadBridge = createMobileNativeBridge({ carrier: aheadCarrier, newKey: keyFactory });
-    await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 0 } });
+    await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 1 } });
   });
 
   it('refuses a host that speaks a different protocol major', async () => {
@@ -452,6 +452,36 @@ describe('native bridge client adapter', () => {
     expect(validateMobileNativeOperationPayload('host.events', null).ok).toBe(true);
     expect(validateMobileNativeOperationPayload('host.events', { topic: 'runs' }).ok).toBe(true);
     expect(validateMobileNativeOperationPayload('host.events', { topic: 'runs', extra: 1 }).ok).toBe(false);
+  });
+
+  it('v1.1 account operations carry strict payloads (no passthrough)', () => {
+    // account.current takes NO payload, not even an empty object.
+    expect(validateMobileNativeOperationPayload('account.current', null)).toEqual({
+      ok: true,
+      value: null
+    });
+    expect(validateMobileNativeOperationPayload('account.current', {}).ok).toBe(false);
+    // account.bootstrap: null, {} (the same call — no audit metadata), or a
+    // bounded userAgent field only; the Kotlin mirror accepts {} identically.
+    expect(validateMobileNativeOperationPayload('account.bootstrap', null).ok).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('account.bootstrap', { userAgent: 'app/1.0' }).ok
+    ).toBe(true);
+    expect(validateMobileNativeOperationPayload('account.bootstrap', {})).toEqual({
+      ok: true,
+      value: null
+    });
+    expect(
+      validateMobileNativeOperationPayload('account.bootstrap', {
+        userAgent: 'x'.repeat(257)
+      }).ok
+    ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('account.bootstrap', {
+        userAgent: 'app/1.0',
+        token: 'acs_x'
+      }).ok
+    ).toBe(false);
   });
 
   it('refuses a mangled resume cursor and a bad key factory before the wire', async () => {

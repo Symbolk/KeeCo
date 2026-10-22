@@ -70,6 +70,9 @@ class KeecoBridgePlugin : Plugin() {
         /** Origin rules are plain strings per androidx.webkit API. */
         private val ALLOWED_ORIGIN_RULES = setOf(LOCAL_ORIGIN)
 
+        /** Bridge replies (including async trusted-account settlements) post here. */
+        private val replyHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
         /**
          * Fixed document-start carrier shim. No data, no capability claims:
          * it only forwards bounded JSON strings over the named channel.
@@ -263,8 +266,20 @@ class KeecoBridgePlugin : Plugin() {
                         )
                         return
                     }
-                    val response = KeecoNativeBridge.handleMessage(raw)
-                    jsReplyProxy.postMessage(response)
+                    // Account operations settle asynchronously on the trusted
+                    // host's queue; the reply proxy is handed to the handler
+                    // and every answer (sync or async) is posted through the
+                    // SAME serialization on the UI thread.
+                    KeecoNativeBridge.handleMessage(raw) { response ->
+                        replyHandler.post {
+                            try {
+                                jsReplyProxy.postMessage(response)
+                            } catch (_: Exception) {
+                                // The frame went away mid-call; the page-side
+                                // deadline owns that outcome. Nothing to clean.
+                            }
+                        }
+                    }
                 }
             }
         )

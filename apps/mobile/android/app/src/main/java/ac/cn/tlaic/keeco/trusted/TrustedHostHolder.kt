@@ -108,6 +108,29 @@ object TrustedHostHolder {
     fun currentReadinessDetail(): String? = readinessRef.get().detail
 
     /**
+     * Invokes one trusted ENGINE entry on the live held host (phase 5a: the
+     * account request operations of the native bridge). Creates nothing: a
+     * host that is not currently held (or whose close has started) answers
+     * null, and the caller reports an honest typed unavailability — the
+     * bridge must never bootstrap its own engine instance or block the UI
+     * thread on lifecycle convergence. The payload is the ALREADY-VALIDATED
+     * bridge payload as plain JSON; the settlement carries only bounded
+     * plain-JSON results and fixed failure codes.
+     */
+    fun invokeIfHeld(
+        entry: String,
+        payloadJson: String?
+    ): CompletableFuture<TrustedSettlements.Settlement>? {
+        val current = held.get() ?: return null
+        if (current.host.isCloseStarted) return null
+        return try {
+            current.host.invoke(entry, payloadJson)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
      * Readiness contract: READY means the LATEST lifecycle transition has
      * revalidated a real account. Every request atomically bumps the epoch
      * AND demotes to NOT_READY in one CAS, so no stale READY can survive a

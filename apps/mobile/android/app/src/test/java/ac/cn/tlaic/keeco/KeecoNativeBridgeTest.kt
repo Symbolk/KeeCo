@@ -4,6 +4,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedHostHolder
 import ac.cn.tlaic.keeco.trusted.TrustedWire
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * JVM tests for the named-channel envelope catalog — failure codes mirror
@@ -11,6 +12,14 @@ import kotlin.test.assertEquals
  * host.describe capabilities are truthful against the real trusted-host
  * readiness (NOT_READY on a bare JVM, so nothing runtime-dependent is
  * claimed true).
+ *
+ * Since phase 5a (2026-10-23) `handleMessage` answers through an async
+ * reply callback (the trusted-account operations settle on the engine's
+ * serialized queue); every test here drives the callback synchronously where
+ * the operation is synchronous, and the account tests assert the honest
+ * refusal ladder a bare JVM produces: catalog + payload validation first,
+ * then the not-ready/unheld typed unavailability — never a fabricated
+ * account result.
  */
 class KeecoNativeBridgeTest {
 
@@ -18,12 +27,19 @@ class KeecoNativeBridgeTest {
         TrustedWire.write(
             linkedMapOf(
                 "kind" to "request",
-                "protocol" to linkedMapOf("major" to 1L, "minor" to 0L),
+                "protocol" to linkedMapOf("major" to 1L, "minor" to 1L),
                 "key" to key,
                 "operation" to operation,
                 "payload" to payload
             )
         )
+
+    /** Runs one request and returns its (eventually delivered) envelope. */
+    private fun exchange(raw: String): String {
+        var answered: String? = null
+        KeecoNativeBridge.handleMessage(raw) { response -> answered = response }
+        return answered ?: error("the bridge never answered")
+    }
 
     private fun failureCode(raw: String): String {
         val response = TrustedWire.parse(raw) as Map<*, *>
@@ -34,7 +50,7 @@ class KeecoNativeBridgeTest {
     @Test
     fun describeAnswersTruthfulCapabilities() {
         val response = TrustedWire.parse(
-            KeecoNativeBridge.handleMessage(envelope("nb-0123abcd", "host.describe"))
+            exchange(envelope("nb-0123abcd", "host.describe"))
         ) as Map<*, *>
         assertEquals("result", response["kind"])
         assertEquals("nb-0123abcd", response["key"])
@@ -57,7 +73,7 @@ class KeecoNativeBridgeTest {
     @Test
     fun eventsIsHonestlyUnavailable() {
         val response = TrustedWire.parse(
-            KeecoNativeBridge.handleMessage(envelope("nb-0123abcd", "host.events"))
+            exchange(envelope("nb-0123abcd", "host.events"))
         ) as Map<*, *>
         assertEquals("failure", response["kind"])
         assertEquals("nb-0123abcd", response["key"])
@@ -69,19 +85,17 @@ class KeecoNativeBridgeTest {
     fun eventsPayloadShapeIsEnforced() {
         assertEquals(
             "mobile_bridge_malformed_envelope",
-            failureCode(KeecoNativeBridge.handleMessage(envelope("nb-0123abcd", "host.events", mapOf("topic" to ""))))
+            failureCode(exchange(envelope("nb-0123abcd", "host.events", mapOf("topic" to ""))))
         )
         assertEquals(
             "mobile_bridge_malformed_envelope",
             failureCode(
-                KeecoNativeBridge.handleMessage(
-                    envelope("nb-0123abcd", "host.events", mapOf("topic" to "a", "extra" to 1))
-                )
+                exchange(envelope("nb-0123abcd", "host.events", mapOf("topic" to "a", "extra" to 1)))
             )
         )
         assertEquals(
             "mobile_bridge_operation_unavailable",
-            failureCode(KeecoNativeBridge.handleMessage(envelope("nb-0123abcd", "host.events", mapOf("topic" to "chat"))))
+            failureCode(exchange(envelope("nb-0123abcd", "host.events", mapOf("topic" to "chat"))))
         )
     }
 
@@ -90,7 +104,7 @@ class KeecoNativeBridgeTest {
         val withCursor = TrustedWire.write(
             linkedMapOf(
                 "kind" to "request",
-                "protocol" to linkedMapOf("major" to 1L, "minor" to 0L),
+                "protocol" to linkedMapOf("major" to 1L, "minor" to 1L),
                 "key" to "nb-0123abcd",
                 "operation" to "host.events",
                 "payload" to null,
@@ -99,12 +113,12 @@ class KeecoNativeBridgeTest {
         )
         assertEquals(
             "mobile_bridge_operation_unavailable",
-            failureCode(KeecoNativeBridge.handleMessage(withCursor))
+            failureCode(exchange(withCursor))
         )
         val badCursor = TrustedWire.write(
             linkedMapOf(
                 "kind" to "request",
-                "protocol" to linkedMapOf("major" to 1L, "minor" to 0L),
+                "protocol" to linkedMapOf("major" to 1L, "minor" to 1L),
                 "key" to "nb-0123abcd",
                 "operation" to "host.events",
                 "payload" to null,
@@ -113,21 +127,21 @@ class KeecoNativeBridgeTest {
         )
         assertEquals(
             "mobile_bridge_cursor_invalid",
-            failureCode(KeecoNativeBridge.handleMessage(badCursor))
+            failureCode(exchange(badCursor))
         )
     }
 
     @Test
     fun malformedKeysAreRefusedWithTypedCode() {
         val badKey = TrustedWire.parse(
-            KeecoNativeBridge.handleMessage(envelope("not-a-key", "host.describe"))
+            exchange(envelope("not-a-key", "host.describe"))
         ) as Map<*, *>
         assertEquals("failure", badKey["kind"])
         assertEquals(null, badKey["key"])
         assertEquals("mobile_bridge_malformed_envelope", (badKey["failure"] as Map<*, *>)["code"])
 
         val payloadViolation = TrustedWire.parse(
-            KeecoNativeBridge.handleMessage(envelope("nb-0123abcd", "host.describe", mapOf("x" to 1)))
+            exchange(envelope("nb-0123abcd", "host.describe", mapOf("x" to 1)))
         ) as Map<*, *>
         assertEquals("mobile_bridge_malformed_envelope", (payloadViolation["failure"] as Map<*, *>)["code"])
     }
@@ -135,7 +149,7 @@ class KeecoNativeBridgeTest {
     @Test
     fun unknownOperationUsesTheSharedCode() {
         val unknownOp = TrustedWire.parse(
-            KeecoNativeBridge.handleMessage(envelope("nb-0123abcd", "sql.query"))
+            exchange(envelope("nb-0123abcd", "sql.query"))
         ) as Map<*, *>
         assertEquals("mobile_bridge_unknown_operation", (unknownOp["failure"] as Map<*, *>)["code"])
         assertEquals("nb-0123abcd", unknownOp["key"])
@@ -154,7 +168,7 @@ class KeecoNativeBridgeTest {
         )
         assertEquals(
             "mobile_bridge_protocol_incompatible",
-            failureCode(KeecoNativeBridge.handleMessage(mismatch))
+            failureCode(exchange(mismatch))
         )
     }
 
@@ -163,7 +177,58 @@ class KeecoNativeBridgeTest {
         val huge = envelope("nb-0123abcd", "host.describe") + " ".repeat(256 * 1024)
         assertEquals(
             "mobile_bridge_envelope_too_large",
-            failureCode(KeecoNativeBridge.handleMessage(huge))
+            failureCode(exchange(huge))
+        )
+    }
+
+    // -- phase 5a: trusted-account operations ------------------------------
+
+    @Test
+    fun accountCurrentPayloadMustBeNull() {
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(exchange(envelope("nb-0123abcd", "account.current", mapOf("x" to 1))))
+        )
+    }
+
+    @Test
+    fun accountBootstrapPayloadAcceptsOnlyBoundedUserAgent() {
+        // On a bare JVM the host is NOT_READY: a well-formed payload answers
+        // the honest typed unavailability, a malformed one the malformed
+        // code — the ladder order is part of the contract.
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(exchange(envelope("nb-0123abcd", "account.bootstrap", mapOf("other" to 1))))
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "account.bootstrap", mapOf("userAgent" to "x".repeat(257))))
+            )
+        )
+        val honest = exchange(envelope("nb-0123abcd", "account.bootstrap", mapOf("userAgent" to "jvm-test")))
+        if (TrustedHostHolder.currentReadiness() != TrustedHostHolder.Readiness.READY) {
+            assertEquals("mobile_bridge_operation_unavailable", failureCode(honest))
+        } else {
+            // A READY host (an instrumented run reusing this class) must
+            // answer a RESULT envelope carrying the sanitized account view.
+            val response = TrustedWire.parse(honest) as Map<*, *>
+            assertEquals("result", response["kind"])
+            val view = response["result"] as Map<*, *>
+            assertTrue((view["accountId"] as? String)?.isNotEmpty() == true)
+        }
+    }
+
+    @Test
+    fun accountOperationsRefuseHonestlyWithoutALiveHost() {
+        if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "account.current")))
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "account.bootstrap")))
         )
     }
 }

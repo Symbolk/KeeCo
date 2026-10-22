@@ -185,14 +185,13 @@ persisted account id.
 This slice ends at "native facilities + boundary". The user-visible goal
 (real conversation) still needs:
 
-1. **Account/session wiring into the shared UI**: the packaged React UI
-   still calls server APIs (`apps/mobile/src/host/app.ts` world); nothing in
-   the UI yet drives `account.bootstrap`/`account.current` through the
-   native host. Next phase: a UI-side adapter over the
-   `window.__keecoNativeBridge` carrier (mobile native-bridge 1.0) that
-   resolves the trusted account before any chat surface renders.
+1. **Account/session wiring into the shared UI**: ~~nothing in the UI yet
+   drives `account.bootstrap`/`account.current` through the native host~~ —
+   DONE in phase 5a (see below): the shared UI now boots to the REAL local
+   default account through the native bridge, and every unbacked API path
+   answers typed unavailability. Session/Run/model remain the next gap.
 2. **host.events**: honestly `mobile_bridge_operation_unavailable` today.
-   Wiring auth/session/Run/model/stream requires extending the native
+   Wiring session/Run/model/stream requires extending the native
    operation catalog (still bounded) with the shared host seam in
    `host/native-bridge-host.ts` — plus a real event source.
 3. **Network/model domain**: no networking, no Run/Session/message code in
@@ -202,3 +201,57 @@ This slice ends at "native facilities + boundary". The user-visible goal
 4. **Instrumented evidence is supervisor-run**: no build/test was executed
    by Claude in this phase; the assertions above are expectations, not
    results, until the emulator run reports them.
+
+## Phase 5a (2026-10-23): trusted account wired into the shared UI
+
+Source-only slice (verification is the supervisor's unified run):
+
+- `src/client/shared/api/mobileNativeTransport.ts` (NEW, browser-safe): the
+  shared UI's one seam to the native trusted host. Activates ONLY when the
+  injected carrier answers `host.describe` with `verified_mobile_runtime`
+  true; without a carrier every request flows through the original fetch
+  path (web/desktop byte-for-byte unchanged). Maps exactly three paths —
+  `GET /api/public/v1/auth-mode` → `{mode:'local-default'}` (this host's
+  real posture), `POST /api/v1/auth/local-default` → bridge
+  `account.bootstrap`, `GET /api/center/v1/me`|`/api/v1/me` → bridge
+  `account.current` mapped to the shared `MeResponse` from the REAL
+  owner-user view (roles verbatim, nothing synthesized). Every other
+  `/api/*` path answers a typed 503 `mobile_native_unavailable`; the
+  collaboration runtime refuses its localhost WebSocket typed while a
+  carrier exists (`ApiError 503`), so nothing silently loops on a socket
+  that has no server.
+- `src/client/shared/api/client.ts`: `apiResponse` consults the transport
+  first; null ⇒ previous behavior.
+- `apps/mobile/src/native-bridge.ts`: protocol v1.1 — `account.bootstrap` /
+  `account.current` added with strict payloads (bootstrap: null or
+  `{userAgent ≤256}`; current: null).
+- `apps/mobile/android/.../KeecoNativeBridge.kt`: the two account ops join
+  the catalog and forward to the LIVE held trusted engine
+  (`TrustedHostHolder.invokeIfHeld`, NEW — creates nothing, blocks nothing).
+  Honest refusal ladder: malformed payload → not READY / not held
+  (`mobile_bridge_operation_unavailable`) → engine refusal mapped to
+  `mobile_bridge_operation_failed` with FIXED per-code details (engine
+  detail text never crosses). `handleMessage` now answers through a reply
+  callback (account settlements are async on the engine queue);
+  `KeecoBridgePlugin` posts every reply through one main-thread handler.
+- `packages/identity` (neutral, portable): `SqliteAccountIdentityStore.ownerUser`
+  + `AccountOwnerUserView` — read-only derivation of the owner-user row
+  (`identity_accounts.owner_user_id` → `identity_users`) the trusted view and
+  the UI `/me` consume; same schema, same authority, no second store.
+- `apps/mobile/host/trusted-entries.ts`: the sanitized account view now
+  carries `email` + `ownerUser` (see TRUSTED-ABI.md §4); the session token
+  still never crosses the ABI.
+- Tests (written, not run): `tests/mobile-native-account-transport.test.ts`
+  (real bundle in a bare VM: real `tenant_admin` projection, UUID-v7 ids, no
+  `acs_` leak, restart same account, corrupt roles → empty list, dangling
+  owner → null), `src/client/shared/api/mobileNativeTransport.test.ts`
+  (web-default null, capability-gated activation, the three mappings,
+  honest 401, typed 503 for unbacked paths, foreign-key carrier typed
+  failure), updated `KeecoNativeBridgeTest.kt` for the reply-callback API +
+  the account refusal ladder.
+
+Still NOT done (next milestones, honestly): session list/create/history
+persistence (portable SqliteSessionStore in the trusted bundle), Run
+execution + model gateway streaming (bounded native HTTPS facility, model
+settings via Keystore), and every UI surface beyond authentication renders
+the typed unavailable state rather than working chat.

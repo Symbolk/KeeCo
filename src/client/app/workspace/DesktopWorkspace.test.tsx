@@ -31,7 +31,12 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
 vi.mock('../session/projectApi', () => ({
-  getProjectRecovery: async () => ({ available: false, revision: '', entries: [], truncated: false }),
+  getProjectRecovery: async () => ({
+    available: false,
+    revision: '',
+    entries: [],
+    truncated: false
+  }),
   listProjects: async () => ({ available: state.emptyHistory, projects: [] })
 }));
 vi.mock('../session/sessionApi', () => ({
@@ -167,9 +172,19 @@ describe('unified application shell', () => {
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual(['会话', '文件与资料', '记忆', '智能体中心', '技能', '插件', '自动化任务']);
-    expect(rail.querySelector('.workspace-rail-primary > a:last-of-type')?.nextElementSibling)
-      .toBe(within(rail).getByRole('button', { name: '更多' }));
+    ).toEqual([
+      '会话',
+      '文件与资料',
+      '记忆',
+      '智能体中心',
+      '技能',
+      '插件',
+      '自动化任务',
+      '能力与授权'
+    ]);
+    expect(rail.querySelector('.workspace-rail-primary > a:last-of-type')?.nextElementSibling).toBe(
+      within(rail).getByRole('button', { name: '更多' })
+    );
   });
 
   it('opens the remaining catalogs on hover and closes after choosing one', async () => {
@@ -177,8 +192,11 @@ describe('unified application shell', () => {
     const more = screen.getByRole('button', { name: '更多' });
     fireEvent.mouseEnter(more);
     const menu = await screen.findByRole('menu', { name: '更多功能' });
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent))
-      .toEqual(['GenUI', '模型', '工作流']);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent)
+    ).toEqual(['GenUI', '模型', '工作流']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'GenUI' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/market/genui'));
     expect(more.getAttribute('aria-expanded')).toBe('false');
@@ -208,7 +226,9 @@ describe('unified application shell', () => {
     expect(agents.getAttribute('aria-current')).toBe('page');
     expect(store.getAttribute('aria-current')).toBeNull();
     fireEvent.click(store);
-    await waitFor(() => expect(screen.getByLabelText('商店地址').textContent).toBe('/market/skills'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('商店地址').textContent).toBe('/market/skills')
+    );
     expect(store.getAttribute('aria-current')).toBe('page');
     expect(agents.getAttribute('href')).toBe('/market/agents');
   });
@@ -270,13 +290,7 @@ describe('unified application shell', () => {
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const history = screen.getByRole('navigation', { name: '会话历史' });
     fireEvent.click(await within(history).findByRole('button', { name: '未归入项目' }));
-    for (const name of [
-      '文件与资料',
-      '记忆',
-      '自动化任务',
-      '技能',
-      '系统设置'
-    ]) {
+    for (const name of ['文件与资料', '记忆', '自动化任务', '技能', '系统设置']) {
       fireEvent.click(within(rail).getByRole('link', { name }));
       await waitFor(() =>
         expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
@@ -342,7 +356,7 @@ describe('unified application shell', () => {
 
   it('toggles history from the logo without navigating or replacing the conversation draft', async () => {
     const router = setup('/session/one?view=current#draft');
-    const input = await screen.findByLabelText('会话草稿') as HTMLInputElement;
+    const input = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '未发送的会话草稿' } });
     const history = screen.getByRole('navigation', { name: '会话历史' });
     const location = router.state.location;
@@ -365,7 +379,7 @@ describe('unified application shell', () => {
   it('toggles compact conversation history from the logo while preserving its draft', async () => {
     state.appearance = { style: 'android', compact: true };
     const router = setup('/session/one');
-    const input = await screen.findByLabelText('会话草稿') as HTMLInputElement;
+    const input = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '窄屏会话草稿' } });
     const location = router.state.location;
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();

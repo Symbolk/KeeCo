@@ -10,6 +10,7 @@ import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/cor
 import { SVGRenderer } from 'echarts/renderers';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import './ChartCanvas.css';
+import { chartTypography } from './chartTypography';
 
 use([
   BarChart,
@@ -85,32 +86,36 @@ export function ChartCanvas({
       }
     });
     instance.current?.setOption(
-      {
-        ...option,
-        backgroundColor: 'transparent',
-        textStyle: {
-          ...(option.textStyle as Part),
-          color: token.colorText,
-          fontFamily: token.fontFamily
+      chartTypography(
+        {
+          ...option,
+          backgroundColor: 'transparent',
+          textStyle: {
+            ...(option.textStyle as Part),
+            color: token.colorText,
+            fontFamily: token.fontFamily
+          },
+          ...(option.xAxis ? { xAxis: merge(option.xAxis, axis) } : {}),
+          ...(option.yAxis ? { yAxis: merge(option.yAxis, axis) } : {}),
+          ...(option.legend
+            ? {
+                legend: merge(option.legend, (item) => ({
+                  ...item,
+                  textStyle: { ...(item.textStyle as Part), color: token.colorTextSecondary }
+                }))
+              }
+            : {}),
+          tooltip: merge(option.tooltip, (item) => ({
+            ...item,
+            confine: true,
+            backgroundColor: token.colorBgElevated,
+            borderColor: token.colorBorderSecondary,
+            textStyle: { ...(item.textStyle as Part), color: token.colorText }
+          }))
         },
-        ...(option.xAxis ? { xAxis: merge(option.xAxis, axis) } : {}),
-        ...(option.yAxis ? { yAxis: merge(option.yAxis, axis) } : {}),
-        ...(option.legend
-          ? {
-              legend: merge(option.legend, (item) => ({
-                ...item,
-                textStyle: { ...(item.textStyle as Part), color: token.colorTextSecondary }
-              }))
-            }
-          : {}),
-        tooltip: merge(option.tooltip, (item) => ({
-          ...item,
-          confine: true,
-          backgroundColor: token.colorBgElevated,
-          borderColor: token.colorBorderSecondary,
-          textStyle: { ...(item.textStyle as Part), color: token.colorText }
-        }))
-      },
+        token.fontSize,
+        token.fontFamily
+      ),
       true
     );
   }, [option, token]);

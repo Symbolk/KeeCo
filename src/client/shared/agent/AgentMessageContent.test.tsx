@@ -40,6 +40,7 @@ describe('AgentMessageContent', () => {
 
   afterEach(() => {
     document.documentElement.classList.remove('theme-dark');
+    document.documentElement.removeAttribute('style');
     cleanup();
     vi.restoreAllMocks();
   });
@@ -422,12 +423,38 @@ describe('AgentMessageContent', () => {
     expect(screen.getByText('not a diagram')).toBeTruthy();
   });
 
+  it('re-renders an existing diagram when only font, size or accent changes', async () => {
+    const mermaid = await import('mermaid');
+    render(<AgentMessageContent content={'```mermaid\nflowchart LR\nA --> B\n```'} />);
+    await screen.findByRole('img', { name: 'MERMAID 图表' });
+    const root = document.documentElement;
+    root.style.setProperty('--tlaic-font-family', 'Songti SC');
+    root.style.setProperty('--tlaic-font-size', '18px');
+    root.style.setProperty('--tlaic-color-primary', '#15803d');
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+    await waitFor(() =>
+      expect(mermaid.default.initialize).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fontFamily: 'Songti SC',
+          fontSize: 18,
+          themeVariables: expect.objectContaining({
+            primaryBorderColor: '#15803d',
+            lineColor: '#15803d'
+          })
+        })
+      )
+    );
+  });
+
   it('re-renders mermaid with the dark theme when document appearance changes', async () => {
     const mermaid = await import('mermaid');
     render(<AgentMessageContent content={'```mermaid\nflowchart LR\nA --> B\n```'} />);
     await screen.findByRole('img', { name: 'MERMAID 图表' });
     expect(mermaid.default.initialize).toHaveBeenCalledWith(
-      expect.objectContaining({ theme: 'neutral' })
+      expect.objectContaining({
+        theme: 'base',
+        themeVariables: expect.objectContaining({ darkMode: false })
+      })
     );
 
     document.documentElement.classList.add('theme-dark');
@@ -435,7 +462,10 @@ describe('AgentMessageContent', () => {
 
     await waitFor(() => {
       expect(mermaid.default.initialize).toHaveBeenCalledWith(
-        expect.objectContaining({ theme: 'dark' })
+        expect.objectContaining({
+          theme: 'base',
+          themeVariables: expect.objectContaining({ darkMode: true })
+        })
       );
     });
     expect(

@@ -1,18 +1,10 @@
-import { App, Button, Menu, Button as TextButton } from '@keeco/components/basic';
-import { ArrowLeft, PanelLeft, Plus } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { App, Button, Menu } from '@keeco/components/basic';
+import { PanelLeft, Plus } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { useAppFrame } from './AppFrame';
-import {
-  appNavItems,
-  appNavPlanningCopy,
-  appNavSelectedKey,
-  isAppSettingsPath,
-  settingsReturnPath,
-  type AppRootNavItem
-} from './appNav';
+import { appNavItems, appNavPlanningCopy, appNavSelectedKey, type AppRootNavItem } from './appNav';
 import { AppSearch, AppSearchButton } from './AppSearch';
 import './AppSidebar.css';
 import { UserTaskDefaultsSettings } from './UserTaskDefaultsSettings';
@@ -33,15 +25,12 @@ export function AppSidebar({
   embedded?: boolean;
   onNavigate?: () => void;
 }) {
-  const { t } = useTranslation();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const frame = useAppFrame();
   const selectedKey = appNavSelectedKey(location.pathname, location.search);
   const [searchOpen, setSearchOpen] = useState(false);
-  const settingsNavHostRef = useRef<HTMLDivElement | null>(null);
-  const isSettings = isAppSettingsPath(location.pathname);
 
   function activateItem(item: AppRootNavItem) {
     if (item.to) {
@@ -74,61 +63,6 @@ export function AppSidebar({
       }),
     [location.pathname, location.search]
   );
-
-  const registerSettingsNavHost = frame?.registerSettingsNavHost;
-
-  useLayoutEffect(() => {
-    if (!isSettings) {
-      registerSettingsNavHost?.(null);
-      return undefined;
-    }
-    registerSettingsNavHost?.(settingsNavHostRef.current);
-    return () => registerSettingsNavHost?.(null);
-  }, [isSettings, registerSettingsNavHost]);
-
-  if (isSettings) {
-    return (
-      <aside
-        id="app-app-sidebar"
-        className={`app-app-sidebar app-app-sidebar-settings-mode${
-          mobileOpen ? ' is-mobile-open' : ''
-        }`}
-        aria-label="设置导航"
-      >
-        {!embedded || mobileOpen ? (
-          <div className="app-app-sidebar-settings-toolbar">
-            {!embedded && (
-              <TextButton
-                autoInsertSpace={false}
-                htmlType="button"
-                className="app-app-sidebar-back"
-                onClick={() => {
-                  const state = location.state as { from?: unknown } | null;
-                  navigate(settingsReturnPath(state?.from));
-                  onNavigate?.();
-                }}
-                type="text"
-              >
-                <ArrowLeft size={16} aria-hidden />
-                <span>{t('settings.common.backToApp', { defaultValue: '返回应用' })}</span>
-              </TextButton>
-            )}
-            {mobileOpen ? (
-              <Button
-                className="app-app-sidebar-toggle app-app-sidebar-toggle-end"
-                type="text"
-                aria-label="收起侧栏"
-                aria-expanded
-                icon={<PanelLeft size={18} aria-hidden />}
-                onClick={() => onNavigate?.()}
-              />
-            ) : null}
-          </div>
-        ) : null}
-        <div ref={settingsNavHostRef} className="app-app-sidebar-settings-nav-host" />
-      </aside>
-    );
-  }
 
   return (
     <aside

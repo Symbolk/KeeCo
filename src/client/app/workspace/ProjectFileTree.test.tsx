@@ -576,3 +576,25 @@ it('does not turn a cross-project cut into an unverified copy-and-delete', async
   expect(copyProjectFileToProject).not.toHaveBeenCalled();
   expect(moveProjectFileNode).not.toHaveBeenCalled();
 });
+
+it('labels project references and keeps filesystem mutations away from them', async () => {
+  prepareFiles();
+  const open = vi.fn();
+  const fileOpen = vi.fn();
+  render(<FileOpenProvider openFile={() => false} project={{ openProjectFile: fileOpen, openGit: vi.fn(), openProjectReference: open, fileMoved: vi.fn(), beforeFileChange: async () => true }}>
+    <ProjectFileTree projectId="project" references={[{
+      id: 'reference', projectId: 'project', kind: 'document', documentId: 'document', title: '固定需求.md', format: 'markdown', pinnedVersion: 2, pinnedDigest: 'sha256:a', lifecycle: 'active', source: 'revised', currentVersion: 3, addedAt: '', removedAt: null
+    }]} />
+  </FileOpenProvider>);
+  const title = await screen.findByText('固定需求.md');
+  expect(screen.getByText('项目参考')).toBeTruthy();
+  fireEvent.click(title);
+  expect(open).toHaveBeenCalledWith('project', 'reference', '固定需求.md');
+  expect(fileOpen).not.toHaveBeenCalled();
+  const tree = screen.getByRole('tree');
+  for (const event of [{ key: 'Delete' }, { key: 'F2' }, { key: 'x', ctrlKey: true }, { key: 'c', ctrlKey: true }]) fireEvent.keyDown(tree, event);
+  expect(observeProjectFileNode).not.toHaveBeenCalled();
+  expect(readProjectFile).not.toHaveBeenCalled();
+  expect(removeProjectFile).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

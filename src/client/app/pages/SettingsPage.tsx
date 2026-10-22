@@ -10,6 +10,8 @@ export default function SettingsPage() {
 
 export function migratedSettingsHref(search: string): string | undefined {
   switch (new URLSearchParams(search).get('section')) {
+    case 'authorizations':
+      return '/authorizations';
     case 'external-agents':
       return '/market/agents?tab=local';
     case 'models':

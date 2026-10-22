@@ -24,12 +24,6 @@
   cursor: grab;
   user-select: none;
 }
-.sess-project-drag {
-  user-select: none;
-}
-.sess-project-drag {
-  touch-action: none;
-}
 .sess-history-row[draggable='true']:active {
   cursor: grabbing;
 }
@@ -732,4 +726,79 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.sess-project-folder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0;
+}
+.sess-project-folder > svg {
+  color: var(--app-primary);
+  flex-shrink: 0;
+}
+.sess-project-folder > div {
+  min-width: 0;
+  flex: 1;
+}
+.sess-project-folder h3 {
+  margin: 0;
+  font-size: var(--keeco-font-content, 14px);
+  font-weight: 500;
+}
+.sess-project-folder-path {
+  margin: 6px 0 0;
+  color: var(--tlaic-color-text-secondary);
+}
+.sess-project-folder-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+@media (max-width: 600px) {
+  .sess-project-folder {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .sess-project-folder-actions {
+    width: 100%;
+    padding-left: 32px;
+  }
+}
+
+/* All project tabs share the same centered, unboxed empty state. */
+.sess-project-overview {
+  display: flex;
+  flex-direction: column;
+}
+.sess-project-overview > header,
+.sess-project-tabs {
+  flex-shrink: 0;
+}
+.sess-project-tab-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 280px;
+}
+.sess-project-tab-content > .sess-project-materials,
+.sess-project-tab-content > .sess-project-memory,
+.sess-project-tab-content > .highlights-list,
+.sess-project-tab-content .sess-project-files {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin-top: 0;
+  padding-block: 0;
+  border-bottom: 0;
+}
+.sess-project-tab-content .content-state--fill {
+  height: auto;
+  min-height: 280px;
+}
+.sess-project-tab-content .content-state-heading h2 {
+  margin: 0;
+  font-size: 17px;
 }

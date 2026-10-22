@@ -226,7 +226,7 @@
 }
 @media (max-width: 767px) {
   .unified-workspace.sess-root {
-    --workspace-rail-width: 56px;
+    --workspace-rail-width: max(56px, calc(56px * var(--tlaic-font-size-scale, 1)));
   }
   .workspace-rail {
     padding-inline: 4px;

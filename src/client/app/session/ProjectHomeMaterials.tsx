@@ -39,11 +39,11 @@ export function ProjectHomeMaterials({
     };
   }, [projectId, reload, retry]);
   return (
-    <section className="sess-project-home-section" aria-label="最近资料">
+    <section className="sess-project-home-section" aria-label="最近项目参考">
       <div className="sess-project-section-heading">
-        <h3>最近资料</h3>
+        <h3>最近项目参考</h3>
         <ControlButton htmlType="button" className="sess-text-button" onClick={onBrowse}>
-          管理资料
+          浏览文件
         </ControlButton>
       </div>
       {error ? (
@@ -59,7 +59,7 @@ export function ProjectHomeMaterials({
         </p>
       ) : !materials ? (
         <p role="status" className="sess-muted">
-          读取资料…
+          读取项目参考…
         </p>
       ) : materials.length ? (
         materials.map((item) => (

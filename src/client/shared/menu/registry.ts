@@ -420,7 +420,7 @@ export const menuGroups: DesktopMenuGroup[] = [
   {
     id: 'group.personal',
     name: '个人中心',
-    applicationIds: ['personal.center', 'settings', 'notifications']
+    applicationIds: ['personal.center', 'authorizations', 'settings', 'notifications']
   },
   {
     id: 'group.overview',

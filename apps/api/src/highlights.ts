@@ -13,7 +13,7 @@ import { createHighlightSchema, editHighlightSchema } from '@keeco/contracts';
 import {
   HighlightsDiscovery,
   HighlightsError,
-  PgHighlights,
+  type HighlightsRepository,
   type HighlightActor
 } from '@keeco/highlights';
 
@@ -40,7 +40,7 @@ const listQueryHttpSchema = z.object({
 });
 
 export interface HighlightsRouteOptions {
-  service: PgHighlights;
+  service: HighlightsRepository;
   memoryScopes?: (request: FastifyRequest) => Promise<{ kind: string; id: string }[]>;
   discovery: HighlightsDiscovery | null;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -142,21 +142,25 @@ export function registerHighlightsRoutes(
     use(async (actor, request) => {
       const id = await discoverySession(actor, request);
       return {
-        discovery: await discovery?.status(id),
-        canManage: await service.canOrganizeDiscovery(actor, id)
+        discovery: discovery
+          ? await discovery.status(id)
+          : { memory: null, approvals: null, semantic: null },
+        canManage: !!discovery && (await service.canOrganizeDiscovery(actor, id))
       };
     })
   );
   app.post(
     '/api/v1/sessions/:sessionId/highlights/discovery/retry',
     use(async (actor, request) => {
-      await discovery?.retry(await discoverySession(actor, request, true));
+      if (!discovery) throw new HighlightsError('highlight_invalid');
+      await discovery.retry(await discoverySession(actor, request, true));
       return { ok: true };
     })
   );
   app.post(
     '/api/v1/sessions/:sessionId/highlights/discovery/configure',
     use(async (actor, request) => {
+      if (!discovery) throw new HighlightsError('highlight_invalid');
       const id = await discoverySession(actor, request, true);
       const { enabled } = z.object({ enabled: z.boolean() }).parse(request.body);
       await discovery?.configure(id, enabled);

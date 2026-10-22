@@ -6,17 +6,21 @@ import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIc
 import { listProjectFilePaths } from '../session/projectApi';
 import { useProjectOpen } from './FileOpenContext';
 import './ProjectFileQuickOpen.css';
+import type { ProjectMaterialView } from '@keeco/contracts';
+import { projectReferenceKey } from './useProjectReferences';
 
 export function ProjectFileQuickOpen({
   projectId,
   open,
   onClose,
-  selectedPath
+  selectedPath,
+  references
 }: {
   projectId: string;
   open: boolean;
   onClose(): void;
   selectedPath?: string;
+  references?: ProjectMaterialView[];
 }) {
   return (
     <Modal
@@ -33,6 +37,7 @@ export function ProjectFileQuickOpen({
           projectId={projectId}
           onClose={onClose}
           selectedPath={selectedPath}
+          references={references}
         />
       )}
     </Modal>
@@ -41,7 +46,8 @@ export function ProjectFileQuickOpen({
 function FilePicker({
   projectId,
   onClose,
-  selectedPath
+  selectedPath,
+  references
 }: Omit<Parameters<typeof ProjectFileQuickOpen>[0], 'open'>) {
   const host = useProjectOpen();
   const id = useId();
@@ -83,13 +89,17 @@ function FilePicker({
   const targets = useMemo(
     () =>
       fuzzysort.snapshot(
-        paths.map((path) => ({
-          path,
-          name: path.split('/').at(-1)!
-        })),
+        [
+          ...paths.map((path) => ({ path, name: path.split('/').at(-1)!, materialId: '' })),
+          ...(references ?? []).map((item) => ({
+            path: projectReferenceKey(item.id),
+            name: item.title,
+            materialId: item.id
+          }))
+        ],
         { keys: ['name', 'path'] }
       ),
-    [paths]
+    [paths, references]
   );
   const results = useMemo(
     () =>
@@ -106,7 +116,9 @@ function FilePicker({
   }, [active, id]);
   function openPath(path: string) {
     if (!host) return;
-    host.openProjectFile(projectId, path, { preview: false });
+    const reference = references?.find((item) => projectReferenceKey(item.id) === path);
+    if (reference) host.openProjectReference?.(projectId, reference.id, reference.title);
+    else host.openProjectFile(projectId, path, { preview: false });
     onClose();
   }
   return (
@@ -168,9 +180,12 @@ function FilePicker({
                   : result.obj.name}
               </strong>
               <small>
-                {result[1]?.score
-                  ? result[1].highlight((match, part) => <mark key={part}>{match}</mark>)
-                  : result.obj.path}
+                {result.obj.materialId
+                  ? '项目参考 · 固定 v' +
+                    references?.find((item) => item.id === result.obj.materialId)?.pinnedVersion
+                  : result[1]?.score
+                    ? result[1].highlight((match, part) => <mark key={part}>{match}</mark>)
+                    : result.obj.path}
               </small>
             </span>
           </div>

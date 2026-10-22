@@ -17,6 +17,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionTimeline from './SessionTimeline';
+import { externalAgentNames } from '@keeco/contracts';
+import { externalAgentIcons, externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
 import type { SessionDetail, SessionItemView } from './types';
 import * as sessionApi from './sessionApi';
@@ -1651,20 +1653,57 @@ describe('SessionTimeline rounds and branching', () => {
   });
 });
 
-it('attributes native history to its source agent in the shared timeline', () => {
+it.each(Object.entries(externalAgentIcons))('uses the %s avatar from the reply source instead of the session fallback', (provider, avatarUrl) => {
+  render(
+    <SessionTimeline
+      state={stateWith([item('reply', 'agent_message', {
+        runId: 'external-run', text: 'External answer', phase: 'final_answer',
+        externalActivity: { provider }
+      })])}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      agentProfile={{ name: 'Another agent', avatarUrl: '/different-agent.svg' }}
+    />
+  );
+  const name = externalAgentNames[provider as keyof typeof externalAgentNames];
+  const reply = screen.getByRole('article', { name: `${name} 的回复` });
+  expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(avatarUrl);
+});
+
+it.each(Object.entries(externalAgentNames))('keeps the %s avatar while external processing has no final answer', (provider, name) => {
+  render(
+    <SessionTimeline
+      state={stateWith([item('processing', 'call', {
+        runId: 'external-run', tool: `external.${provider}.commandExecution`, status: 'running',
+        externalActivity: { provider }
+      })])}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  const reply = screen.getByRole('article', { name: `${name} 的回复` });
+  expect(reply.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
+    externalAgentIcons[provider as keyof typeof externalAgentIcons]
+  );
+});
+
+it.each(Object.entries(externalAgentNames))('attributes %s native history to its source agent in the shared timeline', (provider, name) => {
   render(
     <SessionTimeline
       state={stateWith([])}
       draft={false}
       onSurfaceApplied={() => {}}
-      agentProfile={{ name: 'Codex', avatarUrl: '/codex.svg' }}
+      agentProfile={externalAgentProfile(provider)}
       inheritedMessages={[
         { role: 'input', text: 'Native question', index: 0 },
         { role: 'agent', text: 'Native answer', index: 1 }
       ]}
     />
   );
-  expect(screen.getByText('Codex')).toBeTruthy();
+  expect(screen.getByText(name)).toBeTruthy();
+  expect(document.querySelector('.sess-turn-mark')?.getAttribute('src')).toBe(
+    externalAgentIcons[provider as keyof typeof externalAgentIcons]
+  );
   expect(screen.getByText('Native answer')).toBeTruthy();
   expect(screen.queryByText('暂无可展示的记录')).toBeNull();
 });

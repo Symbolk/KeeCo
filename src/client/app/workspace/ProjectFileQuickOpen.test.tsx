@@ -78,3 +78,19 @@ it('shows access errors without inventing an empty workspace and can retry', asy
   await screen.findByText('1 个匹配');
   expect(screen.getByRole('option').textContent).toContain('recovered.ts');
 });
+
+it('searches references alongside files and opens the reference instead of a file path', async () => {
+  vi.mocked(listProjectFilePaths).mockResolvedValue({ paths: ['README.md'], truncated: false });
+  const referenceOpen = vi.fn(), fileOpen = vi.fn();
+  render(<FileOpenProvider openFile={() => false} project={{ openProjectFile: fileOpen, openGit: vi.fn(), openProjectReference: referenceOpen }}>
+    <ProjectFileQuickOpen projectId="project" open onClose={vi.fn()} references={[{
+      id: 'reference', projectId: 'project', kind: 'document', documentId: 'document', title: '需求说明.md', format: 'markdown', pinnedVersion: 2, pinnedDigest: 'sha256:a', lifecycle: 'active', source: 'revised', currentVersion: 3, addedAt: '', removedAt: null
+    }]} />
+  </FileOpenProvider>);
+  await screen.findByText('2 个匹配');
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: '需求' } });
+  expect(screen.getByText('项目参考 · 固定 v2')).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+  expect(referenceOpen).toHaveBeenCalledWith('project', 'reference', '需求说明.md');
+  expect(fileOpen).not.toHaveBeenCalled();
+});

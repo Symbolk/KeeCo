@@ -168,6 +168,32 @@ it('uses the same live connected-resource authority for background title complet
   await expect(w.service.completeText(w.principal, identifier, input)).rejects.toThrow();
   expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(count);
 });
+it('revalidates meeting access immediately before dispatch and respects cancellation', async () => {
+  const w = world();
+  const identifier = (await w.service.list(w.principal))[0]!.identifier;
+  const abort = new AbortController();
+  const input = { instruction: '', prompt: '会议整理', signal: abort.signal };
+  const denied = vi.fn(async () => {
+    throw new Error('meeting access revoked');
+  });
+  await expect(
+    w.service.completeText(w.principal, identifier, {
+      ...input,
+      beforeDispatch: denied
+    })
+  ).rejects.toThrow('meeting access revoked');
+  expect(denied).toHaveBeenCalledOnce();
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(0);
+  await expect(
+    w.service.completeText(w.principal, identifier, {
+      ...input,
+      beforeDispatch: async () => {
+        abort.abort();
+      }
+    })
+  ).rejects.toThrow();
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(0);
+});
 it.each(['organization', 'personal'] as const)(
   'uses the actual %s resource source for model and provider marks',
   async (kind) => {

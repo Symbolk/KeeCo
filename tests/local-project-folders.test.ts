@@ -20,7 +20,9 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
 import { newEntityId } from '@keeco/ids';
-import { createLocalCodeSandbox } from '@keeco/execution-plane';
+import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
+import { SqliteProjectFiles } from '@keeco/plugins/builtin/sessions';
+import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const execute = promisify(execFile);
@@ -757,6 +759,193 @@ it('pages durable execution history without repeating rows when newer records ar
     ).toBe(false);
   } finally {
     await rm(join(directory, 'history-source.ts'), { force: true });
+  }
+});
+
+it('binds, replaces and unlinks a project folder with durable routing and stale-write protection', async () => {
+  const created = await post('/api/v1/projects', {
+    name: '可关联项目',
+    commandKey: 'binding-project'
+  });
+  let project = created.json().project;
+  const id = project.id;
+  const url = `/api/v1/projects/${id}`;
+  const first = join(root, 'binding-one');
+  const second = join(root, 'binding-two');
+  await mkdir(first);
+  await mkdir(second);
+  await writeFile(join(first, 'same.txt'), 'same');
+  await writeFile(join(second, 'same.txt'), 'same');
+  const me = (await get('/api/v1/me')).json();
+  const actor = { tenantId: me.tenantId, userId: me.userId ?? me.id };
+  const choose = async (path: string) => {
+    nextPath = path;
+    return (await post('/api/v1/projects/local-folder/choose', {})).json().selection.token;
+  };
+  const bind = async (token: string | null) => {
+    const response = await post(`${url}/local-folder`, {
+      expectedRevision: project.revision,
+      selectionToken: token
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    project = response.json().project;
+  };
+  try {
+    // Project-owned database files remain available after unlinking; no source files are moved.
+    expect(
+      (
+        await post(`${url}/files/write`, {
+          path: 'saved.txt',
+          content: 'stored',
+          expectedVersion: 0
+        })
+      ).statusCode
+    ).toBe(200);
+    const firstToken = await choose(first);
+    expect(
+      (
+        await post(`${url}/local-folder`, {
+          expectedRevision: project.revision,
+          selectionToken: firstToken,
+          path: second
+        })
+      ).statusCode
+    ).toBe(400);
+    expect(
+      (
+        await post(
+          `${url}/local-folder`,
+          { expectedRevision: project.revision, selectionToken: firstToken },
+          { ...headers, origin: 'http://other.invalid' }
+        )
+      ).statusCode
+    ).toBe(403);
+    await bind(firstToken);
+    const firstRevision = project.revision;
+    const access = await runtime.runtime.context.localProjectFolders.access(actor, id);
+    const old = (await get(`${url}/files/entry?path=same.txt`)).json();
+    const context = runtime.runtime.context;
+    const session = await context.personalLocalSessions.store.createSession({
+      sessionId: newEntityId(),
+      tenantId: actor.tenantId,
+      workspaceId: 'default',
+      ownerType: 'human',
+      ownerId: actor.userId,
+      title: '关联验证',
+      now: new Date(),
+      management: { commandKey: 'binding-session', projectId: id }
+    });
+    const storedFiles = new SqliteProjectFiles(context.sqliteDatabase);
+    const toolFiles = createProjectFileToolsAccess({
+      files: context.localCoding.files,
+      target: (who, sessionId) => storedFiles.target(who, sessionId)
+    });
+    expect(
+      (await toolFiles.read({ actor, sessionId: session.id, path: 'same.txt', offset: 0 })).text
+    ).toBe('same');
+    const grants = new ExternalProjectGrants(context.localCoding.files.db, runtime.layout.root);
+    await grants.initialize();
+    const grant = await grants.propose(me.accountId, 'codex', first);
+    await grants.decide(me.accountId, 'codex', grant.id, true);
+    const granted = await grants.resolve(me.accountId, 'codex', grant.id, session.id);
+    const questionId = newEntityId();
+    await context.sqliteDatabase.query(
+      "INSERT INTO session_questions(tenant_id,session_id,question_id,question,blocking,status,created_at) VALUES(?,?,?,?,?,'asked',?)",
+      [actor.tenantId, session.id, questionId, '等待答复', 'run', Date.now()]
+    );
+    expect(
+      (
+        await post(`${url}/local-folder`, {
+          expectedRevision: project.revision,
+          selectionToken: null
+        })
+      ).statusCode
+    ).toBe(409);
+    await context.sqliteDatabase.query('DELETE FROM session_questions WHERE question_id=?', [
+      questionId
+    ]);
+    await bind(await choose(second));
+    await expect(granted.validate()).rejects.toThrow('revoked');
+
+    expect(project.id).toBe(id);
+    expect(project.localFolder.path).toBe(second);
+    expect(project.folderRevision).toBe(2);
+    await expect(access.validate()).rejects.toThrow();
+    expect(
+      (await post(`${url}/local-folder`, { expectedRevision: firstRevision, selectionToken: null }))
+        .statusCode
+    ).toBe(409);
+    expect(
+      (
+        await post(`${url}/files/write`, {
+          path: 'same.txt',
+          content: 'stale',
+          expectedVersion: old.file.version
+        })
+      ).statusCode
+    ).toBe(409);
+    const current = (await get(`${url}/files/entry?path=same.txt`)).json();
+    await toolFiles.write({
+      actor,
+      sessionId: session.id,
+      path: 'same.txt',
+      content: 'new root',
+      expectedVersion: current.file.version
+    });
+    expect(
+      (await toolFiles.read({ actor, sessionId: session.id, path: 'same.txt', offset: 0 })).text
+    ).toBe('new root');
+    expect(await readFile(join(first, 'same.txt'), 'utf8')).toBe('same');
+    expect(await readFile(join(second, 'same.txt'), 'utf8')).toBe('new root');
+    // A duplicate association cannot steal another project's directory.
+    const duplicate = await post(`${url}/local-folder`, {
+      expectedRevision: project.revision,
+      selectionToken: await choose(directory)
+    });
+    expect(duplicate.statusCode).toBe(409);
+    await runtime.close();
+    await boot();
+    expect((await get(url)).json().project.localFolder.path).toBe(second);
+    await bind(null);
+    expect(project.localFolder).toBeUndefined();
+    expect((await get(`${url}/files/entry?path=saved.txt`)).json().text).toBe('stored');
+    expect((await get(`${url}/files/entry?path=same.txt`)).statusCode).toBe(404);
+    expect(await readFile(join(second, 'same.txt'), 'utf8')).toBe('new root');
+    await runtime.close();
+    await boot();
+    expect((await get(url)).json().project.localFolder).toBeUndefined();
+  } finally {
+    nextPath = directory;
+  }
+}, 30_000);
+
+it('refuses folder changes while a project has a running command', async () => {
+  const project = (await get(`/api/v1/projects/${projectId}`)).json().project;
+  const db = runtime.runtime.context.localCoding.files.db;
+  const id = newEntityId();
+  await db.query(
+    'INSERT INTO local_code_executions(id,project_id,session_id,run_id,call_id,digest,record) VALUES(?,?,?,?,?,?,?)',
+    [
+      id,
+      projectId,
+      newEntityId(),
+      newEntityId(),
+      'binding-test',
+      'binding-test',
+      JSON.stringify({ status: 'running' })
+    ]
+  );
+  try {
+    const response = await post(`/api/v1/projects/${projectId}/local-folder`, {
+      expectedRevision: project.revision,
+      selectionToken: null
+    });
+    expect(response.statusCode, response.body).toBe(409);
+    expect((await get(`/api/v1/projects/${projectId}`)).json().project.localFolder.path).toBe(
+      directory
+    );
+  } finally {
+    await db.query('DELETE FROM local_code_executions WHERE id=?', [id]);
   }
 });
 

@@ -20,6 +20,18 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
+  it('keeps the default accent colored and its foreground readable in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const vars = createThemePackageCssVars('default', mode);
+      const accent = vars['--tlaic-color-primary'];
+      expect(new Set(hexRgb(accent)).size).toBeGreaterThan(1);
+      expect(contrastRatio(accent, vars['--tlaic-color-on-primary'])).toBeGreaterThanOrEqual(4.5);
+      expect(vars['--tlaic-color-model']).toBe(accent);
+      expect(vars['--tlaic-color-runtime']).toBe(accent);
+      expect(new Set(hexRgb(vars['--tlaic-color-bg-container'])).size).toBe(1);
+    }
+  });
+
   it('keeps dark semantic text readable on its soft surface', () => {
     for (const packageId of themePackageIds) {
       const vars = createThemePackageCssVars(packageId, 'dark');
@@ -59,7 +71,7 @@ describe('custom theme color', () => {
   it('normalizes supported hex colors and safely falls back for invalid values', () => {
     expect(normalizeCustomThemeColor('#ABC')).toBe('#aabbcc');
     expect(normalizeCustomThemeColor('#12A4ef')).toBe('#12a4ef');
-    expect(normalizeCustomThemeColor('12a4ef')).toBe('#171717');
+    expect(normalizeCustomThemeColor('12a4ef')).toBe('#7c3aed');
   });
 
   it('changes only theme-owned semantic accents', () => {

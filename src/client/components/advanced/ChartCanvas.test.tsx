@@ -55,3 +55,32 @@ it('updates theme without losing data, resizes with its container, and releases 
   expect(disconnect).toHaveBeenCalledOnce();
   expect(chart.dispose).toHaveBeenCalledOnce();
 });
+
+it('resizes chart text with typography preferences without changing data or compounding scale', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  );
+  const option = {
+    xAxis: { axisLabel: { fontSize: 11 } },
+    legend: { textStyle: { fontSize: 12 } },
+    series: [{ type: 'line', data: [2, 5] }]
+  };
+  const view = (fontSize: number) => (
+    <ConfigProvider theme={{ token: { fontSize, fontFamily: 'Songti SC' } }}>
+      <ChartCanvas option={option} />
+    </ConfigProvider>
+  );
+  const result = render(view(18));
+  const large = chart.setOption.mock.lastCall?.[0];
+  expect(large.xAxis.axisLabel.fontSize).toBeCloseTo((11 * 18) / 14);
+  expect(large.legend.textStyle.fontSize).toBeCloseTo((12 * 18) / 14);
+  expect(large.textStyle.fontFamily).toBe('Songti SC');
+  expect(large.series[0].data).toBe(option.series[0].data);
+  result.rerender(view(14));
+  expect(chart.setOption.mock.lastCall?.[0].xAxis.axisLabel.fontSize).toBe(11);
+  expect(option.xAxis.axisLabel.fontSize).toBe(11);
+});

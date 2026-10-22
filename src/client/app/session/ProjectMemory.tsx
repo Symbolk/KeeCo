@@ -29,6 +29,7 @@ export function ProjectMemory({
     <MemoryDocument
       key={projectId}
       label="项目记忆"
+      emptyDescription="记录项目中的长期约定与重要背景，启用后可供后续会话使用。"
       active={active}
       onBrowse={onBrowse}
       read={read}

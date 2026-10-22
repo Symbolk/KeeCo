@@ -76,9 +76,11 @@ import { useLocation, useNavigate, useOutletContext, useParams } from 'react-rou
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import { getProject } from './projectApi';
-import { ProjectFileTree } from '../workspace/ProjectFileTree';
+import { ProjectFilesNavigation, ProjectFilesHome } from '../workspace/ProjectFilesNavigation';
+import { ProjectReferencePreview } from '../workspace/ProjectReferencePreview';
+import { projectReferenceKey } from '../workspace/useProjectReferences';
 import { nativeAgentNames } from '../permissions/nativeAgentCatalog';
-import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
+import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { readSkillLaunchNavigationState } from '../skillLaunchNavigation';
 import { ApiError } from '@keeco/shared/api';
@@ -365,6 +367,8 @@ function SessionPageContent() {
             : undefined
         );
       },
+      openProjectReference: (id: string, materialId: string, title: string) => openTab({ key: `project-reference:${id}:${materialId}`, kind: 'project-reference', projectId: id, materialId, title }),
+      openProjectFiles: (id: string) => openTab({ key: `project-files:${id}`, kind: 'project-files', projectId: id, title: latestTabs.current.tabs.find((tab) => tab.kind === 'project-files' && tab.projectId === id)?.title ?? '文件' }),
       openGit: (id: string) =>
         openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' }),
       openEnvironment: (id: string) => openTab({ key: `project-environment:${id}`, kind: 'project-environment', projectId: id, title: '项目依赖' }),
@@ -388,7 +392,7 @@ function SessionPageContent() {
   }, [setProjectFilesOpener, openTab]);
   const activeWorkspaceTab = tabs.tabs.find((tab) => tab.key === tabs.active);
   const fileTreeTab = activeWorkspaceTab &&
-    (activeWorkspaceTab.kind === 'project-file' || activeWorkspaceTab.kind === 'project-files' || activeWorkspaceTab.kind === 'project-environment')
+    (activeWorkspaceTab.kind === 'project-file' || activeWorkspaceTab.kind === 'project-files' || activeWorkspaceTab.kind === 'project-reference' || activeWorkspaceTab.kind === 'project-environment')
     ? activeWorkspaceTab : undefined;
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
@@ -882,7 +886,9 @@ function SessionPageContent() {
       onAsk={(text, files) => { setArtifactPrefill(undefined); setCreatorPrefill(undefined); setDrawingPrefill({ scope: workspaceScope, text, files, key: `whiteboard-use-${++creatorUseSequence.current}` }); tabs.hide(); }}
     />;
     if (tab.kind === 'project-files')
-      return <div className="sess-project-files-start">选择文件开始查看或编辑</div>;
+      return <ProjectFilesHome key={tab.projectId} projectId={tab.projectId} />;
+    if (tab.kind === 'project-reference')
+      return <ProjectReferencePreview key={tab.key} projectId={tab.projectId} materialId={tab.materialId} />;
     if (tab.kind === 'project-file')
       return (
         <ProjectFileEditor
@@ -1365,10 +1371,7 @@ function SessionPageContent() {
                       <SessionTimeline
                         agentProfile={
                           state.session?.externalAgent
-                            ? {
-                                name: nativeAgentNames[state.session.externalAgent.provider],
-                                avatarUrl: externalAgentIcons[state.session.externalAgent.provider]
-                              }
+                            ? externalAgentProfile(state.session.externalAgent.provider)
                             : undefined
                         }
                         supplementalEntries={
@@ -1641,8 +1644,8 @@ function SessionPageContent() {
                   onOpen={() => setOpenDocument(true)}
                   navigationPane={fileTreeTab ? (
                     <FileNavigationRail key={fileTreeTab.projectId}>
-                      <ProjectFileTree projectId={fileTreeTab.projectId}
-                        selectedPath={fileTreeTab.kind === 'project-file' ? fileTreeTab.path : undefined} />
+                      <ProjectFilesNavigation projectId={fileTreeTab.projectId}
+                        selectedPath={fileTreeTab.kind === 'project-file' ? fileTreeTab.path : fileTreeTab.kind === 'project-reference' ? projectReferenceKey(fileTreeTab.materialId) : undefined} />
                     </FileNavigationRail>
                   ) : undefined}
                   renderTab={renderTab}

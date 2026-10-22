@@ -2,7 +2,7 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { CapabilityPermissions, permissionSource } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
 import type { Pool } from 'pg';
-import type { ToolApprovalPolicy } from '@keeco/agent-runtime';
+import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import { isMutation } from '@keeco/plugins/builtin/office';
 import { isOfficeOperation } from '@keeco/plugins/builtin/office';
 import { authorizeSessionOffice } from './collaboration-office.js';
@@ -171,7 +171,15 @@ export function createPgSessionApprovalPolicy(
     }
   });
   const permissions = new CapabilityPermissions(pool, catalog);
-  const store = new PgRunStore(pool);
+  return withCapabilityApprovalPolicy(base, new PgRunStore(pool), permissions);
+}
+
+/** Both local and server run drivers consume the same current account grants. */
+export function withCapabilityApprovalPolicy(
+  base: ToolApprovalPolicy,
+  store: Pick<RunStore, 'getRun'>,
+  permissions: CapabilityPermissions
+): ToolApprovalPolicy {
   return {
     async waiver(input) {
       const definition = permissions.definition(input.capabilityId);

@@ -1,7 +1,16 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { AuthContext } from '../../shared/auth/AuthContext';
 import { useProjectFileClipboard } from './projectFileClipboard';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import {
@@ -17,7 +26,11 @@ import {
   SquareArrowOutUpRight,
   Trash2
 } from 'lucide-react';
-import { projectFilePathSchema, type ProjectGitChange } from '@keeco/contracts';
+import {
+  projectFilePathSchema,
+  type ProjectMaterialView,
+  type ProjectGitChange
+} from '@keeco/contracts';
 import {
   FileNavigator,
   type ExplorerEntry
@@ -39,18 +52,28 @@ import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
 import { prepareProjectDraftMove } from './projectFileDraftMove';
 import { useProjectOpen } from './FileOpenContext';
 import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';
+import { projectReferenceKey } from './useProjectReferences';
 
-export function ProjectFileTree({
-  projectId,
-  selectedPath
-}: {
+interface ProjectFileTreeProps {
   projectId: string;
   selectedPath?: string;
-}) {
-  return <ProjectFiles key={projectId} projectId={projectId} selectedPath={selectedPath} />;
+  references?: ProjectMaterialView[];
+  toolbar?: ReactNode;
+  notice?: ReactNode;
 }
-
-function ProjectFiles({ projectId, selectedPath }: { projectId: string; selectedPath?: string }) {
+const noReferences: ProjectMaterialView[] = [];
+export function ProjectFileTree(props: ProjectFileTreeProps) {
+  return <ProjectFiles key={props.projectId} {...props} />;
+}
+function ProjectFiles({
+  projectId,
+  selectedPath,
+  references = noReferences,
+  toolbar,
+  notice
+}: ProjectFileTreeProps) {
+  const referenceFor = (entry: ExplorerEntry) =>
+    references.find((item) => projectReferenceKey(item.id) === entry.key);
   const open = useProjectOpen();
   const { store } = useEditorDraft();
   const [revision, setRevision] = useState(0);
@@ -119,7 +142,9 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
   useEffect(() => {
     if (selectedPath !== undefined) {
       setDirectory(
-        selectedPath.includes('/') ? selectedPath.slice(0, selectedPath.lastIndexOf('/')) : ''
+        !selectedPath.startsWith('/reference/') && selectedPath.includes('/')
+          ? selectedPath.slice(0, selectedPath.lastIndexOf('/'))
+          : ''
       );
     }
   }, [selectedPath]);
@@ -410,40 +435,53 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
       const result = await listProjectFiles(projectId, parent?.key ?? '');
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       return {
-        entries: result.entries.map((entry) => {
-          const path = parent ? `${parent.key}/${entry.name}` : entry.name;
-          const change = changes.current.find((item) => item.path === path);
-          const descendant =
-            entry.kind === 'directory' &&
-            changes.current.some((item) => item.path.startsWith(`${path}/`));
-          return {
-            key: path,
-            name: entry.name,
-            pathLabel: path,
-            folder: entry.kind === 'directory',
-            badge: change?.conflicted
-              ? '!'
-              : change?.untracked
-                ? 'U'
-                : change?.status.trim() || (descendant ? '•' : ''),
-            badgeLabel: change?.conflicted
-              ? '存在合并冲突'
-              : change?.untracked
-                ? '未跟踪'
-                : descendant
-                  ? '目录包含变更'
-                  : change
-                    ? `Git 状态 ${change.status}`
-                    : ''
-          };
-        }),
+        entries: [
+          ...result.entries.map((entry) => {
+            const path = parent ? `${parent.key}/${entry.name}` : entry.name;
+            const change = changes.current.find((item) => item.path === path);
+            const descendant =
+              entry.kind === 'directory' &&
+              changes.current.some((item) => item.path.startsWith(`${path}/`));
+            return {
+              key: path,
+              name: entry.name,
+              pathLabel: path,
+              folder: entry.kind === 'directory',
+              badge: change?.conflicted
+                ? '!'
+                : change?.untracked
+                  ? 'U'
+                  : change?.status.trim() || (descendant ? '•' : ''),
+              badgeLabel: change?.conflicted
+                ? '存在合并冲突'
+                : change?.untracked
+                  ? '未跟踪'
+                  : descendant
+                    ? '目录包含变更'
+                    : change
+                      ? `Git 状态 ${change.status}`
+                      : ''
+            };
+          }),
+          ...(parent
+            ? []
+            : references.map((item) => ({
+                key: projectReferenceKey(item.id),
+                name: item.title,
+                folder: false,
+                readOnly: true,
+                badge: '项目参考',
+                pathLabel: `${item.title} · 固定 v${item.pinnedVersion}`,
+                badgeLabel: `项目参考 · 固定 v${item.pinnedVersion}${item.source === 'revised' ? ' · 已有新版本' : item.source === 'missing' ? ' · 来源已删除' : ''}`
+              })))
+        ],
         ...(result.truncated ? { notice: '目录超过 2000 项，当前仅显示前 2000 项' } : {})
       };
     },
-    [projectId]
+    [projectId, references]
   );
   const reveal = useMemo(() => {
-    const parts = selectedPath?.split('/') ?? [];
+    const parts = selectedPath?.startsWith('/reference/') ? [] : (selectedPath?.split('/') ?? []);
     return parts
       .slice(0, -1)
       .map((name, index) => ({ key: parts.slice(0, index + 1).join('/'), name, folder: true }));
@@ -455,6 +493,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         open={quickOpen}
         onClose={() => setQuickOpen(false)}
         selectedPath={selectedPath}
+        references={references}
       />
       <FileNavigator
         label="项目文件"
@@ -464,6 +503,7 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         notice={
           <>
             <ProjectRecoveryPanel projectId={projectId} revision={revision} />
+            {notice}
             {(transfer || transferLoading) && (
               <div className="file-navigator-transfer" role="status">
                 <span title={transfer?.entry.key}>
@@ -499,6 +539,12 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
         reveal={reveal}
         onFolder={(entry) => setDirectory(entry.key)}
         onOpen={(entry, preview) => {
+          const reference = referenceFor(entry);
+          if (reference) {
+            setDirectory('');
+            open?.openProjectReference?.(projectId, reference.id, reference.title);
+            return;
+          }
           setDirectory(
             entry.key.includes('/') ? entry.key.slice(0, entry.key.lastIndexOf('/')) : ''
           );
@@ -533,9 +579,33 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
               }
             : undefined
         }
+        emptyState={
+          <ContentState
+            layout="fill"
+            title="还没有项目文件"
+            description="在项目中创建文件或文件夹，集中保存和管理工作内容。"
+            actions={
+              <>
+                <Button disabled={busy} onClick={() => create('')}>
+                  新建文件
+                </Button>
+                <Button disabled={busy} onClick={() => create('', true)}>
+                  新建文件夹
+                </Button>
+              </>
+            }
+          />
+        }
         toolbar={
           <>
-            {open?.openEnvironment && <IconButton label="项目依赖" icon={<Package size={15} />} onClick={() => open.openEnvironment?.(projectId)} />}
+            {toolbar}
+            {open?.openEnvironment && (
+              <IconButton
+                label="项目依赖"
+                icon={<Package size={15} />}
+                onClick={() => open.openEnvironment?.(projectId)}
+              />
+            )}
             <IconButton
               label="快速打开文件（Ctrl / ⌘ P）"
               icon={<Search size={15} />}
@@ -555,122 +625,150 @@ function ProjectFiles({ projectId, selectedPath }: { projectId: string; selected
             />
           </>
         }
-        menu={(entry, parent) => [
-          ...(entry && !entry.folder
+        menu={(entry, parent) =>
+          entry && referenceFor(entry)
             ? [
                 {
-                  key: 'open',
-                  label: '打开并保留',
-                  icon: <SquareArrowOutUpRight size={15} />,
-                  onClick: () => open?.openProjectFile(projectId, entry.key, { preview: false })
+                  key: 'open-reference',
+                  label: '查看固定版本',
+                  onClick: () => {
+                    const reference = referenceFor(entry)!;
+                    open?.openProjectReference?.(projectId, reference.id, reference.title);
+                  }
                 },
-                { type: 'divider' as const }
-              ]
-            : []),
-          {
-            key: 'create',
-            label: '新建文件',
-            icon: <FilePlus size={15} />,
-            disabled: busy,
-            onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
-          },
-          {
-            key: 'folder',
-            label: '新建文件夹',
-            icon: <FolderPlus size={15} />,
-            disabled: busy,
-            onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
-          },
-          ...(entry
-            ? [
                 {
-                  key: 'copy',
-                  label: '复制',
-                  'aria-label': '复制',
-                  icon: <Copy size={15} />,
-                  extra: 'Ctrl / ⌘ C',
-                  disabled: busy,
-                  onClick: () => void prepareTransfer(entry, 'copy')
+                  key: 'manage-reference',
+                  label: '管理项目参考',
+                  onClick: () => open?.openProjectFiles?.(projectId)
                 }
               ]
-            : []),
-          ...[
-            ...(entry && open?.fileMoved && open.beforeFileChange
-              ? [
-                  {
-                    key: 'cut',
-                    label: '剪切',
-                    icon: <Scissors size={15} />,
-                    extra: 'Ctrl / ⌘ X',
-                    disabled: busy,
-                    onClick: () => void prepareTransfer(entry)
-                  }
-                ]
-              : []),
-            {
-              key: 'paste',
-              label: '粘贴',
-              icon: <ClipboardPaste size={15} />,
-              extra: 'Ctrl / ⌘ V',
-              disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
-              onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
-            }
-          ],
-          ...(entry
-            ? [
-                { type: 'divider' as const },
-                {
-                  key: 'copy-path',
-                  label: '复制相对路径',
-                  icon: <Copy size={15} />,
-                  onClick: () => {
-                    void navigator.clipboard
-                      .writeText(entry.key)
-                      .catch(() => setError('无法复制路径，请重试'));
-                  }
-                },
-                ...(open?.fileMoved
+            : [
+                ...(entry && !entry.folder
                   ? [
                       {
-                        key: 'rename',
-                        label: '重命名',
-                        'aria-label': '重命名',
-                        icon: <Pencil size={15} />,
-                        extra: 'F2',
+                        key: 'open',
+                        label: '打开并保留',
+                        icon: <SquareArrowOutUpRight size={15} />,
+                        onClick: () =>
+                          open?.openProjectFile(projectId, entry.key, { preview: false })
+                      },
+                      { type: 'divider' as const }
+                    ]
+                  : []),
+                {
+                  key: 'create',
+                  label: '新建文件',
+                  icon: <FilePlus size={15} />,
+                  disabled: busy,
+                  onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
+                },
+                {
+                  key: 'folder',
+                  label: '新建文件夹',
+                  icon: <FolderPlus size={15} />,
+                  disabled: busy,
+                  onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
+                },
+                ...(entry
+                  ? [
+                      {
+                        key: 'copy',
+                        label: '复制',
+                        'aria-label': '复制',
+                        icon: <Copy size={15} />,
+                        extra: 'Ctrl / ⌘ C',
                         disabled: busy,
-                        onClick: () => {
-                          void prepareRename(entry);
-                        }
+                        onClick: () => void prepareTransfer(entry, 'copy')
                       }
                     ]
                   : []),
-                ...(open?.beforeFileChange
+                ...[
+                  ...(entry && open?.fileMoved && open.beforeFileChange
+                    ? [
+                        {
+                          key: 'cut',
+                          label: '剪切',
+                          icon: <Scissors size={15} />,
+                          extra: 'Ctrl / ⌘ X',
+                          disabled: busy,
+                          onClick: () => void prepareTransfer(entry)
+                        }
+                      ]
+                    : []),
+                  {
+                    key: 'paste',
+                    label: '粘贴',
+                    icon: <ClipboardPaste size={15} />,
+                    extra: 'Ctrl / ⌘ V',
+                    disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
+                    onClick: () => void paste(entry?.folder ? entry.key : (parent?.key ?? ''))
+                  }
+                ],
+                ...(entry
+                  ? [
+                      { type: 'divider' as const },
+                      {
+                        key: 'copy-path',
+                        label: '复制相对路径',
+                        icon: <Copy size={15} />,
+                        onClick: () => {
+                          void navigator.clipboard
+                            .writeText(entry.key)
+                            .catch(() => setError('无法复制路径，请重试'));
+                        }
+                      },
+                      ...(open?.fileMoved
+                        ? [
+                            {
+                              key: 'rename',
+                              label: '重命名',
+                              'aria-label': '重命名',
+                              icon: <Pencil size={15} />,
+                              extra: 'F2',
+                              disabled: busy,
+                              onClick: () => {
+                                void prepareRename(entry);
+                              }
+                            }
+                          ]
+                        : []),
+                      ...(open?.beforeFileChange
+                        ? [
+                            {
+                              key: 'delete',
+                              label: entry.folder ? '删除文件夹' : '删除文件',
+                              'aria-label': entry.folder ? '删除文件夹' : '删除文件',
+                              icon: <Trash2 size={15} />,
+                              extra: 'Delete',
+                              danger: true,
+                              disabled: busy,
+                              onClick: () => {
+                                void prepareDelete(entry);
+                              }
+                            }
+                          ]
+                        : [])
+                    ]
+                  : []),
+                { type: 'divider' },
+                {
+                  key: 'git',
+                  label: '源代码管理',
+                  icon: <GitBranch size={15} />,
+                  onClick: () => open?.openGit(projectId)
+                },
+                ...(open?.openEnvironment
                   ? [
                       {
-                        key: 'delete',
-                        label: entry.folder ? '删除文件夹' : '删除文件',
-                        'aria-label': entry.folder ? '删除文件夹' : '删除文件',
-                        icon: <Trash2 size={15} />,
-                        extra: 'Delete',
-                        danger: true,
-                        disabled: busy,
-                        onClick: () => {
-                          void prepareDelete(entry);
-                        }
+                        key: 'environment',
+                        label: '项目依赖',
+                        icon: <Package size={15} />,
+                        onClick: () => open.openEnvironment?.(projectId)
                       }
                     ]
                   : [])
               ]
-            : []),
-          { type: 'divider' },
-          {
-            key: 'git',
-            label: '源代码管理',
-            icon: <GitBranch size={15} />,
-            onClick: () => open?.openGit(projectId)
-          },
-          ...(open?.openEnvironment ? [{ key: 'environment', label: '项目依赖', icon: <Package size={15} />, onClick: () => open.openEnvironment?.(projectId) }] : [])
-        ]}
+        }
       />
       <Modal
         open={Boolean(dialog)}

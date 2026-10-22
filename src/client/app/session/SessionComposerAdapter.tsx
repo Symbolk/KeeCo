@@ -1,3 +1,4 @@
+import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
 import { apiCommand } from '../../shared/api/client';
 import { SessionPlanReview } from './SessionPlanReview';
@@ -37,6 +38,7 @@ import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
+import { getProject } from './projectApi';
 import {
   captureSessionDraft,
   sessionDraftHasContent,
@@ -209,7 +211,9 @@ export default function SessionComposerAdapter({
   const [recoveryApplied] = useState(() =>
     applySessionRecoveryDraft(userId, scope, session.state.session?.recovery)
   );
-  const [value, setValue] = useState('');
+  // Selected-agent tokens reconcile in the child on mount. Restore text first
+  // so that reconciliation cannot overwrite a saved draft with only its mention.
+  const [value, setValue] = useState(() => loadSessionDraft(userId, scope));
   const valueRef = useRef(value);
   valueRef.current = value;
   const [creatorDeciding, setCreatorDeciding] = useState(false);
@@ -359,13 +363,22 @@ export default function SessionComposerAdapter({
     appendMode === 'immediate'
       ? 'steer'
       : 'advance';
-  const [executionOptions, setExecutionOptions] = useState<SessionExecutionOptions>({
-    taskMode: initialCapabilities.executionOptions.taskMode,
-    approvalMode: initialCapabilities.executionOptions.approvalMode ?? 'on_demand',
-    thinkingEffort: initialCapabilities.executionOptions.thinkingEffort ?? 'standard',
-    speedPreference: initialCapabilities.executionOptions.speedPreference ?? 'balanced',
-    modelParameters: initialCapabilities.executionOptions.modelParameters ?? {}
-  });
+  const [taskDefaults] = useUserTaskDefaults();
+  // Persist only explicit composer overrides. Unselected controls continue to
+  // inherit settings, including while the home composer stays mounted.
+  const [executionOverrides, setExecutionOptions] = useState<SessionExecutionOptions>(
+    initialCapabilities.executionOptions
+  );
+  const executionOptions = useMemo<SessionExecutionOptions>(
+    () => ({
+      approvalMode: taskDefaults.permission,
+      thinkingEffort: taskDefaults.thinking,
+      speedPreference: taskDefaults.speed,
+      modelParameters: {},
+      ...executionOverrides
+    }),
+    [taskDefaults.permission, taskDefaults.thinking, taskDefaults.speed, executionOverrides]
+  );
   const activeScope = useRef(operationScope);
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
@@ -431,6 +444,15 @@ export default function SessionComposerAdapter({
     provider: string;
     grant: ExternalProjectGrant;
   }>();
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== (session.state.session?.projectId ?? projectContext?.projectId)) return;
+      setExternalProject(undefined);
+      setDirectoryAccessRequested(false);
+    };
+    window.addEventListener('keeco-project-folder-changed', changed);
+    return () => window.removeEventListener('keeco-project-folder-changed', changed);
+  }, [projectContext?.projectId, session.state.session?.projectId]);
   const grantScope = useRef(scope);
   useEffect(() => {
     const initialSession =
@@ -496,13 +518,7 @@ export default function SessionComposerAdapter({
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
     setSelectedPlugins(restored.plugins);
     setRuntimeModeSelection(restored.runtimeMode);
-    setExecutionOptions({
-      taskMode: restored.executionOptions.taskMode,
-      approvalMode: restored.executionOptions.approvalMode ?? 'on_demand',
-      thinkingEffort: restored.executionOptions.thinkingEffort ?? 'standard',
-      speedPreference: restored.executionOptions.speedPreference ?? 'balanced',
-      modelParameters: restored.executionOptions.modelParameters ?? {}
-    });
+    setExecutionOptions(restored.executionOptions);
     setSelectedSkills(loadSessionSkillSelections(userId, scope));
     setResourceReferences(loadSessionReferences(userId, scope));
     setNotice(undefined);
@@ -696,7 +712,7 @@ export default function SessionComposerAdapter({
       ...(goalOptions ? { goal: goalOptions } : {}),
       knowledgeBaseIds,
       plugins: selectedPlugins,
-      executionOptions,
+      executionOptions: executionOverrides,
       runtimeMode: runtimeModeSelection
     });
   }, [
@@ -706,7 +722,7 @@ export default function SessionComposerAdapter({
     modelId,
     knowledgeBaseIds,
     selectedPlugins,
-    executionOptions,
+    executionOverrides,
     goalOptions,
     runtimeModeSelection
   ]);
@@ -744,7 +760,7 @@ export default function SessionComposerAdapter({
         modelId,
         knowledgeBaseIds,
         plugins: selectedPlugins,
-        executionOptions,
+        executionOptions: executionOverrides,
         runtimeMode: runtimeModeSelection
       },
       skills: selectedSkills,
@@ -820,7 +836,7 @@ export default function SessionComposerAdapter({
     }
   }
   const existingSession = session.state.session;
-  const currentProjectId = projectContext?.projectId ?? null;
+  const currentProjectId = existingSession?.projectId ?? projectContext?.projectId ?? null;
   const projectAssignmentBlocked =
     projectSwitchBlocked ||
     !!locked ||
@@ -853,8 +869,6 @@ export default function SessionComposerAdapter({
           <ExternalProjectAccess
             key={`${user?.accountId}:${externalProvider}:${scope}`}
             authorized={
-              externalProject?.provider === externalProvider &&
-              externalProject.grant.state === 'active' &&
               !!externalAgents.data?.agents.find((entry) => entry.provider === externalProvider)
                 ?.available
             }
@@ -930,9 +944,34 @@ export default function SessionComposerAdapter({
         setNotice('继续这段会话需要选择原智能体；使用其他智能体请新建会话。');
         return;
       }
+      let requiresProjectGrant = !!nativeHistory;
+      let projectGrantChanged = false;
+      if (externalProvider && currentProjectId) {
+        try {
+          const { project } = await getProject(currentProjectId);
+          requiresProjectGrant ||= !!project.localFolder;
+          // Imported sessions retain their host-owned cwd without a separate
+          // project folder binding. An explicitly unlinked binding still blocks.
+          const expectedPath = project.localFolder?.path ??
+            (project.folderRevision ? undefined : nativeHistory?.projectPath);
+          if (nativeHistory && expectedPath !== nativeHistory.projectPath) {
+            setExternalProject(undefined);
+            setNotice('项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。');
+            return;
+          }
+          if (externalProject && externalProject.grant.path !== expectedPath) {
+            setExternalProject(undefined);
+            projectGrantChanged = true;
+            requiresProjectGrant = true;
+          }
+        } catch (cause) {
+          setNotice(projectMessage(cause));
+          return;
+        }
+      }
       if (
-        nativeHistory && externalProvider &&
-        (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
+        requiresProjectGrant && externalProvider &&
+        (projectGrantChanged || externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
       ) {
         setNotice(undefined);
         pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
@@ -1077,7 +1116,12 @@ export default function SessionComposerAdapter({
                 submittedAgentId || externalProvider
                   ? {
                       approvalMode: executionOptions.approvalMode,
-                      ...(executionOptions.taskMode ? { taskMode: executionOptions.taskMode } : {})
+                      // Native task modes belong to the native executor. An explicit
+                      // external-agent selection delegates the user's text directly;
+                      // keep its approval policy without carrying a stale native mode.
+                      ...(externalProvider
+                        ? { taskMode: 'execute' as const }
+                        : executionOptions.taskMode ? { taskMode: executionOptions.taskMode } : {})
                     }
                   : submittedExecutionOptions
             }
@@ -1164,6 +1208,7 @@ export default function SessionComposerAdapter({
       operationScope,
       agentId,
       externalProvider,
+      currentProjectId,
       nativeHistory,
       externalProject,
       externalAgents.data,
@@ -1500,6 +1545,7 @@ export default function SessionComposerAdapter({
                 directoryAccessRequested ||
                 (nativeHistory?.resumeSupported && nativeHistory.provider === agentAccessProvider)
                   ? {
+                      projectId: currentProjectId ?? undefined,
                       sessionId:
                         nativeHistory?.resumeSupported && nativeHistory.provider === agentAccessProvider
                           ? session.state.session?.id : undefined,
@@ -1697,9 +1743,18 @@ export default function SessionComposerAdapter({
             onModelChange={setModelId}
             permission={executionOptions.approvalMode}
             taskMode={{
-              value: executionOptions.taskMode ?? 'execute',
+              value: externalProvider ? 'execute' : executionOptions.taskMode ?? 'execute',
+              unavailableModes: externalProvider ? {
+                ask: '所选本地智能体暂不支持问答模式',
+                plan: '所选本地智能体暂不支持计划模式'
+              } : undefined,
               disabledReason: session.submitting ? '正在提交，请稍候' : sendMode === 'steer' ? '当前追加内容沿用运行中的任务方式' : undefined,
-              onChange: (taskMode) => { setGoalOptions(undefined); setExecutionOptions((current) => ({ ...current, taskMode })); },
+              onChange: (taskMode) => {
+                if (externalProvider) return;
+                setGoalOptions(undefined);
+                setExecutionOptions((current) => ({ ...current, taskMode }));
+                setNotice(undefined);
+              },
               goal: {
                 active: Boolean(goalOptions),
                 disabledReason: externalProvider || nativeHistory ? '外部智能体的持续目标尚未接通' : documentReferences.length ? '文档修改选区请先单独发送' : undefined,
@@ -1778,6 +1833,9 @@ export default function SessionComposerAdapter({
         },
         startFresh: () => {
           if (projectSwitchBlocked) return false;
+          setModelId('auto');
+          setExecutionOptions({});
+          setGoalOptions(undefined);
           valueRef.current = '';
           setValue('');
           persist('');

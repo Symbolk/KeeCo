@@ -246,16 +246,24 @@ export function ProjectFileEditor({
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === projectId) void check();
     };
+    const folderChanged = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== projectId) return;
+      setConflict(true);
+      setUpdateNotice('项目关联文件夹已变化，当前草稿已保留。请重新读取文件后再保存。');
+      void check();
+    };
     const timer = window.setInterval(visibleCheck, 10000);
     window.addEventListener('focus', visibleCheck);
     document.addEventListener('visibilitychange', visibleCheck);
     window.addEventListener('keeco-project-files-changed', changed);
+    window.addEventListener('keeco-project-folder-changed', folderChanged);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', visibleCheck);
       document.removeEventListener('visibilitychange', visibleCheck);
       window.removeEventListener('keeco-project-files-changed', changed);
+      window.removeEventListener('keeco-project-folder-changed', folderChanged);
     };
   }, [projectId, path]);
 

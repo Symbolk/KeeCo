@@ -1,3 +1,5 @@
+import { theme } from 'antd';
+import { chartTypography } from './chartTypography';
 import { Alert, Button, DatePicker, Empty, Spin, Typography } from '@keeco/components/basic';
 import enUSLocale from 'antd/locale/en_US';
 import jaJPLocale from 'antd/locale/ja_JP';
@@ -962,6 +964,7 @@ function UsageEChart({
   option: EChartsCoreOption;
   onPointClick?: (point: UsageTrendPoint) => void;
 }) {
+  const { token } = theme.useToken();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
 
@@ -983,8 +986,8 @@ function UsageEChart({
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(option, true);
-  }, [option]);
+    chartRef.current?.setOption(chartTypography(option, token.fontSize, token.fontFamily), true);
+  }, [option, token.fontSize, token.fontFamily]);
 
   useEffect(() => {
     const chart = chartRef.current;

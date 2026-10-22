@@ -50,8 +50,10 @@ const baseResources = {
         feishu_disabled: '飞书登录暂未启用，请联系平台管理员。',
         feishu_exchange_failed: '飞书授权验证失败，请返回登录页重新授权。',
         feishu_identity_failed: '暂时无法获取飞书身份信息，请重新授权后再试。',
-        feishu_registration_failed: '账号初始化暂时失败，请重新发起飞书登录；若仍失败，请联系平台管理员。',
-        external_identity_org_mismatch: '飞书企业身份与已有绑定不一致，请使用原飞书身份登录或联系管理员。',
+        feishu_registration_failed:
+          '账号初始化暂时失败，请重新发起飞书登录；若仍失败，请联系平台管理员。',
+        external_identity_org_mismatch:
+          '飞书企业身份与已有绑定不一致，请使用原飞书身份登录或联系管理员。',
         external_identity_unbound: '该外部身份尚未关联账号，请联系平台管理员。',
         bound_user_inactive: '该账号或其访问权限已停用，请联系管理员。',
         account_unavailable: '该账号暂不可用，请联系管理员。',
@@ -135,8 +137,8 @@ const baseResources = {
         settingsAria: '网站设置',
         preferences: '显示与偏好',
         siteManagement: '网站管理',
-        appearance: '外观',
-        appearanceDescription: '界面显示配置',
+        appearance: '通用设置',
+        appearanceDescription: '语言、主题与使用偏好',
         themeColors: '主题色',
         themeColorsDescription: '影响全局按钮、状态和业务强调色',
         siteInfo: '站点信息',
@@ -574,15 +576,22 @@ const baseResources = {
   'en-US': {
     translation: {
       errors: {
-        oauth_state_invalid: 'This authorization has expired or was already used. Start Feishu sign-in again.',
-        oauth_origin_invalid: 'The callback origin does not match. Start sign-in from this site again.',
+        oauth_state_invalid:
+          'This authorization has expired or was already used. Start Feishu sign-in again.',
+        oauth_origin_invalid:
+          'The callback origin does not match. Start sign-in from this site again.',
         feishu_disabled: 'Feishu sign-in is not enabled. Contact the platform administrator.',
         feishu_exchange_failed: 'Feishu authorization could not be verified. Start sign-in again.',
-        feishu_identity_failed: 'Could not retrieve your Feishu identity. Authorize again and retry.',
-        feishu_registration_failed: 'Account setup could not be completed. Start Feishu sign-in again, or contact the platform administrator if this persists.',
-        external_identity_org_mismatch: 'Your Feishu organization does not match the existing identity. Use the original Feishu identity or contact an administrator.',
-        external_identity_unbound: 'This external identity is not linked to an account. Contact the platform administrator.',
-        bound_user_inactive: 'This account or its access has been disabled. Contact an administrator.',
+        feishu_identity_failed:
+          'Could not retrieve your Feishu identity. Authorize again and retry.',
+        feishu_registration_failed:
+          'Account setup could not be completed. Start Feishu sign-in again, or contact the platform administrator if this persists.',
+        external_identity_org_mismatch:
+          'Your Feishu organization does not match the existing identity. Use the original Feishu identity or contact an administrator.',
+        external_identity_unbound:
+          'This external identity is not linked to an account. Contact the platform administrator.',
+        bound_user_inactive:
+          'This account or its access has been disabled. Contact an administrator.',
         account_unavailable: 'This account is unavailable. Contact an administrator.',
         E100001: 'Account not found. Check the account and try again.',
         E100002: 'Incorrect password. Try again.',
@@ -665,8 +674,8 @@ const baseResources = {
         settingsAria: 'Site settings',
         preferences: 'Display preferences',
         siteManagement: 'Site management',
-        appearance: 'Appearance',
-        appearanceDescription: 'Interface display settings',
+        appearance: 'General',
+        appearanceDescription: 'Language, theme and preferences',
         themeColors: 'Theme colors',
         themeColorsDescription: 'Affects global buttons, status, and business accent colors',
         siteInfo: 'Site information',
@@ -1183,6 +1192,13 @@ export function setupI18n(initialLanguage: LanguageCode = readStoredLanguage()) 
     }
   });
   i18n.on('languageChanged', persistLanguage);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+      if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
+      const language = readStoredLanguage();
+      if (language !== i18n.language) void i18n.changeLanguage(language);
+    });
+  }
 
   return i18n;
 }

@@ -20,6 +20,7 @@ interface ExecutionPermission {
 }
 
 interface ProjectConsent {
+  projectId?: string;
   sessionId?: string;
   originalPath?: string | null;
   grant?: ExternalProjectGrant;
@@ -28,6 +29,15 @@ interface ProjectConsent {
 
 function projectError(error: unknown) {
   return error instanceof ApiError ? error.message : '暂时无法读取目录授权，请重试。';
+}
+
+function directoryReference(project: ProjectConsent | undefined) {
+  // A resumed native session retains its original working directory.
+  return project?.sessionId
+    ? { sessionId: project.sessionId }
+    : project?.projectId
+      ? { projectId: project.projectId }
+      : {};
 }
 
 /** Preparing a directory does not grant access. Both scopes require explicit consent. */
@@ -60,7 +70,7 @@ export function ExternalAgentAccessDialog({
   const [busy, setBusy] = useState(false);
   const [grant, setGrant] = useState(project?.grant);
   const [directoryLoading, setDirectoryLoading] = useState(
-    !!project?.sessionId || !!project?.grant
+    !!project?.projectId || !!project?.sessionId || !!project?.grant
   );
   const [directoryFailure, setDirectoryFailure] = useState('');
   const working = useRef(false);
@@ -111,12 +121,12 @@ export function ExternalAgentAccessDialog({
   // Resolve it immediately instead of asking the user to click "use original directory".
   useEffect(() => {
     const current = projectRef.current;
-    if (!current?.sessionId && !current?.grant) return;
+    if (!current?.projectId && !current?.sessionId && !current?.grant) return;
     let active = true;
     initialDirectory.current ??=
       current.grant?.state === 'active'
         ? apiGet(`${projectBase}/${current.grant.id}`)
-        : apiCommand(`${projectBase}/choose`, { sessionId: current.sessionId });
+        : apiCommand(`${projectBase}/choose`, directoryReference(current));
     void initialDirectory.current
       .then((result) => {
         if (active) {
@@ -147,7 +157,7 @@ export function ExternalAgentAccessDialog({
     try {
       const result = await apiCommand<{ grant: ExternalProjectGrant | null }>(
         `${projectBase}/choose`,
-        project?.sessionId ? { sessionId: project.sessionId } : {}
+        directoryReference(project)
       );
       if (result.grant) setGrant(result.grant);
     } catch (error) {
@@ -279,7 +289,11 @@ export function ExternalAgentAccessDialog({
                 setFailure('');
                 setRevision((value) => value + 1);
                 void onRefresh();
-                if (project && (directoryFailure || grant?.state !== 'active') && project.sessionId)
+                if (
+                  project &&
+                  (directoryFailure || grant?.state !== 'active') &&
+                  (project.projectId || project.sessionId)
+                )
                   void chooseDirectory();
               }}
             >
@@ -338,7 +352,8 @@ export function ExternalAgentAccessDialog({
               撤销目录授权
             </Button>
           ) : (
-            !project.sessionId && (
+            !project.sessionId &&
+            !project.projectId && (
               <Button type="text" disabled={checking} onClick={() => void chooseDirectory()}>
                 {grant?.state === 'pending' ? '更换目录' : '选择本地文件夹'}
               </Button>

@@ -55,6 +55,24 @@ it.each(['model_not_authorized', 'model_parameters_invalid', 'model_parameter_pr
   }
 );
 
+it.each([
+  ['external_agent_authorization_required', '执行授权未生效或已变更'],
+  ['external_agent_login_required', '需要登录'],
+  ['native_project_directory_required', '单独授权访问本地文件夹'],
+  ['native_session_resume_unavailable', '无法继续这段原生会话'],
+  ['当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。', '任务模式改为“执行”']
+])('explains external refusal %s without discarding the draft', (code, message) => {
+  for (const detail of [{ code }, { code: 'model_admission_refused', message: code }]) {
+    const error = Object.assign(new ApiError(422, 'internal diagnostic'), {
+      status: 422,
+      body: { error: detail }
+    });
+    expect(presentSessionSubmissionError(error)).toContain(message);
+    expect(presentSessionSubmissionError(error)).toContain('任务内容已保留');
+    expect(presentSessionSubmissionError(error)).not.toContain('internal diagnostic');
+  }
+});
+
 it('does not expose an unknown preflight diagnostic', () => {
   const error = Object.assign(new ApiError(422, 'private diagnostic'), {
     status: 422,

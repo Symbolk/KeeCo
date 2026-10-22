@@ -625,7 +625,9 @@ export function AgentInputComposer({
       let icon: LucideIcon = TerminalSquare;
       let execute: () => void = () => {};
       if (action.type === 'task-mode') {
-        disabledReason = taskMode ? taskMode.disabledReason : '当前输入不支持切换任务方式';
+        disabledReason = taskMode
+          ? taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode]
+          : '当前输入不支持切换任务方式';
         selected = !taskMode?.goal?.active && taskMode?.value === action.mode;
         icon = action.mode === 'ask' ? MessageCircle : action.mode === 'plan' ? ListTodo : Play;
         execute = () => taskMode?.onChange(action.mode);

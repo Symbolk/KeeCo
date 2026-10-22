@@ -52,6 +52,7 @@ export function ModalForm<T = Record<string, unknown>, U = Record<string, unknow
       width={overlayWidth(overlaySize)}
       modalProps={{
         ...modal,
+        centered: true,
         destroyOnHidden: destroyOnHidden ?? destroyOnClose,
         className: overlayClass('modal', modalProps?.className)
       }}

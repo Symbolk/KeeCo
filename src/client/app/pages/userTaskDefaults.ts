@@ -72,6 +72,7 @@ const legacySpeed: Record<string, CollaborationSpeedMode> = {
 
 const listeners = new Set<() => void>();
 let snapshot: UserTaskDefaults = defaultUserTaskDefaults;
+let volatileSnapshot = false;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -136,6 +137,7 @@ function readStoredDefaults(): UserTaskDefaults {
 }
 
 export function readUserTaskDefaults() {
+  if (volatileSnapshot) return snapshot;
   const next = readStoredDefaults();
   if (sameDefaults(snapshot, next)) return snapshot;
   snapshot = next;
@@ -144,8 +146,20 @@ export function readUserTaskDefaults() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+  const storageChanged = (event: StorageEvent) => {
+    if (
+      event.key !== null &&
+      event.key !== userTaskDefaultsStorageKey &&
+      event.key !== legacyStorageKey
+    )
+      return;
+    volatileSnapshot = false;
+    listener();
+  };
+  window.addEventListener('storage', storageChanged);
   return () => {
     listeners.delete(listener);
+    window.removeEventListener('storage', storageChanged);
   };
 }
 
@@ -157,15 +171,18 @@ export function writeUserTaskDefaults(next: UserTaskDefaults) {
   const normalized = normalizeUserTaskDefaults(next);
   try {
     window.localStorage.setItem(userTaskDefaultsStorageKey, JSON.stringify(normalized));
+    volatileSnapshot = false;
   } catch {
-    // Ignore quota or private-mode failures; the in-memory snapshot still updates.
+    // Preserve live behavior, but let the settings UI report that this was not saved.
+    volatileSnapshot = true;
   }
   snapshot = normalized;
   emit();
+  return !volatileSnapshot;
 }
 
 export function updateUserTaskDefaults(patch: Partial<UserTaskDefaults>) {
-  writeUserTaskDefaults({ ...readUserTaskDefaults(), ...patch });
+  return writeUserTaskDefaults({ ...readUserTaskDefaults(), ...patch });
 }
 
 export function userTaskDefaultsToWire(defaults: UserTaskDefaults): UserTaskDefaultsView {
@@ -195,7 +212,7 @@ export function useUserTaskDefaults() {
     () => defaultUserTaskDefaults
   );
   const update = useCallback((patch: Partial<UserTaskDefaults>) => {
-    updateUserTaskDefaults(patch);
+    return updateUserTaskDefaults(patch);
   }, []);
   return [defaults, update] as const;
 }

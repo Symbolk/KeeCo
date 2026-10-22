@@ -27,7 +27,8 @@ import {
   projectFileWriteSchema,
   projectIdSchema,
   projectMaterialAddSchema,
-  projectUpdateSchema
+  projectUpdateSchema,
+  projectFolderUpdateSchema
 } from '@keeco/contracts';
 import {
   PgProjectFiles,
@@ -255,6 +256,24 @@ export function registerProjectRoutes(
         requireLocalOrigin(request);
         z.strictObject({}).parse(request.body);
         return { selection: await localFolders.choose(actor) };
+      })
+    );
+    app.post(
+      '/api/v1/projects/:projectId/local-folder',
+      use(async (actor, request) => {
+        requireLocalOrigin(request);
+        const input = projectFolderUpdateSchema.parse(request.body);
+        return {
+          project: await withSource(
+            actor,
+            await localFolders.update(
+              actor,
+              idOf(request),
+              input.expectedRevision,
+              input.selectionToken
+            )
+          )
+        };
       })
     );
     app.post(

@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App, ComponentsProvider } from '@keeco/components/basic';
 import { MemoryRouter } from 'react-router-dom';
@@ -16,6 +18,9 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
+vi.mock('../../shared/auth/useCurrentUser', () => ({
+  useAuth: () => ({ status: 'authenticated', user: { id: 'settings-fixture' }, logout: vi.fn() })
+}));
 vi.mock('@keeco/shared/hooks', () => ({
   useUserTaskDefaultsQuery: () => ({ data: undefined }),
   useSelfExecutionModels: () => ({ data: [] }),
@@ -33,8 +38,18 @@ afterEach(() => {
   writeUserTaskDefaults(defaultUserTaskDefaults);
 });
 
-it('keeps settings categories available inside the unified navigation shell', () => {
-  render(
+function renderSettings(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+async function choosePermission(label: string) {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '执行权限' }));
+  fireEvent.click(await screen.findByText(label, { selector: '.ant-select-item-option-content' }));
+}
+
+it('shows one settings page without category navigation in the unified shell', () => {
+  renderSettings(
     <MemoryRouter initialEntries={['/settings?section=preferences']}>
       <ComponentsProvider>
         <App>
@@ -54,13 +69,16 @@ it('keeps settings categories available inside the unified navigation shell', ()
       </ComponentsProvider>
     </MemoryRouter>
   );
-  const categories = screen.getByRole('navigation', { name: '设置分类' });
-  expect(within(categories).getByRole('button', { name: '任务偏好' })).toBeTruthy();
-  expect(within(categories).getByRole('button', { name: '语音输入' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
+  expect(screen.getByRole('combobox', { name: '执行权限' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: '语音输入' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: '性能与存储' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '账号与安全' })).toBeNull();
+  expect(screen.getAllByRole('region', { name: '关于 KeeCo' }).length).toBeGreaterThan(0);
 });
 
 it('requires acknowledgment before saving full access as the default', async () => {
-  render(
+  renderSettings(
     <MemoryRouter initialEntries={['/settings?section=preferences']}>
       <ComponentsProvider theme={{ token: { motion: false } }}>
         <App>
@@ -69,7 +87,7 @@ it('requires acknowledgment before saving full access as the default', async () 
       </ComponentsProvider>
     </MemoryRouter>
   );
-  fireEvent.click(screen.getByRole('radio', { name: '完全访问' }));
+  await choosePermission('完全访问');
   const dialog = await screen.findByRole('dialog', { name: '启用完全访问权限' });
   expect(persist).not.toHaveBeenCalled();
   expect(readUserTaskDefaults().permission).toBe('on_demand');
@@ -79,7 +97,7 @@ it('requires acknowledgment before saving full access as the default', async () 
   fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(readUserTaskDefaults().permission).toBe('on_demand');
-  fireEvent.click(screen.getByRole('radio', { name: '完全访问' }));
+  await choosePermission('完全访问');
   fireEvent.click(await screen.findByRole('checkbox', { name: /我了解此设置/ }));
   fireEvent.click(screen.getByRole('button', { name: '启用完全访问' }));
   await waitFor(() => expect(readUserTaskDefaults().permission).toBe('full_access'));

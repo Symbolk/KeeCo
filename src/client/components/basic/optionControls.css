@@ -94,29 +94,45 @@ html .ant-segmented .ant-segmented-item:has(input:checked) {
 .tm-option-switch > button::after,
 .tm-option-switch.ant-radio-group > .ant-radio-button-wrapper::after,
 html .ant-segmented .ant-segmented-item::before {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  margin-inline: auto;
-  width: 24px;
-  max-width: calc(100% - 8px);
-  bottom: 0;
-  height: 2px;
-  border-radius: 0;
-  background: currentColor;
-  opacity: 0;
-  pointer-events: none;
+  content: none;
 }
 .tm-option-switch
-  > button:is(
+  > button:is([aria-selected='true'], [aria-pressed='true'], .is-active, .active, .is-selected),
+.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper-checked,
+html .ant-segmented .ant-segmented-item:has(input:checked) {
+  --keeco-tab-decoration: underline;
+}
+.tm-option-switch > button,
+.tm-option-switch > button span:not([aria-hidden]):not(.ant-btn-icon),
+.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper > span:last-child,
+html .ant-segmented .ant-segmented-item-label,
+html .ant-segmented .ant-segmented-item-label > span:not(.ant-segmented-item-icon) {
+  text-decoration-line: var(--keeco-tab-decoration, none);
+  text-decoration-color: var(--option-control-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+  text-decoration-skip-ink: none;
+}
+/* Icon-only view switches retain a compact indicator. */
+.tm-option-switch > button:is(.ant-btn-icon-only, :has(> svg:only-child))::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  margin-inline: auto;
+  width: 1em;
+  height: 2px;
+  background: var(--option-control-accent);
+  pointer-events: none;
+  opacity: 0;
+}
+.tm-option-switch
+  > button:is(.ant-btn-icon-only, :has(> svg:only-child)):is(
     [aria-selected='true'],
     [aria-pressed='true'],
     .is-active,
     .active,
     .is-selected
-  )::after,
-.tm-option-switch.ant-radio-group > .ant-radio-button-wrapper-checked::after,
-html .ant-segmented .ant-segmented-item:has(input:checked)::before {
+  )::after {
   opacity: 1;
 }
 .tm-option-switch > button:focus-visible,
@@ -162,4 +178,10 @@ html .ant-segmented .ant-segmented-thumb {
   html .ant-segmented .ant-segmented-item {
     transition: none;
   }
+}
+
+/* Leave room below the text even at large font sizes; the label clips overflow. */
+html .ant-segmented .ant-segmented-item-label {
+  padding-bottom: 8px;
+  margin-bottom: -8px;
 }

@@ -1,6 +1,6 @@
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
-import type { ProjectCatalogView, ProjectView } from '@keeco/contracts';
+import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Modal, PickerPopover } from '@keeco/components/basic';
@@ -12,11 +12,11 @@ import {
   createFolderProject,
   createProject,
   getProject,
-  getProjectWorkspace,
+  getProjectBranches,
   listProjects,
   type LocalFolderSelection
 } from './projectApi';
-import { useProjectOpen } from '../workspace/FileOpenContext';
+import { ProjectGitBranchDialog } from '../workspace/ProjectGitBranchDialog';
 import { useSharedSessionLayout } from './SessionLayout';
 import './projects.css';
 
@@ -384,7 +384,28 @@ export function ProjectPicker({
           <ChevronDown size={13} />
         </ControlButton>
       </PickerPopover>
-      {selected?.localFolder ? <LocalProjectContext project={selected} /> : null}
+      {selected ? (
+        selected.localFolder ? (
+          <LocalProjectContext
+            key={`${selected.id}:${selected.localFolder.path}`}
+            project={selected}
+          />
+        ) : (
+          <span
+            className="sess-project-local-context"
+            title={catalog.localFoldersAvailable ? undefined : window.location.host}
+          >
+            <Monitor size={14} />
+            {catalog.loading
+              ? '读取环境…'
+              : catalog.error
+                ? '环境未知'
+                : catalog.localFoldersAvailable
+                  ? '当前设备'
+                  : '远程环境'}
+          </span>
+        )
+      ) : null}
       <CreateProjectDialog
         open={creating}
         useImmediately
@@ -416,30 +437,29 @@ function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: (
 }
 
 function LocalProjectContext({ project }: { project: ProjectView }) {
-  const workspace = useProjectOpen();
-  const [summary, setSummary] = useState('正在读取 Git…');
+  const [branches, setBranches] = useState<ProjectGitBranchesReview>();
+  const [branchOpen, setBranchOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === project.id) setRevision((value) => value + 1);
     };
+    const refresh = () => setRevision((value) => value + 1);
     window.addEventListener('keeco-project-files-changed', changed);
-    return () => window.removeEventListener('keeco-project-files-changed', changed);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('keeco-project-files-changed', changed);
+      window.removeEventListener('focus', refresh);
+    };
   }, [project.id]);
   useEffect(() => {
     let active = true;
-    setSummary('正在读取 Git…');
-    void getProjectWorkspace(project.id)
-      .then(({ status }) => {
-        if (active)
-          setSummary(
-            status.exitCode === 0
-              ? `${status.branch ?? '分支未命名'} · ${status.dirtyFiles} 个变更`
-              : '此文件夹暂无可读取的 Git 仓库'
-          );
+    void getProjectBranches(project.id)
+      .then((review) => {
+        if (active) setBranches(review);
       })
-      .catch((cause) => {
-        if (active) setSummary(projectMessage(cause));
+      .catch(() => {
+        if (active) setBranches(undefined);
       });
     return () => {
       active = false;
@@ -447,21 +467,37 @@ function LocalProjectContext({ project }: { project: ProjectView }) {
   }, [project.id, project.localFolder?.path, revision]);
   return (
     <div className="sess-project-local-context">
-      <span title={project.localFolder?.path}>
+      <span>
         <Monitor size={14} />
-        此电脑
+        当前设备
       </span>
-      <ControlButton
-        htmlType="button"
-        className="sess-text-button"
-        aria-label={summary}
-        disabled={!workspace}
-        onClick={() => workspace?.openGit(project.id)}
-        title={`${summary}\n${project.localFolder?.path ?? ''}`}
-      >
-        <GitBranch size={14} />
-        <span className="sess-project-git-summary">{summary}</span>
-      </ControlButton>
+      {branches?.branches.length ? (
+        <ControlButton
+          htmlType="button"
+          className="sess-text-button"
+          aria-label={`当前分支：${branches.current ?? '游离 HEAD'}，切换分支`}
+          aria-haspopup="dialog"
+          aria-expanded={branchOpen}
+          onClick={() => setBranchOpen(true)}
+          title={branches.current ?? '游离 HEAD'}
+        >
+          <GitBranch size={14} />
+          <span className="sess-project-git-summary">{branches.current ?? '游离 HEAD'}</span>
+          <ChevronDown size={13} />
+        </ControlButton>
+      ) : null}
+      <ProjectGitBranchDialog
+        projectId={project.id}
+        open={branchOpen}
+        allowCreate={false}
+        onClose={() => setBranchOpen(false)}
+        onComplete={(result) => {
+          setBranches(
+            (review) => review && { ...review, current: result.branch, head: result.head }
+          );
+          setBranchOpen(false);
+        }}
+      />
     </div>
   );
 }

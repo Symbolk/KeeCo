@@ -167,7 +167,7 @@ export default function TenantNodePairingGuidePage() {
             message="配对码（仅此一次展示）"
             description={
               <Space direction="vertical" size={4}>
-                <Text copyable={{ text: issued.code }} style={{ fontSize: 20, letterSpacing: 2 }}>
+                <Text copyable={{ text: issued.code }} style={{ fontSize: 'calc(20px * var(--tlaic-font-size-scale, 1))', letterSpacing: 2 }}>
                   {issued.code}
                 </Text>
                 <span>

@@ -4196,8 +4196,8 @@ div.agent-home-participant-identity {
 }
 
 .agent-home-message-attachment-icon.is-document {
-  color: #2563eb;
-  background: color-mix(in srgb, #2563eb 12%, transparent);
+  color: var(--app-primary);
+  background: color-mix(in srgb, var(--app-primary) 12%, transparent);
 }
 
 .agent-home-message-attachment-icon.is-pdf {

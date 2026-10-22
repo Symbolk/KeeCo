@@ -7,8 +7,6 @@ interface AppFrameValue {
   registerCollaborationRailHeadingActions: (actions: ReactNode) => void;
   registerNewCollaboration: (handler?: () => void) => void;
   startNewCollaboration: () => boolean;
-  settingsNavHost: HTMLElement | null;
-  registerSettingsNavHost: (host: HTMLElement | null) => void;
 }
 
 const AppFrameContext = createContext<AppFrameValue | undefined>(undefined);
@@ -17,7 +15,6 @@ export function AppFrameProvider({ children }: { children: ReactNode }) {
   const [collaborationRail, setCollaborationRail] = useState<ReactNode>(null);
   const [collaborationRailHeadingActions, setCollaborationRailHeadingActions] =
     useState<ReactNode>(null);
-  const [settingsNavHost, setSettingsNavHost] = useState<HTMLElement | null>(null);
   const [newCollaborationHandler, setNewCollaborationHandler] = useState<
     (() => void) | undefined
   >();
@@ -28,10 +25,6 @@ export function AppFrameProvider({ children }: { children: ReactNode }) {
 
   const registerCollaborationRailHeadingActions = useCallback((actions: ReactNode) => {
     setCollaborationRailHeadingActions(actions);
-  }, []);
-
-  const registerSettingsNavHost = useCallback((host: HTMLElement | null) => {
-    setSettingsNavHost(host);
   }, []);
 
   const registerNewCollaboration = useCallback((handler?: () => void) => {
@@ -51,9 +44,7 @@ export function AppFrameProvider({ children }: { children: ReactNode }) {
       registerCollaborationRail,
       registerCollaborationRailHeadingActions,
       registerNewCollaboration,
-      startNewCollaboration,
-      settingsNavHost,
-      registerSettingsNavHost
+      startNewCollaboration
     }),
     [
       newCollaborationHandler,
@@ -62,8 +53,6 @@ export function AppFrameProvider({ children }: { children: ReactNode }) {
       registerCollaborationRailHeadingActions,
       collaborationRail,
       collaborationRailHeadingActions,
-      settingsNavHost,
-      registerSettingsNavHost,
       startNewCollaboration
     ]
   );

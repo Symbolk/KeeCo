@@ -64,6 +64,7 @@ function ResponsiveModal({
   return (
     <AntModal
       {...props}
+      centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       width={overlayWidth(overlaySize)}
       okButtonProps={overlayButtonProps(
@@ -97,6 +98,7 @@ function modalOptions({
 }: ModalFuncProps): AntModalFuncProps {
   return {
     ...props,
+    centered: true,
     width: overlayWidth(overlaySize),
     className: overlayClass(
       'modal',

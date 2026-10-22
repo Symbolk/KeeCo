@@ -168,7 +168,7 @@ function DocumentsTab({
               <Progress percent={record.parseProgress} size="small" />
             ) : null}
             {record.status === 'failed' && record.error ? (
-              <Typography.Text type="danger" style={{ fontSize: 12 }}>
+              <Typography.Text type="danger" style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
                 {record.error}
               </Typography.Text>
             ) : null}

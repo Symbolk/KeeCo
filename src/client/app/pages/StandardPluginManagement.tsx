@@ -185,7 +185,7 @@ export function StandardPluginManagement({
         )
           ? '启停后，输入框的 / 和 + 菜单会同步更新。'
           : '授权后可在会话中选择此插件。'}
-        <Link to="/settings?section=authorizations">查看能力与授权</Link>
+        <Link to="/authorizations">查看能力与授权</Link>
       </p>
     </section>
   );

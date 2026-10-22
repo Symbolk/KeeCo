@@ -272,3 +272,24 @@
     outline: 2px solid var(--sess-accent);
   }
 }
+
+.sess-hl-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+.sess-hl-status-bar > .ant-tabs {
+  flex: 1;
+  min-width: 0;
+}
+.sess-hl-status-bar .ant-tabs-nav {
+  margin-bottom: 0;
+}
+.sess-hl-open {
+  justify-content: stretch;
+  justify-items: stretch;
+}
+.sess-hl-status-bar .ant-tabs-nav::before {
+  border-bottom: 0;
+}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -7,6 +7,9 @@ import { useAppSitePreferences } from './sitePreferences';
 
 // This suite isolates appearance preferences; onboarding has its own identity/router tests.
 vi.mock('./onboarding/ModelSetupGuide', () => ({ default: () => null }));
+vi.mock('./session/SessionCommandCatalog', () => ({
+  default: ({ children }: { children: ReactNode }) => <>{children}</>
+}));
 
 vi.mock('@keeco/shared/auth/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/core')>();
@@ -138,5 +141,18 @@ describe('AppRoot site preferences', () => {
     renderRoot();
 
     await waitFor(() => expect(screen.getByText('system:custom:#123456:yahei:2')).toBeTruthy());
+  });
+  it('loads changed appearance from another window and applies it to the document', async () => {
+    renderRoot();
+    act(() => {
+      localStorage.setItem('tlaic.app.themeMode', 'dark');
+      localStorage.setItem('tlaic.app.themePackageId', 'forest');
+      localStorage.setItem('tlaic.app.fontId', 'songti');
+      localStorage.setItem('tlaic.app.fontSize', '3');
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+    await waitFor(() => expect(screen.getByText('dark:forest:#7c3aed:songti:3')).toBeTruthy());
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--app-primary')).toBe('#4ade80');
   });
 });

@@ -82,28 +82,40 @@
     },
     "packages": {
       "default": {
-        "name": "KeeCo デフォルト"
+        "name": "紫"
       },
       "deepsea": {
-        "name": "深海"
+        "name": "濃い青"
       },
       "sunshine": {
-        "name": "暖陽"
+        "name": "オレンジ"
       },
       "forest": {
-        "name": "森林"
+        "name": "緑"
       },
       "dusk": {
-        "name": "落日"
+        "name": "ローズ"
       },
       "porcelain": {
-        "name": "青花"
+        "name": "ロイヤルブルー"
       },
       "starry": {
-        "name": "星空"
+        "name": "藍色"
       },
       "aurora": {
-        "name": "オーロラ"
+        "name": "青緑"
+      },
+      "amber": {
+        "name": "アンバー"
+      },
+      "cyan": {
+        "name": "シアン"
+      },
+      "pink": {
+        "name": "ピンク"
+      },
+      "bluegray": {
+        "name": "ブルーグレー"
       }
     }
   },
@@ -203,7 +215,7 @@
       "motionDesc": "Enable or disable transition animations",
       "densityTitle": "表示密度",
       "themePackage": "カラーテーマ",
-      "themePackageHint": "プラットフォーム内蔵テーマを選択します。ダーク専用テーマはダークモードでのみ表示されます。",
+      "themePackageHint": "アイコン、ボタン、選択状態、リソースのアバターに使うテーマカラー。",
       "customTheme": "カスタムカラー",
       "customThemeHint": "テーマのメインカラーを選択",
       "customThemePicker": "テーマカラーピッカーを開く",
@@ -477,8 +489,15 @@
     "tenantScopeRequired": "この設定はテナント単位です。先にテナントコンソールに入ってください。",
     "readOnlyWarning": "テナント管理者のみがこの設定を変更できます",
     "tabs": {
-      "appearance": "外観",
+      "appearance": "一般設定",
       "account": "アカウントとセキュリティ"
+    },
+    "general": {
+      "messageAppendMode": "実行中のメッセージ",
+      "queue": "キューに追加",
+      "immediate": "すぐに追加",
+      "messageAppendQueueDescription": "現在のタスク終了後に処理します。この端末に自動保存されます。",
+      "messageAppendImmediateDescription": "次のツール呼び出し時に読み込みます。この端末に自動保存されます。"
     }
   },
   "sidebarAccount": {

@@ -39,7 +39,7 @@ export function registerHumanDecisionRoutes(
           code === 'decision_input_changed'
             ? '任务输入已更新，这项决策已失效。请查看当前任务。'
             : code === 'decision_account_policy_active'
-              ? '决策策略由账号设置管理，请前往设置中的“决策”修改。'
+              ? '决策策略由账号设置管理，请前往“设置”修改任务完成与失败恢复策略。'
               : '这项决策的状态或权限已变化，请刷新后重试。'
       }
     });

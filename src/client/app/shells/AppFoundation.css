@@ -8,13 +8,13 @@
   --color-app-text: #171717;
   --color-app-muted: #5c5c5c;
   --color-app-subtle: #707070;
-  --color-app-primary: #171717;
-  --color-app-primary-soft: #ebebeb;
+  --color-app-primary: #7c3aed;
+  --color-app-primary-soft: #f3e8ff;
   --color-app-success: #22c55e;
   --color-app-warning: #fa8c16;
   --color-app-error: #f5222d;
-  --color-app-ai: #171717;
-  --color-app-runtime: #171717;
+  --color-app-ai: #7c3aed;
+  --color-app-runtime: #7c3aed;
   --radius-app-card: 8px;
   --radius-app-control: 8px;
   --shadow-app-card: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 6%);

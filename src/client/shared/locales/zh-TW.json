@@ -82,28 +82,40 @@
     },
     "packages": {
       "default": {
-        "name": "KeeCo 預設"
+        "name": "紫色"
       },
       "deepsea": {
-        "name": "深海"
+        "name": "深藍色"
       },
       "sunshine": {
-        "name": "酷日暖陽"
+        "name": "橙色"
       },
       "forest": {
-        "name": "森林"
+        "name": "綠色"
       },
       "dusk": {
-        "name": "落日霞光"
+        "name": "玫紅色"
       },
       "porcelain": {
-        "name": "青花瓷"
+        "name": "寶藍色"
       },
       "starry": {
-        "name": "深邃星空"
+        "name": "靛藍色"
       },
       "aurora": {
-        "name": "北境流光"
+        "name": "青綠色"
+      },
+      "amber": {
+        "name": "琥珀色"
+      },
+      "cyan": {
+        "name": "青色"
+      },
+      "pink": {
+        "name": "粉色"
+      },
+      "bluegray": {
+        "name": "灰藍色"
       }
     }
   },
@@ -203,7 +215,7 @@
       "motionDesc": "开启或关闭界面过渡动画效果",
       "densityTitle": "介面密度",
       "themePackage": "色彩主題",
-      "themePackageHint": "選擇平台內建主題包，切換後立即生效。暗色專屬主題僅在暗色模式下顯示。",
+      "themePackageHint": "選擇圖示、按鈕、選取狀態與資源頭像使用的主題色。",
       "customTheme": "自訂顏色",
       "customThemeHint": "選擇主題主色",
       "customThemePicker": "開啟主題取色器",
@@ -477,8 +489,15 @@
     "tenantScopeRequired": "設定項屬於租戶級配置，請先進入具體租戶控制台。",
     "readOnlyWarning": "僅租戶管理員可修改此設定",
     "tabs": {
-      "appearance": "外觀",
+      "appearance": "通用設定",
       "account": "帳號與安全"
+    },
+    "general": {
+      "messageAppendMode": "訊息追加方式",
+      "queue": "排隊處理",
+      "immediate": "立即追加",
+      "messageAppendQueueDescription": "在目前任務結束後處理新訊息。自動儲存，僅此裝置生效。",
+      "messageAppendImmediateDescription": "在下一次工具呼叫開始時讀取新訊息。自動儲存，僅此裝置生效。"
     }
   },
   "sidebarAccount": {

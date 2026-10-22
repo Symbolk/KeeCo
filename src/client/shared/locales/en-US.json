@@ -21,7 +21,7 @@
       "backToApp": "Back to app"
     },
     "tabs": {
-      "appearance": "Appearance",
+      "appearance": "General",
       "account": "Account & Security"
     },
     "languages": {
@@ -99,7 +99,7 @@
       "motionDesc": "Enable or disable transition animations",
       "densityTitle": "Interface density",
       "themePackage": "Color theme",
-      "themePackageHint": "Choose a built-in theme package. Dark-only themes appear in dark mode only.",
+      "themePackageHint": "Choose the accent for icons, buttons, selected states and resource avatars.",
       "customTheme": "Custom color",
       "customThemeHint": "Choose the primary theme color",
       "customThemePicker": "Open theme color picker",
@@ -381,7 +381,14 @@
       }
     },
     "tenantScopeRequired": "These settings are tenant-scoped. Open a tenant console first.",
-    "readOnlyWarning": "Only tenant administrators can modify these settings"
+    "readOnlyWarning": "Only tenant administrators can modify these settings",
+    "general": {
+      "messageAppendMode": "Messages during a task",
+      "queue": "Queue",
+      "immediate": "Append immediately",
+      "messageAppendQueueDescription": "Wait until the current task finishes. Saved automatically on this device.",
+      "messageAppendImmediateDescription": "Read new messages at the next tool call. Saved automatically on this device."
+    }
   },
   "console": {
     "center": "Center Console",
@@ -1106,28 +1113,40 @@
     },
     "packages": {
       "default": {
-        "name": "KeeCo Default"
+        "name": "Purple"
       },
       "deepsea": {
-        "name": "Deep Sea"
+        "name": "Deep blue"
       },
       "sunshine": {
-        "name": "Warm Sun"
+        "name": "Orange"
       },
       "forest": {
-        "name": "Forest"
+        "name": "Green"
       },
       "dusk": {
-        "name": "Sunset Glow"
+        "name": "Rose"
       },
       "porcelain": {
-        "name": "Blue Porcelain"
+        "name": "Royal blue"
       },
       "starry": {
-        "name": "Deep Starry"
+        "name": "Indigo"
       },
       "aurora": {
-        "name": "Aurora"
+        "name": "Teal"
+      },
+      "amber": {
+        "name": "Amber"
+      },
+      "cyan": {
+        "name": "Cyan"
+      },
+      "pink": {
+        "name": "Pink"
+      },
+      "bluegray": {
+        "name": "Blue gray"
       }
     }
   },

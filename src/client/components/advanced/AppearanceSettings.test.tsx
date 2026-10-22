@@ -15,7 +15,7 @@ function renderAppearance(overrides: Partial<ComponentProps<typeof AppearanceSet
         onLanguageChange={vi.fn()}
         themeMode="light"
         resolvedThemeMode="light"
-        themePackageId="default"
+        themePackageId="custom"
         customThemeColor="#7c3aed"
         onThemeModeChange={vi.fn()}
         onThemePackageChange={onThemePackageChange}
@@ -52,13 +52,13 @@ describe('AppearanceSettings custom theme color', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '打开主题取色器' }));
   });
 
-  it('keeps the custom color control outside the preset theme grid', () => {
-    renderAppearance();
-    const presets = screen.getByRole('group', { name: '色彩主题' });
-
-    expect(within(presets).queryByLabelText('打开主题取色器')).toBeNull();
-    expect(screen.getByLabelText('打开主题取色器')).toBeTruthy();
-    expect(screen.getByLabelText('主题颜色 HEX 值')).toBeTruthy();
+  it('shows the custom picker only when custom color is selected', async () => {
+    const onThemePackageChange = vi.fn();
+    renderAppearance({ themePackageId: 'default', onThemePackageChange });
+    expect(screen.queryByLabelText('打开主题取色器')).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '色彩主题' }));
+    fireEvent.click(await screen.findByText('自定义颜色'));
+    expect(onThemePackageChange).toHaveBeenCalledWith('custom', expect.anything());
   });
 
   it('applies only complete hex values from the text input', () => {

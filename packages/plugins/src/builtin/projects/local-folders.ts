@@ -121,6 +121,27 @@ export class LocalProjectFolders {
     // Retain the token briefly so a lost HTTP response can safely retry the command.
     return this.projects.create(actor, input, folder);
   }
+  async update(actor: ProjectActor, id: string, expectedRevision: number, token: string | null) {
+    this.owner(actor);
+    await this.projects.get(actor, id);
+    const selection = token === null ? null : this.selections.get(token);
+    if (
+      token !== null &&
+      (!selection || selection.actor !== this.owner(actor) || selection.expiresAt < Date.now())
+    )
+      throw new ProjectError('project_denied', '文件夹选择已过期，请重新选择。');
+    const validate = async () => {
+      this.owner(actor);
+      if (selection) await this.validate(selection.folder);
+    };
+    return this.projects.setLocalFolder(
+      actor,
+      id,
+      expectedRevision,
+      selection?.folder ?? null,
+      validate
+    );
+  }
   /** Host-only child creation capability. The API supplies a chooser token, never a path. */
   async prepareChild(actor: ProjectActor, token: string, name: string) {
     repositoryCloneDirectorySchema.parse(name);
@@ -205,7 +226,8 @@ export class LocalProjectFolders {
           !current ||
           current.path !== folder.path ||
           current.device !== folder.device ||
-          current.inode !== folder.inode
+          current.inode !== folder.inode ||
+          current.revision !== folder.revision
         )
           throw unavailable();
         await this.validate(current);

@@ -9,6 +9,7 @@ import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './api
 import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe';
 import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets';
 import { pdfAssetsPlugin } from './pdfAssets';
+import { appearanceTypographyCss } from './shared/appearanceTypographyCss';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(__dirname, '../..');
@@ -76,6 +77,7 @@ export default defineConfig(() => {
 
   return {
     envDir: false as const,
+    css: { postcss: { plugins: [appearanceTypographyCss()] } },
     plugins: [
       react(),
       tailwindcss(),

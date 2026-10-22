@@ -2,7 +2,7 @@
 /* Shared reading scale for collaboration and embedded agent conversations.
    Editor panels keep their own compact controls. */
 :is(.collaboration-experience-active, .agent-chat-page)[class] {
-  --message-body-size: 16px;
+  --message-body-size: var(--keeco-font-content, 15px);
 }
 
 :is(.collaboration-experience-active, .agent-chat-page)[class]

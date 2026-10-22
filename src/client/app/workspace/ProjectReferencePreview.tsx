@@ -1,0 +1,109 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@keeco/components/basic';
+import type { OfficeDocument } from '../../shared/api/office';
+import { OfficeSnapshotContent, type ReadSnapshot } from '../session/OfficeSnapshotPreview';
+import { useProjectReferences } from './useProjectReferences';
+import { readProjectReference } from './readProjectReference';
+import { materialStatus } from './ProjectReferenceManager';
+import './ProjectReferences.css';
+
+export function ProjectReferencePreview({
+  projectId,
+  materialId
+}: {
+  projectId: string;
+  materialId: string;
+}) {
+  const references = useProjectReferences(projectId);
+  const material = references.references?.find((item) => item.id === materialId);
+  const [retry, setRetry] = useState(0);
+  const [state, setState] = useState<{ view?: OfficeDocument; error?: string }>();
+  const read = useCallback<ReadSnapshot>(
+    async (operation, target, signal) => {
+      const view = await readProjectReference(projectId, materialId, operation, target, signal);
+      if (
+        !material ||
+        view.documentId !== material.documentId ||
+        view.version !== material.pinnedVersion ||
+        view.digest.replace(/^sha256:/, '') !== material.pinnedDigest.replace(/^sha256:/, '')
+      )
+        throw new Error('项目参考版本已变化，请刷新后查看。');
+      return view;
+    },
+    [projectId, materialId, material, retry]
+  );
+  useEffect(() => {
+    setState(undefined);
+    if (!material || material.source === 'missing') return;
+    const controller = new AbortController();
+    void read('inspect', undefined, controller.signal)
+      .then((view) => {
+        if (!controller.signal.aborted) setState({ view });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setState({ error: error instanceof Error ? error.message : '无法读取引用版本' });
+      });
+    return () => controller.abort();
+  }, [material, read]);
+  const error =
+    references.error ??
+    (references.references && !material
+      ? '此项目参考已移除或不可访问。'
+      : material?.source === 'missing'
+        ? '来源文档已删除或不可访问。'
+        : state?.error);
+  const view = state?.view;
+  // Never show a previously loaded revision while the reference is being refreshed.
+  const ready =
+    material &&
+    view &&
+    view.version === material.pinnedVersion &&
+    view.digest.replace(/^sha256:/, '') === material.pinnedDigest.replace(/^sha256:/, '');
+  return (
+    <section className="project-reference-preview" aria-label="项目参考固定版本">
+      <header>
+        <h3>{material?.title ?? '项目参考'}</h3>
+        <span className="project-reference-label">项目参考</span>
+        {material && (
+          <small>
+            固定 v{material.pinnedVersion} · {materialStatus(material).label} · 只读
+          </small>
+        )}
+      </header>
+      {error ? (
+        <p role="alert">
+          {error}{' '}
+          <Button
+            onClick={() => {
+              references.retry();
+              setRetry((value) => value + 1);
+            }}
+          >
+            重试
+          </Button>
+        </p>
+      ) : !ready ? (
+        <p role="status">读取引用版本…</p>
+      ) : ['docx', 'pptx', 'xlsx'].includes(view.format ?? '') ? (
+        <OfficeSnapshotContent view={view} read={read} />
+      ) : view.result?.inspect?.text !== undefined ? (
+        <>
+          <pre>{view.result.inspect.text}</pre>
+          {view.result.inspect.partial && <p>当前显示部分内容。</p>}
+        </>
+      ) : view.result?.inspect?.pages ? (
+        <>
+          {view.result.inspect.pages.map((page) => (
+            <article key={page.page}>
+              <h4>第 {page.page} 页（文本预览）</h4>
+              <pre>{page.text || '此页没有可提取的文本。'}</pre>
+            </article>
+          ))}
+        </>
+      ) : (
+        <p>此格式暂不支持固定版本预览。</p>
+      )}
+    </section>
+  );
+}

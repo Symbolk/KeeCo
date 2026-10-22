@@ -33,6 +33,8 @@ export interface ExplorerEntry {
   folder: boolean;
   badge?: string;
   badgeLabel?: string;
+  /** Reference entries cannot participate in filesystem mutations or transfers. */
+  readOnly?: boolean;
 }
 export interface ExplorerDirectory<T> {
   entries: T[];
@@ -52,6 +54,7 @@ export interface FileNavigatorProps<T extends ExplorerEntry> {
   expansionScope?: string;
   revision?: number;
   toolbar?: ReactNode;
+  emptyState?: ReactNode;
   rowActions?: (entry: T) => ReactNode;
   notice?: ReactNode;
   menu?: (entry: T | null, parent: T | null) => MenuProps['items'];
@@ -80,6 +83,7 @@ export function FileNavigator<T extends ExplorerEntry>({
   expansionScope,
   revision = 0,
   toolbar,
+  emptyState,
   rowActions,
   notice,
   menu,
@@ -425,6 +429,8 @@ export function FileNavigator<T extends ExplorerEntry>({
     const drag = dragSource.current;
     if (
       !source ||
+      source.entry.readOnly ||
+      target?.entry.readOnly ||
       !drag ||
       drag.signal.aborted ||
       drag.entry !== source.entry ||
@@ -657,6 +663,7 @@ export function FileNavigator<T extends ExplorerEntry>({
               !event.shiftKey &&
               !event.nativeEvent.isComposing &&
               onClipboard &&
+              !entry?.readOnly &&
               ['c', 'x', 'v'].includes(event.key.toLowerCase()) &&
               clipboardActions.includes(
                 event.key.toLowerCase() === 'c'
@@ -678,7 +685,7 @@ export function FileNavigator<T extends ExplorerEntry>({
                 entry ? (nodes.get(entry.key)?.parent ?? null) : null
               );
             }
-            if (event.key === 'Delete' && entry && onDelete) {
+            if (event.key === 'Delete' && entry && !entry.readOnly && onDelete) {
               event.preventDefault();
               event.stopPropagation();
               onDelete(entry);
@@ -689,7 +696,7 @@ export function FileNavigator<T extends ExplorerEntry>({
               if (entry.folder) toggleFolder(entry);
               else openEntry(entry, false);
             }
-            if (event.key === 'F2' && onRename) {
+            if (event.key === 'F2' && !entry?.readOnly && onRename) {
               if (entry) {
                 event.preventDefault();
                 onRename(entry);
@@ -762,10 +769,10 @@ export function FileNavigator<T extends ExplorerEntry>({
                 const entry = nodes.get(String(node.key))?.entry;
                 if (entry && !entry.folder) openEntry(entry, false);
               }}
-              draggable={onMove ? { icon: false } : false}
+              draggable={onMove ? { icon: false, nodeDraggable: (node) => !nodes.get(String(node.key))?.entry.readOnly } : false}
               onDragStart={({ node, event }) => {
                 const source = nodes.get(String(node.key));
-                if (!source || busy || moving.current) {
+                if (!source || source.entry.readOnly || busy || moving.current) {
                   event.preventDefault();
                   return;
                 }
@@ -777,9 +784,10 @@ export function FileNavigator<T extends ExplorerEntry>({
               allowDrop={() => false}
             />
           </ConfigProvider>
-          {!busy && directories[ROOT]?.entries.length === 0 && (
-            <p className="file-navigator-empty">此文件夹为空</p>
-          )}
+          {!busy &&
+            !error &&
+            directories[ROOT]?.entries.length === 0 &&
+            (emptyState ?? <p className="file-navigator-empty">此文件夹为空</p>)}
         </div>
       </Dropdown>
       {busy && !directories[ROOT] && <p role="status">正在读取文件…</p>}

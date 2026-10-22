@@ -680,38 +680,20 @@ describe('AppLayout', () => {
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/settings'));
     const page = await screen.findByRole('main', { name: '设置' });
-    const settingsSidebar = screen.getByRole('complementary', { name: '设置导航' });
-    const nav = await waitFor(() =>
-      within(settingsSidebar).getByRole('navigation', { name: '设置分类' })
-    );
-    expect(screen.queryByRole('complementary', { name: '业务导航' })).toBeNull();
+    expect(screen.getByRole('complementary', { name: '业务导航' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '设置导航' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
-      'page'
-    );
-    fireEvent.click(within(nav).getByRole('button', { name: '任务偏好' }));
-    const panel = within(page).getByRole('form', { name: '任务默认设置' });
-    expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();
-    expect(within(settingsSidebar).getByRole('button', { name: '返回应用' })).toBeTruthy();
-    expect(within(panel).getByLabelText('默认模型')).toBeTruthy();
-
-    fireEvent.click(within(panel).getByRole('radio', { name: /^请求批准$/ }));
-    fireEvent.click(within(panel).getByRole('radio', { name: /^高$/ }));
-    fireEvent.click(within(panel).getByRole('radio', { name: /^稳定$/ }));
-
-    expect(
-      (within(panel).getByRole('radio', { name: /^请求批准$/ }) as HTMLInputElement).checked
-    ).toBe(true);
-    expect(
-      (within(panel).getByRole('radio', { name: /^帮我批准$/ }) as HTMLInputElement).checked
-    ).toBe(false);
-    expect((within(panel).getByRole('radio', { name: /^高$/ }) as HTMLInputElement).checked).toBe(
-      true
-    );
-    expect((within(panel).getByRole('radio', { name: /^稳定$/ }) as HTMLInputElement).checked).toBe(
-      true
-    );
-
+    const panel = page;
+    expect(within(panel).getByRole('combobox', { name: '默认模型' })).toBeTruthy();
+    const choose = async (name: string, label: string) => {
+      fireEvent.mouseDown(within(panel).getByRole('combobox', { name }));
+      fireEvent.click(
+        await screen.findByText(label, { selector: '.ant-select-item-option-content' })
+      );
+    };
+    await choose('执行权限', '请求批准');
+    await choose('推理强度', '高');
+    await choose('速度', '稳定');
     expect(
       JSON.parse(window.localStorage.getItem(userTaskDefaultsStorageKey) ?? '{}')
     ).toMatchObject({
@@ -723,57 +705,26 @@ describe('AppLayout', () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
-  it('exposes advanced settings and the unified personal and cross-surface sections', async () => {
+  it('shows all settings on one page and keeps authorization in the main navigation', async () => {
     renderAt('/settings');
-
     const page = await screen.findByRole('main', { name: '设置' });
-    const sidebar = screen.getByRole('complementary', { name: '设置导航' });
-    const nav = await waitFor(() => within(sidebar).getByRole('navigation', { name: '设置分类' }));
-    expect(within(page).queryByRole('heading', { name: '任务偏好' })).toBeNull();
-    expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    expect(within(nav).queryByRole('button', { name: '主页' })).toBeNull();
-    const expectedSections = [
-      '能力与授权',
-      '外观',
-      '任务偏好',
-      '决策',
-      '性能与存储',
-      '语音输入',
-      '账号与安全',
-      '关于'
-    ];
-    expect(
-      within(nav)
-        .getAllByRole('button')
-        .map((button) => button.textContent)
-    ).toEqual([...expectedSections.slice(0, -1), '高级设置', expectedSections.at(-1)]);
-    for (const label of expectedSections) {
-      expect(within(nav).getByRole('button', { name: label })).toBeTruthy();
-    }
-    expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
-      'page'
+    const sidebar = screen.getByRole('complementary', { name: '业务导航' });
+    expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
+    expect(within(sidebar).getByRole('link', { name: '能力与授权' }).getAttribute('href')).toBe(
+      '/authorizations'
     );
-
-    fireEvent.click(within(nav).getByRole('button', { name: '外观' }));
-
+    for (const name of ['语音输入', '性能与存储']) {
+      expect(within(page).getByRole('region', { name })).toBeTruthy();
+    }
     expect(within(page).getByText('界面语言')).toBeTruthy();
     expect(within(page).getAllByRole('button', { name: /跟随系统|明亮|暗色/ }).length).toBe(3);
     expect(within(page).queryByRole('region', { name: '应用风格' })).toBeNull();
-    expect(within(nav).queryByRole('button', { name: '插件' })).toBeNull();
 
-    fireEvent.click(within(nav).getByRole('button', { name: '账号与安全' }));
-    expect(within(page).getByText('张小明')).toBeTruthy();
-    expect(within(page).getAllByText('zhangxiaoming@example.test').length).toBeGreaterThan(0);
-    expect(within(page).queryByRole('form', { name: '修改密码' })).toBeNull();
-    fireEvent.click(within(page).getByRole('button', { name: '修改密码' }));
-    expect(within(page).getByRole('form', { name: '修改密码' })).toBeTruthy();
-    expect(within(page).queryByRole('link', { name: /个人中心/ })).toBeNull();
-    expect(within(page).queryByRole('link', { name: /Token 用量/ })).toBeNull();
-    expect(within(page).getByRole('button', { name: /退出登录/ })).toBeTruthy();
+    expect(within(page).queryByRole('region', { name: '账号与安全' })).toBeNull();
+    expect(within(page).queryByRole('button', { name: /退出登录/ })).toBeNull();
 
-    fireEvent.click(within(nav).getByRole('button', { name: '关于' }));
-    const about = within(page).getByRole('region', { name: '关于' });
-    expect(within(about).getByText('KeeCo')).toBeTruthy();
+    const about = page;
+    expect(within(about).getByText('关于 KeeCo')).toBeTruthy();
     expect(within(about).queryByText('让 AI 做过的事情算数。')).toBeNull();
     expect(within(about).queryByText('边界')).toBeNull();
     expect(within(about).getByRole('link', { name: '产品文档' }).getAttribute('href')).toBe(
@@ -784,32 +735,35 @@ describe('AppLayout', () => {
     );
   });
 
-  it.each(['/settings?section=overview', '/settings?section=home', '/settings?section=invalid'])(
-    'opens appearance for the retired or unknown settings route %s',
-    async (path) => {
-      renderAt(path);
-      const nav = await screen.findByRole('navigation', { name: '设置分类' });
-      expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
-        'page'
-      );
-      expect(within(nav).queryByRole('button', { name: '主页' })).toBeNull();
-    }
-  );
-
-  it('persists message append mode and restores it when returning to advanced settings', async () => {
-    renderAt('/settings?section=advanced');
-    const nav = await screen.findByRole('navigation', { name: '设置分类' });
-    const immediate = screen.getByRole('radio', { name: '立即追加' });
-    fireEvent.click(immediate);
-    expect(immediate).toHaveProperty('checked', true);
-    fireEvent.click(within(nav).getByRole('button', { name: '关于' }));
-    fireEvent.click(within(nav).getByRole('button', { name: '高级设置' }));
-    expect(screen.getByRole('radio', { name: '立即追加' })).toHaveProperty('checked', true);
-    fireEvent.click(screen.getByRole('radio', { name: '排队处理' }));
-    expect(screen.getByRole('radio', { name: '排队处理' })).toHaveProperty('checked', true);
+  it.each([
+    '/settings?section=overview',
+    '/settings?section=home',
+    '/settings?section=invalid',
+    '/settings?section=preferences',
+    '/settings?section=decisions',
+    '/settings?section=about'
+  ])('opens appearance for the retired or unknown settings route %s', async (path) => {
+    renderAt(path);
+    expect(await screen.findByRole('main', { name: '设置' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: '默认模型' })).toBeTruthy();
   });
 
-  it('returns from the settings sidebar to the previous app surface', async () => {
+  it('migrates advanced settings and preserves the message append preference', async () => {
+    renderAt('/settings?section=advanced');
+    const choose = async (label: string) => {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: '消息追加方式' }));
+      fireEvent.click(
+        await screen.findByText(label, { selector: '.ant-select-item-option-content' })
+      );
+    };
+    await choose('立即追加');
+    expect(await screen.findByText('立即追加', { selector: '.ant-select-content' })).toBeTruthy();
+    await choose('排队处理');
+    expect(await screen.findByText('排队处理', { selector: '.ant-select-content' })).toBeTruthy();
+  });
+
+  it('keeps the global menu available when leaving settings', async () => {
     renderAt('/market/agents');
 
     fireEvent.click(
@@ -819,8 +773,8 @@ describe('AppLayout', () => {
     );
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/settings'));
 
-    fireEvent.click(screen.getByRole('button', { name: '返回应用' }));
-    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/market/agents'));
+    fireEvent.click(screen.getByRole('link', { name: '应用商店' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/market'));
     expect(screen.getByRole('complementary', { name: '业务导航' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: '设置导航' })).toBeNull();
     expect(screen.getByText('智能体 child')).toBeTruthy();

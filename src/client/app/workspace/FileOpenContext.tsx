@@ -7,6 +7,8 @@ const FileOpenContext = createContext<((entry: FileEntry) => boolean | Promise<b
   null
 );
 export interface ProjectFileHost {
+  openProjectReference?: (projectId: string, materialId: string, title: string) => void;
+  openProjectFiles?: (projectId: string) => void;
   openProjectFile: (projectId: string, path: string, options?: { preview?: boolean }) => void;
   openGit: (projectId: string) => void;
   openEnvironment?: (projectId: string) => void;

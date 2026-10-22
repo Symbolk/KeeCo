@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import postcss from 'postcss';
+import { appearanceTypographyCss } from './appearanceTypographyCss';
+import { applyTypographyToDocument, createTypographyCssVars } from './appearanceTypography';
+
+const compile = (css: string, file = '/repo/src/client/app/shells/shell.css') =>
+  postcss([appearanceTypographyCss()])
+    .process(css, { from: file })
+    .then((result) => result.css);
+
+describe('global typography', () => {
+  it('publishes preferences for portals and rem text, then restores previous document styles', () => {
+    const doc = document.implementation.createHTMLDocument();
+    doc.documentElement.style.fontSize = '16px';
+    const cleanup = applyTypographyToDocument('songti', 4, doc);
+    expect(doc.documentElement.style.fontFamily).toContain('Songti SC');
+    expect(parseFloat(doc.documentElement.style.fontSize)).toBeCloseTo((16 * 18) / 14);
+    expect(doc.documentElement.style.getPropertyValue('--tlaic-font-size')).toBe('18px');
+    expect(
+      createTypographyCssVars('songti', 4)[
+        '--keeco-font-content' as keyof ReturnType<typeof createTypographyCssVars>
+      ]
+    ).toBe('19px');
+    cleanup();
+    expect(doc.documentElement.style.fontSize).toBe('16px');
+    expect(doc.documentElement.style.getPropertyValue('--tlaic-font-size')).toBe('');
+  });
+
+  it('scales legacy UI type and leading once while preserving layout and unitless leading', async () => {
+    const css =
+      '.label { font-size: 13px; line-height: 20px; width: 100px } .code { font: 12px/1.7 monospace }';
+    const result = await compile(css);
+    expect(result).toContain('font-size: calc(13px * var(--tlaic-font-size-scale, 1))');
+    expect(result).toContain('line-height: calc(20px * var(--tlaic-font-size-scale, 1))');
+    expect(result).toContain('width: 100px');
+    expect(result).toContain('font: calc(12px * var(--tlaic-font-size-scale, 1))/1.7 monospace');
+    expect(await compile(result)).toBe(result);
+  });
+
+  it('scales responsive titles and built-in plugin panels without touching canvas document text', async () => {
+    const title = '.title { font-size: clamp(22px, 3cqi, 26px) }';
+    const result = await compile(title);
+    expect(result).toContain('calc(clamp(22px, 3cqi, 26px) * var(--tlaic-font-size-scale, 1))');
+    expect(await compile(result)).toBe(result);
+    expect(
+      await compile(
+        '.panel { font-size: 14px }',
+        '/repo/packages/plugins/src/builtin/meeting/client/UnifiedMeeting.css'
+      )
+    ).toContain('calc(14px');
+    expect(await compile('.office-ppt-object { font-size: 18px }')).toBe(
+      '.office-ppt-object { font-size: 18px }'
+    );
+  });
+
+  it('leaves token-based text, document typography and third party styles unchanged', async () => {
+    for (const css of [
+      '.text { font-size: var(--keeco-font-content, 15px) }',
+      '.office-word-paragraph.is-heading1 { font-size: 23px }'
+    ]) {
+      expect(await compile(css)).toBe(css);
+    }
+    const css = '.text { font-size: 14px }';
+    for (const file of [
+      '/repo/node_modules/vendor/style.css',
+      '/repo/src/client/shared/resourceDocument/upstream.generated.css',
+      '/repo/src/client/shared/agent/PdfTextLayer.css'
+    ]) {
+      expect(await compile(css, file)).toBe(css);
+    }
+  });
+});

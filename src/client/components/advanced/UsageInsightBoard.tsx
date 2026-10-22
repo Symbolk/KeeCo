@@ -1,3 +1,5 @@
+import { theme } from 'antd';
+import { chartTypography } from './chartTypography';
 import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
 import { BarChart, LineChart } from 'echarts/charts';
 import {
@@ -1038,6 +1040,7 @@ function UsageInsightEChart({
   onPointClick?: (point: UsageTrendPoint) => void;
   onDataIndexClick?: (index: number) => void;
 }) {
+  const { token } = theme.useToken();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
 
@@ -1059,8 +1062,8 @@ function UsageInsightEChart({
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(option, true);
-  }, [option]);
+    chartRef.current?.setOption(chartTypography(option, token.fontSize, token.fontFamily), true);
+  }, [option, token.fontSize, token.fontFamily]);
 
   useEffect(() => {
     const chart = chartRef.current;

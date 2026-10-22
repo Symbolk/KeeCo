@@ -69,14 +69,32 @@ export class ExternalProjectGrants {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('project_directory_denied');
     return { path, device: String(stat.dev), inode: String(stat.ino) };
   }
-  async propose(accountId: string, provider: DesktopProvider | 'codex', hostSelectedPath: string) {
+  async propose(
+    accountId: string,
+    provider: DesktopProvider | 'codex',
+    hostSelectedPath: string,
+    sessionId?: string
+  ) {
     if (!uuid.test(accountId)) throw new Error('project_grant_owner_required');
+    if (sessionId && !uuid.test(sessionId)) throw new Error('project_grant_session_required');
     const selected = await this.identity(hostSelectedPath);
+    // Only restore consent already bound to this exact trusted session and
+    // directory identity. Unbound legacy grants cannot authorize another session.
+    if (sessionId) {
+      const existing = (await this.db.query(
+        `SELECT id FROM external_project_grants
+         WHERE account_id=? AND provider=? AND session_id=? AND state='active'
+           AND path=? AND device=? AND inode=?
+         ORDER BY decided_at DESC, id DESC LIMIT 1`,
+        [accountId, provider, sessionId, selected.path, selected.device, selected.inode]
+      )).rows[0];
+      if (existing) return this.view(accountId, provider, String(existing.id));
+    }
     const id = newEntityId();
     await this.db.query(
       `INSERT INTO external_project_grants
-      (id,account_id,provider,path,device,inode,state,created_at)
-      VALUES (?,?,?,?,?,?,'pending',?)`,
+      (id,account_id,provider,path,device,inode,state,created_at,session_id)
+      VALUES (?,?,?,?,?,?,'pending',?,?)`,
       [
         id,
         accountId,
@@ -84,7 +102,8 @@ export class ExternalProjectGrants {
         selected.path,
         selected.device,
         selected.inode,
-        new Date().toISOString()
+        new Date().toISOString(),
+        sessionId ?? null
       ]
     );
     return this.view(accountId, provider, id);

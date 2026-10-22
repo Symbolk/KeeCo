@@ -87,7 +87,8 @@ export class LocalConnectedModels {
     action: string,
     input: unknown,
     signal?: AbortSignal,
-    stream?: { onDelta?: (delta: ModelStreamDelta) => void }
+    stream?: { onDelta?: (delta: ModelStreamDelta) => void },
+    beforeDispatch?: () => Promise<void>
   ) {
     const current = (await this.deps.links.list(connection.localAccountId)).find(
       (item) =>
@@ -122,6 +123,8 @@ export class LocalConnectedModels {
       ...(signal ? [signal] : [])
     ]);
     try {
+      await beforeDispatch?.();
+      active.throwIfAborted();
       const response = await (this.deps.fetchImpl ?? fetch)(
         `${current.baseUrl}/api/v1/device-resources/${action}`,
         {
@@ -443,7 +446,12 @@ export class LocalConnectedModels {
   async completeText(
     principal: Principal,
     identifier: string,
-    input: { instruction: string; prompt: string; signal: AbortSignal }
+    input: {
+      instruction: string;
+      prompt: string;
+      signal: AbortSignal;
+      beforeDispatch?: () => Promise<void>;
+    }
   ): Promise<string | null> {
     const model = await this.resolve(principal, identifier);
     const result = z.object({ response: z.object({ content: z.string().nullable() }) }).parse(
@@ -457,7 +465,9 @@ export class LocalConnectedModels {
           tools: [],
           instructions: [input.instruction]
         },
-        input.signal
+        input.signal,
+        undefined,
+        input.beforeDispatch
       )
     );
     return result.response.content;

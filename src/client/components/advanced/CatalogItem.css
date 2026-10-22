@@ -31,7 +31,7 @@
   width: 44px;
   height: 44px;
   overflow: hidden;
-  color: #fff;
+  color: var(--app-on-primary, #fff);
   background: var(--app-primary, #5145c9);
   border-radius: 10px;
 }

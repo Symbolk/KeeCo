@@ -1,0 +1,57 @@
+.project-files-home,
+.project-reference-preview {
+  padding: 20px;
+  height: 100%;
+  overflow: auto;
+  min-width: 0;
+}
+.project-files-home .sess-project-materials {
+  margin-top: 0;
+}
+.project-files-home .sess-project-material {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding-block: 12px;
+}
+.project-files-home .sess-project-material-title {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.project-files-home .sess-project-material small {
+  grid-column: 1;
+  margin-left: 16px;
+  white-space: normal;
+  word-break: keep-all;
+}
+.project-files-home .sess-project-material > .project-reference-label {
+  justify-self: end;
+}
+.project-reference-label {
+  color: var(--app-primary, #7c3aed);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.project-reference-preview header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.project-reference-preview h3 {
+  margin: 0;
+}
+.project-reference-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.project-references-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

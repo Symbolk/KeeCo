@@ -1,16 +1,7 @@
 import type { ExternalAgentProvider } from '@keeco/contracts';
 import { apiCommand } from '../../shared/api';
 
-export const nativeAgentNames: Record<ExternalAgentProvider, string> = {
-  codex: 'Codex',
-  'claude-code': 'Claude Code',
-  opencode: 'OpenCode',
-  zcode: 'ZCode',
-  workbuddy: 'WorkBuddy',
-  'deepseek-harness': 'DeepSeek Harness',
-  openclaw: 'OpenClaw',
-  'hermes-agent': 'Hermes Agent'
-};
+export { externalAgentNames as nativeAgentNames } from '@keeco/contracts';
 export async function loadNativeAgentCatalog(provider: ExternalAgentProvider) {
   const result = await apiCommand<{
     provider: ExternalAgentProvider;

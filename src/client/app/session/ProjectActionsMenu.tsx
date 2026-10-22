@@ -66,10 +66,9 @@ export function ProjectActionsMenu({
           items: [
             { key: 'compose', label: '新建会话', disabled: project.lifecycle !== 'active' },
             { key: 'overview', label: '项目概览' },
-            ...(layout?.openProjectFiles ? [{ key: 'files', label: '浏览文件' }] : []),
+            { key: 'files', label: '浏览文件' },
             { key: 'sessions', label: '查看全部会话' },
             { key: 'memory', label: '查看项目记忆' },
-            { key: 'materials', label: '查看项目资料' },
             { type: 'divider' },
             { key: 'pin', label: pinned ? '取消置顶' : '置顶项目' },
             { key: 'rename', label: '重命名项目' },
@@ -88,9 +87,13 @@ export function ProjectActionsMenu({
           onClick: ({ key }) => {
             setOpen(false);
             setError('');
-            if (key === 'files') layout?.openProjectFiles?.(project.id, project.name);
+            if (key === 'files' && layout?.openProjectFiles) {
+              layout.openProjectFiles(project.id, project.name);
+              onOpen();
+              return;
+            }
             if (
-              ['compose', 'overview', 'sessions', 'materials', 'memory'].includes(key) &&
+              ['compose', 'overview', 'sessions', 'files', 'memory'].includes(key) &&
               beforeNavigate()
             ) {
               navigate(

@@ -66,28 +66,28 @@
   height: 30px;
   place-items: center;
   color: var(--tlaic-color-text-secondary, #64748b);
-  background: #f1f5f9;
+  background: var(--app-surface-soft, #f1f5f9);
   border-radius: 7px;
 }
 
 .message-file-group-icon.is-pptx {
-  color: #e96c2d;
-  background: #fff1e9;
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-icon.is-docx {
-  color: #3b73c5;
-  background: #edf5ff;
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-icon.is-xlsx {
-  color: #2f8a52;
-  background: #edf8f1;
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-icon.is-pdf {
-  color: #cf4e42;
-  background: #fff0ee;
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3e8ff);
 }
 
 .message-file-group-actions {

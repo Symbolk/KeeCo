@@ -1079,7 +1079,7 @@ function TenantAnalysisSection({
           <div className="tenant-activity-list">
             {recentTenantActivity.length === 0 ? (
               <div className="tenant-activity-item">
-                <Text type="secondary" style={{ fontSize: 11 }}>
+                <Text type="secondary" style={{ fontSize: 'calc(11px * var(--tlaic-font-size-scale, 1))' }}>
                   --
                 </Text>
                 <span>暂无近期活动</span>
@@ -1089,7 +1089,7 @@ function TenantAnalysisSection({
                 const activity = buildAuditActivitySummary(entry);
                 return (
                   <div key={entry.id} className="tenant-activity-item">
-                    <Text type="secondary" style={{ fontSize: 11 }}>
+                    <Text type="secondary" style={{ fontSize: 'calc(11px * var(--tlaic-font-size-scale, 1))' }}>
                       {activity.time}
                     </Text>
                     <span title={`原始动作：${activity.action}`}>

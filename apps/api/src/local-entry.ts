@@ -1,3 +1,5 @@
+import { SqliteHighlights } from '@keeco/highlights';
+import { registerHighlightsRoutes } from './highlights.js';
 import { SessionCommandPlugins } from './session-command-plugins.js';
 import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { RepositorySubmissions, repositorySubmissionsTable } from '@keeco/connections';
@@ -1378,6 +1380,19 @@ export async function startPersonalLocal(
     ...(options.admissionRuns === true
       ? {
           admissionRuns: true,
+          approvalPolicy: {
+            waiver: async (input) => {
+              const runs = runtime.context.personalLocalRuns;
+              if (!runs || !localPermissions || !sessionDocuments) return 'authorization-required';
+              return createSqliteSessionApprovalPolicy(
+                database,
+                runs.store,
+                sessionDocuments,
+                () => localAuthoring?.sessionOwnedTools() ?? [],
+                localPermissions
+              ).waiver(input);
+            }
+          },
           toolTargets: () => [
             ...(localTools ? [localTools] : []),
             ...(localData ? [localData.target] : []),
@@ -1866,6 +1881,11 @@ export async function startPersonalLocal(
   // Shared tool owners, account authorization, and harness execution all use
   // this SQLite owner. Only dependencies actually mounted here are advertised.
   const projects = await SqliteProjects.open(database);
+  registerHighlightsRoutes(app, {
+    service: await SqliteHighlights.open(database, projects, sessions.store),
+    discovery: null,
+    resolveActor: (request) => request.localActor ?? null
+  });
   if (options.hostKey) {
     const catalogFiber = runtime.context.plugin(createNativeAgentCatalogPlugin({
       db: database, projects, sessions: sessions.store, workspaceId: config.runtime.workspaceId,
@@ -1937,6 +1957,13 @@ export async function startPersonalLocal(
       sessions: runtime.context.personalLocalSessions.store,
       verifyAudio: (actor, id) => sessionAttachments.metadata(actor, id),
       generate: async (actor, modelIdentifier, prompt, auditRequestId, signal, revalidate) => {
+        if (isConnectedModel(modelIdentifier))
+          return (await connectedModels.completeText(actor, modelIdentifier, {
+            instruction: '',
+            prompt,
+            signal,
+            beforeDispatch: revalidate
+          })) ?? '';
         const catalog = catalogServices.get()?.catalog;
         if (!catalog || !secrets) throw new Error('Meeting model unavailable');
         const call = createGovernedAdHocModelCall({
@@ -2342,7 +2369,12 @@ export async function startPersonalLocal(
       await projectGrants.initialize();
       if (options.hostKey.chooseProjectDirectory)
         registerExternalProjectRoutes(app, projectGrants,
-          () => options.hostKey!.chooseProjectDirectory!(), nativeCatalogLinks);
+          () => options.hostKey!.chooseProjectDirectory!(), nativeCatalogLinks,
+          async (actor, projectId) => {
+            if (!(await projects.get(actor, projectId)).localFolder)
+              throw new Error('project_folder_unavailable');
+            return runtime.context.localProjectFolders.access(actor, projectId);
+          });
       const fallback = (provider: string) => ({
         executable: join(layout.root, 'external-agents', 'not-installed', provider),
         home: join(layout.root, 'external-agents', provider, 'profile'),
@@ -2402,7 +2434,16 @@ export async function startPersonalLocal(
         },
         async projectAccess(run, provider) {
           const id = run.input.sessionContext?.externalProjectGrantId;
-          if (!id) return undefined;
+          if (!id) {
+            if (run.input.principal && run.input.sessionContext?.sessionId) {
+              const actor = { tenantId: run.tenantId, userId: run.input.principal.subject.id };
+              const sessionId = run.input.sessionContext.sessionId;
+              const parent = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
+              if (parent && (await projects.get(actor, parent)).localFolder)
+                throw new Error('project_grant_required');
+            }
+            return undefined;
+          }
           if (!run.input.principal || !run.input.sessionContext?.sessionId)
             throw new Error('project_grant_identity_required');
           const accountId = (await permissions.identity(permissionSource(run.input.principal)))
@@ -2421,6 +2462,17 @@ export async function startPersonalLocal(
           const source = parent
             ? (await nativeCatalogLinks?.sources(actor, 'project', [parent]))?.[parent]
             : undefined;
+          const parentProject = parent ? await projects.get(actor, parent) : undefined;
+          if (parentProject?.localFolder) {
+            const folder = await runtime.context.localProjectFolders!.access(actor, parent!);
+            if (folder.path !== access.path) throw new Error('project_grant_path_mismatch');
+            return {
+              ...access,
+              validate: async () => { await access.validate(); await folder.validate(); }
+            };
+          }
+          if (parentProject?.folderRevision)
+            throw new Error('project_folder_unlinked');
           if (source?.projectPath && source.projectPath !== access.path)
             throw new Error('native_project_grant_path_mismatch');
           return access;

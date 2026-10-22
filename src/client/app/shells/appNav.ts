@@ -20,7 +20,8 @@ const rootApplications = [
   'market',
   'knowledge',
   'memory',
-  'notifications'
+  'notifications',
+  'authorizations'
 ] as const satisfies readonly ApplicationId[];
 export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
   const application = applicationCatalog[key];

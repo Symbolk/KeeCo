@@ -14,6 +14,8 @@ html
   box-shadow: none !important;
   text-decoration: none;
 }
+/* Text decoration follows translated labels without including button padding,
+   leading icons or close actions. Truncated editor labels handle their own line. */
 html
   :is(
     button[role='tab'],
@@ -21,27 +23,32 @@ html
     .ant-tabs-tab,
     .resource-document .tabs__item
   )::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0 !important;
-  margin-inline: auto;
-  width: 24px;
-  max-width: calc(100% - 8px);
-  height: 2px;
-  border: 0;
-  border-radius: 0;
-  background: var(--ant-color-primary, var(--app-primary, #7c3aed));
-  opacity: 0;
-  pointer-events: none;
+  content: none;
 }
 html
   :is(
     button[role='tab'][aria-selected='true'],
     .agent-home-collaboration-header-tab.is-active,
-    .ant-tabs-tab-active,
+    .ant-tabs-tab-active .ant-tabs-tab-btn,
     .resource-document .tabs__item--active
-  )::after {
-  opacity: 1;
+  ) {
+  --keeco-tab-decoration: underline;
+}
+html
+  :is(
+    button[role='tab'],
+    .agent-home-collaboration-header-tab,
+    .ant-tabs-tab-btn,
+    .resource-document .tabs__item
+  ),
+html
+  :is(button[role='tab'], .agent-home-collaboration-header-tab, .ant-tabs-tab-btn)
+  span:not([aria-hidden]):not(.ant-btn-icon):not(.ant-tabs-tab-icon) {
+  text-decoration-line: var(--keeco-tab-decoration, none);
+  text-decoration-color: var(--ant-color-primary, var(--app-primary, #7c3aed));
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+  text-decoration-skip-ink: none;
 }
 html
   :is(button[role='tab'], .agent-home-collaboration-header-tab):not(:disabled):not(

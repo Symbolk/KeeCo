@@ -258,7 +258,7 @@ function DesktopHomeShell({
       <Link to="/notifications" aria-label="通知中心">
         <Bell size={19} />
       </Link>
-      <Link to="/settings?section=appearance" aria-label="系统设置">
+      <Link to="/settings?section=general" aria-label="系统设置">
         <Settings2 size={19} />
       </Link>
       {account}
@@ -348,10 +348,6 @@ function DesktopHomeShell({
       onLogin={() => {
         closeSearch();
         requestLogin('manual');
-      }}
-      onAsk={(text) => {
-        closeSearch();
-        preparePrompt(text);
       }}
     />
   );

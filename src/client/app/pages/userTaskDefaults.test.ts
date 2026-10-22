@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   userTaskDefaultsFromWire,
   userTaskDefaultsStorageKey,
   userTaskDefaultsToWire,
   defaultUserTaskDefaults,
   normalizeUserTaskDefaults,
+  readUserTaskDefaults,
   updateUserTaskDefaults,
   writeUserTaskDefaults
 } from './userTaskDefaults';
@@ -82,5 +83,21 @@ describe('userTaskDefaults', () => {
       speed: 'fast',
       pluginIds: ['platform-web-reader']
     });
+  });
+});
+
+it('retains live settings but reports failed persistence instead of claiming a save', () => {
+  const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('quota');
+  });
+  try {
+    expect(updateUserTaskDefaults({ thinking: 'high' })).toBe(false);
+    expect(readUserTaskDefaults().thinking).toBe('high');
+  } finally {
+    storage.mockRestore();
+  }
+  expect(updateUserTaskDefaults({ thinking: 'high' })).toBe(true);
+  expect(JSON.parse(localStorage.getItem(userTaskDefaultsStorageKey)!)).toMatchObject({
+    thinking: 'high'
   });
 });

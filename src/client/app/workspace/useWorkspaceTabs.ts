@@ -29,6 +29,7 @@ export type SessionTab =
   | { key: string; kind: 'file'; title: string; entry: FileEntry }
   | { key: string; kind: 'project-file'; title: string; projectId: string; path: string; preview?: boolean }
   | { key: string; kind: 'git' | 'project-files' | 'project-environment'; title: string; projectId: string }
+  | { key: string; kind: 'project-reference'; title: string; projectId: string; materialId: string }
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string };
 export const sessionToolNames: Record<SessionTool, string> = {
   changes: '产物与变更',

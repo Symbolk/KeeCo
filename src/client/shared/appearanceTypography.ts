@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { THEME_CHANGE_EVENT } from './themeDom';
 
 export type AppearanceFontId = 'heiti' | 'yahei' | 'songti';
 export type AppearanceFontSizeLevel = 1 | 2 | 3 | 4;
@@ -102,4 +103,34 @@ export function createTypographyCssVars(
     fontFamily,
     fontSize: `${fontSizePx}px`
   } as CSSProperties;
+}
+
+/** Publish to the document so body portals and rem-based UI follow the same preference. */
+export function applyTypographyToDocument(
+  fontId: AppearanceFontId,
+  level: AppearanceFontSizeLevel,
+  targetDocument: Document = document
+): () => void {
+  const root = targetDocument.documentElement;
+  const vars = createTypographyCssVars(fontId, level);
+  const values: Record<string, string> = Object.fromEntries(
+    Object.entries(vars)
+      .filter(([key]) => key.startsWith('--'))
+      .map(([key, value]) => [key, String(value)])
+  );
+  values['font-family'] = resolveAppearanceFontStack(fontId);
+  values['font-size'] = `${(16 * resolveAppearanceFontSizePx(level)) / 14}px`;
+  const previous = Object.entries(values).map(([key]) => [
+    key,
+    root.style.getPropertyValue(key),
+    root.style.getPropertyPriority(key)
+  ]);
+  for (const [key, value] of Object.entries(values)) root.style.setProperty(key, value);
+  targetDocument.defaultView?.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+  return () => {
+    for (const [key, value, priority] of previous) {
+      if (value) root.style.setProperty(key, value, priority);
+      else root.style.removeProperty(key);
+    }
+  };
 }

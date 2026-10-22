@@ -1,4 +1,5 @@
 import { externalAgentNames } from '@keeco/contracts';
+import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import { describe, expect, it } from 'vitest';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import {
@@ -113,7 +114,9 @@ describe('turn grouping', () => {
       externalActivity: { provider: 'codex' }
     });
     const externalTurn = onlyTurn(presentationEntries(state([external])));
-    expect(turnAgentProfile(externalTurn, [external])).toEqual({ name: 'Codex' });
+    expect(turnAgentProfile(externalTurn, [external])).toEqual({
+      name: 'Codex', avatarUrl: externalAgentIcons.codex
+    });
   });
   it.each([false, true])(
     'keeps a deduplicated final reply visible after agent.finish (envelope=%s)',

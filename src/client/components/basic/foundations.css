@@ -39,3 +39,16 @@
     --keeco-conversation-gutter: 20px;
   }
 }
+
+/* Native controls and portals outside the application wrapper share its typography. */
+body {
+  font-family: var(--tlaic-font-family, sans-serif);
+  font-size: var(--tlaic-font-size, 14px);
+}
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}

@@ -63,6 +63,8 @@ function descriptor(value: unknown): SessionTab | undefined {
       ...(value.preview === true ? { preview: true } : {}) };
   if ((kind === 'git' || kind === 'project-files' || kind === 'project-environment') && text(value.projectId))
     return { key, title, kind, projectId: value.projectId };
+  if (kind === 'project-reference' && text(value.projectId) && text(value.materialId))
+    return { key, title, kind, projectId: value.projectId, materialId: value.materialId };
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
   if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {

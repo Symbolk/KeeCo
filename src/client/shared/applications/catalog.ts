@@ -12,6 +12,7 @@ import {
   Puzzle,
   Search,
   Settings2,
+  Shield,
   Sparkles,
   Star,
   Store,
@@ -92,9 +93,15 @@ export const applicationCatalog = {
     icon: Bell,
     href: '/notifications'
   },
+  authorizations: {
+    name: '能力与授权',
+    description: '管理授予智能体的系统能力、文件与命令权限',
+    icon: Shield,
+    href: '/authorizations'
+  },
   settings: {
     name: '系统设置',
-    description: '管理外观、任务偏好、语音与账号设置',
+    description: '管理外观、任务偏好、语音与应用设置',
     icon: Settings2,
     href: '/settings'
   },

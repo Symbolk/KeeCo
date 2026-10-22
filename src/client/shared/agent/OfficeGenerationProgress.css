@@ -1,6 +1,6 @@
 @import '@keeco/components/advanced/styles/presets/shared/agent/OfficeGenerationProgress.css';
 .office-generation {
-  --generation-accent: #4169b1;
+  --generation-accent: var(--app-primary, #7c3aed);
   --generation-soft: color-mix(
     in srgb,
     var(--generation-accent) 7%,
@@ -14,12 +14,6 @@
   overflow: hidden;
   font-size: 12px;
   line-height: 1.5;
-}
-.office-generation[data-format='xlsx'] {
-  --generation-accent: #167d57;
-}
-.office-generation[data-format='pptx'] {
-  --generation-accent: #c65d37;
 }
 .office-generation > header {
   display: flex;

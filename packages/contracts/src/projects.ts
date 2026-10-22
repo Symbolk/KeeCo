@@ -12,6 +12,10 @@ export const projectUpdateSchema = z.strictObject({
   description: z.string().max(12000),
   lifecycle: z.enum(['active', 'archived'])
 });
+export const projectFolderUpdateSchema = z.strictObject({
+  expectedRevision: z.number().int().positive(),
+  selectionToken: z.string().min(32).max(100).nullable()
+});
 export interface ProjectView {
   externalAgent?: import('./external-agents.js').NativeAgentSource;
   id: string;
@@ -24,6 +28,8 @@ export interface ProjectView {
   updatedAt: string;
   /** Present only for a directory explicitly selected on this desktop host. */
   localFolder?: { path: string };
+  /** Changes only when the host folder association changes. */
+  folderRevision?: number;
   /** Saved navigation target only; never grants repository access or changes Git config. */
   repository?: ProjectRepositoryLink;
 }

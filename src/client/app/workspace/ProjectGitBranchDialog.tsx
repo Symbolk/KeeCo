@@ -9,15 +9,18 @@ import {
 } from '@keeco/contracts';
 import { changeProjectBranch, getProjectBranches } from '../session/projectApi';
 import { useProjectOpen } from './FileOpenContext';
+import './WorkspaceFiles.css';
 
 export function ProjectGitBranchDialog({
   projectId,
   open,
+  allowCreate = true,
   onClose,
   onComplete
 }: {
   projectId: string;
   open: boolean;
+  allowCreate?: boolean;
   onClose(): void;
   onComplete(result: ProjectGitBranchResult): void;
 }) {
@@ -29,6 +32,9 @@ export function ProjectGitBranchDialog({
   const pending = useRef(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (open) setQuery('');
+  }, [projectId, open]);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -80,6 +86,7 @@ export function ProjectGitBranchDialog({
   };
   const name = query.trim();
   const canCreate =
+    allowCreate &&
     review &&
     !review.branches.some((branch) => branch.name === name) &&
     projectGitBranchChangeSchema.safeParse({
@@ -100,8 +107,8 @@ export function ProjectGitBranchDialog({
     >
       <Input
         autoFocus
-        aria-label="搜索或创建分支"
-        placeholder="搜索分支，或输入新分支名称"
+        aria-label={allowCreate ? '搜索或创建分支' : '搜索分支'}
+        placeholder={allowCreate ? '搜索分支，或输入新分支名称' : '搜索分支'}
         value={query}
         disabled={busy}
         onChange={(event) => setQuery(event.target.value)}
@@ -158,7 +165,9 @@ export function ProjectGitBranchDialog({
                     ? '已在其他工作树中打开'
                     : branch.name === review.current
                       ? '当前分支'
-                      : branch.commit?.slice(0, 8)}
+                      : allowCreate
+                        ? branch.commit?.slice(0, 8)
+                        : null}
                 </small>
               </span>
             </Button>

@@ -51,7 +51,7 @@ async function startApplication() {
                 zIndex: 90,
                 padding: '4px 9px',
                 borderRadius: 6,
-                fontSize: 11,
+                fontSize: 'calc(11px * var(--tlaic-font-size-scale, 1))',
                 color: '#687386',
                 background: '#fff',
                 border: '1px solid #e4e8ef',

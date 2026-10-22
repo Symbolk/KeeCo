@@ -38,6 +38,7 @@
 }
 
 .tlaic-advanced-settings-nav {
+  min-width: 0;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   align-content: start;
@@ -88,6 +89,7 @@
 }
 
 .tlaic-advanced-settings-nav nav {
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: 4px;
@@ -96,6 +98,7 @@
 }
 
 .tlaic-advanced-settings-nav nav > button {
+  position: relative;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   align-items: center;
@@ -124,9 +127,10 @@
 }
 
 .tlaic-advanced-settings-nav nav > button[aria-current='page'] {
-  color: var(--tlaic-settings-heading);
+  color: var(--tlaic-color-primary, #7c3aed);
   font-weight: 650;
-  background: color-mix(in srgb, var(--tlaic-settings-heading) 6%, transparent);
+  background: transparent;
+  border-radius: 0;
 }
 
 .tlaic-advanced-settings-nav nav > button[aria-current='page'] > span[aria-hidden] {
@@ -275,4 +279,16 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+.tlaic-advanced-settings-nav nav > button[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 24px;
+  height: 2px;
+  transform: translateX(-50%);
+  background: var(--tlaic-color-primary, #7c3aed);
+  border-radius: 0;
 }

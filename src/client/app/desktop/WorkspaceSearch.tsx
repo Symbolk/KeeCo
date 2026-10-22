@@ -2,17 +2,8 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { apiCommand } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Modal, Select } from '@keeco/components/basic';
-import {
-  BookOpen,
-  FileText,
-  LayoutGrid,
-  Search,
-  Sparkles,
-  SquarePen,
-  Target,
-  X
-} from 'lucide-react';
+import { Modal } from '@keeco/components/basic';
+import { BookOpen, FileText, LayoutGrid, Sparkles, Target, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
@@ -62,7 +53,6 @@ interface SearchProps {
   signedIn: boolean;
   onClose: () => void;
   onLogin: () => void;
-  onAsk?: (query: string) => void;
   initialCategory?: Category;
   beforeNavigate?: () => boolean;
 }
@@ -83,7 +73,6 @@ function WorkspaceSearchPanel({
   signedIn,
   onClose,
   onLogin,
-  onAsk,
   initialCategory = 'all',
   beforeNavigate
 }: SearchProps) {
@@ -293,6 +282,46 @@ function WorkspaceSearchPanel({
           }
         }}
       >
+        <div className="os-search-toolbar">
+          {!sessionsOnly ? (
+            <div className="os-search-categories" role="tablist" aria-label="搜索范围">
+              {categories.map(({ id, label }, index) => (
+                <ControlButton
+                  key={id}
+                  id={`${listId}-tab-${id}`}
+                  htmlType="button"
+                  role="tab"
+                  aria-selected={category === id}
+                  aria-controls={`${listId}-panel`}
+                  tabIndex={category === id ? 0 : -1}
+                  onClick={() => changeCategory(id)}
+                  onKeyDown={(event) => {
+                    const nextIndex =
+                      event.key === 'ArrowRight'
+                        ? (index + 1) % categories.length
+                        : event.key === 'ArrowLeft'
+                          ? (index + categories.length - 1) % categories.length
+                          : event.key === 'Home'
+                            ? 0
+                            : event.key === 'End'
+                              ? categories.length - 1
+                              : -1;
+                    if (nextIndex < 0) return;
+                    event.preventDefault();
+                    const next = categories[nextIndex].id;
+                    changeCategory(next);
+                    document.getElementById(`${listId}-tab-${next}`)?.focus();
+                  }}
+                >
+                  {label}
+                </ControlButton>
+              ))}
+            </div>
+          ) : null}
+          <ControlButton htmlType="button" aria-label="关闭搜索" onClick={onClose}>
+            <X size={16} />
+          </ControlButton>
+        </div>
         <div className="os-search-input-row">
           <UnifiedSearchInput
             inputRef={input}
@@ -309,22 +338,13 @@ function WorkspaceSearchPanel({
             value={query}
             onChange={changeQuery}
           />
-          {!sessionsOnly ? (
-            <Select<Category>
-              className="os-search-category"
-              aria-label="搜索范围"
-              variant="borderless"
-              value={category}
-              options={categories.map(({ id, label }) => ({ value: id, label }))}
-              onChange={changeCategory}
-              popupMatchSelectWidth={false}
-            />
-          ) : null}
-          <ControlButton htmlType="button" aria-label="关闭搜索" onClick={onClose}>
-            <X size={16} />
-          </ControlButton>
         </div>
-        <div className="os-search-scroll">
+        <div
+          className="os-search-scroll"
+          id={`${listId}-panel`}
+          role={sessionsOnly ? undefined : 'tabpanel'}
+          aria-labelledby={sessionsOnly ? undefined : `${listId}-tab-${category}`}
+        >
           <div id={listId} role="listbox" aria-label="搜索结果" aria-busy={loading}>
             {groups.map((group) => (
               <div
@@ -427,32 +447,7 @@ function WorkspaceSearchPanel({
               </ControlButton>
             )
           ) : null}
-          <section className="os-search-quick" aria-label="快捷操作">
-            <h2>快捷操作</h2>
-            <ControlButton htmlType="button" onClick={() => openHref('/session')}>
-              <SquarePen size={16} />
-              新会话
-            </ControlButton>
-            {!sessionsOnly ? (
-              <ControlButton htmlType="button" onClick={() => changeCategory('files')}>
-                <Search size={16} />
-                搜索文件
-              </ControlButton>
-            ) : null}
-            {query.trim() && onAsk ? (
-              <ControlButton htmlType="button" onClick={() => onAsk(query.trim())}>
-                <Sparkles size={16} />
-                交给 KeeCo 处理
-              </ControlButton>
-            ) : null}
-          </section>
         </div>
-        <footer className="os-search-footer">
-          <span>↑↓ 选择</span>
-          <span>Enter 打开</span>
-          <span>Ctrl 1–9 直达</span>
-          <span>Esc 关闭</span>
-        </footer>
       </section>
     </Modal>
   );

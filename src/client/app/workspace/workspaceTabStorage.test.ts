@@ -213,3 +213,9 @@ it('restores a whiteboard resource descriptor alongside the shared document tabs
   expect(restored.result.current.tabs).toEqual([doc, whiteboard]);
   expect(restored.result.current.active).toBe(whiteboard.key);
 });
+
+it('restores reference identity while leaving its authorization and pinned revision to the server', () => {
+  const reference: SessionTab = { key: 'project-reference:p:r', kind: 'project-reference', projectId: 'p', materialId: 'r', title: '需求.md' };
+  writeWorkspaceLayout('account:project:p', { tabs: [reference], active: reference.key, full: false });
+  expect(readWorkspaceLayout('account:project:p')?.tabs).toEqual([reference]);
+});

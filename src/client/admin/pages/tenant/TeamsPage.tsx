@@ -612,10 +612,10 @@ export default function TeamsPage() {
         render: (_v, member) => (
           <span className="tenant-team-member-usage-cell">
             <Space orientation="vertical" size={0}>
-              <Typography.Text style={{ fontSize: 12 }}>
+              <Typography.Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
                 {formatTokens(member.monthlyTokens)}
               </Typography.Text>
-              <Typography.Text style={{ fontSize: 12 }}>
+              <Typography.Text style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
                 {formatCost(member.monthlyCostCents)}
               </Typography.Text>
             </Space>

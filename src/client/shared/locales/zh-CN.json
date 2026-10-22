@@ -95,7 +95,7 @@
       "motionDesc": "开启或关闭界面过渡动画效果",
       "densityTitle": "界面密度",
       "themePackage": "色彩主题",
-      "themePackageHint": "选择平台内置主题包，切换后立即生效。暗色专属主题仅在暗色模式下显示。",
+      "themePackageHint": "选择用于图标、按钮、选中状态和资源头像的主题色。",
       "customTheme": "自定义颜色",
       "customThemeHint": "选择主题主色",
       "customThemePicker": "打开主题取色器",
@@ -376,8 +376,15 @@
     "tenantScopeRequired": "设置项属于租户级配置，请先进入具体租户控制台。",
     "readOnlyWarning": "仅租户管理员可修改此设置",
     "tabs": {
-      "appearance": "外观",
+      "appearance": "通用设置",
       "account": "账号与安全"
+    },
+    "general": {
+      "messageAppendMode": "消息追加方式",
+      "queue": "排队处理",
+      "immediate": "立即追加",
+      "messageAppendQueueDescription": "任务运行中发送新消息时，等待当前任务结束后处理。自动保存，仅当前设备生效。",
+      "messageAppendImmediateDescription": "任务运行中发送新消息时，在下一次工具调用开始时读取。自动保存，仅当前设备生效。"
     }
   },
   "console": {
@@ -1118,28 +1125,40 @@
     },
     "packages": {
       "default": {
-        "name": "KeeCo 默认"
+        "name": "紫色"
       },
       "deepsea": {
-        "name": "深海"
+        "name": "深蓝色"
       },
       "sunshine": {
-        "name": "酷日暖阳"
+        "name": "橙色"
       },
       "forest": {
-        "name": "森林"
+        "name": "绿色"
       },
       "dusk": {
-        "name": "落日霞光"
+        "name": "玫红色"
       },
       "porcelain": {
-        "name": "青花瓷"
+        "name": "宝蓝色"
       },
       "starry": {
-        "name": "深邃星空"
+        "name": "靛蓝色"
       },
       "aurora": {
-        "name": "北境流光"
+        "name": "青绿色"
+      },
+      "amber": {
+        "name": "琥珀色"
+      },
+      "cyan": {
+        "name": "青色"
+      },
+      "pink": {
+        "name": "粉色"
+      },
+      "bluegray": {
+        "name": "灰蓝色"
       }
     }
   },

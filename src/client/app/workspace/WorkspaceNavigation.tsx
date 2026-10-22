@@ -13,6 +13,7 @@ import {
   Puzzle,
   Search,
   Settings2,
+  Shield,
   Sparkles,
   UserRound,
   Workflow
@@ -82,6 +83,14 @@ const entries = [
     href: '/automations',
     Icon: CalendarClock,
     matches: (path: string) => path.startsWith('/automations')
+  },
+  {
+    key: 'authorizations',
+    label: '授权',
+    title: '能力与授权',
+    href: '/authorizations',
+    Icon: Shield,
+    matches: (path: string) => path === '/authorizations'
   }
 ];
 
@@ -172,9 +181,9 @@ export function WorkspaceNavigation({
             const retained =
               key === 'home'
                 ? undefined
-                : [...surfaces].reverse().find((item) =>
-                    matches(item.location.pathname, item.location.search)
-                  );
+                : [...surfaces]
+                    .reverse()
+                    .find((item) => matches(item.location.pathname, item.location.search));
             const active = matches(location.pathname, location.search);
             return (
               <Link
@@ -214,7 +223,8 @@ export function WorkspaceNavigation({
                     event.preventDefault();
                     const links = Array.from(event.currentTarget.querySelectorAll('a'));
                     const index = links.indexOf(document.activeElement as HTMLAnchorElement);
-                    const next = (index + (event.key === 'ArrowDown' ? 1 : links.length - 1)) % links.length;
+                    const next =
+                      (index + (event.key === 'ArrowDown' ? 1 : links.length - 1)) % links.length;
                     links[next]?.focus();
                   }
                 }}
@@ -313,11 +323,6 @@ export function WorkspaceNavigation({
         onLogin={() => {
           setSearchOpen(false);
           requestLogin('manual');
-        }}
-        onAsk={(text) => {
-          if (history?.beforeNavigate && !history.beforeNavigate()) return;
-          setSearchOpen(false);
-          navigate('/session', { state: { launchPrompt: text } });
         }}
       />
     </>

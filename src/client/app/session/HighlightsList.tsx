@@ -1,10 +1,11 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import type { HighlightView } from '@keeco/contracts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { Dropdown, Input, Modal, Select, Tag } from '@keeco/components/basic';
+import { Dropdown, Input, Modal, Select, Tag, Tabs } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -61,7 +62,6 @@ export function HighlightsList({
   const navigate = useNavigate(),
     client = useQueryClient();
   const [origin, setOrigin] = useState<'all' | 'mine' | 'system'>('all');
-  const [type, setType] = useState<HighlightView['type']>();
   const [search, setSearch] = useState(''),
     [query, setQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState<string>();
@@ -83,7 +83,6 @@ export function HighlightsList({
   }, [search]);
   const options: HighlightListOptions = {
     origin: fixedOrigin ?? origin,
-    ...(type ? { type } : {}),
     q: query,
     ...(scope.kind === 'personal' && projectFilter ? { projectId: projectFilter } : {}),
     hidden: visibility === 'cancelled' ? 'all' : visibility === 'hidden' ? 'hidden' : 'visible',
@@ -145,6 +144,15 @@ export function HighlightsList({
     }
   };
   const stream = discovery.data?.discovery;
+  const projectFiltered =
+    origin !== 'all' || !!search.trim() || !!query || visibility !== 'visible';
+  const projectEmpty = scope.kind === 'project' && !list.isPending && !list.isError && !rows.length;
+  function clearFilters() {
+    setOrigin('all');
+    setSearch('');
+    setQuery('');
+    setVisibility('visible');
+  }
   return (
     <div className="highlights-list">
       <div className="sess-hl-filters">
@@ -184,43 +192,31 @@ export function HighlightsList({
         )}
         <UnifiedSearchInput
           allowClear
-
           aria-label="搜索收藏夹"
           placeholder="搜索收藏内容或原文"
           value={search}
           onChange={(value) => setSearch(value)}
         />
-        <Select
-          variant="filled"
-          classNames={{ popup: { root: 'sess-hl-select-popup' } }}
-          aria-label="收藏类型"
-          value={type ?? 'all'}
-          onChange={(v) => setType(v === 'all' ? undefined : (v as HighlightView['type']))}
-          options={[
-            { value: 'all', label: '全部类型' },
-            ...Object.entries(highlightTypeLabels).map(([value, label]) => ({ value, label }))
-          ]}
-        />
-        <Select
-          variant="filled"
-          classNames={{ popup: { root: 'sess-hl-select-popup' } }}
-          aria-label="收藏状态"
-          value={visibility}
-          onChange={setVisibility}
-          options={[
-            { value: 'visible', label: '当前收藏' },
-            { value: 'hidden', label: '我隐藏的' },
-            { value: 'cancelled', label: '已取消' }
-          ]}
-        />
-        <span className="sess-hl-source">
-          {visibility === 'cancelled' ? rows.length : (list.data?.pages[0]?.total ?? 0)} 条
-        </span>
+        <div className="sess-hl-status-bar">
+          <Tabs
+            aria-label="收藏状态"
+            activeKey={visibility}
+            onChange={(key) => setVisibility(key as typeof visibility)}
+            items={[
+              { key: 'visible', label: '收藏' },
+              { key: 'hidden', label: '已隐藏' },
+              { key: 'cancelled', label: '已取消' }
+            ]}
+          />
+          {list.isSuccess && (
+            <span className="sess-hl-source">{list.data.pages[0]?.total ?? 0} 条</span>
+          )}
+        </div>
       </div>
       {sessionId && (
         <div className="sess-hl-discovery" aria-live="polite">
           <span>
-            {!stream
+            {!stream?.semantic
               ? '自动发现状态暂不可用'
               : stream.semantic?.status === 'failed'
                 ? '观点整理失败，记忆与授权仍独立记录'
@@ -267,14 +263,41 @@ export function HighlightsList({
           </ControlButton>
         </p>
       )}
-      {!list.isPending && !list.isError && !rows.length && (
-        <p className="sess-hl-empty">
-          {visibility === 'visible'
-            ? '暂无匹配的收藏。系统会记录重要变化，你也可以从消息或文件标记。'
-            : visibility === 'hidden'
-              ? '没有被你隐藏的收藏。'
-              : '没有已取消的收藏。'}
-        </p>
+      {projectEmpty ? (
+        <ContentState
+          layout="fill"
+          title={projectFiltered ? '暂无匹配的收藏' : '还没有项目收藏'}
+          description={
+            projectFiltered
+              ? '调整筛选条件，或查看全部收藏内容。'
+              : '收藏项目会话中的消息或文件，方便随时回顾重要内容。'
+          }
+          actions={
+            <ControlButton
+              onClick={() =>
+                projectFiltered
+                  ? clearFilters()
+                  : navigate(
+                      `/session?project=${encodeURIComponent(scope.kind === 'project' ? scope.id : '')}&tab=sessions`
+                    )
+              }
+            >
+              {projectFiltered ? '清除筛选' : '前往项目会话'}
+            </ControlButton>
+          }
+        />
+      ) : (
+        !list.isPending &&
+        !list.isError &&
+        !rows.length && (
+          <p className="sess-hl-empty">
+            {visibility === 'visible'
+              ? '暂无匹配的收藏。你可以从消息或文件标记重要内容。'
+              : visibility === 'hidden'
+                ? '没有被你隐藏的收藏。'
+                : '没有已取消的收藏。'}
+          </p>
+        )
       )}
       {rows.map((view) => (
         <article className="sess-hl-row" data-type={view.type} key={view.id}>

@@ -5,7 +5,18 @@ export type ThemeSemanticRole = ThemeColorRole | 'model' | 'runtime';
 export type ThemePalette = Record<ThemeColorRole, string>;
 export type ThemeCssVars = Record<`--${string}`, string>;
 export type ThemePackageId =
-  'default' | 'deepsea' | 'sunshine' | 'forest' | 'dusk' | 'porcelain' | 'starry' | 'aurora';
+  | 'default'
+  | 'deepsea'
+  | 'sunshine'
+  | 'forest'
+  | 'dusk'
+  | 'porcelain'
+  | 'starry'
+  | 'aurora'
+  | 'amber'
+  | 'cyan'
+  | 'pink'
+  | 'bluegray';
 export type ThemeSelectionId = ThemePackageId | 'custom';
 
 export type ThemeSurfaceTokens = {
@@ -74,13 +85,17 @@ export const themePackageIds: ThemePackageId[] = [
   'dusk',
   'porcelain',
   'starry',
-  'aurora'
+  'aurora',
+  'amber',
+  'cyan',
+  'pink',
+  'bluegray'
 ];
 
-/** Default product chrome uses neutral accents in both appearance modes. */
+/** Keep surfaces neutral while shared controls and resource avatars use the theme accent. */
 export const productPrimaryBase: Record<ResolvedThemeMode, string> = {
-  light: '#171717',
-  dark: '#ededed'
+  light: '#7c3aed',
+  dark: '#a78bfa'
 };
 export const defaultCustomThemeColor = productPrimaryBase.light;
 /** Older package ids remapped so stored preferences keep working. */
@@ -203,7 +218,22 @@ function packageOf(
   };
 }
 
+/** Additional accents share neutral surfaces and keep status colors independent. */
+function accentPackage(id: ThemePackageId, light: string, dark: string): ThemePackage {
+  return packageOf(
+    id,
+    defaultLightSurfaces,
+    defaultDarkSurfaces,
+    { ...sharedStatusLight, primary: light, info: light, model: light, runtime: light },
+    { ...sharedStatusDark, primary: dark, info: dark, model: dark, runtime: dark }
+  );
+}
+
 export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
+  amber: accentPackage('amber', '#b45309', '#fbbf24'),
+  cyan: accentPackage('cyan', '#0e7490', '#22d3ee'),
+  pink: accentPackage('pink', '#be185d', '#f472b6'),
+  bluegray: accentPackage('bluegray', '#475569', '#94a3b8'),
   // KeeCo default — neutral surfaces and a single accent.
   default: packageOf('default', defaultLightSurfaces, defaultDarkSurfaces, defaultSemanticBases, {
     primary: productPrimaryBase.dark,
@@ -373,10 +403,10 @@ export const adminThemeTokens: Record<ResolvedThemeMode, ThemeSurfaceTokens> = {
 };
 
 export const adminSemanticColors = {
-  primaryHover: '#333333',
-  primaryMuted: '#5c5c5c',
-  primaryBorder: '#d4d4d4',
-  primarySoft: '#ebebeb',
+  primaryHover: '#6d28d9',
+  primaryMuted: '#8b5cf6',
+  primaryBorder: '#ddd6fe',
+  primarySoft: '#f3e8ff',
   model: defaultSemanticBases.model,
   runtime: defaultSemanticBases.runtime
 };

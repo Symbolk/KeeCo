@@ -127,7 +127,12 @@ it('reviews the original folder and both scopes in one dialog, granting only aft
       provider="codex"
       agent={agent}
       loading={false}
-      project={{ sessionId: 'session', originalPath: pending.path, onChange: changed }}
+      project={{
+        projectId: 'project',
+        sessionId: 'session',
+        originalPath: pending.path,
+        onChange: changed
+      }}
       onClose={close}
       onRefresh={vi.fn()}
     />
@@ -185,7 +190,12 @@ it('keeps a missing folder actionable and blocks authorization instead of sugges
       provider="codex"
       agent={agent}
       loading={false}
-      project={{ sessionId: 'session', originalPath: '/missing/work', onChange: vi.fn() }}
+      project={{
+        projectId: 'project',
+        sessionId: 'session',
+        originalPath: '/missing/work',
+        onChange: vi.fn()
+      }}
       onClose={vi.fn()}
       onRefresh={vi.fn()}
     />
@@ -197,6 +207,17 @@ it('keeps a missing folder actionable and blocks authorization instead of sugges
   );
   expect(command).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/宿主已更新/)).toBeNull();
+  command.mockResolvedValue({ grant: { id: 'grant', path: '/missing/work', state: 'pending' } });
+  fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '授权并继续' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  expect(command).toHaveBeenLastCalledWith('/api/v1/external-agents/codex/projects/choose', {
+    sessionId: 'session'
+  });
+  expect(command).toHaveBeenCalledTimes(2);
 });
 
 it('skips an existing agent grant and keeps folder revocation in the same dialog', async () => {
@@ -263,4 +284,23 @@ it('reports partial success, preserves the active folder and does not approve it
   fireEvent.click(allow);
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(command.mock.calls.filter(([path]) => path.endsWith('/approve'))).toHaveLength(1);
+});
+
+it('reviews the saved project folder without opening another folder picker or granting automatically', async () => {
+  command.mockResolvedValue({ grant: { id: 'grant', path: '/current/folder', state: 'pending' } });
+  render(
+    <ExternalAgentAccessDialog
+      provider="codex"
+      agent={agent}
+      loading={false}
+      project={{ projectId: 'project', onChange: vi.fn() }}
+      onClose={vi.fn()}
+      onRefresh={vi.fn()}
+    />
+  );
+  await screen.findByText('/current/folder');
+  expect(command).toHaveBeenCalledExactlyOnceWith('/api/v1/external-agents/codex/projects/choose', {
+    projectId: 'project'
+  });
+  expect(screen.queryByRole('button', { name: '选择文件夹' })).toBeNull();
 });

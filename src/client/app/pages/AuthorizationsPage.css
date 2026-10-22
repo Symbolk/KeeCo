@@ -1,0 +1,26 @@
+.app-settings-page.app-authorizations-page {
+  overflow: hidden;
+}
+
+.app-authorizations-page .app-settings-page-body {
+  width: min(100%, 1440px);
+  height: 100%;
+  padding: 0;
+}
+
+.app-authorizations-page .capability-permissions {
+  padding-top: 20px;
+  padding-bottom: 16px;
+}
+
+.app-authorizations-page .cap-page-header {
+  padding-bottom: 16px;
+}
+
+.app-authorizations-page .cap-page-header h1 {
+  font-size: 22px;
+}
+
+.app-authorizations-page .cap-catalog-toolbar {
+  margin-bottom: 16px;
+}

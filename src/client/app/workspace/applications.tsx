@@ -38,6 +38,7 @@ export const desktopApplications: DesktopApplication[] = (
     'automation',
     'conversion',
     'notifications',
+    'authorizations',
     'settings'
   ] as const
 ).map((id) => ({ id, ...applicationCatalog[id] }));
@@ -111,6 +112,7 @@ export function applicationForLocation(
   }
   let id = 'session';
   if (pathname === '/settings') id = 'settings';
+  else if (pathname === '/authorizations') id = 'authorizations';
   else if (pathname === '/notifications') id = 'notifications';
   else if (pathname.startsWith('/files')) id = 'files';
   else if (pathname.startsWith('/knowledge')) id = 'knowledge';

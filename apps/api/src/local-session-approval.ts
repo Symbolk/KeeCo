@@ -1,7 +1,11 @@
 import type { SqliteDatabase } from '@keeco/storage';
 import type { RunStore } from '@keeco/agent-runtime';
 import { DocumentError, type DocumentStore } from '@keeco/document';
-import { createSessionApprovalPolicy } from '@keeco/execution-plane';
+import {
+  createSessionApprovalPolicy,
+  withCapabilityApprovalPolicy,
+  type CapabilityPermissions
+} from '@keeco/execution-plane';
 import { createSqliteSessionOfficeAuthorizer } from './local-session-office.js';
 
 /** Approval follows the same current revision and persisted Session provenance on both stores. */
@@ -9,10 +13,11 @@ export function createSqliteSessionApprovalPolicy(
   db: SqliteDatabase,
   runs: RunStore,
   documents: DocumentStore,
-  sessionOwnedTools?: () => readonly string[]
+  sessionOwnedTools?: () => readonly string[],
+  permissions?: CapabilityPermissions
 ) {
   const authorize = createSqliteSessionOfficeAuthorizer(db);
-  return createSessionApprovalPolicy({
+  const base = createSessionApprovalPolicy({
     ...(sessionOwnedTools ? { sessionOwnedTools } : {}),
     async selectedEditAuthorized({ runId, tenantId, documentId, baseVersion, baseDigest }) {
       const run = await runs.getRun(runId);
@@ -71,4 +76,5 @@ export function createSqliteSessionApprovalPolicy(
       });
     }
   });
+  return permissions ? withCapabilityApprovalPolicy(base, runs, permissions) : base;
 }

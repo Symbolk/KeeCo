@@ -32,9 +32,11 @@ const modes = [
 ] as const;
 
 export function VoiceInputSettings({
-  purpose = 'dictation'
+  purpose = 'dictation',
+  showIntro = true
 }: {
   purpose?: 'dictation' | 'meeting';
+  showIntro?: boolean;
 }) {
   const desktopHost = Boolean(readHostBridge());
   const { t } = useTranslation();
@@ -138,12 +140,12 @@ export function VoiceInputSettings({
         <p className="voice-settings-help">
           语音服务负责实时转写，AI 整理使用会话模型。保存配置后，开始录音时验证连接。
         </p>
-      ) : (
+      ) : showIntro ? (
         <header className="voice-settings-intro">
           <h3>语音输入</h3>
           <p>在输入框中点击麦克风，将语音转换为文字。</p>
         </header>
-      )}
+      ) : null}
       {error ? (
         <div className="voice-settings-error" role="alert">
           {error}

@@ -176,7 +176,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   gap: 34px;
 }
 .os-greeting p {
-  font-family: 'STKaiti', 'KaiTi', serif;
+  font-family: var(--tlaic-font-family, sans-serif);
   font-size: 30px;
   letter-spacing: 0.1em;
   color: var(--tlaic-color-text-secondary);

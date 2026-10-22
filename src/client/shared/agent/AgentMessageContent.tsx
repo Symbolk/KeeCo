@@ -17,6 +17,7 @@ import {
   subscribeMessageAppearance,
   type MessageAppearance
 } from './messageAppearance';
+import { useThemeRevision } from '../../components/basic/useThemeRevision';
 import { isDiagramFenceLanguage, mermaidDefinition, renderMermaidSvg } from './mermaidDiagram';
 import Prism from './prismRuntime';
 import 'prismjs/components/prism-bash';
@@ -176,6 +177,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 
 function DiagramBlock({ code, language }: { code: string; language: string }) {
   const frameRef = useRef<HTMLElement>(null);
+  const themeRevision = useThemeRevision();
   const appearance = useMessageAppearance();
   const [showSource, setShowSource] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -201,7 +203,7 @@ function DiagramBlock({ code, language }: { code: string; language: string }) {
     return () => {
       cancelled = true;
     };
-  }, [appearance, definition]);
+  }, [appearance, definition, themeRevision]);
 
   useEffect(() => {
     const sync = () => setFullscreen(document.fullscreenElement === frameRef.current);

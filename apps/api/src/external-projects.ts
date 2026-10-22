@@ -10,7 +10,11 @@ export function registerExternalProjectRoutes(
   app: FastifyInstance,
   grants: ExternalProjectGrants,
   pick: () => Promise<string | null>,
-  catalog?: Pick<NativeAgentCatalogLinks, 'sources'>
+  catalog?: Pick<NativeAgentCatalogLinks, 'sources'>,
+  projectFolder?: (
+    actor: { tenantId: string; userId: string },
+    projectId: string
+  ) => Promise<{ path: string; validate(): Promise<void> }>
 ) {
   const params = z.object({
     provider: z.enum([
@@ -40,7 +44,10 @@ export function registerExternalProjectRoutes(
           (action !== 'view' &&
             !(
               action === 'choose'
-                ? z.strictObject({ sessionId: z.string().uuid().optional() })
+                ? z.strictObject({
+                    sessionId: z.string().uuid().optional(),
+                    projectId: z.string().uuid().optional()
+                  })
                 : z.strictObject({})
             ).safeParse(request.body).success)
         )
@@ -51,8 +58,14 @@ export function registerExternalProjectRoutes(
             if (choosing) return reply.code(409).send({ error: { code: 'project_picker_busy' } });
             choosing = true;
             try {
-              const sessionId = (request.body as { sessionId?: string }).sessionId;
+              const { sessionId, projectId } = request.body as {
+                sessionId?: string;
+                projectId?: string;
+              };
               let path: string | null;
+              // Continuations must use the host-owned original session directory,
+              // even when the UI also supplies its containing project. Never fall
+              // back to another directory if that session cannot be resolved.
               if (sessionId) {
                 const actor = request.localActor!;
                 const source = (
@@ -65,8 +78,13 @@ export function registerExternalProjectRoutes(
                 if (!source?.resumeSupported || source.provider !== provider || !source.projectPath)
                   throw new Error('native_session_directory_unavailable');
                 path = source.projectPath;
+              } else if (projectId) {
+                if (!projectFolder) throw new Error('project_folder_unavailable');
+                const access = await projectFolder(request.localActor!, projectId);
+                await access.validate();
+                path = access.path;
               } else path = await pick();
-              return { grant: path ? await grants.propose(accountId, provider, path) : null };
+              return { grant: path ? await grants.propose(accountId, provider, path, sessionId) : null };
             } finally {
               choosing = false;
             }
@@ -87,6 +105,7 @@ export function registerExternalProjectRoutes(
                 ? 'project_directory_inaccessible'
                 : reason;
           const messages: Record<string, string> = {
+            project_folder_unavailable: '请先在项目中关联可用的文件夹，再授权智能体访问。',
             project_directory_missing:
               '这个目录已移动或删除。请恢复到原路径后重新检查；如需使用其他目录，请新建会话。',
             project_directory_inaccessible:

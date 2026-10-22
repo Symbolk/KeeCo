@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 
@@ -10,7 +10,10 @@ const api = vi.hoisted(() => ({
   choose: vi.fn(),
   createFolder: vi.fn(),
   create: vi.fn(),
-  get: vi.fn()
+  get: vi.fn(),
+  branches: vi.fn(),
+  changeBranch: vi.fn(),
+  workspace: vi.fn()
 }));
 vi.mock('./projectApi', async (original) => ({
   ...(await original<typeof import('./projectApi')>()),
@@ -19,10 +22,13 @@ vi.mock('./projectApi', async (original) => ({
   createFolderProject: api.createFolder,
   createProject: api.create,
   getProject: api.get,
-  getProjectWorkspace: async () => ({ status: { exitCode: 1 } })
+  getProjectWorkspace: api.workspace,
+  getProjectBranches: api.branches,
+  changeProjectBranch: api.changeBranch
 }));
 beforeEach(() => {
   vi.clearAllMocks();
+  api.branches.mockResolvedValue({ current: null, branches: [], revision: 'a'.repeat(64) });
   api.list.mockResolvedValue({ available: true, localFoldersAvailable: true, projects: [] });
   api.choose.mockResolvedValue({
     selection: { token: 'host-selection', path: '/code/project', name: 'project' }
@@ -88,6 +94,8 @@ it.each([false, true])(
     api.get.mockResolvedValue({ project });
     render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
     await screen.findByText('当前项目');
+    expect(await screen.findByText('当前设备')).toBeTruthy();
+    expect(screen.queryByText('/selected/project')).toBeNull();
     expect(screen.queryByRole('button', { name: '浏览项目文件' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
     const button = await screen.findByRole('button', { name: '浏览项目文件' });
@@ -96,3 +104,73 @@ it.each([false, true])(
     expect(layout.openProjectFiles).toHaveBeenCalledWith('project', '当前项目');
   }
 );
+
+const localProject = {
+  id: 'project',
+  name: '当前项目',
+  lifecycle: 'active',
+  localFolder: { path: '/selected/project' }
+};
+const branchReview = {
+  current: 'main',
+  head: 'b'.repeat(40),
+  revision: 'a'.repeat(64),
+  truncated: false,
+  branches: [
+    { name: 'main', commit: 'b'.repeat(40), checkedOutElsewhere: false },
+    { name: 'feature', commit: 'b'.repeat(40), checkedOutElsewhere: false }
+  ]
+};
+
+it('shows only the current branch and switches through the existing branch list', async () => {
+  api.get.mockResolvedValue({ project: localProject });
+  api.branches.mockResolvedValue(branchReview);
+  api.changeBranch.mockImplementation(async () => {
+    api.branches.mockResolvedValue({ ...branchReview, current: 'feature' });
+    return { branch: 'feature', head: branchReview.head };
+  });
+  render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: '当前分支：main，切换分支' }));
+  expect(
+    (await screen.findByRole('button', { name: '切换到 main' })).getAttribute('aria-current')
+  ).toBe('true');
+  expect(screen.queryByText(/个变更/)).toBeNull();
+  expect(screen.queryByLabelText('搜索或创建分支')).toBeNull();
+  fireEvent.change(screen.getByLabelText('搜索分支'), { target: { value: 'new-branch' } });
+  expect(screen.queryByRole('button', { name: /创建并切换/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText('搜索分支'), { target: { value: 'feature' } });
+  fireEvent.click(screen.getByRole('button', { name: '切换到 feature' }));
+  await screen.findByRole('button', { name: '当前分支：feature，切换分支' });
+  expect(api.changeBranch).toHaveBeenCalledWith('project', {
+    action: 'switch',
+    name: 'feature',
+    expectedRevision: branchReview.revision
+  });
+  expect(api.workspace).not.toHaveBeenCalled();
+});
+
+it.each(['empty', 'unavailable', 'loading'])('hides the branch control when %s', async (state) => {
+  api.get.mockResolvedValue({ project: localProject });
+  if (state === 'unavailable') api.branches.mockRejectedValue(new Error('不是 Git 仓库'));
+  if (state === 'loading') api.branches.mockReturnValue(new Promise(() => {}));
+  render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
+  await screen.findByText('当前项目');
+  await waitFor(() => expect(api.branches).toHaveBeenCalledWith('project'));
+  expect(screen.queryByRole('button', { name: /切换分支/ })).toBeNull();
+  expect(screen.queryByText(/正在读取 Git|不是 Git 仓库|个变更/)).toBeNull();
+});
+
+it('refreshes the active branch after external changes and hides the control when branches disappear', async () => {
+  api.get.mockResolvedValue({ project: localProject });
+  api.branches.mockResolvedValue(branchReview);
+  render(<ProjectPicker projectId="project" onSelect={vi.fn()} />);
+  await screen.findByRole('button', { name: '当前分支：main，切换分支' });
+  api.branches.mockResolvedValue({ ...branchReview, current: 'feature' });
+  act(() => window.dispatchEvent(new Event('focus')));
+  await screen.findByRole('button', { name: '当前分支：feature，切换分支' });
+  api.branches.mockResolvedValue({ ...branchReview, current: null, branches: [] });
+  act(() =>
+    window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: 'project' }))
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: /切换分支/ })).toBeNull());
+});

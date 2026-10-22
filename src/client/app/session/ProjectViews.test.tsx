@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
@@ -236,22 +236,22 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
       <ProjectOverview projectId={project.id} onAvailability={() => {}} />
     </MemoryRouter>
   );
-  fireEvent.click(await screen.findByRole('tab', { name: '资料' }));
+  fireEvent.click(await screen.findByRole('tab', { name: '文件' }));
   expect(await screen.findByText('需求说明.md')).toBeTruthy();
   expect(screen.getByText('markdown · 固定 v3 · 当前版本')).toBeTruthy();
   // A revised source keeps the pinned version and says so — no silent swap.
   mocks.materials.mockResolvedValue({
     materials: [{ ...material, source: 'revised', currentVersion: 4 }]
   });
-  fireEvent.click(screen.getByRole('button', { name: '移除' }));
+  fireEvent.click(screen.getByRole('button', { name: '移除引用' }));
   expect(mocks.removeMaterial).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
   await screen.findByText('markdown · 固定 v3 · 已有新版本');
   // Adding opens the real file workspace picker and pins the chosen document.
   mocks.materials.mockResolvedValue({ materials: [] });
-  fireEvent.click(screen.getByRole('button', { name: '添加资料' }));
-  const option = await screen.findByRole('button', { name: /需求说明\.md/ });
+  fireEvent.click(screen.getByRole('button', { name: '引用文档' }));
+  const option = await within(screen.getByRole('dialog', { name: '添加项目参考' })).findByRole('button', { name: /需求说明\.md/ });
   fireEvent.click(option);
   await waitFor(() => expect(mocks.addMaterial).toHaveBeenCalledOnce());
   expect(mocks.addMaterial.mock.calls[0]![0]).toBe(project.id);
@@ -469,6 +469,7 @@ it('explains unavailable projects instead of removing the entire section', async
 });
 
 it('refreshes project home sessions after a sidebar assignment changes', async () => {
+  mocks.location.search = '?project=project-a&tab=sessions';
   mocks.sessions.mockResolvedValue({
     sessions: [
       { id: 'child', title: '移动前会话', lifecycle: 'open', revision: 1, updatedAt: '2026-10-10' }
@@ -483,10 +484,11 @@ it('refreshes project home sessions after a sidebar assignment changes', async (
   mocks.sessions.mockResolvedValue({ sessions: [] });
   act(() => window.dispatchEvent(new Event('keeco-projects-changed')));
   await waitFor(() => expect(screen.queryByRole('link', { name: /移动前会话/ })).toBeNull());
-  await screen.findByText(/从下方输入框开始第一个会话/);
+  await screen.findByRole('heading', { name: '还没有项目会话' });
 });
 
 it('keeps the home-page move dialog mounted when inline creation refreshes the project catalog', async () => {
+  mocks.location.search = '?project=project-a&tab=sessions';
   mocks.sessions.mockResolvedValue({
     sessions: [{ id: 'session', title: '项目讨论', updatedAt: '2026-10-10', lifecycle: 'open' }]
   });
@@ -517,56 +519,71 @@ it('keeps the home-page move dialog mounted when inline creation refreshes the p
   expect(mocks.assign).toHaveBeenLastCalledWith('session', 'target', 10);
 });
 
-it('defaults to overview, previews recent open sessions and links to the searchable full list', async () => {
-  mocks.sessions.mockResolvedValue({
-    sessions: [
-      { id: 'archived', title: '旧会话', lifecycle: 'archived', updatedAt: '2026-10-10' },
-      ...[1, 2, 3, 4].map((index) => ({
-        id: `s${index}`,
-        title: `讨论${index}`,
-        lifecycle: 'open',
-        updatedAt: `2026-10-0${index}`
-      }))
-    ]
-  });
+it('shows folder association without duplicating the dedicated project tabs', async () => {
   render(
     <MemoryRouter>
       <ProjectOverview projectId={project.id} onAvailability={() => {}} />
     </MemoryRouter>
   );
-  expect((await screen.findByRole('tab', { name: '概览' })).getAttribute('aria-selected')).toBe(
-    'true'
-  );
-  expect(screen.queryByRole('link', { name: /旧会话/ })).toBeNull();
-  expect(screen.queryByRole('link', { name: /讨论1/ })).toBeNull();
-  expect(screen.getAllByRole('link').map((link) => link.textContent?.slice(0, 3))).toEqual([
-    '讨论4',
-    '讨论3',
-    '讨论2'
-  ]);
-  fireEvent.click(screen.getByRole('button', { name: '全部会话' }));
-  expect(mocks.navigate).toHaveBeenLastCalledWith('/session?project=project-a&tab=sessions');
+  await screen.findByRole('heading', { name: '未关联文件夹' });
+  expect(screen.queryByText('项目')).toBeNull();
+  for (const name of ['项目目标', '继续工作', '项目记忆', '最近资料']) {
+    expect(screen.queryByRole('heading', { name })).toBeNull();
+  }
+  expect(mocks.sessions).not.toHaveBeenCalled();
+  expect(mocks.materials).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '浏览文件' })).toBeNull();
+  mocks.sessions.mockResolvedValue({
+    sessions: [
+      { id: 'archived', title: '旧会话', lifecycle: 'archived', updatedAt: '2026-10-10' },
+      { id: 'current', title: '当前讨论', lifecycle: 'open', updatedAt: '2026-10-11' }
+    ]
+  });
+  fireEvent.click(screen.getByRole('tab', { name: '会话' }));
+  await screen.findByRole('link', { name: /旧会话/ });
   fireEvent.change(screen.getByRole('textbox', { name: '搜索项目会话' }), {
-    target: { value: '讨论1' }
+    target: { value: '当前讨论' }
   });
   expect(screen.getAllByRole('link')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
   expect(mocks.navigate).toHaveBeenLastCalledWith('/session?project=project-a&compose=1');
 });
 
-it('keeps overview usable when its material preview fails and retries independently', async () => {
-  mocks.materials
-    .mockRejectedValueOnce(new Error('资料暂不可用'))
-    .mockResolvedValueOnce({ materials: [] });
+it('shows the authoritative folder and opens its files, ignoring external source paths', async () => {
+  mocks.get.mockResolvedValue({
+    project: {
+      ...project,
+      localFolder: { path: '/code/actual' },
+      externalAgent: { provider: 'codex', projectPath: '/source/elsewhere' }
+    }
+  });
   render(
     <MemoryRouter>
       <ProjectOverview projectId={project.id} onAvailability={() => {}} />
     </MemoryRouter>
   );
-  await screen.findByText('资料暂不可用');
-  expect(screen.getByRole('heading', { name: '继续工作' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await screen.findByText('把参考文档加入项目，让后续会话可以继续使用。');
+  await screen.findByText('/code/actual');
+  expect(screen.queryByText('/source/elsewhere')).toBeNull();
+  expect(screen.getByRole('heading', { name: '已关联文件夹' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '浏览文件' }));
+  await waitFor(() => expect(mocks.filesList).toHaveBeenCalledWith(project.id, ''));
+});
+
+it('does not infer folder access from an imported agent path', async () => {
+  mocks.get.mockResolvedValue({
+    project: {
+      ...project,
+      externalAgent: { provider: 'codex', projectPath: '/source/only' }
+    }
+  });
+  render(
+    <MemoryRouter>
+      <ProjectOverview projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  await screen.findByRole('heading', { name: '未关联文件夹' });
+  expect(mocks.workspace).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '浏览文件' })).toBeNull();
 });
 
 it('mounts a plugin contribution as the project default while keeping native project tabs', async () => {
@@ -602,4 +619,20 @@ it('mounts a plugin contribution as the project default while keeping native pro
   await waitFor(() =>
     expect(screen.getByRole('tab', { name: '会话' }).getAttribute('aria-selected')).toBe('true')
   );
+});
+
+it('keeps legacy material links in Files and disables reference changes for archived projects', async () => {
+  mocks.location.search = '?project=project-a&tab=materials';
+  mocks.get.mockResolvedValue({ project: { ...project, lifecycle: 'archived' } });
+  mocks.materials.mockResolvedValue({ materials: [{
+    id: 'reference', projectId: project.id, kind: 'document', documentId: 'document', title: '归档参考.md', format: 'markdown', pinnedVersion: 2, pinnedDigest: 'sha256:a', lifecycle: 'active', source: 'current', currentVersion: 2, addedAt: '', removedAt: null
+  }] });
+  render(<MemoryRouter><ProjectOverview projectId={project.id} onAvailability={() => {}} /></MemoryRouter>);
+  await screen.findByText('归档参考.md');
+  expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
+  expect(screen.getByRole('tab', { name: '文件' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('button', { name: '引用文档' })).toBeNull();
+  expect((screen.getByRole('button', { name: '移除引用' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '移除引用' }));
+  expect(mocks.removeMaterial).not.toHaveBeenCalled();
 });

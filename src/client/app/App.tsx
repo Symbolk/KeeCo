@@ -4,6 +4,7 @@ import { AuthChallengeProvider } from '@keeco/shared/auth/core';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
   applyThemeToDocument,
+  applyTypographyToDocument,
   coerceThemePackageId,
   createTypographyCssVars,
   defaultAppearanceFontId,
@@ -169,6 +170,20 @@ export default function AppRoot() {
     : 'zh-CN';
 
   useEffect(() => {
+    const reloadPreference = (event: StorageEvent) => {
+      const changed = (key: string) => event.key === null || event.key === key;
+      if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
+      if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
+      if (changed(CUSTOM_THEME_COLOR_STORAGE_KEY))
+        setCustomThemeColor(readStoredCustomThemeColor());
+      if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
+      if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
+    };
+    window.addEventListener('storage', reloadPreference);
+    return () => window.removeEventListener('storage', reloadPreference);
+  }, []);
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
     } catch {
@@ -228,6 +243,8 @@ export default function AppRoot() {
     () => createAppChromeStyle(themePalette, resolvedThemeMode),
     [resolvedThemeMode, themePalette]
   );
+  useEffect(() => applyTypographyToDocument(fontId, fontSize), [fontId, fontSize]);
+
   const rootStyle = useMemo(
     () => ({ ...themeCssVars, ...createTypographyCssVars(fontId, fontSize) }),
     [themeCssVars, fontId, fontSize]
@@ -293,7 +310,9 @@ export default function AppRoot() {
             <div className={shellClassName} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <Suspense fallback={<BrandLoading />}>
-                  <SessionCommandCatalog><Outlet /></SessionCommandCatalog>
+                  <SessionCommandCatalog>
+                    <Outlet />
+                  </SessionCommandCatalog>
                   <ModelSetupGuide />
                 </Suspense>
               </AuthChallengeProvider>

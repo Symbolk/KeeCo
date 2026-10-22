@@ -612,10 +612,10 @@
   }
 }
 .cap-nav-section {
-  flex: 1;
+  flex: none;
 }
 .cap-directory-nav button {
-  flex: 1;
+  flex: none;
   min-height: 28px;
   max-height: 40px;
   padding-block: 5px;

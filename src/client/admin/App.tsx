@@ -11,6 +11,7 @@ import { Outlet } from 'react-router-dom';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
   applyThemeToDocument,
+  applyTypographyToDocument,
   coerceThemePackageId,
   createThemePackageCssVars,
   createTypographyCssVars,
@@ -199,6 +200,8 @@ export default function AdminApp() {
     () => createTypographyCssVars(fontId, fontSize),
     [fontId, fontSize]
   );
+
+  useEffect(() => applyTypographyToDocument(fontId, fontSize), [fontId, fontSize]);
 
   const rootStyle = useMemo(
     () => ({ ...themeCssVars, ...typographyCssVars }),

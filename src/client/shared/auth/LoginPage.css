@@ -28,7 +28,7 @@
   min-height: 100dvh;
   overflow-x: hidden;
   color: #f0ecff;
-  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  font-family: var(--tlaic-font-family, sans-serif);
   background-color: #070310;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricprecision;
@@ -844,7 +844,7 @@
   min-height: 100dvh;
   overflow-x: hidden;
   color: var(--tm-transition-body);
-  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  font-family: var(--tlaic-font-family, sans-serif);
   background: var(--tm-transition-layout);
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricprecision;

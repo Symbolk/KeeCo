@@ -14,13 +14,14 @@ export function ComponentsProvider({
   ...props
 }: ComponentsProviderProps) {
   const compact = density === 'compact';
+  const typeGrowth = Math.max(0, (theme?.token?.fontSize ?? 14) - 14) * 2;
   const solidInk = theme?.token?.colorPrimary
     ? themeForeground(theme.token.colorPrimary)
     : undefined;
   const controls = {
-    controlHeight: compact ? 32 : 36,
-    controlHeightSM: 28,
-    controlHeightLG: 40,
+    controlHeight: (compact ? 32 : 36) + typeGrowth,
+    controlHeightSM: 28 + typeGrowth,
+    controlHeightLG: 40 + typeGrowth,
     borderRadius: 8,
     borderRadiusSM: 6,
     borderRadiusLG: 8
@@ -57,7 +58,7 @@ export function ComponentsProvider({
             headerColor: theme?.token?.colorText,
             rowSelectedBg: theme?.token?.colorPrimaryBg
           },
-          Menu: { ...theme?.components?.Menu, itemHeight: 40 },
+          Menu: { ...theme?.components?.Menu, itemHeight: 40 + typeGrowth },
           Radio: { ...theme?.components?.Radio, ...(solidInk ? { colorWhite: solidInk } : {}) },
           Checkbox: {
             ...theme?.components?.Checkbox,

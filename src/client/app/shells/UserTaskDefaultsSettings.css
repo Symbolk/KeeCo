@@ -28,78 +28,59 @@
 }
 
 .app-settings-page {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 0;
-  overflow: hidden;
+  overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--app-surface, #fff);
 }
 
-.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 14px;
-  padding-top: 12px;
-}
-
-.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav-intro {
-  padding-inline: 10px;
-}
-
-.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav {
-  gap: 3px;
-}
-
 .app-settings-page-body {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-}
-
-.app-settings-page .tlaic-advanced-settings-page {
-  height: 100%;
-  min-height: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  overflow: hidden;
-}
-
-.app-settings-page .tlaic-advanced-settings-hosted-nav {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.app-settings-page .tlaic-advanced-settings-panel {
   box-sizing: border-box;
-  width: min(100%, 1000px);
-  margin-inline: 0;
-  gap: 16px;
-  padding: 28px 36px 40px;
+  width: min(100%, 920px);
+  min-width: 0;
+  margin-inline: auto;
+  padding: 36px 40px 64px;
 }
 
-.app-settings-page .tlaic-advanced-settings-panel > header {
-  min-height: 70px;
-  margin-bottom: 4px;
-  padding-bottom: 21px;
-  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+.app-settings-page-heading {
+  margin-bottom: 16px;
 }
 
-.app-settings-page .tlaic-advanced-settings-panel > header h2 {
-  font-size: 27px;
+.app-settings-page-heading h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  font-weight: 650;
   letter-spacing: -0.035em;
 }
 
-.app-settings-page .tlaic-advanced-settings-panel-icon {
-  width: 50px;
-  height: 50px;
-  border-radius: 13px;
+.app-settings-page-heading p {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.app-settings-section {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  padding-top: 32px;
+  margin-top: 24px;
+  border-top: 1px solid var(--app-border-soft);
+}
+
+.app-settings-page [id^='settings-'] {
+  scroll-margin-top: 24px;
+}
+
+.app-settings-section > .content-state--fill {
+  min-height: 160px;
 }
 
 .app-settings-page .tlaic-appearance {
-  gap: 12px;
+  gap: 0;
 }
 
 .app-settings-page .tlaic-appearance-row-panel {
@@ -121,23 +102,8 @@
 }
 
 @media (max-width: 720px) {
-  .app-settings-page {
-    height: auto;
-    min-height: 100%;
-    padding: 0;
-    overflow: auto;
-    background: var(--app-surface, #fff);
-  }
-
-  .app-settings-page .tlaic-advanced-settings-page {
-    height: auto;
-    min-height: 0;
-    overflow: visible;
-  }
-
-  .app-settings-page .tlaic-advanced-settings-panel {
-    padding: 20px 20px 28px;
-    width: min(100%, 1000px);
+  .app-settings-page-body {
+    padding: 24px 20px 40px;
   }
 }
 
@@ -462,15 +428,25 @@
   }
 }
 
-.app-settings-page:has(.tlaic-advanced-settings-panel > .content-state--fill),
-.app-settings-page:has(.tlaic-advanced-settings-panel > .content-state--fill)
-  .tlaic-advanced-settings-page {
-  height: 100%;
-  min-height: 0;
+.general-settings-model-control,
+.general-settings-version {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
-@media (max-width: 720px) {
-  .app-settings-page
-    .tlaic-advanced-settings-page:has(.tlaic-advanced-settings-panel > .content-state--fill) {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
+
+.general-settings-model-control > button {
+  justify-self: end;
+}
+
+.general-settings-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 8px;
+}
+
+.general-settings-version .desktop-update-details {
+  margin: 0;
 }

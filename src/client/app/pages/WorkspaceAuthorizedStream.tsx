@@ -170,7 +170,7 @@ export function WorkspaceAuthorizedStream({
           background: '#11141a',
           color: '#e6e6e6',
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-          fontSize: 12,
+          fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))',
           lineHeight: 1.6,
           whiteSpace: 'pre-wrap',
           wordBreak: 'break-word'

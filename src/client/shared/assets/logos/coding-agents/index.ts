@@ -6,7 +6,7 @@ import claude from './claude-code.svg';
 import opencode from './opencode.svg';
 import zcode from './zcode.png';
 import workbuddy from './workbuddy.png';
-import type { ExternalAgentProvider } from '@keeco/contracts';
+import { externalAgentNames, type ExternalAgentProvider } from '@keeco/contracts';
 export const externalAgentIcons: Record<ExternalAgentProvider, string> = {
   codex,
   'claude-code': claude,
@@ -17,3 +17,12 @@ export const externalAgentIcons: Record<ExternalAgentProvider, string> = {
   openclaw,
   'hermes-agent': hermes
 };
+
+/** Keep the displayed name and avatar bound to the same provider across entry points. */
+export function externalAgentProfile(provider: unknown): { name: string; avatarUrl?: string } {
+  if (typeof provider !== 'string' || !Object.hasOwn(externalAgentIcons, provider)) {
+    return { name: '外部智能体' };
+  }
+  const source = provider as ExternalAgentProvider;
+  return { name: externalAgentNames[source], avatarUrl: externalAgentIcons[source] };
+}

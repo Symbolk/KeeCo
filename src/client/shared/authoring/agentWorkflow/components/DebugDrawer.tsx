@@ -680,7 +680,7 @@ function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatu
     <div
       role="status"
       aria-label="平台调试状态"
-      style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 12, paddingBlock: 8 }}
+      style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))', paddingBlock: 8 }}
     >
       <span>平台 · </span>
       <span>{workflowDebugPlatformCopy(status)}</span>

@@ -61,11 +61,9 @@ export function DesktopUpdateButton({
         </p>
       )}
       {state.phase === 'disabled' ? (
-        <p role="status">
-          {state.error === 'update_development_build'
-            ? '开发环境使用工作区代码，不安装发布更新。'
-            : '此安装包尚未配置更新通道，请下载新版安装包。'}
-        </p>
+        state.error === 'update_development_build' ? null : (
+          <p role="status">此安装包尚未配置更新通道，请下载新版安装包。</p>
+        )
       ) : (
         <Button
           type="text"

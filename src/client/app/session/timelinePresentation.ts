@@ -1,7 +1,7 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
+import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import {
   record,
-  externalActivityName,
   presentCall,
   callFamily,
   hasPendingApproval,
@@ -70,22 +70,26 @@ export interface TurnEntry {
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
 
+function externalActivityProfile(payload: unknown): { name: string; avatarUrl?: string } {
+  return externalAgentProfile(record(record(payload)?.externalActivity)?.provider);
+}
+
 /** Attribution comes from this run's server-verified binding, never @ text or
  * the agent currently selected for a future message. */
 export function turnAgentProfile(
   turn: TurnEntry,
   items: readonly SessionItemView[]
-): { name: string } | undefined {
+): { name: string; avatarUrl?: string } | undefined {
   const answerRun =
     turn.answer?.kind === 'item' ? record(turn.answer.item.payload)?.runId : undefined;
   const runId = typeof answerRun === 'string' ? answerRun : turn.runIds?.at(-1);
   const answerPayload = turn.answer?.kind === 'item' ? record(turn.answer.item.payload) : undefined;
-  if (record(answerPayload?.externalActivity)) return { name: externalActivityName(answerPayload) };
+  if (record(answerPayload?.externalActivity)) return externalActivityProfile(answerPayload);
   if (!runId) return undefined;
   for (const item of items) {
     const payload = record(item.payload);
     if (payload?.runId !== runId) continue;
-    if (record(payload.externalActivity)) return { name: externalActivityName(payload) };
+    if (record(payload.externalActivity)) return externalActivityProfile(payload);
     const profile = record(payload.agentProfile);
     if (
       typeof profile?.agentId === 'string' &&

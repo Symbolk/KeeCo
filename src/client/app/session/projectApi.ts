@@ -79,6 +79,11 @@ export const createFolderProject = (body: {
   commandKey: string;
   selectionToken: string;
 }) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
+export const updateProjectFolder = (project: ProjectView, selectionToken: string | null) =>
+  apiCommand<{ project: ProjectView }>(
+    `/api/v1/projects/${encodeURIComponent(project.id)}/local-folder`,
+    { expectedRevision: project.revision, selectionToken }
+  );
 export const updateProject = (
   project: ProjectView,
   changes: Partial<Pick<ProjectView, 'name' | 'description' | 'lifecycle'>>

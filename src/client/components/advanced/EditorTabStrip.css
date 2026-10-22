@@ -55,7 +55,7 @@
   color: var(--ant-color-text);
   font-weight: 600;
 }
-/* Selection uses the shared short underline on the tab button. */
+/* Selection uses the shared text-width underline. */
 .keeco-editor-tab[data-active] .keeco-editor-tab-select.ant-btn[role='tab'] {
   border: 0;
   box-shadow: none;
@@ -65,9 +65,25 @@
   flex-shrink: 0;
 }
 .keeco-editor-tab-select > span {
+  --keeco-tab-decoration: none;
+  position: relative;
+  padding-bottom: 8px;
+  margin-bottom: -8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+html button.keeco-editor-tab-select[role='tab'] {
+  text-decoration-line: none;
+}
+/* Keep the complete visible label underlined when the filename is ellipsized. */
+.keeco-editor-tab-select[aria-selected='true'] > span::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 1px;
+  height: 2px;
+  background: var(--ant-color-primary, var(--app-primary, #7c3aed));
+  pointer-events: none;
 }
 .keeco-editor-tab-action.ant-btn {
   flex: 0 0 32px;

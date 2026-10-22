@@ -14,7 +14,7 @@ import { readSessionOfficeSnapshot, type SessionResourceDescription } from './se
 import './OfficeSnapshotPreview.css';
 
 type Target = Parameters<typeof readSessionOfficeSnapshot>[4];
-type ReadSnapshot = (
+export type ReadSnapshot = (
   operation: 'inspect' | 'render',
   target?: Target,
   signal?: AbortSignal
@@ -313,6 +313,14 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   );
 }
 
+/** Shared read-only renderers; callers supply an authorized, version-checked reader. */
+export function OfficeSnapshotContent({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+  if (view.format === 'docx') return <WordSnapshot view={view} read={read} />;
+  if (view.format === 'pptx') return <SlideSnapshot view={view} read={read} />;
+  if (view.format === 'xlsx') return <SheetSnapshot view={view} read={read} />;
+  return <p>这份快照请下载查看。</p>;
+}
+
 /** A pinned read model; no editable session, import, save, or mutation callback. */
 export function OfficeSnapshotPreview({
   sessionId,
@@ -407,14 +415,8 @@ export function OfficeSnapshotPreview({
           </div>
         ) : !view ? (
           <p role="status">正在读取这份快照…</p>
-        ) : view.format === 'docx' ? (
-          <WordSnapshot view={view} read={read} />
-        ) : view.format === 'pptx' ? (
-          <SlideSnapshot view={view} read={read} />
-        ) : view.format === 'xlsx' ? (
-          <SheetSnapshot view={view} read={read} />
         ) : (
-          <p>这份快照请下载查看。</p>
+          <OfficeSnapshotContent view={view} read={read} />
         ))}
     </section>
   );

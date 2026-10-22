@@ -304,7 +304,7 @@ export default function ModelCatalogCreatePage() {
     <ProPageContainer surface="admin" className="model-catalog-create-page">
       <div className={`model-catalog-create-content${step === 2 ? ' is-route-step' : ''}`}>
         <div className="model-catalog-create-header">
-          <Text strong style={{ fontSize: 16 }}>
+          <Text strong style={{ fontSize: 'calc(16px * var(--tlaic-font-size-scale, 1))' }}>
             新增渠道模型
           </Text>
           <Button type="text" onClick={() => navigate(modelsListPath)}>

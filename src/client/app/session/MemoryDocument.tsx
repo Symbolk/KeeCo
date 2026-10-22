@@ -16,6 +16,7 @@ export function MemoryDocument({
   active,
   onBrowse,
   standalone = false,
+  emptyDescription,
   read,
   write
 }: {
@@ -23,6 +24,7 @@ export function MemoryDocument({
   active: boolean;
   onBrowse?: () => void;
   standalone?: boolean;
+  emptyDescription?: string;
   read: () => Promise<MemoryDocumentView>;
   write: (input: SaveProjectMemory & { private: boolean }) => Promise<unknown>;
 }) {
@@ -86,33 +88,35 @@ export function MemoryDocument({
       className={`sess-project-home-section sess-project-memory${standalone ? ' is-standalone' : ''}`}
       aria-label={label}
     >
-      <div className="sess-project-section-heading">
-        <Heading>
-          {label}
-          {document?.updatedAt ? (
-            <span className="sess-muted"> · {document.enabled ? '已启用' : '已停用'}</span>
-          ) : null}
-        </Heading>
-        <div className="sess-project-actions">
-          {onBrowse ? (
-            <ControlButton className="sess-text-button" onClick={onBrowse}>
-              查看记忆
+      {!(emptyDescription && document && !error && !document.memory.text.trim()) ? (
+        <div className="sess-project-section-heading">
+          <Heading>
+            {label}
+            {document?.updatedAt ? (
+              <span className="sess-muted"> · {document.enabled ? '已启用' : '已停用'}</span>
+            ) : null}
+          </Heading>
+          <div className="sess-project-actions">
+            {onBrowse ? (
+              <ControlButton className="sess-text-button" onClick={onBrowse}>
+                查看记忆
+              </ControlButton>
+            ) : (
+              <ControlButton className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
+                刷新
+              </ControlButton>
+            )}
+            <ControlButton
+              className="sess-text-button"
+              disabled={!active || !document || Boolean(error)}
+              onClick={edit}
+            >
+              <Pencil size={14} />
+              编辑记忆
             </ControlButton>
-          ) : (
-            <ControlButton className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
-              刷新
-            </ControlButton>
-          )}
-          <ControlButton
-            className="sess-text-button"
-            disabled={!active || !document || Boolean(error)}
-            onClick={edit}
-          >
-            <Pencil size={14} />
-            编辑记忆
-          </ControlButton>
+          </div>
         </div>
-      </div>
+      ) : null}
       {error ? (
         <p role="alert">
           {error}
@@ -130,12 +134,23 @@ export function MemoryDocument({
             {document.memory.text}
           </ReactMarkdown>
         </div>
+      ) : emptyDescription ? (
+        <ContentState
+          layout="fill"
+          title={`还没有${label}`}
+          description={emptyDescription}
+          actions={
+            <ControlButton disabled={!active} onClick={edit}>
+              编辑记忆
+            </ControlButton>
+          }
+        />
       ) : standalone ? (
         <ContentState layout="fill" title={`还没有${label}。`} />
       ) : (
         <p className="sess-muted">还没有{label}。</p>
       )}
-      {!onBrowse && document?.updatedAt ? (
+      {!onBrowse && document?.memory.text.trim() && document.updatedAt ? (
         <p className="sess-muted sess-project-context-note">
           更新于 {new Date(document.updatedAt).toLocaleString()}
         </p>

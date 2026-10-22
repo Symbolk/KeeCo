@@ -11,8 +11,6 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
-  FolderOpen,
-  GripVertical,
   MoreHorizontal,
   Pin,
   Plus,
@@ -26,8 +24,7 @@ import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './Proje
 import type { SessionSummary } from './types';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
 import { SessionProjectMenu } from './SessionProjectMenu';
-import { useSharedSessionLayout } from './SessionLayout';
-import { useSidebarDragSource, type SidebarDrag } from './sidebarDrag';
+import type { SidebarDrag } from './sidebarDrag';
 import {
   moveSessionToProject,
   organizationIdentity,
@@ -481,14 +478,12 @@ function ProjectTreeRow({
   const [sessions, setSessions] = useState<
     Awaited<ReturnType<typeof listProjectSessions>>['sessions']
   >([]);
-  const layout = useSharedSessionLayout();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [limit, setLimit] = useState(5);
   const [drop, setDrop] = useState<'session' | 'before' | 'after'>();
   const row = useRef<HTMLDivElement>(null);
-  const drag = useSidebarDragSource({ kind: 'project', id: project.id, identity });
   useEffect(() => {
     const element = row.current;
     if (!element) return;
@@ -627,40 +622,6 @@ function ProjectTreeRow({
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
             </SidebarLink>
             <div className="sess-project-hover-actions">
-              {layout?.openProjectFiles && (
-                <SidebarIconButton
-                  htmlType="button"
-                  className="sess-icon-button"
-                  aria-label={`浏览 ${project.name} 的文件`}
-                  onClick={() => layout.openProjectFiles?.(project.id, project.name)}
-                >
-                  <FolderOpen size={14} />
-                </SidebarIconButton>
-              )}
-              <SidebarIconButton
-                htmlType="button"
-                className="sess-icon-button sess-project-drag"
-                draggable
-                onPointerDown={drag.onPointerDown}
-                aria-label={`拖动排序 ${project.name}`}
-                title="拖动排序；也可在更多菜单中上移或下移"
-                onDragStart={(event) => {
-                  if (drag.isPointerDragging()) {
-                    event.preventDefault();
-                    return;
-                  }
-                  event.dataTransfer.clearData();
-                  event.dataTransfer.setData('text/plain', project.id);
-                  event.dataTransfer.setData(
-                    PROJECT_DRAG_TYPE,
-                    JSON.stringify({ id: project.id, identity })
-                  );
-                  event.dataTransfer.effectAllowed = 'move';
-                }}
-                onDragEnd={() => setDrop(undefined)}
-              >
-                <GripVertical size={14} />
-              </SidebarIconButton>
               {project.lifecycle === 'active' ? (
                 <SidebarLink
                   kind="icon"

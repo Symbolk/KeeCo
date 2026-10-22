@@ -116,7 +116,7 @@ try {
   assert.ok(id);
   assert.equal(await composer.locator('textarea').inputValue(), '保留首页草稿和所选项目');
   report.checks.push('home uses shared composer and transfers its draft when creating a project');
-  await bar.getByText('此电脑', { exact: true }).waitFor();
+  await bar.getByText('当前设备', { exact: true }).waitFor();
   await bar.getByRole('button', { name: /main.*2 个变更/ }).waitFor();
   report.checks.push(
     'composer folder creation, native-name default, server identity and Git status'
@@ -173,7 +173,7 @@ try {
   await composer.getByRole('button', { name: '任务方式：执行' }).click();
   await page.getByRole('menuitemradio', { name: /问答/ }).click();
   await composer.getByRole('button', { name: '任务方式：问答' }).waitFor();
-  await bar.getByText('此电脑', { exact: true }).waitFor();
+  await bar.getByText('当前设备', { exact: true }).waitFor();
   const buttonBox = await bar.getByRole('button', { name: '新建项目', exact: true }).boundingBox();
   const inputBox = await page
     .locator('.agent-input-composer:visible .agent-home-composer')

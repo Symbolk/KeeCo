@@ -16,6 +16,7 @@ const view = (r: Row): ProjectView => ({
   description: String(r.description),
   lifecycle: r.lifecycle as ProjectView['lifecycle'],
   revision: Number(r.revision),
+  folderRevision: Number(r.folder_revision ?? 0),
   sessionCount: Number(r.session_count ?? 0),
   createdAt: new Date(Number(r.created_at)).toISOString(),
   updatedAt: new Date(Number(r.updated_at)).toISOString(),
@@ -73,6 +74,9 @@ export class SqliteProjects implements ProjectRepository {
     ]);
     await database.migrate('project-repository-link', 1, [
       { sql: 'ALTER TABLE projects ADD COLUMN repository_link TEXT' }
+    ]);
+    await database.migrate('project-folder-binding', 1, [
+      { sql: 'ALTER TABLE projects ADD COLUMN folder_revision INTEGER NOT NULL DEFAULT 0' }
     ]);
     return new SqliteProjects(database);
   }
@@ -237,8 +241,109 @@ export class SqliteProjects implements ProjectRepository {
     return {
       path: String(row.local_path),
       device: String(row.local_device),
-      inode: String(row.local_inode)
+      inode: String(row.local_inode),
+      revision: Number(row.folder_revision ?? 0)
     };
+  }
+  /** Only the trusted folder owner supplies a validated path and filesystem identity. */
+  async setLocalFolder(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    folder: { path: string; device: string; inode: string } | null,
+    validate: () => Promise<void>
+  ) {
+    return this.database.coordinate(`local-code:${id}`, () =>
+      this.database.coordinate(`project-create:${actor.tenantId}:${actor.userId}`, async () => {
+        const project = await this.get(actor, id);
+        if (project.lifecycle !== 'active')
+          throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+        if (project.revision !== expectedRevision)
+          throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+        if (
+          folder &&
+          (
+            await this.database.query(
+              'SELECT id FROM projects WHERE tenant_id=? AND owner_user_id=? AND local_path=? AND id<>?',
+              [actor.tenantId, actor.userId, folder.path, id]
+            )
+          ).rows.length
+        )
+          throw new ProjectError('project_conflict', '此文件夹已关联其他项目，请选择其他文件夹。');
+        const tables = new Set(
+          (await this.database.query("SELECT name FROM sqlite_master WHERE type='table'")).rows.map(
+            (row) => String(row.name)
+          )
+        );
+        const versions = ['local_code_files', 'project_files'].filter((table) => tables.has(table));
+        // Advance both stores together so an old editor cannot write through a changed root,
+        // even when a same-named file has identical bytes in both directories.
+        const maximum = versions.length
+          ? Number(
+              (
+                await this.database.query(
+                  `SELECT max(version) AS version FROM (${versions
+                    .map((table) => `SELECT version FROM ${table} WHERE project_id=?`)
+                    .join(' UNION ALL ')})`,
+                  versions.map(() => id)
+                )
+              ).rows[0]?.version ?? 0
+            )
+          : 0;
+        const idle: SessionSqlStatement = {
+          sql: `SELECT 1 WHERE NOT EXISTS (
+            SELECT 1 FROM project_sessions ps WHERE ps.project_id=? AND (
+              EXISTS(SELECT 1 FROM agent_runs r WHERE r.session_id=ps.session_id AND r.tenant_id=ps.tenant_id AND r.status IN ('pending','running','canceling'))
+              OR EXISTS(SELECT 1 FROM session_inputs i WHERE i.session_id=ps.session_id AND i.tenant_id=ps.tenant_id AND i.kind<>'context' AND i.status IN ('accepted','queued','steer_pending','attached','runtime_received','applied') AND NOT EXISTS(SELECT 1 FROM agent_runs r WHERE r.id IN (json_extract(i.claim,'$.claimedByRun'),json_extract(i.claim,'$.adoptedByRun')) AND r.status IN ('succeeded','failed','canceled')))
+              OR EXISTS(SELECT 1 FROM session_goals g WHERE g.session_id=ps.session_id AND g.tenant_id=ps.tenant_id AND g.status IN ('active','paused'))
+              OR EXISTS(SELECT 1 FROM session_questions q WHERE q.session_id=ps.session_id AND q.tenant_id=ps.tenant_id AND q.status='asked')
+              OR EXISTS(SELECT 1 FROM session_delegations d WHERE d.session_id=ps.session_id AND d.tenant_id=ps.tenant_id AND d.state IN ('pending','dispatched'))
+            )) ${tables.has('local_code_executions') ? "AND NOT EXISTS(SELECT 1 FROM local_code_executions WHERE project_id=? AND json_extract(record,'$.status')='running')" : ''}`,
+          params: [id, ...(tables.has('local_code_executions') ? [id] : [])],
+          expectRows: 1
+        };
+        await validate();
+        try {
+          await this.database.transaction([
+            await this.accessGuard(actor, id, expectedRevision, true),
+            idle,
+            {
+              sql: 'UPDATE projects SET local_path=?,local_device=?,local_inode=?,folder_revision=folder_revision+1,revision=revision+1,updated_at=? WHERE id=? AND revision=? RETURNING id',
+              params: [
+                folder?.path ?? null,
+                folder?.device ?? null,
+                folder?.inode ?? null,
+                Date.now(),
+                id,
+                expectedRevision
+              ],
+              expectRows: 1
+            },
+            ...versions.map((table) => ({
+              sql: `UPDATE ${table} SET version=? WHERE project_id=?`,
+              params: [maximum + 1, id]
+            })),
+            ...(tables.has('external_project_grants')
+              ? [
+                  {
+                    sql: "UPDATE external_project_grants SET state='revoked',decided_at=? WHERE session_id IN (SELECT session_id FROM project_sessions WHERE project_id=?) AND state<>'revoked'",
+                    params: [new Date().toISOString(), id]
+                  }
+                ]
+              : [])
+          ]);
+        } catch (error) {
+          await this.get(actor, id);
+          if ((error as { code?: string }).code === 'sqlite_compare_and_swap_failed')
+            throw new ProjectError(
+              'project_busy',
+              '项目已变化或仍有未完成任务，请在任务结束后刷新重试。'
+            );
+          throw error;
+        }
+        return this.get(actor, id);
+      })
+    );
   }
   /** Called only after resolving the remote identity through the connection owner. */
   async setRepository(
@@ -321,6 +426,7 @@ export class SqliteProjects implements ProjectRepository {
       title: String(r.title),
       lifecycle: String(r.lifecycle),
       revision: Number(r.revision),
+      folderRevision: Number(r.folder_revision ?? 0),
       updatedAt: new Date(Number(r.updated_at)).toISOString()
     }));
   }

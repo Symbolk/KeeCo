@@ -13,6 +13,7 @@ const modes = [
 export interface TaskModeSelection {
   value: SessionTaskMode;
   disabledReason?: string;
+  unavailableModes?: Partial<Record<SessionTaskMode, string>>;
   onChange: (mode: SessionTaskMode) => void;
   goal?: { active: boolean; disabledReason?: string; onSelect(): void };
 }
@@ -65,7 +66,8 @@ export function TaskModeMenu({
             type="button"
             role="menuitemradio"
             aria-checked={!control.goal?.active && control.value === id}
-            disabled={Boolean(control.disabledReason)}
+            disabled={Boolean(control.disabledReason || control.unavailableModes?.[id])}
+            title={control.unavailableModes?.[id]}
             onClick={() => {
               control.onChange(id);
               close();
@@ -74,7 +76,7 @@ export function TaskModeMenu({
             <Icon size={16} aria-hidden />
             <span>
               <b>{name}</b>
-              <small>{description}</small>
+              <small>{control.unavailableModes?.[id] ?? description}</small>
             </span>
             {!control.goal?.active && control.value === id ? <Check size={16} aria-hidden /> : null}
           </button>

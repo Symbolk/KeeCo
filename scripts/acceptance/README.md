@@ -1,5 +1,15 @@
 # 验收数据隔离
 
+## 项目分支选择
+
+保持当前工作区 5173 前端运行，构建当前 API 后，用 Node 24 执行 `node scripts/acceptance/project-branches.mjs`。使用独立 SQLite、附件、cookie、临时宿主密钥和真实临时 Git 仓库，验证输入框上方的当前分支、已有分支列表、实际切换、未提交修改保留、刷新恢复、390px 窄屏及非 Git 文件夹隐藏入口。目录选择使用显式测试端口，不代表 Electron 原生选择器或在线 Web 验收。证据位于 `.local/project-branches-acceptance/`，报告须同时 `passed=true`、`cleaned=true`；退出清理临时数据。
+
+## 单页设置与主题色
+
+构建当前后端与桌面宿主，并用 `scripts/dev.ts` 启动当前工作区后，使用 Node 24 执行 `node scripts/acceptance/general-settings.mjs`。该入口启动独立 Electron 宿主、SQLite、附件、cookie、浏览器 profile 和钥匙串身份，前端读取工作区 5173。
+
+验证设置单页居中、无分类侧栏、授权主菜单及旧入口跳转、账号区域与开发说明已移除、旧外观/任务偏好/决策/关于入口迁移、完全访问确认、模型与任务选项呈现、执行/推理/速度/决策策略的刷新持久化、版本与文档入口、语言切换、字体/字号/主题色/消息追加偏好的刷新持久化、自定义 HEX、完整重启后的语言/外观/任务与决策设置恢复、共享输入框使用已存权限、四种新增主题色在深浅色模式下的恢复、导航/设置/弹窗/下拉菜单/输入框的实际字体与字号、390px 超大字号窗口、发送按钮与商店资源头像的主题色一致性。无需模型或企业凭据，不发送会话。证据在 `.local/general-settings-acceptance/`，报告须同时 `passed=true`、`cleaned=true`。结束关闭隔离宿主并清理临时数据及钥匙串项；不是安装包或在线 Web 验收。
+
 ## 项目依赖工作区
 
 Node 24 下先构建当前后端，再执行 `node scripts/acceptance/project-environments.mjs`。该入口启动独立 Vite、SQLite、附件目录、cookie 和本地项目，验证共享工作区依赖页签、准备状态、清单过期、确认清理、跨页签取消、无效清单的恢复入口及浅深色／390px 布局。下载端口提供本地真实 tar 包夹具，HTTP 身份、持久化、缓存读写和界面均为正式实现；不使用真实模型，不把此结果当成公网下载验收。
@@ -306,6 +316,7 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 
 - `node scripts/acceptance/personal-companion.mjs --personalized-browser`：4324 端口的交心回访问候与推荐卡片验收；独立 TEST schema、附件目录和 cookie，预置三天前的交心输入和真实 Highlight。检查有聊天内容时仍问候、当天重复进入、桌面及新会话卡片只填入草稿；SIGINT/SIGTERM 清理，不调用真实模型。
 
+- `node scripts/acceptance/local-highlights.mjs`：先构建服务端，使用当前工作区 5173 前端及临时 SQLite、独立附件目录和 cookie，验收项目收藏空状态、创建、搜索、隐藏／取消与恢复及窄屏文字标签；结束自动清理，截图和报告位于 `.local/highlights-local-acceptance/`。不读取或写入日常数据，不调用模型。
 - `node scripts/acceptance/highlights-browser.mjs`：构建服务端后，在 4325 启动 Highlights 浏览器验收环境，代理工作区的 5173。仅使用 `.local/test-database.yaml` 的临时 schema、临时附件和专用 cookie；打印临时账号与会话/项目/个人入口。使用确定性分析器，SIGINT/SIGTERM 清理。
 - `node scripts/acceptance/highlights-browser.mjs --real-model deepseek/deepseek-flash`：在相同隔离环境中使用正式 Highlights 分析器和真实模型。只读解析日常模型目录中的已授权、无供应商额度上限的共享模型，最多 4 次调用、每次 4096 输出 token、60 秒超时，可能产生供应商费用；不写日常数据或用量账本。断言决策、观点及持久任务完成，结果存于 `.local/highlights-real-model.json`，自动清理。该合成样例验证调用链，不代表发现质量评估集。
 
@@ -539,3 +550,18 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 企业微信和腾讯会议 CalDAV 路径包含在同一脚本：供应商 HTTP 由 `tests/fixtures/agenda-caldav.ts` 明确替代，插件、加密连接、API、SQLite 及日程项目/共享会议会话真实运行。验证同步账号表单、同主体更新密码保留连接、日历选择/同步和取消后保留会话、撤回提醒。截图为 `wecom-calendar.png`、`tencent-meeting-calendar.png`；不代表实际同步密码、服务端日历范围和循环展开兼容性已验收。
 
 真实桌面通知入口：`node scripts/acceptance/meeting-agenda-native.mjs --app <当前代码构建的 KeeCo.app> --evidence <独立报告目录>`。使用真实打包宿主、原生 Notification 和日历辅助程序，创建独立 SQLite／附件／cookie／浏览器目录及钥匙串身份，不替换通知、媒体或供应商接口。脚本创建一条明确标注的验收提醒，等待 60 秒，需在系统通知中点击「KeeCo 日程通知验收」；不自动打开会议或采集音频。分别记录原生 show 回执与真实点击打开卡片，两项均成功且清理完成才报告通过。系统日历仅查询可用权限及列表数量，不主动授权、不读取事件；报告不保留日历名称和账号。运行结束关闭宿主并清理临时数据和对应钥匙串项。此入口不等同于 DMG 安装、签名、真实供应商授权或会议录音验收。
+
+
+## 跨页面字体与主题色验收
+
+用 Node 24 执行 `node scripts/acceptance/appearance-pages.mjs`，工作区前端需已由 `scripts/dev.ts` 启动。
+入口复用当前桌面宿主代码，独立 SQLite、附件、cookie、浏览器 profile 和钥匙串身份，结束清理。
+检查智能体／技能／插件的列表与详情，在 14 px 微软雅黑、18 px 宋体及深色模式下的实际字体、字号和头像主题色；技能与插件使用隔离后端内置资源，智能体目录响应使用临时 UI 数据。
+会话使用生产共享渲染组件和临时 Markdown／图表样例，检查正文、标题、列表、表格、代码、链接和 Mermaid；不发送模型请求，不验证智能体执行或对话存储。代码保留等宽字体，字号跟随设置。
+证据在 `.local/appearance-pages-acceptance/`，须同时 `passed=true`、`cleaned=true`。这不是安装包、在线 Web 或第三方插件自定义界面的验收。
+
+
+## 项目文件夹概览
+
+运行 `node scripts/acceptance/project-overview.mjs`，需要工作区 Vite 5173、已构建的 API 和本机 Chrome。使用临时 SQLite、附件、独立 cookie、内存密钥及真实临时 Git 仓库，验证关联／未关联两类项目、通过宿主选择后保存、更换和取消关联、真实文件路由、刷新恢复、设备标识与窄屏布局。原生目录选择由明确的宿主测试端口提供，不计为原生选择器或真实模型执行验收。报告和截图在 `.local/project-overview-acceptance/`，结束关闭进程并清理临时数据，要求 `passed=true` 且 `cleaned=true`。
+- `node scripts/acceptance/project-files-references.mjs`：使用工作区 5173 前端、临时 SQLite、独立附件目录和 cookie，验收合并后的“文件”入口、旧资料链接、项目参考标签和统一搜索、固定版本预览，以及移除引用保留原文档／历史版本／项目文件。测试结束自动清理；截图和报告位于 `.local/project-files-local-acceptance/`，不写入日常数据。

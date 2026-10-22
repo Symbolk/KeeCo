@@ -11,7 +11,8 @@ import {
   type MobileNativeEventEnvelope,
   type MobileNativeFailureEnvelope,
   type MobileNativeRequestEnvelope,
-  type MobileNativeResultEnvelope
+  type MobileNativeResultEnvelope,
+  type MobileNativeOperation
 } from '../apps/mobile/src/native-bridge.js';
 import { resolveMobileTier } from '../apps/mobile/src/entry.js';
 import {
@@ -20,7 +21,6 @@ import {
   mobileEnvironmentFromNativeDescription,
   type MobileNativeHostFailureCode,
   type MobileNativeHostHandler,
-  type MobileNativeOperation,
   type MobileNativeStreamContext
 } from '../apps/mobile/host/native-bridge-host.js';
 
@@ -435,8 +435,13 @@ describe('native bridge client adapter', () => {
       code: 'mobile_bridge_operation_unavailable',
       detail: 'host.events is a stream operation; subscribe with stream()'
     });
+    // Deliberate invalid fixture: `stream()` only accepts stream operations,
+    // so 'host.describe' is cast through unknown purely to exercise the
+    // RUNTIME refusal below — it makes no type-level claim.
     await expect(
-      failureOf(bridge.stream('host.describe', null, { onEvent: () => {} }))
+      failureOf(
+        bridge.stream('host.describe' as unknown as 'host.events', null, { onEvent: () => {} })
+      )
     ).resolves.toMatchObject({
       code: 'mobile_bridge_operation_unavailable',
       detail: 'host.describe is not a stream operation'
@@ -595,12 +600,15 @@ describe('native bridge stream semantics', () => {
 
   it('buffers a synchronous done at registration until acceptance arrives', async () => {
     const delivered: unknown[] = [];
-    let resolveAcceptance: (() => void) | null = null;
+    // Sound deferred holder: a property read keeps its declared union type at
+    // the call site (a bare `let` assigned inside the executor closure is
+    // control-flow-narrowed to null and cannot be invoked soundly).
+    const acceptance: { resolve: (() => void) | null } = { resolve: null };
     let unsubscribed = false;
     const carrier: MobileNativeBridgeCarrier = {
       request: (envelope) =>
         new Promise<unknown>((resolve) => {
-          resolveAcceptance = () =>
+          acceptance.resolve = () =>
             resolve({ kind: 'result', protocol: PROTOCOL, key: envelope.key, result: { channel: CHANNEL } });
         }),
       onEvent: (listener) => {
@@ -627,7 +635,7 @@ describe('native bridge stream semantics', () => {
     // not answered yet, so success is not exposed.
     expect(settledEarly).toBe(false);
     expect(delivered).toEqual([]);
-    resolveAcceptance?.();
+    acceptance.resolve?.();
     await expect(pending).resolves.toEqual({ lastCursor: 'c1' });
     expect(delivered).toEqual([]); // done settles the stream, the consumer sees it only via lastCursor
     expect(unsubscribed).toBe(true);

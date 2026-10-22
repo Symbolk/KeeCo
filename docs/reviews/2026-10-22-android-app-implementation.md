@@ -74,3 +74,60 @@ iOS 提出的同步 SQLite、受信独立 JS 入口、生命周期准入、秘�
 4. 分阶段执行隔离行为验证、真实构建/安装、设备生命周期与性能检查，保持未通过项和硬件缺口明确。
 
 目标仍包含完整个人本地应用闭环及交接规定的验收；以上切片不替代整个目标。
+
+## 共享受信引擎候选验证（阶段 3，尚未通过）
+
+新增源码由同一 Claude Code `zai/glm-5.3` 会话实现，包含闭合受信 bundle、原生设施 ABI、生命周期及本地共享 UI 构建。当前仍是候选，不能供平台按稳定接口验收。
+
+- `build:trusted` 成功生成 40 模块闭包，未引入 Node、pg 或 Cordis；实际 VM 验证发现导出全局仍是模块命名空间，因此构建成功不代表 ABI 可用。
+- 新增受信引擎用例 19 项，4 通过、15 失败；导出结构、即时暂停准入、调用关联及测试中的 deferred 使用仍需修复。后端构建和针对性严格类型检查亦发现新增错误。同一模型继续修复。
+- 原有 19 文件 241 项移动端与身份相关测试全部通过。
+- 本地移动 UI 构建通过（约 64 MiB）；默认 Web 前端 TypeScript 与 Vite 构建通过。仍未将认证、会话和任务接入本机受信宿主，不能宣称完整移动使用闭环。
+- Capacitor 8.5.3 CLI 已生成标准 `apps/mobile/android` 工程并复制本地 UI 资产；未生成 APK、未安装、未进行原生能力验收。
+- 新构建输出尚需加入精确忽略规则；边界扫描新增命中生成文件，其余为已记录的 29 项基线问题，不作豁免。
+
+日志位于工作树 `.local/mobile-claude/phase3-*`，源码修复进行中，当前未提交本阶段候选。
+
+### 阶段 3 第三轮验证进展
+
+实际 bundle 的全局入口、裸环境身份初始化、UTF-8、跨上下文对象与数组、即时暂停／关闭、取消和宿主超时用例已继续修复。第三轮统一验证中，`build:trusted`、`build:test`、针对性严格 TypeScript 和 ESLint 均通过；32 项新增用例通过 31 项，无未处理异常。剩余一项为测试尚未等待首个调用真正开始便推进计时器，正在修正，未改为宽松断言。
+
+进一步审阅真实 `MobileSqliteDriver` 发现其原生关闭失败被吞掉，不能支撑新 ABI 的失败关闭重试保证。已交由同一指定模型修复底层驱动并增加实际 bundle 验证；当前仍不冻结接口，也不宣称原生或安装验收通过。证据：`.local/mobile-claude/phase3-r3-*.log`；下一修复输入：`phase3-r4-prompt.txt`。
+
+
+## 2026-10-22 shared trusted engine acceptance
+
+Shared commit `73d7a349985fcd15b92bc5cfc95936ab3894e895` contains the closed trusted identity bundle and Promise lifecycle ABI, local shared UI packaging, and SQLite close failure/retry corrections. Supervisor verification: 279/279 tests across20files passed (real bundle evaluated in bare Node VM with isolated SQLite), backend `build:test` passed, focused strict TypeScript and scoped ESLint passed. Final lint-only redundant initializer correction passed focused types/lint; behavioral check was immediately prior. Boundary output remains byte-identical to phase2 baseline29 violations. Mobile/default Web UI builds from same unchanged UI source remain passed. Logs `.local/mobile-claude/phase3-r4-*`, `phase3-r5-*`, `phase3-r6-output.jsonl`. ModelUsage of all repair runs contains only `zai/glm-5.3`.
+
+This is shared-source qualification, not native engine or fullapp acceptance. Fresh same-model Claude phase4 now implements actual Android QuickJS, native SQLite/Keystore, hardened Capacitor local container and instrumentation. No APK/install/chat proof yet. Goal tool still reports historical blocked status although user explicitly resumed; no resume API exists. Work continues.
+
+
+## 2026-10-22 actual native first verification
+
+Claude authored the Android Kotlin/Java host, SQLite/Keystore/QuickJS adapters, WebView boundary and JVM/instrumentation tests; modelUsage only `zai/glm-5.3`. Source remains uncommitted and unaccepted. Supervisor applied the exact Claude-provided official Gradle wrapper checksum after its permission denial, rebuilt the trusted bundle, synchronized private assets (SHA256 `da5c06bce2e89ae6ea80c3026702b4dc59c76968032536bc32fea8c987ff4a0a`) and ran Capacitor sync successfully.
+
+Normal `assembleDebug testDebugUnitTest` failed at `verifyTrustedBundle`: wrong rootProject-relative path. A compiler-only diagnostic excluding that known broken path task then reached actual Kotlin and found AndroidX signature/constant issues, an unclosed KDoc comment, ConcurrentHashMap contains semantics and nullable Void errors. This diagnostic did not assemble or validate an APK; the normal unexcluded build remains required. Logs `.local/mobile-claude/phase4-native-build.log` and `phase4-compile-diagnostic.log`. AGP installed Build-Tools35 in the isolated SDK.
+
+Static review also identified native lifecycle admission/cleanup gaps, secret replacement losing old ciphertext on failure, protocol mismatch/errorcodes, premature execution capability claims, and WebView instrumentation main-thread deadlock. Same-model repair is live with exact findings in `.local/mobile-claude/phase4-repair-prompt.txt`. No APK/install/chat claim. Shared frontend auth/session/model paths still need actual domain wiring after native verification.
+
+## 2026-10-23 Android 实际构建推进
+
+首轮修复后，正常、未排除任何任务的 `assembleDebug testDebugUnitTest assembleDebugAndroidTest` 已通过受信资产校验，但 Kotlin 编译暴露缺失 Plugin 导入与不存在的 ServiceWorkerCompat 类；第二轮指定模型修复后 Kotlin 主源码编译通过，Java Activity 编译又暴露覆盖方法可见性与 Kotlin object 静态调用错误。日志：`.local/mobile-claude/phase4-repair-build.log`、`phase4-r2-build.log`。尚未产生 APK，JVM 和设备测试尚未执行，不能宣称安装或聊天闭环通过。
+
+已实际核对 SDK 的 `WebResourceRequest.hasGesture()`，修复外链打开必须由主框架、真实手势、非重定向触发。构建输入范围已扩大至真实依赖源码；生成 bundle 和所有签名密钥被精确忽略。当前同一 Claude 会话继续修复 Activity 调用与生命周期：避免主线程同步等待、保证关闭／重新打开及早期前后台切换后的真实宿主可恢复。后续仍须接通共享页面的认证、会话、Run、模型流式响应及重启持久化；原生底座验收不能作为最终交付。
+
+### 首个 APK 的真实安装结果（尚不可用）
+
+R3 已生成约 38 MiB 的调试 APK，`apksigner verify` 通过，签名用途为 Android Debug；SHA256 `5c8a89e9a9585fe99e066c719d6da2484aa2393fb87d2c387d624393a5949ce0`。仅在任务专用、无个人数据的 `emulator-5580` 安装，ADB 返回 Success，冷启动 Activity 返回 Status ok、TotalTime 1183 ms。这不是产品性能达标值或真机验收。
+
+实际页面仍白屏，日志显示共享 UI 请求尚无原生实现的 HTTP 认证／模型接口。原生启动也暴露首次 onResume 对已就绪引擎调用 resume，以及 account.current 的空结果被错误当作已就绪，正在同一指定模型 R4 修复。JVM 25 项中 24 项通过，JSON 控制字符序列化用例失败；AndroidTest 编译失败于不存在的 ActivityScenario 方法。证据 `.local/mobile-claude/phase4-r3-build.log`、`phase4-r3-startup.log`、`phase4-r3-startup-late.png`。APK 可安装不等于可用或聊天闭环完成。
+
+## 原生检查点验收（2026-10-23，完整应用尚未完成）
+
+提交 `18c3f1d35ac995a65e124e23d21bd5ad81b7166e` 保存 Android 原生宿主与构建配置。最终 R8 验证：未跳过任务的 `:app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest` 成功，JVM 26/26 通过；专用 API36 arm64 模拟器 `emulator-5580` 安装主包与测试包后，真实 Android instrumentation 33/33 通过、0 跳过（14.053 秒）。覆盖 QuickJS 执行真实共享身份 bundle、SQLite、Keystore、WebView 与生命周期；前后台竞争及测试探针重载竞争已修复，状态查询与业务调用在同一队列执行。
+
+调试 APK 保存于工作树 `.local/mobile-artifacts/phase4/keeco-native-debug.apk`，SHA256 `05f28f0da75e3c688ac50c0d16a7da40c41097066f48e5241823e2a29437b976`。签名验证与 `zipalign -c -P 16 4` 通过；这是调试签名与包布局验证，不是真机、16 KiB 设备运行或商店发布验收。验收结束已从专用模拟器卸载应用及测试包，清理私有数据库、附件和 Keystore；日常服务和数据未参与。最终日志 `.local/mobile-claude/phase4-r8-build.log`、`phase4-r8-instrumentation.log`。
+
+未限定模块的 `assembleDebugAndroidTest` 会构建生成的空 Cordova 库自己的测试 APK，其过时 Kotlin 依赖存在重复类冲突；应用专属目标通过，未声称全模块构建通过。标准生成的 Windows wrapper 保持 CRLF；生成 build.gradle 有一行尾随空格，不影响上述验证。
+
+原生检查点不等于完整应用：共享页面依旧缺少本地业务传输接入，聊天未验收。现已启动下一轮 Claude `zai/glm-5.3` 实际实现，将共享 UI 接入同一身份、Session、Run 和模型网关，要求真实流式回复与重启持久化；继续推进，不以底座测试通过结束目标。

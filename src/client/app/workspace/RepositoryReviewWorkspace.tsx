@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
@@ -9,20 +10,24 @@ import type {
 import { apiGet } from '@keeco/shared/api';
 import { Button } from '@keeco/components/basic/Controls';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
-import { ChangeFileNavigator, changeLabels as statusLabel } from '@keeco/components/advanced/fileExplorer/ChangeFileNavigator';
+import {
+  ChangeFileNavigator,
+  changeLabels as statusLabel
+} from '@keeco/components/advanced/fileExplorer/ChangeFileNavigator';
 import { ProjectDiffViewer } from './ProjectDiffViewer';
 import { repositoryReviewTab } from './repositoryReviewTab';
 import './RepositoryReviewWorkspace.css';
 
 export const pullStateLabel = (pull: RepositoryPullView) =>
   pull.state === 'merged'
-    ? '已合并'
+    ? interfaceCopy('已合并')
     : pull.state === 'closed'
-      ? '已关闭'
+      ? interfaceCopy('已关闭')
       : pull.draft
-        ? '草稿'
-        : '待合并';
+        ? interfaceCopy('草稿')
+        : interfaceCopy('待合并');
 export function RepositoryReviewWorkspace({ reference }: { reference: RepositoryReviewReference }) {
+  useInterfaceLanguage();
   const [refresh, setRefresh] = useState(0);
   const query = useQuery({
     queryKey: ['repository-pull', reference],
@@ -45,18 +50,18 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
     return (
       <section className="repository-review-message" role="alert">
         {query.error.message}
-        <Button onClick={reload}>重新读取合并请求</Button>
+        <Button onClick={reload}>{interfaceCopy('重新读取合并请求')}</Button>
       </section>
     );
   if (!query.data || query.isFetching)
     return (
       <p role="status" className="repository-review-message">
-        正在读取合并请求…
+        {interfaceCopy('正在读取合并请求…')}
       </p>
     );
   const pull = query.data.pull;
   return (
-    <section className="repository-review" aria-label="合并请求审阅">
+    <section className="repository-review" aria-label={interfaceCopy('合并请求审阅')}>
       <header className="repository-review-heading">
         <div>
           <span>
@@ -65,20 +70,24 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
           <h3>{pull.title}</h3>
         </div>
         <div className="repository-review-actions">
-          <Button onClick={reload}>刷新审阅</Button>
+          <Button onClick={reload}>{interfaceCopy('刷新审阅')}</Button>
           <a href={pull.webUrl} target="_blank" rel="noreferrer">
-            在仓库中打开
+            {interfaceCopy('在仓库中打开')}
           </a>
         </div>
         <p>
-          {pull.head.ref || '源分支不可用'} <code>{pull.head.sha?.slice(0, 8)}</code> →{' '}
-          {pull.base.ref || '目标分支不可用'} <code>{pull.base.sha?.slice(0, 8)}</code>
+          {pull.head.ref || interfaceCopy('源分支不可用')} <code>{pull.head.sha?.slice(0, 8)}</code>{' '}
+          → {pull.base.ref || interfaceCopy('目标分支不可用')}{' '}
+          <code>{pull.base.sha?.slice(0, 8)}</code>
         </p>
         {pull.body && (
           <details>
-            <summary>说明 · {pull.author || '未知作者'}</summary>
+            <summary>
+              {interfaceCopy('说明 · ')}
+              {pull.author || interfaceCopy('未知作者')}
+            </summary>
             <p className="repository-review-body">{pull.body}</p>
-            {pull.bodyTruncated && <p>说明较长，完整内容请在仓库中查看。</p>}
+            {pull.bodyTruncated && <p>{interfaceCopy('说明较长，完整内容请在仓库中查看。')}</p>}
           </details>
         )}
       </header>
@@ -92,7 +101,7 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
         />
       ) : (
         <p className="repository-review-message" role="status">
-          源或目标提交不可用，无法核对文件差异。请在仓库中检查分支状态。
+          {interfaceCopy('源或目标提交不可用，无法核对文件差异。请在仓库中检查分支状态。')}
         </p>
       )}
     </section>
@@ -109,6 +118,7 @@ function ReviewFiles({
   base: string;
   reload(): void;
 }) {
+  useInterfaceLanguage();
   const [page, setPage] = useState(1);
   const [files, setFiles] = useState<RepositoryPullFile[]>([]);
   const [path, setPath] = useState<string>();
@@ -134,30 +144,34 @@ function ReviewFiles({
     return (
       <section className="repository-review-message" role="alert">
         {query.error.message}
-        <Button onClick={reload}>重新读取详情和差异</Button>
+        <Button onClick={reload}>{interfaceCopy('重新读取详情和差异')}</Button>
       </section>
     );
   if (query.isFetching && page === 1)
     return (
       <p className="repository-review-message" role="status">
-        正在读取文件差异…
+        {interfaceCopy('正在读取文件差异…')}
       </p>
     );
   return (
     <>
       {query.data?.incomplete && (
         <p className="repository-review-message" role="status">
-          文件列表达到提供方上限，当前审阅范围不完整，请在仓库中核对剩余变更。
+          {interfaceCopy('文件列表达到提供方上限，当前审阅范围不完整，请在仓库中核对剩余变更。')}
         </p>
       )}
       <div className="repository-review-files">
         <FileNavigationRail>
-          <ChangeFileNavigator files={files} selectedPath={selected?.path} onSelect={setPath} onRefresh={reload}
+          <ChangeFileNavigator
+            files={files}
+            selectedPath={selected?.path}
+            onSelect={setPath}
+            onRefresh={reload}
             notice={
               query.isFetching ? (
-                <p role="status">正在读取文件差异…</p>
+                <p role="status">{interfaceCopy('正在读取文件差异…')}</p>
               ) : query.data?.hasMore ? (
-                <Button onClick={() => setPage(page + 1)}>加载更多文件</Button>
+                <Button onClick={() => setPage(page + 1)}>{interfaceCopy('加载更多文件')}</Button>
               ) : undefined
             }
           />
@@ -172,19 +186,28 @@ function ReviewFiles({
                   {selected.additions !== null ? ` · +${selected.additions}` : ''}
                   {selected.deletions !== null ? ` −${selected.deletions}` : ''}
                 </span>
-                {selected.previousPath && <span>原路径：{selected.previousPath}</span>}
+                {selected.previousPath && (
+                  <span>
+                    {interfaceCopy('原路径：')}
+                    {selected.previousPath}
+                  </span>
+                )}
               </div>
               {selected.patch ? (
                 <ProjectDiffViewer patch={selected.patch} truncated={selected.patchIncomplete} />
               ) : (
                 <p role="status" className="repository-review-message">
-                  提供方未返回可显示的文本差异。文件可能为二进制、仅元数据变更或超出读取范围，请在仓库中查看。
+                  {interfaceCopy(
+                    '提供方未返回可显示的文本差异。文件可能为二进制、仅元数据变更或超出读取范围，请在仓库中查看。'
+                  )}
                 </p>
               )}
             </>
           ) : (
             <p role="status" className="repository-review-message">
-              {query.isPending ? '正在读取文件差异…' : '没有可显示的文件变更。'}
+              {query.isPending
+                ? interfaceCopy('正在读取文件差异…')
+                : interfaceCopy('没有可显示的文件变更。')}
             </p>
           )}
         </div>

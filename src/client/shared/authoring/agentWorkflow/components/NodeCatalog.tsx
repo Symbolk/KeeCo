@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
 import type { WorkflowSecurityMaterial } from '@keeco/shared/api';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -203,7 +204,16 @@ export function selectCanvasCatalogMaterials(
     : source;
   if (!normalizedKeyword) return availabilityAware;
   return availabilityAware.filter(({ title, description, key, group, searchAliases }) =>
-    [title, description, key, group, ...searchAliases]
+    [
+      title,
+      description,
+      key,
+      group,
+      interfaceCopy(title === '开始' ? '工作流开始节点' : title),
+      interfaceCopy(description),
+      interfaceCopy(group),
+      ...searchAliases
+    ]
       .join(' ')
       .toLocaleLowerCase('zh-CN')
       .includes(normalizedKeyword)
@@ -218,29 +228,33 @@ export function NodeCatalog({
   insertionContext?: WorkflowCatalogInsertionContext;
   securityMaterial?: WorkflowSecurityMaterial;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [keyword, setKeyword] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const visible = useMemo(
     () => selectCanvasCatalogMaterials(keyword, showAdvanced, securityMaterial),
-    [keyword, securityMaterial, showAdvanced]
+    [keyword, securityMaterial, showAdvanced, interfaceLanguage]
   );
 
   return (
-    <section className="agent-workbench-catalog is-expanded" aria-label="节点组件">
+    <section className="agent-workbench-catalog is-expanded" aria-label={interfaceCopy('节点组件')}>
       <div className="agent-workbench-panel-heading">
-        <div aria-label={`${visible.length} 个可用节点`}>
-          <Text type="secondary">{visible.length} 个可用节点</Text>
+        <div aria-label={interfaceCopy('{{v0}} 个可用节点', { v0: visible.length })}>
+          <Text type="secondary">{interfaceCopy('{{v0}} 个可用节点', { v0: visible.length })}</Text>
         </div>
         {!keyword.trim() ? (
           <Button
             type="text"
             size="small"
             className="agent-workbench-catalog-scope-toggle"
-            aria-label={showAdvanced ? '只显示常用节点' : '显示高级节点'}
+            aria-label={
+              showAdvanced ? interfaceCopy('只显示常用节点') : interfaceCopy('显示高级节点')
+            }
             aria-pressed={showAdvanced}
             onClick={() => setShowAdvanced((current) => !current)}
           >
-            {showAdvanced ? '只看常用' : '高级节点'}
+            {showAdvanced ? interfaceCopy('只看常用') : interfaceCopy('高级节点')}
           </Button>
         ) : null}
       </div>
@@ -248,8 +262,8 @@ export function NodeCatalog({
         allowClear
         value={keyword}
 
-        placeholder="搜索节点"
-        aria-label="搜索节点"
+        placeholder={interfaceCopy('搜索节点')}
+        aria-label={interfaceCopy('搜索节点')}
         onChange={(value) => setKeyword(value)}
       />
       <div className="agent-workbench-material-groups">
@@ -259,7 +273,7 @@ export function NodeCatalog({
             if (materials.length === 0) return null;
             return (
               <div className="agent-workbench-material-group" key={group}>
-                <Text type="secondary">{group}</Text>
+                <Text type="secondary">{interfaceCopy(group)}</Text>
                 <div className="agent-workbench-material-list">
                   {materials.map(({ key, title, description, icon: Icon, disabledReason }) => (
                     <Tooltip
@@ -270,7 +284,9 @@ export function NodeCatalog({
                     >
                       <Button
                         className="agent-workbench-material"
-                        aria-label={`添加${title}节点`}
+                        aria-label={interfaceCopy('添加{{v0}}节点', {
+                          v0: interfaceCopy(title === '开始' ? '工作流开始节点' : title)
+                        })}
                         disabled={Boolean(disabledReason)}
                         onClick={() => onAdd(key)}
                       >
@@ -278,8 +294,10 @@ export function NodeCatalog({
                           <Icon size={17} aria-hidden />
                         </span>
                         <span className="agent-workbench-material-copy">
-                          <strong>{title}</strong>
-                          <small>{description}</small>
+                          <strong>
+                            {interfaceCopy(title === '开始' ? '工作流开始节点' : title)}
+                          </strong>
+                          <small>{interfaceCopy(description)}</small>
                         </span>
                       </Button>
                     </Tooltip>
@@ -291,7 +309,7 @@ export function NodeCatalog({
         ) : (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="没有匹配的节点"
+            description={interfaceCopy('没有匹配的节点')}
             className="agent-workbench-material-empty"
           />
         )}

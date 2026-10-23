@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowUpRight, Clock3, FileText } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -53,6 +55,8 @@ export function CollaborationHomeContinuation({
   failed?: boolean;
   onRetry: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [filter, setFilter] = useState<'recent' | 'waiting'>('recent');
   const [capacity, setCapacity] = useState(HOME_CONTINUATION_UNMEASURED_CAPACITY);
   const sectionRef = useRef<HTMLElement>(null);
@@ -85,38 +89,43 @@ export function CollaborationHomeContinuation({
   }, [canShowGrid]);
 
   return (
-    <section ref={sectionRef} className="collaboration-home-continuation" aria-label="继续处理">
+    <section
+      ref={sectionRef}
+      className="collaboration-home-continuation"
+      aria-label={interfaceCopy('继续处理')}
+    >
       <header>
         <h2>
           <Clock3 size={17} aria-hidden />
-          继续处理
+          {interfaceCopy('继续处理')}
         </h2>
-        <div className="tm-option-switch" role="group" aria-label="会话筛选">
+        <div className="tm-option-switch" role="group" aria-label={interfaceCopy('会话筛选')}>
           <ControlButton
             htmlType="button"
             aria-pressed={filter === 'recent'}
             onClick={() => setFilter('recent')}
           >
-            最近会话
+            {interfaceCopy('最近会话')}
           </ControlButton>
           <ControlButton
             htmlType="button"
             aria-pressed={filter === 'waiting'}
             onClick={() => setFilter('waiting')}
           >
-            等我确认 {waiting.length || ''}
+            {interfaceCopy('等我确认 ')}
+            {waiting.length || ''}
           </ControlButton>
         </div>
       </header>
       {failed ? (
         <p role="alert">
-          最近会话加载失败{' '}
+          {interfaceCopy('最近会话加载失败')}{' '}
           <ControlButton htmlType="button" onClick={onRetry}>
-            重新加载
+            {interfaceCopy('重新加载')}
           </ControlButton>
         </p>
       ) : loading ? (
-        <p role="status">正在加载最近会话…</p>
+        <p role="status">{interfaceCopy('正在加载最近会话…')}</p>
       ) : filtered.length ? (
         <div className="collaboration-home-task-grid">
           {visible.map((item) => (
@@ -148,11 +157,11 @@ export function CollaborationHomeContinuation({
               <span className="collaboration-home-task-foot">
                 <time dateTime={item.updatedAt}>
                   {item.updatedAt && Number.isFinite(Date.parse(item.updatedAt))
-                    ? new Date(item.updatedAt).toLocaleDateString('zh-CN', {
+                    ? new Date(item.updatedAt).toLocaleDateString(interfaceLocale(), {
                         month: 'short',
                         day: 'numeric'
                       })
-                    : '最近会话'}
+                    : interfaceCopy('最近会话')}
                 </time>
                 <span className={collaborationNeedsAttention(item) ? 'is-waiting' : ''}>
                   {statusLabels[item.status]}
@@ -163,7 +172,9 @@ export function CollaborationHomeContinuation({
         </div>
       ) : (
         <p>
-          {filter === 'waiting' ? '当前没有等待你确认的任务' : '在上方描述目标，开始第一个任务'}
+          {filter === 'waiting'
+            ? interfaceCopy('当前没有等待你确认的任务')
+            : interfaceCopy('在上方描述目标，开始第一个任务')}
         </p>
       )}
     </section>

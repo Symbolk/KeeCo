@@ -67,6 +67,18 @@ export interface InstalledMcpOptions {
    * never silently downgraded to another transport.
    */
   host?: McpProcessHost;
+  /** Resolves portable package declarations to a host-owned, content-bound executable identity.
+   * Preparation never launches code; the normal persisted approval is still required. */
+  standardStdio?: {
+    prepare(
+      context: StandardResourceContext,
+      config: Record<string, unknown>,
+      signal: AbortSignal
+    ): Promise<{
+      executableId: string;
+      isolationProfile: string;
+    }>;
+  };
   /**
    * B06/V88: fired when the served catalog changed observably (revocation
    * withdrew a binding, a live observation changed the tool set, a binding

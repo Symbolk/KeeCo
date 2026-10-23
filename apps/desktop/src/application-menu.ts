@@ -1,3 +1,4 @@
+import { desktopText, type DesktopLanguage } from './localization.js';
 import type { MenuItemConstructorOptions } from 'electron';
 
 /** Only existing application destinations are exposed to the native host. */
@@ -14,6 +15,7 @@ export const MENU_DESTINATIONS = [
 ] as const;
 
 export function applicationMenu(options: {
+  language?: DesktopLanguage;
   platform: string;
   packaged: boolean;
   navigate: (path: string) => void;
@@ -38,7 +40,7 @@ export function applicationMenu(options: {
     accelerator: mac ? 'Command+Q' : 'Alt+F4',
     click: options.quit
   };
-  return [
+  const template: MenuItemConstructorOptions[] = [
     {
       label: 'KeeCo',
       submenu: [
@@ -113,4 +115,11 @@ export function applicationMenu(options: {
       ]
     }
   ];
+  const translate = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+    items.map((item) => ({
+      ...item,
+      ...(item.label ? { label: desktopText(item.label, options.language ?? 'zh-CN') } : {}),
+      ...(Array.isArray(item.submenu) ? { submenu: translate(item.submenu) } : {})
+    }));
+  return translate(template);
 }

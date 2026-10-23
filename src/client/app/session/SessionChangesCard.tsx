@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, type ReactNode } from 'react';
@@ -22,6 +23,8 @@ export function SessionChangesCard({
   onClose: () => void;
   onOpenWorkingFile: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const office = useOfficePreview();
   const files = useMemo(() => {
     const latest = new Map<string, SessionItemView>();
@@ -50,17 +53,17 @@ export function SessionChangesCard({
       className="sess-changes-card"
       hidden={hidden}
       data-authoring={Boolean(children) || undefined}
-      aria-label="产物与变更"
+      aria-label={interfaceCopy('产物与变更')}
     >
       <header>
         <h2>
           <FileDiff size={17} aria-hidden />
-          产物与变更
+          {interfaceCopy('产物与变更')}
         </h2>
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="收起产物与变更"
+          aria-label={interfaceCopy('收起产物与变更')}
           onClick={onClose}
         >
           <X size={16} />
@@ -69,7 +72,7 @@ export function SessionChangesCard({
       {children}
       {office.officeFile ? (
         <div className="sess-changes-working-file">
-          <p>当前文档</p>
+          <p>{interfaceCopy('当前文档')}</p>
           <ConversationContentButton
             kind="working-file"
             onClick={() => {
@@ -85,13 +88,13 @@ export function SessionChangesCard({
       ) : null}
       {files.length ? (
         <div className="sess-changes-files">
-          <p>会话文件</p>
+          <p>{interfaceCopy('会话文件')}</p>
           {files.map((item) => (
             <ArtifactCard compact key={item.itemId} item={item} onOpen={onOpen} />
           ))}
         </div>
       ) : !office.officeFile && !children ? (
-        <p className="sess-muted">还没有产物或变更</p>
+        <p className="sess-muted">{interfaceCopy('还没有产物或变更')}</p>
       ) : null}
     </section>
   );

@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { localizedAsset, assetLocalization } from '@keeco/contracts';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -959,9 +960,9 @@ function resolvePriceTiers(record: CatalogView): ModelPriceTier[] {
 }
 
 function formatTokenRange(min: number, max?: number | null) {
-  const start = Number(min || 0).toLocaleString('zh-CN');
+  const start = Number(min || 0).toLocaleString(interfaceLocale());
   if (max == null) return `${start} – ∞`;
-  return `${start} – ${Number(max).toLocaleString('zh-CN')}`;
+  return `${start} – ${Number(max).toLocaleString(interfaceLocale())}`;
 }
 
 function formatTierPrice(

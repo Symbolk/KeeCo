@@ -1,17 +1,76 @@
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SqliteDatabase } from '@keeco/storage/local';
+import { InMemorySessionStore } from '@keeco/session';
 import { Context } from '@keeco/cordis';
-import { InMemorySkillStore, SkillService } from '@keeco/skills';
+import { InMemorySkillStore, SkillService, upsertInstructionSkill } from '@keeco/skills';
 import { newEntityId } from '@keeco/ids';
 import {
-  createMeetingSkillsPlugin,
+  createMeetingPlugin,
+  createSqliteMeetingStore,
+  type MeetingStore,
   meetingSkillDefinitions,
   MEETING_SKILL_ACTOR
-} from '../packages/plugins/src/builtin/meeting-skills/index.js';
+} from '../packages/plugins/src/builtin/meeting/index.js';
+let root: string;
+let db: SqliteDatabase;
+let store: MeetingStore;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'keeco-meeting-bundled-skills-'));
+  db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  store = await createSqliteMeetingStore(db);
+});
+afterEach(async () => {
+  await db?.close();
+  if (root) await rm(root, { recursive: true, force: true });
+});
+function meetingPlugin(service: SkillService, definitions = meetingSkillDefinitions) {
+  return createMeetingPlugin({
+    store,
+    sessions: new InMemorySessionStore(),
+    verifyAudio: async () => undefined,
+    generate: async () => '',
+    skills: service,
+    skillDefinitions: definitions
+  });
+}
+it('adopts the existing standalone catalog without changing skill IDs or pinned revisions', async () => {
+  const service = new SkillService(new InMemorySkillStore());
+  const tenantId = newEntityId();
+  const previous = await Promise.all(
+    meetingSkillDefinitions.map((definition) =>
+      upsertInstructionSkill(service, {
+        tenantId,
+        actor: 'system:meeting-skills',
+        ...definition
+      })
+    )
+  );
+  const ctx = new Context();
+  const plugin = meetingPlugin(service);
+  expect(plugin.name).toBe('keeco-meeting');
+  const fiber = ctx.plugin(plugin);
+  await fiber;
+  try {
+    expect(ctx.meeting).toBeDefined();
+    await ctx.meetingSkills.ensure(tenantId);
+    for (const original of previous) {
+      const current = await service.getSkill(tenantId, { key: original.key });
+      expect(current.id).toBe(original.id);
+      expect(current.latestRevisionId).toBe(original.latestRevisionId);
+    }
+    expect(await service.listSkills(tenantId)).toHaveLength(4);
+  } finally {
+    await fiber.dispose();
+  }
+});
 it('publishes the shipped skill bytes once and retains old revisions after an application update', async () => {
   const service = new SkillService(new InMemorySkillStore()),
     tenantId = newEntityId();
   const ctx = new Context();
-  const first = ctx.plugin(createMeetingSkillsPlugin(service));
+  const first = ctx.plugin(meetingPlugin(service));
   const fibers = [first];
   await first;
   try {
@@ -26,7 +85,7 @@ it('publishes the shipped skill bytes once and retains old revisions after an ap
     await first.dispose();
     await expect(catalog.ensure(tenantId)).rejects.toThrow('停用');
     const updated = ctx.plugin(
-      createMeetingSkillsPlugin(
+      meetingPlugin(
         service,
         meetingSkillDefinitions.map((skill, i) =>
           i
@@ -61,7 +120,7 @@ it('does not resurrect revoked or archived skills or overwrite a user-owned key'
     instruction: '用户内容'
   });
   const ctx = new Context();
-  const fiber = ctx.plugin(createMeetingSkillsPlugin(service));
+  const fiber = ctx.plugin(meetingPlugin(service));
   const fibers = [fiber];
   await fiber;
   try {
@@ -91,7 +150,7 @@ it('materializes only after read authorization and withholds results if access i
   const service = new SkillService(new InMemorySkillStore());
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const ctx = new Context();
-  const fiber = ctx.plugin(createMeetingSkillsPlugin(service));
+  const fiber = ctx.plugin(meetingPlugin(service));
   await fiber;
   let signedIn = false,
     allowed = true,

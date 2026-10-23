@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, type MenuProps } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
@@ -64,6 +65,8 @@ export function OfficeSlideThumbnails({
   actions?: SlidePageActions;
   hidden?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const strip = useRef<HTMLElement>(null);
   const [mode, setMode] = useState('幻灯片');
   const [menu, setMenu] = useState<number>();
@@ -158,33 +161,33 @@ export function OfficeSlideThumbnails({
           icon: <Link2 size={13} aria-hidden />,
           label:
             referenceIndexes.length > 1
-              ? `引用选中的 ${referenceIndexes.length} 页`
-              : '引用本页到对话',
+              ? interfaceCopy('引用选中的 {{v0}} 页', { v0: referenceIndexes.length })
+              : interfaceCopy('引用本页到对话'),
           disabled: !actions?.onReference || referenceIndexes.length > 16
         },
         { type: 'divider' },
         {
           key: 'insert',
           icon: <Presentation size={13} aria-hidden />,
-          label: '在此页后插入新页'
+          label: interfaceCopy('在此页后插入新页')
         },
         {
           key: 'up',
           icon: <ArrowUp size={13} aria-hidden />,
-          label: '上移一页',
+          label: interfaceCopy('上移一页'),
           disabled: index === 0
         },
         {
           key: 'down',
           icon: <ArrowDown size={13} aria-hidden />,
-          label: '下移一页',
+          label: interfaceCopy('下移一页'),
           disabled: index === slides.length - 1
         },
         { type: 'divider' },
         {
           key: 'delete',
           icon: <Trash2 size={13} aria-hidden />,
-          label: '删除本页',
+          label: interfaceCopy('删除本页'),
           danger: true,
           disabled: slides.length <= 1
         }
@@ -194,7 +197,7 @@ export function OfficeSlideThumbnails({
   return (
     <nav
       className={`office-slide-filmstrip${mode === '大纲' ? ' is-outline' : ''}`}
-      aria-label="幻灯片缩略图"
+      aria-label={interfaceCopy('幻灯片缩略图')}
       hidden={hidden}
       ref={strip}
     >
@@ -203,7 +206,7 @@ export function OfficeSlideThumbnails({
           tabs={['幻灯片', '大纲']}
           value={mode}
           onChange={setMode}
-          label="幻灯片导航方式"
+          label={interfaceCopy('幻灯片导航方式')}
         />
         {actions?.onReference ? (
           <ControlButton
@@ -212,11 +215,14 @@ export function OfficeSlideThumbnails({
             disabled={
               actions.disabled || selectedIndexes.length === 0 || selectedIndexes.length > 16
             }
-            title={selectedIndexes.length > 16 ? '一次最多引用 16 页' : undefined}
+            title={selectedIndexes.length > 16 ? interfaceCopy('一次最多引用 16 页') : undefined}
             onClick={() => actions.onReference?.(selectedIndexes)}
           >
             <Link2 size={13} aria-hidden />
-            引用{selectedIndexes.length > 1 ? ` ${selectedIndexes.length} 页` : '本页'}
+            {interfaceCopy('引用')}
+            {selectedIndexes.length > 1
+              ? interfaceCopy(' {{v0}} 页', { v0: selectedIndexes.length })
+              : interfaceCopy('本页')}
           </ControlButton>
         ) : null}
       </div>
@@ -294,6 +300,8 @@ function SlideThumbnail({
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
   onNavigate: (key: string) => boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const button = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   const [svg, setSvg] = useState('');
@@ -338,11 +346,14 @@ function SlideThumbnail({
       ref={button}
       htmlType="button"
       className="office-slide-thumbnail"
-      aria-label={`第 ${index + 1} 页：${title}`}
+      aria-label={interfaceCopy('第 {{v0}} 页：{{v1}}', { v0: index + 1, v1: title })}
       aria-current={selected ? 'page' : undefined}
       aria-pressed={selectedForReference}
       tabIndex={selected ? 0 : -1}
-      title={`${index + 1}. ${title}（Shift 连选，Ctrl/Cmd 增减选，右键操作）`}
+      title={interfaceCopy('{{v0}}. {{v1}}（Shift 连选，Ctrl/Cmd 增减选，右键操作）', {
+        v0: index + 1,
+        v1: title
+      })}
       onClick={onSelect}
       onKeyDown={(event) => {
         if (onNavigate(event.key)) event.preventDefault();
@@ -354,7 +365,7 @@ function SlideThumbnail({
         ) : (
           <span className="office-slide-thumbnail-placeholder" aria-hidden>
             <Presentation size={18} />
-            {failed ? <small>暂不可预览</small> : null}
+            {failed ? <small>{interfaceCopy('暂不可预览')}</small> : null}
           </span>
         )}
       </span>

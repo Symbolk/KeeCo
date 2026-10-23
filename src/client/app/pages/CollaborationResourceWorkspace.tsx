@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
@@ -47,6 +49,8 @@ type Props = ComponentProps<typeof CollaborationArtifactWorkspace> & {
 /** Production data comes exclusively from the durable catalog. The design demo
  * continues to mount its explicitly selected DEV fixture outside this component. */
 export function CollaborationResourceWorkspace(props: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   // A workspace change must discard the old catalog placeholder and open editor together.
   return (
     <ScopedCollaborationResourceWorkspace
@@ -57,6 +61,8 @@ export function CollaborationResourceWorkspace(props: Props) {
 }
 
 function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const cid = props.collaborationId;
   const qc = useQueryClient();
   const { message } = App.useApp();
@@ -199,10 +205,10 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
           type="warning"
           showIcon
           message="部分历史成果尚未同步"
-          description="已有成果仍可查看，可以重试同步历史交付。"
+          description={interfaceCopy('已有成果仍可查看，可以重试同步历史交付。')}
           action={
             <Button onClick={() => reconcileRuns({ collaborationId: cid, runIds: sourceRuns })}>
-              重试同步
+              {interfaceCopy('重试同步')}
             </Button>
           }
         />
@@ -213,7 +219,7 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
           showIcon
           message="资源加载失败"
           description={query.error.message}
-          action={<Button onClick={() => void query.refetch()}>重试</Button>}
+          action={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
         />
       )}
       {query.isPending ? (
@@ -244,7 +250,8 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
       {query.hasNextPage && (
         <div className="resource-load-more">
           <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-            加载更多（已加载 {resources.length} 份）
+            {interfaceCopy('加载更多（已加载 ')}
+            {resources.length} {interfaceCopy(' 份）')}
           </Button>
         </div>
       )}
@@ -287,6 +294,8 @@ function ResourceEditor({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [source, setSource] = useState<ResourceSource | undefined>(resource?.source);
@@ -354,7 +363,13 @@ function ResourceEditor({
   return (
     <Modal
       open
-      title={resource ? '管理资源' : kind === 'artifact' ? '上传成果' : '上传资料'}
+      title={
+        resource
+          ? interfaceCopy('管理资源')
+          : kind === 'artifact'
+            ? interfaceCopy('上传成果')
+            : interfaceCopy('上传资料')
+      }
       overlaySize="standard"
       onCancel={onClose}
       destroyOnHidden
@@ -362,17 +377,17 @@ function ResourceEditor({
         <Space>
           {onCollect && (
             <Button loading={collecting} onClick={() => void onCollect()}>
-              收录已有文件
+              {interfaceCopy('收录已有文件')}
             </Button>
           )}
           {resource?.kind === 'artifact' && (
             <Button disabled={save.isPending} onClick={() => void submit('material')}>
-              复用为资料
+              {interfaceCopy('复用为资料')}
             </Button>
           )}
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{interfaceCopy('取消')}</Button>
           <SaveButton loading={save.isPending || uploading} onClick={() => void submit()}>
-            保存
+            {interfaceCopy('保存')}
           </SaveButton>
         </Space>
       }
@@ -380,7 +395,7 @@ function ResourceEditor({
       {!resource && (
         <div className="resource-file-input">
           <FilePicker
-            aria-label="选择文件"
+            aria-label={interfaceCopy('选择文件')}
 
             disabled={uploading || save.isPending}
             onChange={(e) => {
@@ -411,20 +426,20 @@ function ResourceEditor({
       >
         <Form.Item
           name="title"
-          label="名称"
+          label={interfaceCopy('名称')}
           rules={[{ required: true, whitespace: true, max: 255 }]}
         >
           <Input maxLength={255} />
         </Form.Item>
         <div className="resource-form-pair">
-          <Form.Item name="type" label="类型">
+          <Form.Item name="type" label={interfaceCopy('类型')}>
             <Select
               options={artifactTypeFilters
                 .filter((f) => f.value !== 'all')
                 .map((f) => ({ value: f.value, label: f.label }))}
             />
           </Form.Item>
-          <Form.Item name="status" label="状态">
+          <Form.Item name="status" label={interfaceCopy('状态')}>
             <Select
               options={Object.entries(artifactStatusLabels).map(([value, label]) => ({
                 value,
@@ -433,18 +448,18 @@ function ResourceEditor({
             />
           </Form.Item>
         </div>
-        <Form.Item name="summary" label="简介">
+        <Form.Item name="summary" label={interfaceCopy('简介')}>
           <Input.TextArea maxLength={4000} rows={3} />
         </Form.Item>
         <div className="resource-form-pair">
-          <Form.Item name="folderPath" label="文件夹">
-            <Input maxLength={255} placeholder="例如：研究资料 / 竞品分析" />
+          <Form.Item name="folderPath" label={interfaceCopy('文件夹')}>
+            <Input maxLength={255} placeholder={interfaceCopy('例如：研究资料 / 竞品分析')} />
           </Form.Item>
-          <Form.Item name="tags" label="标签">
+          <Form.Item name="tags" label={interfaceCopy('标签')}>
             <Select mode="tags" maxCount={16} />
           </Form.Item>
         </div>
-        <Form.Item name="matterId" label="关联事项">
+        <Form.Item name="matterId" label={interfaceCopy('关联事项')}>
           <Select
             allowClear
             options={(matters ?? []).map(({ matter }) => ({
@@ -456,14 +471,19 @@ function ResourceEditor({
       </Form>
       {resource && (
         <div className="resource-revision-history">
-          <strong>修订记录</strong>
+          <strong>{interfaceCopy('修订记录')}</strong>
           {history.isError ? (
-            <p role="alert">历史加载失败</p>
+            <p role="alert">{interfaceCopy('历史加载失败')}</p>
           ) : (
             history.data?.data.map((r) => (
               <p key={r.revision}>
-                第 {r.revision} 次修订 · {artifactStatusLabels[r.status]} ·{' '}
-                {new Date(r.updatedAt).toLocaleString('zh-CN')} · 文件 v{r.source.version}
+                {interfaceCopy('第 ')}
+                {r.revision}
+                {interfaceCopy(' 次修订 · ')}
+                {artifactStatusLabels[r.status]} ·{' '}
+                {new Date(r.updatedAt).toLocaleString(interfaceLocale())}
+                {interfaceCopy(' · 文件 v')}
+                {r.source.version}
               </p>
             ))
           )}

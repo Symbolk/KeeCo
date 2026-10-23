@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Select, Space } from '@keeco/components/basic';
@@ -93,7 +94,7 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
             loading={releasesQuery.isLoading}
             options={releases.map((release) => ({
               value: release.releaseId,
-              label: `${release.channel} · ${new Date(release.publishedAt).toLocaleString()} · ${release.releaseId.slice(-8)}`
+              label: `${release.channel} · ${new Date(release.publishedAt).toLocaleString(interfaceLocale())} · ${release.releaseId.slice(-8)}`
             }))}
           />
         </Form.Item>

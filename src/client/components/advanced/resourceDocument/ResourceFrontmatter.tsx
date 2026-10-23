@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '../../basic';
 import { useMemo, useState } from 'react';
 import { ChevronDown, Code2 } from 'lucide-react';
@@ -33,19 +34,21 @@ function readSummary(source: string) {
 }
 
 export default function ResourceFrontmatter({ source }: { source: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const summary = useMemo(() => readSummary(source), [source]);
   const [showSource, setShowSource] = useState(false);
   return (
-    <section className="resource-frontmatter" aria-label="技能信息">
+    <section className="resource-frontmatter" aria-label={interfaceCopy('技能信息')}>
       <header className="resource-frontmatter-header">
-        <span>技能信息</span>
+        <span>{interfaceCopy('技能信息')}</span>
         <Button
           htmlType="button"
           aria-expanded={showSource}
           onClick={() => setShowSource(!showSource)}
         >
           <Code2 size={14} aria-hidden />
-          {showSource ? '收起 YAML' : '查看 YAML'}
+          {showSource ? interfaceCopy('收起 YAML') : interfaceCopy('查看 YAML')}
           <ChevronDown size={12} aria-hidden className={showSource ? 'is-expanded' : undefined} />
         </Button>
       </header>
@@ -65,7 +68,7 @@ export default function ResourceFrontmatter({ source }: { source: string }) {
       {summary?.compatibility && (
         <dl className="resource-frontmatter-facts">
           <div>
-            <dt>兼容要求</dt>
+            <dt>{interfaceCopy('兼容要求')}</dt>
             <dd>{summary.compatibility}</dd>
           </div>
         </dl>

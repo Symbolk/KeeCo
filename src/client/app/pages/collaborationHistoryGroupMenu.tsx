@@ -1,11 +1,22 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { Check, ListFilter } from 'lucide-react';
 import type { CollaborationHistoryGroupMode } from './collaborationHistoryGroups';
 
 const GROUP_OPTIONS: Array<{ key: CollaborationHistoryGroupMode; label: string }> = [
-  { key: 'time', label: '按时间分组' },
-  { key: 'participation', label: '按参与分组' }
+  {
+    key: 'time',
+    get label() {
+      return interfaceCopy('按时间分组');
+    }
+  },
+  {
+    key: 'participation',
+    get label() {
+      return interfaceCopy('按参与分组');
+    }
+  }
 ];
 
 export function CollaborationHistoryGroupMenu({
@@ -17,6 +28,8 @@ export function CollaborationHistoryGroupMenu({
   onChange: (mode: CollaborationHistoryGroupMode) => void;
   className?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Dropdown
       trigger={['click']}
@@ -37,7 +50,7 @@ export function CollaborationHistoryGroupMenu({
       <ControlButton
         htmlType="button"
         className={className}
-        aria-label="会话分组"
+        aria-label={interfaceCopy('会话分组')}
         aria-haspopup="menu"
       >
         <ListFilter size={16} strokeWidth={1.75} aria-hidden />

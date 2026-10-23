@@ -627,8 +627,8 @@ describePg('standard package market bridge (PostgreSQL)', () => {
       url: `/api/v1/plugin-market/catalog/entry?sourceNamespace=agent-plugins&packageKey=${skillRevision.packageKey}`
     });
     expect(skillEntry.json().document).toMatchObject({
-      release: { catalogOnly: true },
-      actions: [{ code: 'install', executable: false }]
+      release: { catalogOnly: false },
+      actions: [{ code: 'install', executable: true }]
     });
     const skillCatalog = await app.inject({
       method: 'GET',

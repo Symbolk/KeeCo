@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { localizedText } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
@@ -89,6 +90,8 @@ export const FlowgramNodeRenderContext = createContext<FlowgramNodeRenderState |
  * rendered.
  */
 export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const nodeRender = useContext(FlowgramNodeRenderContext);
   if (!nodeRender) {
     throw new Error('FlowgramNodeForm must render inside FlowgramNodeRenderContext');
@@ -164,23 +167,23 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
       data-flowgram-node-selected={String(selected)}
       data-node-issue-count={issueCount || undefined}
       data-node-run-status={runtime?.status}
-      aria-label={`${nodeTitle}节点表单`}
+      aria-label={interfaceCopy('{{v0}}节点表单', { v0: nodeTitle })}
       style={{ minHeight: compactMinHeight }}
     >
       {onDuplicate || onDelete ? (
         <div
           className="agent-flow-node-actions"
-          aria-label={`${nodeTitle}节点操作`}
+          aria-label={interfaceCopy('{{v0}}节点操作', { v0: nodeTitle })}
           onMouseDown={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
         >
           {onDuplicate ? (
-            <Tooltip title="复制节点（⌘ / Ctrl + D）">
+            <Tooltip title={interfaceCopy('复制节点（⌘ / Ctrl + D）')}>
               <Button
                 type="text"
                 size="small"
                 icon={<Copy size={16} aria-hidden />}
-                aria-label={`复制${nodeTitle}节点`}
+                aria-label={interfaceCopy('复制{{v0}}节点', { v0: nodeTitle })}
                 aria-keyshortcuts="Control+D Meta+D"
                 onClick={(event) => {
                   event.preventDefault();
@@ -192,20 +195,20 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
           ) : null}
           {onDelete ? (
             <Popconfirm
-              title={`删除“${nodeTitle}”节点？`}
-              description="串行前后步骤会自动衔接；分支连线会随节点移除。"
-              okText="删除"
-              cancelText="取消"
+              title={interfaceCopy('删除“{{v0}}”节点？', { v0: nodeTitle })}
+              description={interfaceCopy('串行前后步骤会自动衔接；分支连线会随节点移除。')}
+              okText={interfaceCopy('删除')}
+              cancelText={interfaceCopy('取消')}
               okButtonProps={{ danger: true }}
               onConfirm={onDelete}
             >
-              <Tooltip title="删除节点（Delete）">
+              <Tooltip title={interfaceCopy('删除节点（Delete）')}>
                 <Button
                   type="text"
                   size="small"
                   danger
                   icon={<Trash2 size={16} aria-hidden />}
-                  aria-label={`删除${nodeTitle}节点`}
+                  aria-label={interfaceCopy('删除{{v0}}节点', { v0: nodeTitle })}
                   aria-keyshortcuts="Delete Backspace"
                   onClick={(event) => {
                     event.preventDefault();
@@ -235,22 +238,28 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
             {serialStep ? (
               <span
                 className="agent-flow-node-serial-step"
-                title={`串行执行第 ${serialStep} 步，共 ${serialStepCount} 步`}
-                aria-label={`串行执行第 ${serialStep} 步，共 ${serialStepCount} 步`}
+                title={interfaceCopy('串行执行第 {{v0}} 步，共 {{v1}} 步', {
+                  v0: serialStep,
+                  v1: serialStepCount
+                })}
+                aria-label={interfaceCopy('串行执行第 {{v0}} 步，共 {{v1}} 步', {
+                  v0: serialStep,
+                  v1: serialStepCount
+                })}
               >
                 {serialStep} / {serialStepCount}
               </span>
             ) : connectionState === 'disconnected' ? (
               <span
                 className="agent-flow-node-connection-state"
-                title="当前节点不会从开始节点获得执行信号"
+                title={interfaceCopy('当前节点不会从开始节点获得执行信号')}
               >
-                未接入
+                {interfaceCopy('未接入')}
               </span>
             ) : null}
           </div>
           {isAuthorizationGroup ? (
-            <small>UCP/DAP 安全授权 · 最小 Grant 记忆访问</small>
+            <small>{interfaceCopy('UCP/DAP 安全授权 · 最小 Grant 记忆访问')}</small>
           ) : profile.summary !== nodeTitle ? (
             <small>{profile.summary}</small>
           ) : null}
@@ -259,8 +268,8 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
           {issueCount > 0 ? (
             <span
               className="agent-flow-node-issue-badge"
-              aria-label={`${issueCount} 个节点问题`}
-              title={issueSummary ?? `${issueCount} 个节点问题`}
+              aria-label={interfaceCopy('{{v0}} 个节点问题', { v0: issueCount })}
+              title={issueSummary ?? interfaceCopy('{{v0}} 个节点问题', { v0: issueCount })}
             >
               <AlertCircle size={13} aria-hidden />
               {issueCount}
@@ -281,9 +290,16 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
           aria-label={
             isAuthorizationGroup
               ? authorizationGroup?.legacy
-                ? '收起为授权 SDK'
-                : `${authorizationGroup?.collapsed ? '展开' : '收起'}授权 SDK 详情`
-              : `${expanded ? '折叠' : '展开'}${nodeTitle}节点`
+                ? interfaceCopy('收起为授权 SDK')
+                : interfaceCopy('{{v0}}授权 SDK 详情', {
+                    v0: authorizationGroup?.collapsed
+                      ? interfaceCopy('展开')
+                      : interfaceCopy('收起')
+                  })
+              : interfaceCopy('{{v0}}{{v1}}节点', {
+                  v0: expanded ? interfaceCopy('折叠') : interfaceCopy('展开'),
+                  v1: nodeTitle
+                })
           }
           aria-expanded={isAuthorizationGroup ? !authorizationGroup?.collapsed : expanded}
           aria-controls={bodyId}
@@ -299,7 +315,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
         <div
           className="agent-flow-node-runtime-status"
           role="status"
-          aria-label={`${nodeTitle}节点试运行结果`}
+          aria-label={interfaceCopy('{{v0}}节点试运行结果', { v0: nodeTitle })}
           aria-live="polite"
         >
           <Popover
@@ -311,21 +327,27 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
             <ControlButton
               htmlType="button"
               className={`agent-flow-node-runtime ${runtimePresentation.tone}`}
-              aria-label={`查看${nodeTitle}节点运行详情`}
+              aria-label={interfaceCopy('查看{{v0}}节点运行详情', { v0: nodeTitle })}
               onMouseDown={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => event.stopPropagation()}
             >
               <span className="agent-flow-node-runtime-dot" aria-hidden />
               <strong>{runtimePresentation.label}</strong>
-              {runtime.attemptNumber > 1 ? <span>第 {runtime.attemptNumber} 次</span> : null}
+              {runtime.attemptNumber > 1 ? (
+                <span>
+                  {interfaceCopy('第 ')}
+                  {runtime.attemptNumber}
+                  {interfaceCopy(' 次')}
+                </span>
+              ) : null}
               {typeof runtime.latencyMillis === 'number' ? (
                 <span>{formatWorkflowNodeLatency(runtime.latencyMillis)}</span>
               ) : null}
               {runtimeFailure ? (
                 <span
                   className="agent-flow-node-runtime-reason"
-                  title={`失败码：${runtime.failureCode}`}
+                  title={interfaceCopy('失败码：{{v0}}', { v0: runtime.failureCode })}
                 >
                   {runtimeFailure.title}
                 </span>
@@ -337,14 +359,17 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
       ) : null}
 
       {!isAuthorizationGroup && expanded ? (
-        <AdaptiveFormPanel title={`${nodeTitle}节点配置`} onClose={toggleExpand}>
+        <AdaptiveFormPanel
+          title={interfaceCopy('{{v0}}节点配置', { v0: nodeTitle })}
+          onClose={toggleExpand}
+        >
           <div
             id={bodyId}
             className="agent-flow-node-interactive"
             data-flowgram-node-interactive
             data-flowgram-node-form-body
             role="region"
-            aria-label={`${nodeTitle}节点配置`}
+            aria-label={interfaceCopy('{{v0}}节点配置', { v0: nodeTitle })}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             onWheel={(event) => event.stopPropagation()}
@@ -356,10 +381,10 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
               }: FieldRenderProps<import('@keeco/contracts').AssetText | undefined>) => (
                 <label className="agent-flow-node-name-field">
                   <span className="agent-flow-node-field-label">
-                    <span>步骤名称</span>
+                    <span>{interfaceCopy('步骤名称')}</span>
                   </span>
                   <LocalizedTextInput
-                    label="步骤名称"
+                    label={interfaceCopy('步骤名称')}
                     value={field.value}
                     maxLength={80}
                     disabled={readOnly}
@@ -390,13 +415,19 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
           <Field<WorkflowNodeSpec['inputs']>
             name="inputs"
             render={({ field }: FieldRenderProps<WorkflowNodeSpec['inputs']>) => (
-              <span>{field.value?.length ?? 0} 输入</span>
+              <span>
+                {field.value?.length ?? 0}
+                {interfaceCopy(' 输入')}
+              </span>
             )}
           />
           <Field<WorkflowNodeSpec['outputs']>
             name="outputs"
             render={({ field }: FieldRenderProps<WorkflowNodeSpec['outputs']>) => (
-              <span>{field.value?.length ?? 0} 输出</span>
+              <span>
+                {field.value?.length ?? 0}
+                {interfaceCopy(' 输出')}
+              </span>
             )}
           />
         </span>
@@ -406,6 +437,8 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
 }
 
 function AuthorizationGroupSummary({ readOnly }: { readOnly: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Field<WorkflowNodeSpec['inputs']>
       name="inputs"
@@ -416,44 +449,49 @@ function AuthorizationGroupSummary({ readOnly }: { readOnly: boolean }) {
           field.onChange(updateAuthorizationRequest(field.value, name, raw));
         };
         return (
-          <section className="agent-authorization-group-summary" aria-label="授权 SDK 配置">
+          <section
+            className="agent-authorization-group-summary"
+            aria-label={interfaceCopy('授权 SDK 配置')}
+          >
             <div className="agent-authorization-group-policy">
-              <strong>审批策略</strong>
-              <span>敏感数据需要当前登录用户确认；超时 1 小时自动拒绝。</span>
+              <strong>{interfaceCopy('审批策略')}</strong>
+              <span>{interfaceCopy('敏感数据需要当前登录用户确认；超时 1 小时自动拒绝。')}</span>
             </div>
             <label>
-              <span>查询内容</span>
+              <span>{interfaceCopy('查询内容')}</span>
               <Input
                 size="small"
                 value={values.message}
                 disabled={readOnly}
-                placeholder="输入内容，或 {{上游节点.字段}}"
-                aria-label="授权 SDK 查询内容"
+                placeholder={interfaceCopy('输入内容，或 {{上游节点.字段}}')}
+                aria-label={interfaceCopy('授权 SDK 查询内容')}
                 status={values.message.trim() ? undefined : 'error'}
                 onChange={(event) => update('message', event.target.value)}
               />
-              {!values.message.trim() ? <small>请绑定或填写需要授权访问的查询内容。</small> : null}
+              {!values.message.trim() ? (
+                <small>{interfaceCopy('请绑定或填写需要授权访问的查询内容。')}</small>
+              ) : null}
             </label>
             <label>
-              <span>记忆来源</span>
+              <span>{interfaceCopy('记忆来源')}</span>
               <Input
                 size="small"
                 value={values.sources}
                 disabled={readOnly}
-                placeholder="qwen（多个来源以逗号分隔）"
-                aria-label="授权 SDK 记忆来源"
+                placeholder={interfaceCopy('qwen（多个来源以逗号分隔）')}
+                aria-label={interfaceCopy('授权 SDK 记忆来源')}
                 onChange={(event) => update('sources', event.target.value)}
               />
             </label>
             <label>
-              <span>最大返回条数</span>
+              <span>{interfaceCopy('最大返回条数')}</span>
               <Input
                 size="small"
                 inputMode="numeric"
                 value={values.maxRecords}
                 disabled={readOnly}
-                placeholder="由策略决定"
-                aria-label="授权 SDK 最大返回条数"
+                placeholder={interfaceCopy('由策略决定')}
+                aria-label={interfaceCopy('授权 SDK 最大返回条数')}
                 onChange={(event) => update('maxRecords', event.target.value)}
               />
             </label>
@@ -556,6 +594,8 @@ function NodeRuntimeDetails({
   title: string;
   runtime: WorkflowNodeRuntimeState;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const presentation = workflowNodeRuntimePresentation(runtime.status);
   const failure = runtime.failureCode
     ? workflowFailurePresentation(runtime.failureCode)
@@ -565,7 +605,7 @@ function NodeRuntimeDetails({
     <section
       className="agent-flow-node-runtime-details"
       role="region"
-      aria-label={`${title}节点运行详情`}
+      aria-label={interfaceCopy('{{v0}}节点运行详情', { v0: title })}
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
@@ -576,13 +616,26 @@ function NodeRuntimeDetails({
           <span className={presentation.tone}>{presentation.label}</span>
         </div>
         {runtime.nodeRunId ? (
-          <small title={runtime.nodeRunId}>运行记录 {compactRuntimeRef(runtime.nodeRunId)}</small>
+          <small title={runtime.nodeRunId}>
+            {interfaceCopy('运行记录 ')}
+            {compactRuntimeRef(runtime.nodeRunId)}
+          </small>
         ) : null}
       </header>
       <div className="agent-flow-node-runtime-facts">
-        {runtime.attemptNumber > 1 ? <span>第 {runtime.attemptNumber} 次尝试</span> : null}
+        {runtime.attemptNumber > 1 ? (
+          <span>
+            {interfaceCopy('第 ')}
+            {runtime.attemptNumber}
+            {interfaceCopy(' 次尝试')}
+          </span>
+        ) : null}
         {typeof runtime.iteration === 'number' && runtime.iteration > 0 ? (
-          <span>第 {runtime.iteration + 1} 轮</span>
+          <span>
+            {interfaceCopy('第 ')}
+            {runtime.iteration + 1}
+            {interfaceCopy(' 轮')}
+          </span>
         ) : null}
         {typeof runtime.latencyMillis === 'number' ? (
           <span>{formatWorkflowNodeLatency(runtime.latencyMillis)}</span>
@@ -592,39 +645,50 @@ function NodeRuntimeDetails({
         <div className="agent-flow-node-runtime-failure">
           <strong>{failure.title}</strong>
           <span>{failure.guidance}</span>
-          <code>失败码：{runtime.failureCode}</code>
+          <code>
+            {interfaceCopy('失败码：')}
+            {runtime.failureCode}
+          </code>
           {runtime.childFailureCode ? (
-            <code>子工作流失败码：{runtime.childFailureCode}</code>
+            <code>
+              {interfaceCopy('子工作流失败码：')}
+              {runtime.childFailureCode}
+            </code>
           ) : null}
           {runtime.childExecutionId ? (
             <small title={runtime.childExecutionId}>
-              子工作流执行：{compactRuntimeRef(runtime.childExecutionId)}
+              {interfaceCopy('子工作流执行：')}
+              {compactRuntimeRef(runtime.childExecutionId)}
             </small>
           ) : null}
         </div>
       ) : null}
       {output !== undefined ? (
         <div className="agent-flow-node-runtime-output">
-          <strong>最终输出</strong>
+          <strong>{interfaceCopy('最终输出')}</strong>
           <pre>{output}</pre>
         </div>
       ) : null}
       {runtime.io ? (
         <div className="agent-flow-node-runtime-io">
           <div>
-            <strong>{runtime.io.redacted ? '数据已脱敏，仅保留摘要' : '运行数据摘要'}</strong>
+            <strong>
+              {runtime.io.redacted
+                ? interfaceCopy('数据已脱敏，仅保留摘要')
+                : interfaceCopy('运行数据摘要')}
+            </strong>
             <small>{runtime.io.policy}</small>
           </div>
           <dl>
             {runtime.io.inputDigest ? (
               <>
-                <dt>输入</dt>
+                <dt>{interfaceCopy('输入')}</dt>
                 <dd title={runtime.io.inputDigest}>{compactRuntimeRef(runtime.io.inputDigest)}</dd>
               </>
             ) : null}
             {runtime.io.outputDigest ? (
               <>
-                <dt>输出</dt>
+                <dt>{interfaceCopy('输出')}</dt>
                 <dd title={runtime.io.outputDigest}>
                   {compactRuntimeRef(runtime.io.outputDigest)}
                 </dd>
@@ -634,7 +698,7 @@ function NodeRuntimeDetails({
         </div>
       ) : output === undefined ? (
         <small className="agent-flow-node-runtime-empty">
-          当前节点没有可展示的明文结果，可在执行详情中查看完整运行证据。
+          {interfaceCopy('当前节点没有可展示的明文结果，可在执行详情中查看完整运行证据。')}
         </small>
       ) : null}
     </section>
@@ -666,6 +730,8 @@ function NodeValidationIssues({
   issues: readonly WorkflowValidationIssue[];
   onLocate: (reason: WorkflowValidationReason) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (issues.length === 0) return null;
   const actionItems = issues
     .map((issue) => ({
@@ -686,13 +752,16 @@ function NodeValidationIssues({
     <section
       className="agent-flow-node-validation"
       role="alert"
-      aria-label="节点校验问题"
+      aria-label={interfaceCopy('节点校验问题')}
       aria-live="polite"
     >
       <div className="agent-flow-node-validation-heading">
         <AlertCircle size={14} aria-hidden />
-        <strong>完成这一步</strong>
-        <span>{actionItems.length} 项待补全</span>
+        <strong>{interfaceCopy('完成这一步')}</strong>
+        <span>
+          {actionItems.length}
+          {interfaceCopy(' 项待补全')}
+        </span>
       </div>
       <ul>
         {visibleIssues.map(({ issue, presentation }) => {
@@ -710,7 +779,7 @@ function NodeValidationIssues({
                 <ControlButton
                   htmlType="button"
                   className="agent-flow-node-validation-action"
-                  aria-label={`处理：${presentation.title}`}
+                  aria-label={interfaceCopy('处理：{{v0}}', { v0: presentation.title })}
                   onClick={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
@@ -718,7 +787,7 @@ function NodeValidationIssues({
                   }}
                 >
                   {content}
-                  <small>去处理</small>
+                  <small>{interfaceCopy('去处理')}</small>
                 </ControlButton>
               ) : (
                 content
@@ -727,7 +796,13 @@ function NodeValidationIssues({
           );
         })}
       </ul>
-      {remaining > 0 ? <small>还有 {remaining} 项，可在底部“问题”入口继续查看。</small> : null}
+      {remaining > 0 ? (
+        <small>
+          {interfaceCopy('还有 ')}
+          {remaining}
+          {interfaceCopy(' 项，可在底部“问题”入口继续查看。')}
+        </small>
+      ) : null}
     </section>
   );
 }
@@ -779,6 +854,8 @@ function NodeDataSettings(props: {
   profile: NodeFormProfile;
   compact?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return ENTERPRISE_ACTION_NODE_KINDS.has(props.kind) ? (
     <Field<EnterpriseActionConfig>
       name="config.enterpriseAction"
@@ -804,6 +881,8 @@ function NodeDataSettingsBody({
   compact?: boolean;
   extension?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Section = compact ? NodeSettingsGroup : NodeFormSection;
   const enterpriseAction = ENTERPRISE_ACTION_NODE_KINDS.has(kind);
   const fixedInput =
@@ -827,12 +906,15 @@ function NodeDataSettingsBody({
     <>
       {profile.inputTitle ? (
         <Section
-          title={compact ? '输入映射' : profile.inputTitle}
+          title={compact ? interfaceCopy('输入映射') : profile.inputTitle}
           meta={
             <Field<WorkflowNodeSpec['inputs']>
               name="inputs"
               render={({ field }: FieldRenderProps<WorkflowNodeSpec['inputs']>) => (
-                <span>{field.value?.length ?? 0} 项</span>
+                <span>
+                  {field.value?.length ?? 0}
+                  {interfaceCopy(' 项')}
+                </span>
               )}
             />
           }
@@ -860,7 +942,7 @@ function NodeDataSettingsBody({
             />
           ) : PLUGIN_CALL_NODE_KINDS.has(kind) ? (
             <InputBindingsField
-              title="操作参数"
+              title={interfaceCopy('操作参数')}
               empty="无参数"
               addLabel="添加操作参数"
               itemLabel="操作参数"
@@ -870,33 +952,36 @@ function NodeDataSettingsBody({
           ) : kind === 'End' ? (
             <WorkflowEndInputBindingField />
           ) : fixedInput ? (
-            <SingleInputBindingField title="输入" />
+            <SingleInputBindingField title={interfaceCopy('输入')} />
           ) : (
-            <InputBindingsField title="输入" />
+            <InputBindingsField title={interfaceCopy('输入')} />
           )}
         </Section>
       ) : null}
       {profile.outputTitle ? (
         <Section
-          title={compact ? '输出定义' : profile.outputTitle}
+          title={compact ? interfaceCopy('输出定义') : profile.outputTitle}
           meta={
             <Field<WorkflowNodeSpec['outputs']>
               name="outputs"
               render={({ field }: FieldRenderProps<WorkflowNodeSpec['outputs']>) => (
-                <span>{field.value?.length ?? 0} 项</span>
+                <span>
+                  {field.value?.length ?? 0}
+                  {interfaceCopy(' 项')}
+                </span>
               )}
             />
           }
         >
           {fixedOutput ? (
-            <FixedOutputPortField title="输出" editable={kind === 'Transform'} />
+            <FixedOutputPortField title={interfaceCopy('输出')} editable={kind === 'Transform'} />
           ) : (
-            <OutputPortsField title="输出" />
+            <OutputPortsField title={interfaceCopy('输出')} />
           )}
         </Section>
       ) : null}
       {profile.failurePolicy ? (
-        <Section title="失败处理">
+        <Section title={interfaceCopy('失败处理')}>
           <FailurePolicyControl />
         </Section>
       ) : null}
@@ -915,6 +1000,8 @@ function NodeFormSection({
   configuration?: boolean;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section
       className={`agent-flow-node-section${
@@ -941,6 +1028,8 @@ function NodeSettingsGroup({
   meta?: ReactNode;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section className="agent-flow-node-settings-group">
       <div className="agent-flow-node-settings-group-heading">

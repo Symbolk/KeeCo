@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check, ChevronRight, GitCompare, PencilLine } from 'lucide-react';
 import './collaborationArtifactContinuation.css';
@@ -34,17 +35,23 @@ export function CollaborationArtifactContinuation({
   onCompare?: (from: number, to: number) => void;
   onContinueEdit?: (version: number) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const current = versions.find((step) => step.current) ?? versions.at(-1);
   if (!current) return null;
   const stale = baseVersion !== undefined && baseVersion < current.version;
   return (
-    <section className="artifact-continuation" aria-label="成果延续">
+    <section className="artifact-continuation" aria-label={interfaceCopy('成果延续')}>
       <header>
         <div>
           <strong>{documentName}</strong>
           <small>
-            {documentId} · 当前 v{current.version}
-            {current.sourceMatterTitle ? ` · 来自事项「${current.sourceMatterTitle}」` : ''}
+            {documentId}
+            {interfaceCopy(' · 当前 v')}
+            {current.version}
+            {current.sourceMatterTitle
+              ? interfaceCopy(' · 来自事项「{{v0}}」', { v0: current.sourceMatterTitle })
+              : ''}
           </small>
         </div>
         {onContinueEdit ? (
@@ -54,14 +61,17 @@ export function CollaborationArtifactContinuation({
             onClick={() => onContinueEdit(current.version)}
           >
             <PencilLine size={14} aria-hidden />
-            继续编辑
+            {interfaceCopy('继续编辑')}
           </ControlButton>
         ) : null}
       </header>
       {stale ? (
         <p className="artifact-continuation-conflict" role="alert">
-          你的修改基于 v{baseVersion}，文档已更新到 v{current.version}
-          。请先比较两个版本，选择保留的具体内容；不会自动覆盖。
+          {interfaceCopy('你的修改基于 v')}
+          {baseVersion}
+          {interfaceCopy('，文档已更新到 v')}
+          {current.version}
+          {interfaceCopy('。请先比较两个版本，选择保留的具体内容；不会自动覆盖。')}
         </p>
       ) : null}
       {versions.length > 1 && onCompare ? (
@@ -73,11 +83,11 @@ export function CollaborationArtifactContinuation({
           }
         >
           <GitCompare size={14} aria-hidden />
-          比较版本
+          {interfaceCopy('比较版本')}
           <ChevronRight size={13} aria-hidden />
         </ControlButton>
       ) : null}
-      <ol className="artifact-continuation-versions" aria-label="版本历史">
+      <ol className="artifact-continuation-versions" aria-label={interfaceCopy('版本历史')}>
         {versions.map((step) => (
           <li key={step.version} data-current={step.current}>
             <span className="artifact-continuation-version">v{step.version}</span>
@@ -87,7 +97,7 @@ export function CollaborationArtifactContinuation({
             {step.current ? (
               <span className="artifact-continuation-current">
                 <Check size={11} aria-hidden />
-                当前
+                {interfaceCopy('当前')}
               </span>
             ) : null}
           </li>

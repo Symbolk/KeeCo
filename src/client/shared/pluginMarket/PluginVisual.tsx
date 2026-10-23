@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   BadgeCheck,
   BookOpen,
@@ -22,27 +23,69 @@ import { useState, type ReactNode } from 'react';
 import './pluginVisual.css';
 
 const categories: Record<string, string> = {
-  runtime: '系统能力',
-  model: '模型',
-  planner: '规划',
-  agent: '智能体',
-  tool: '工具',
-  skill: '技能',
-  memory: '记忆',
-  knowledge: '知识',
-  workflow: '工作流',
-  sandbox: '沙箱',
-  artifact: '产物',
-  loop: '执行循环',
-  orchestrator: '任务编排',
-  compaction: '上下文整理',
-  contextbudget: '上下文预算',
-  evaluation: '效果评估',
-  interaction: '交互',
-  presentation: '内容呈现',
-  channel: '沟通渠道',
-  search: '搜索',
-  office: '办公'
+  get runtime() {
+    return interfaceCopy('系统能力');
+  },
+  get model() {
+    return interfaceCopy('模型');
+  },
+  get planner() {
+    return interfaceCopy('规划');
+  },
+  get agent() {
+    return interfaceCopy('智能体');
+  },
+  get tool() {
+    return interfaceCopy('工具');
+  },
+  get skill() {
+    return interfaceCopy('技能');
+  },
+  get memory() {
+    return interfaceCopy('记忆');
+  },
+  get knowledge() {
+    return interfaceCopy('知识');
+  },
+  get workflow() {
+    return interfaceCopy('工作流');
+  },
+  get sandbox() {
+    return interfaceCopy('沙箱');
+  },
+  get artifact() {
+    return interfaceCopy('产物');
+  },
+  get loop() {
+    return interfaceCopy('执行循环');
+  },
+  get orchestrator() {
+    return interfaceCopy('任务编排');
+  },
+  get compaction() {
+    return interfaceCopy('上下文整理');
+  },
+  get contextbudget() {
+    return interfaceCopy('上下文预算');
+  },
+  get evaluation() {
+    return interfaceCopy('效果评估');
+  },
+  get interaction() {
+    return interfaceCopy('交互');
+  },
+  get presentation() {
+    return interfaceCopy('内容呈现');
+  },
+  get channel() {
+    return interfaceCopy('沟通渠道');
+  },
+  get search() {
+    return interfaceCopy('搜索');
+  },
+  get office() {
+    return interfaceCopy('办公');
+  }
 };
 
 const glyphs = {
@@ -85,7 +128,7 @@ export function pluginCategoryName(category = '', contract = '') {
   const key = [categoryKey(category), categoryKey(contract)].find((value) =>
     Object.hasOwn(categories, value)
   );
-  return key ? categories[key] : category || '插件';
+  return key ? categories[key] : category || interfaceCopy('插件');
 }
 
 export function PluginAvatar({
@@ -97,6 +140,7 @@ export function PluginAvatar({
   size?: number;
   className?: string;
 }) {
+  useInterfaceLanguage();
   const [failedSource, setFailedSource] = useState('');
   const category = categoryKey(plugin.category);
   const declaredGlyph = plugin.icon?.trim() ?? '';
@@ -130,6 +174,7 @@ export function PluginStatus({
   children: ReactNode;
   tone?: 'neutral' | 'selected' | 'success' | 'warning' | 'danger';
 }) {
+  useInterfaceLanguage();
   return <span className={`plugin-status is-${tone}`}>{children}</span>;
 }
 
@@ -144,6 +189,7 @@ export function PluginIdentity({
   metadata?: ReactNode;
   badges?: ReactNode;
 }) {
+  useInterfaceLanguage();
   return (
     <div className="plugin-identity">
       <PluginAvatar plugin={plugin} />

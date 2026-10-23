@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic';
@@ -17,6 +18,8 @@ export function PdfContent({
   name: string;
   onFailure: (message: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
@@ -72,7 +75,7 @@ export function PdfContent({
       {error || renderError ? <p role="alert">{error || renderError}</p> : null}
       {textError ? <p role="status">{textError}</p> : null}
       <div className="pdf-content-frame" ref={frame}>
-        {!pdf && !error ? <p role="status">正在载入 PDF 页面…</p> : null}
+        {!pdf && !error ? <p role="status">{interfaceCopy('正在载入 PDF 页面…')}</p> : null}
         <div
           className="pdf-content-page"
           style={{
@@ -81,20 +84,29 @@ export function PdfContent({
             visibility: viewport ? 'visible' : 'hidden'
           }}
         >
-          <canvas ref={canvas} role="img" aria-label={`PDF 第 ${page} 页`} aria-busy={rendering} />
+          <canvas
+            ref={canvas}
+            role="img"
+            aria-label={interfaceCopy('PDF 第 {{v0}} 页', { v0: page })}
+            aria-busy={rendering}
+          />
           <div
             ref={textLayer}
             className="office-pdf-text-layer"
             role="region"
-            aria-label={`PDF 第 ${page} 页文字，可选择复制`}
+            aria-label={interfaceCopy('PDF 第 {{v0}} 页文字，可选择复制', { v0: page })}
             aria-busy={rendering}
           />
         </div>
       </div>
       {pdf && pdf.numPages > 1 ? (
-        <div className="pdf-content-controls" role="toolbar" aria-label="PDF 翻页">
+        <div className="pdf-content-controls" role="toolbar" aria-label={interfaceCopy('PDF 翻页')}>
           {page > 1 ? (
-            <Button type="text" aria-label="PDF 上一页" onClick={() => setPage(page - 1)}>
+            <Button
+              type="text"
+              aria-label={interfaceCopy('PDF 上一页')}
+              onClick={() => setPage(page - 1)}
+            >
               <ChevronLeft size={15} />
             </Button>
           ) : null}
@@ -102,7 +114,11 @@ export function PdfContent({
             {page} / {pdf.numPages}
           </span>
           {page < pdf.numPages ? (
-            <Button type="text" aria-label="PDF 下一页" onClick={() => setPage(page + 1)}>
+            <Button
+              type="text"
+              aria-label={interfaceCopy('PDF 下一页')}
+              onClick={() => setPage(page + 1)}
+            >
               <ChevronRight size={15} />
             </Button>
           ) : null}

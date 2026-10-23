@@ -1,6 +1,10 @@
 import { documentAssetLocalization } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
-import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import type { Pool } from 'pg';
+import {
+  PgStandardSkillOwnerStore,
+  type StandardSkillOwnerStore
+} from './standard-skill-owner-store.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import { parseAgentSkill } from '@keeco/imports';
 import {
@@ -19,18 +23,6 @@ import {
   type SkillAssetEntry,
   type SkillService
 } from '@keeco/plugins/builtin/skills';
-
-type OwnerState = 'preparing' | 'active' | 'releasing' | 'released';
-
-interface OwnerRow extends QueryResultRow {
-  fingerprint: string;
-  skill_key: string;
-  skill_id: string | null;
-  revision_id: string | null;
-  manifest_digest: string | null;
-  publication_digest: string | null;
-  state: OwnerState;
-}
 
 const digest = (value: Uint8Array | string): string =>
   `sha256:${createHash('sha256').update(value).digest('hex')}`;
@@ -91,69 +83,32 @@ function assetKind(path: string): Pick<SkillAssetEntry, 'kind' | 'mediaType'> {
 export class StandardSkillOwner implements StandardResourceOwner {
   private readonly publications: SkillPublicationService;
 
+  private readonly store: StandardSkillOwnerStore;
   constructor(
-    private readonly pool: Pool,
+    source: Pool | StandardSkillOwnerStore,
     private readonly artifacts: ArtifactService,
-    private readonly skills: SkillService
+    private readonly skills: SkillService,
+    publications?: SkillPublicationService
   ) {
-    this.publications = new SkillPublicationService(skills, new PgSkillPublicationStore(pool));
+    this.store = 'withKey' in source ? source : new PgStandardSkillOwnerStore(source);
+    if (!publications && 'withKey' in source) throw new Error('Skill publications required');
+    this.publications =
+      publications ??
+      new SkillPublicationService(skills, new PgSkillPublicationStore(source as Pool));
   }
 
-  async publicationOf(tenantId: string, acquisitionKey: string): Promise<string | null> {
-    const row = (
-      await this.pool.query<{ publication_digest: string | null }>(
-        `SELECT publication_digest FROM standard_skill_owners
-           WHERE tenant_id = $1 AND acquisition_key = $2 AND state = 'active'`,
-        [tenantId, acquisitionKey]
-      )
-    ).rows[0];
-    return row?.publication_digest ?? null;
+  publicationOf(tenantId: string, acquisitionKey: string): Promise<string | null> {
+    return this.store.publicationOf(tenantId, acquisitionKey);
   }
 
-  private async withKey<T>(
-    context: StandardResourceContext,
-    operation: (client: PoolClient) => Promise<T>
-  ): Promise<T> {
-    const client = await this.pool.connect();
-    const lock = `standard-skill:${context.actor.tenantId}:${context.acquisitionKey}`;
+  async isRevisionReady(tenantId: string, revisionId: string): Promise<boolean> {
     try {
-      await client.query('SELECT pg_advisory_lock(hashtextextended($1::text, 0))', [lock]);
-      try {
-        return await operation(client);
-      } finally {
-        await client.query('SELECT pg_advisory_unlock(hashtextextended($1::text, 0))', [lock]);
-      }
-    } finally {
-      client.release();
+      const revision = await this.skills.getRevision(tenantId, revisionId);
+      return revision.status === 'ready' && !revision.revoked;
+    } catch (error) {
+      if (error instanceof SkillError && error.code === 'revision_not_found') return false;
+      throw error;
     }
-  }
-
-  private async ownerRow(
-    client: PoolClient,
-    context: StandardResourceContext,
-    initial: 'preparing' | 'released'
-  ): Promise<OwnerRow> {
-    const tenantId = context.actor.tenantId;
-    const identity = fingerprint(context);
-    const key = skillKey(context);
-    await client.query(
-      `INSERT INTO standard_skill_owners
-         (tenant_id, acquisition_key, installation_id, fingerprint, skill_key, state, released_at)
-       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 = 'released' THEN now() ELSE NULL END)
-       ON CONFLICT (tenant_id, acquisition_key) DO NOTHING`,
-      [tenantId, context.acquisitionKey, context.installationId, identity, key, initial]
-    );
-    const row = (
-      await client.query<OwnerRow>(
-        `SELECT fingerprint, skill_key, skill_id, revision_id, manifest_digest,
-                publication_digest, state
-           FROM standard_skill_owners WHERE tenant_id = $1 AND acquisition_key = $2`,
-        [tenantId, context.acquisitionKey]
-      )
-    ).rows[0];
-    if (!row || row.fingerprint !== identity || row.skill_key !== key)
-      throw new Error('Standard skill acquisition identity changed');
-    return row;
   }
 
   private async verifiedInstruction(context: StandardResourceContext): Promise<Uint8Array> {
@@ -205,8 +160,8 @@ export class StandardSkillOwner implements StandardResourceOwner {
     resourceId: string;
     acquisitionKey: string;
   }> {
-    return this.withKey(context, async (client) => {
-      const row = await this.ownerRow(client, context, 'preparing');
+    return this.store.withKey(context, async (store) => {
+      const row = await store.ensure(context, fingerprint(context), skillKey(context), 'preparing');
       if (row.state === 'released' || row.state === 'releasing')
         throw new Error('Standard skill acquisition has been released');
       if (row.state === 'active') {
@@ -266,11 +221,7 @@ export class StandardSkillOwner implements StandardResourceOwner {
         operations: ['execute']
       };
       const manifestDigest = canonicalSkillManifest(manifest).digest;
-      await client.query(
-        `UPDATE standard_skill_owners SET manifest_digest = $3, updated_at = now()
-           WHERE tenant_id = $1 AND acquisition_key = $2 AND state = 'preparing'`,
-        [context.actor.tenantId, context.acquisitionKey, manifestDigest]
-      );
+      await store.update(context, 'preparing', { manifest_digest: manifestDigest });
       const published = await this.skills.publishRevision({
         tenantId: context.actor.tenantId,
         skillId: skill.id,
@@ -282,42 +233,23 @@ export class StandardSkillOwner implements StandardResourceOwner {
         context.actor.tenantId,
         published.revision.id
       );
-      await client.query(
-        `UPDATE standard_skill_owners SET state = 'active', skill_id = $3,
-               revision_id = $4, publication_digest = $5, updated_at = now()
-           WHERE tenant_id = $1 AND acquisition_key = $2 AND state = 'preparing'`,
-        [
-          context.actor.tenantId,
-          context.acquisitionKey,
-          skill.id,
-          published.revision.id,
-          publication.revisionDigest
-        ]
-      );
+      await store.update(context, 'preparing', {
+        state: 'active',
+        skill_id: skill.id,
+        revision_id: published.revision.id,
+        publication_digest: publication.revisionDigest
+      });
       return { resourceId: published.revision.id, acquisitionKey: context.acquisitionKey };
     });
   }
 
   async prepareRelease(context: StandardResourceContext): Promise<void> {
-    await this.withKey(context, async (client) => {
-      const row = await this.ownerRow(client, context, 'released');
+    await this.store.withKey(context, async (store) => {
+      const row = await store.ensure(context, fingerprint(context), skillKey(context), 'released');
       if (row.state === 'released') return;
-      await client.query(
-        `UPDATE standard_skill_owners SET state = 'releasing', updated_at = now()
-           WHERE tenant_id = $1 AND acquisition_key = $2 AND state <> 'released'`,
-        [context.actor.tenantId, context.acquisitionKey]
-      );
+      await store.update(context, row.state, { state: 'releasing' });
       if (row.revision_id) {
-        const sealedSkill = JSON.stringify({ skills: [{ revisionId: row.revision_id }] });
-        const activeRun = (
-          await client.query<{ id: string }>(
-            `SELECT id FROM agent_runs
-               WHERE tenant_id = $1 AND status IN ('pending', 'running', 'canceling')
-                 AND binding @> $2::jsonb
-               LIMIT 1`,
-            [context.actor.tenantId, sealedSkill]
-          )
-        ).rows[0];
+        const activeRun = await store.activeRun(context.actor.tenantId, row.revision_id);
         if (activeRun)
           throw new StandardResourceDrainPending(
             `Standard skill revision ${row.revision_id} is still used by run ${activeRun.id}`
@@ -328,8 +260,8 @@ export class StandardSkillOwner implements StandardResourceOwner {
 
   async release(context: StandardResourceContext): Promise<void> {
     await this.prepareRelease(context);
-    await this.withKey(context, async (client) => {
-      const row = await this.ownerRow(client, context, 'released');
+    await this.store.withKey(context, async (store) => {
+      const row = await store.ensure(context, fingerprint(context), skillKey(context), 'released');
       if (row.state === 'released') return;
       let skill;
       try {
@@ -361,11 +293,7 @@ export class StandardSkillOwner implements StandardResourceOwner {
         )
           await this.skills.archiveSkill(context.actor.tenantId, skill.id);
       }
-      await client.query(
-        `UPDATE standard_skill_owners SET state = 'released', released_at = now(), updated_at = now()
-           WHERE tenant_id = $1 AND acquisition_key = $2 AND state = 'releasing'`,
-        [context.actor.tenantId, context.acquisitionKey]
-      );
+      await store.update(context, 'releasing', { state: 'released' });
     });
   }
 }

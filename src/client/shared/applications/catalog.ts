@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   Bell,
   BookOpen,
@@ -31,114 +32,213 @@ export interface ApplicationIdentity {
 
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
-  desktop: { name: '桌面', description: '查看应用与最近工作', icon: House, href: '/' },
+  desktop: {
+    get name() {
+      return interfaceCopy('桌面');
+    },
+    get description() {
+      return interfaceCopy('查看应用与最近工作');
+    },
+    icon: House,
+    href: '/'
+  },
   files: {
-    name: '文件与资料',
-    description: '浏览、整理和使用工作资料',
+    get name() {
+      return interfaceCopy('文件与资料');
+    },
+    get description() {
+      return interfaceCopy('浏览、整理和使用工作资料');
+    },
     icon: Folder,
     href: '/files'
   },
   knowledge: {
-    name: '知识库',
-    description: '整理知识，支持检索与引用',
+    get name() {
+      return interfaceCopy('知识库');
+    },
+    get description() {
+      return interfaceCopy('整理知识，支持检索与引用');
+    },
     icon: BookOpen,
     href: '/knowledge'
   },
   memory: {
-    name: '记忆',
-    description: '管理个人偏好与长期记忆',
+    get name() {
+      return interfaceCopy('记忆');
+    },
+    get description() {
+      return interfaceCopy('管理个人偏好与长期记忆');
+    },
     icon: Brain,
     href: '/memory/personal'
   },
   highlights: {
-    name: '收藏夹',
-    description: '汇总你标记的和系统发现的收藏内容',
+    get name() {
+      return interfaceCopy('收藏夹');
+    },
+    get description() {
+      return interfaceCopy('汇总你标记的和系统发现的收藏内容');
+    },
     icon: Star,
     href: '/highlights'
   },
   agents: {
-    name: '智能体中心',
-    description: '发现、创建和使用智能体',
+    get name() {
+      return interfaceCopy('智能体中心');
+    },
+    get description() {
+      return interfaceCopy('发现、创建和使用智能体');
+    },
     icon: Bot,
     href: '/market/agents'
   },
   matters: {
-    name: '事项',
-    description: '跟进工作目标、进展与成果',
+    get name() {
+      return interfaceCopy('事项');
+    },
+    get description() {
+      return interfaceCopy('跟进工作目标、进展与成果');
+    },
     icon: ListTodo,
     href: '/matters'
   },
   market: {
-    name: '应用商店',
-    description: '发现智能体、模型、插件、技能与工作流',
+    get name() {
+      return interfaceCopy('应用商店');
+    },
+    get description() {
+      return interfaceCopy('发现智能体、模型、插件、技能与工作流');
+    },
     icon: Store,
     href: '/market/plugins'
   },
-  session: { name: '会话', description: '通过对话推进工作', icon: MessageSquare, href: '/session' },
+  session: {
+    get name() {
+      return interfaceCopy('会话');
+    },
+    get description() {
+      return interfaceCopy('通过对话推进工作');
+    },
+    icon: MessageSquare,
+    href: '/session'
+  },
   automation: {
-    name: '自动化任务',
-    description: '按计划执行任务并查看运行记录',
+    get name() {
+      return interfaceCopy('自动化任务');
+    },
+    get description() {
+      return interfaceCopy('按计划执行任务并查看运行记录');
+    },
     icon: CalendarClock,
     href: '/automations'
   },
   conversion: {
-    name: '能力转化',
-    description: '将已有经验与材料转化为可复用能力',
+    get name() {
+      return interfaceCopy('能力转化');
+    },
+    get description() {
+      return interfaceCopy('将已有经验与材料转化为可复用能力');
+    },
     icon: Workflow,
     href: '/?purpose=conversion'
   },
   notifications: {
-    name: '通知中心',
-    description: '查看与你相关的消息与提醒',
+    get name() {
+      return interfaceCopy('通知中心');
+    },
+    get description() {
+      return interfaceCopy('查看与你相关的消息与提醒');
+    },
     icon: Bell,
     href: '/notifications'
   },
   authorizations: {
-    name: '能力与授权',
-    description: '管理授予智能体的系统能力、文件与命令权限',
+    get name() {
+      return interfaceCopy('能力与授权');
+    },
+    get description() {
+      return interfaceCopy('管理授予智能体的系统能力、文件与命令权限');
+    },
     icon: Shield,
     href: '/authorizations'
   },
   settings: {
-    name: '系统设置',
-    description: '管理外观、任务偏好、语音与应用设置',
+    get name() {
+      return interfaceCopy('系统设置');
+    },
+    get description() {
+      return interfaceCopy('管理外观、任务偏好、语音与应用设置');
+    },
     icon: Settings2,
     href: '/settings'
   },
   applications: {
-    name: '全部应用',
-    description: '浏览全部应用与管理功能',
+    get name() {
+      return interfaceCopy('全部应用');
+    },
+    get description() {
+      return interfaceCopy('浏览全部应用与管理功能');
+    },
     icon: LayoutGrid,
     href: '/applications'
   },
-  search: { name: '搜索', description: '查找应用与工作资料', icon: Search, href: '/' },
+  search: {
+    get name() {
+      return interfaceCopy('搜索');
+    },
+    get description() {
+      return interfaceCopy('查找应用与工作资料');
+    },
+    icon: Search,
+    href: '/'
+  },
   profile: {
-    name: '个人中心',
-    description: '管理个人资料与账号服务',
+    get name() {
+      return interfaceCopy('个人中心');
+    },
+    get description() {
+      return interfaceCopy('管理个人资料与账号服务');
+    },
     icon: UserRound,
     href: '/profile'
   },
   plugins: {
-    name: '插件',
-    description: '连接工具与外部服务',
+    get name() {
+      return interfaceCopy('插件');
+    },
+    get description() {
+      return interfaceCopy('连接工具与外部服务');
+    },
     icon: Puzzle,
     href: '/market/plugins'
   },
   skills: {
-    name: '技能',
-    description: '复用知识与工作方法',
+    get name() {
+      return interfaceCopy('技能');
+    },
+    get description() {
+      return interfaceCopy('复用知识与工作方法');
+    },
     icon: Sparkles,
     href: '/market/skills'
   },
   models: {
-    name: '模型',
-    description: '选择适合工作的 AI 模型',
+    get name() {
+      return interfaceCopy('模型');
+    },
+    get description() {
+      return interfaceCopy('选择适合工作的 AI 模型');
+    },
     icon: Boxes,
     href: '/market/models'
   },
   workflows: {
-    name: '工作流',
-    description: '编排和执行工作流程',
+    get name() {
+      return interfaceCopy('工作流');
+    },
+    get description() {
+      return interfaceCopy('编排和执行工作流程');
+    },
     icon: Workflow,
     href: '/market/workflows'
   }

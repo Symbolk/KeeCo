@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { getProjectExecutions, type ProjectExecutionReview as Review } from '../session/projectApi';
@@ -9,10 +11,12 @@ export function ProjectExecutionReview({
   projectId: string;
   reload: number;
 }) {
+  useInterfaceLanguage();
   return <ExecutionHistory key={`${projectId}:${reload}`} projectId={projectId} />;
 }
 
 function ExecutionHistory({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const [cursors, setCursors] = useState<string[]>([]);
   const before = cursors.at(-1);
   const [review, setReview] = useState<Review>();
@@ -38,7 +42,7 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
           timer = setTimeout(() => void read(), 3000);
       } catch (cause) {
         if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : '执行记录读取失败');
+          setError(cause instanceof Error ? cause.message : interfaceCopy('执行记录读取失败'));
       }
     };
     void read();
@@ -48,15 +52,18 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
     };
   }, [projectId, before, retry]);
   return (
-    <section className="workspace-executions" aria-label="项目执行记录">
-      <nav aria-label="执行记录分页">
+    <section className="workspace-executions" aria-label={interfaceCopy('项目执行记录')}>
+      <nav aria-label={interfaceCopy('执行记录分页')}>
         <Button
           disabled={!cursors.length}
           onClick={() => setCursors((values) => values.slice(0, -1))}
         >
-          较新记录
+          {interfaceCopy('较新记录')}
         </Button>
-        <span>第 {cursors.length + 1} 页</span>
+        <span>
+          {interfaceCopy('第 ')}
+          {cursors.length + 1} {interfaceCopy(' 页')}
+        </span>
         <Button
           disabled={!review?.nextCursor || !!error}
           onClick={() => {
@@ -66,22 +73,24 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
               );
           }}
         >
-          更早记录
+          {interfaceCopy('更早记录')}
         </Button>
       </nav>
       {error ? (
         <div>
           <p role="alert">{error}</p>
-          <Button onClick={() => setRetry((value) => value + 1)}>重试</Button>
+          <Button onClick={() => setRetry((value) => value + 1)}>{interfaceCopy('重试')}</Button>
         </div>
       ) : !review ? (
-        <p role="status">读取执行记录…</p>
+        <p role="status">{interfaceCopy('读取执行记录…')}</p>
       ) : (
         <>
           <p>{review.executionPolicy}</p>
           {!review.executions.length && (
             <p>
-              {before ? '没有更早的执行记录。' : '还没有执行记录。可在项目会话中让智能体运行测试。'}
+              {before
+                ? interfaceCopy('没有更早的执行记录。')
+                : interfaceCopy('还没有执行记录。可在项目会话中让智能体运行测试。')}
             </p>
           )}
           {review.executions.map((record) => (
@@ -91,26 +100,28 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
               </h3>
               <p>
                 <time dateTime={record.startedAt}>
-                  {new Date(record.startedAt).toLocaleString()}
+                  {new Date(record.startedAt).toLocaleString(interfaceLocale())}
                 </time>
                 {' · '}
                 {record.status === 'running'
-                  ? '执行中'
+                  ? interfaceCopy('执行中')
                   : record.status === 'interrupted'
-                    ? '已中断'
+                    ? interfaceCopy('已中断')
                     : record.status === 'failed'
-                      ? '执行失败'
+                      ? interfaceCopy('执行失败')
                       : record.result?.timedOut
-                        ? '已超时'
+                        ? interfaceCopy('已超时')
                         : record.result?.canceled
-                          ? '已取消'
-                          : `退出码 ${record.result?.exitCode ?? '未知'}`}
+                          ? interfaceCopy('已取消')
+                          : interfaceCopy('退出码 {{v0}}', {
+                              v0: record.result?.exitCode ?? interfaceCopy('未知')
+                            })}
                 {' · '}
                 {record.sourceCurrent === true
-                  ? '对应当前源码'
+                  ? interfaceCopy('对应当前源码')
                   : record.sourceCurrent === false
-                    ? '源码已变化，需要重新验证'
-                    : '旧记录未验证完整目录，需要重新验证'}
+                    ? interfaceCopy('源码已变化，需要重新验证')
+                    : interfaceCopy('旧记录未验证完整目录，需要重新验证')}
               </p>
               {record.error && <p role="status">{record.error}</p>}
               {record.result?.workspace &&
@@ -121,30 +132,44 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                     record.result.workspace.skippedOversized,
                     record.result.workspace.skippedInvalid
                   ].some((entries) => entries.length > 0)) && (
-                  <p role="status">执行结果尚未完整同步，请在待恢复文件中核对冲突或遗漏内容。</p>
+                  <p role="status">
+                    {interfaceCopy('执行结果尚未完整同步，请在待恢复文件中核对冲突或遗漏内容。')}
+                  </p>
                 )}
               <details>
-                <summary>执行依据</summary>
+                <summary>{interfaceCopy('执行依据')}</summary>
                 <p>
-                  记录 ID：<code>{record.id}</code>
+                  {interfaceCopy('记录 ID：')}
+                  <code>{record.id}</code>
                 </p>
-                <p>工作目录：{record.cwd || '项目根目录'}</p>
                 <p>
-                  源码摘要：<code>{record.sourceDigest}</code>
+                  {interfaceCopy('工作目录：')}
+                  {record.cwd || interfaceCopy('项目根目录')}
+                </p>
+                <p>
+                  {interfaceCopy('源码摘要：')}
+                  <code>{record.sourceDigest}</code>
                 </p>
                 {record.result && (
                   <p>
-                    运行时镜像：<code>{record.result.image}</code> · {record.result.durationMs} ms
+                    {interfaceCopy('运行时镜像：')}
+                    <code>{record.result.image}</code> · {record.result.durationMs} ms
                   </p>
                 )}
-                {!!record.excluded.length && <p>未带入执行环境：{record.excluded.join('、')}</p>}
+                {!!record.excluded.length && (
+                  <p>
+                    {interfaceCopy('未带入执行环境：')}
+                    {record.excluded.join('、')}
+                  </p>
+                )}
                 {record.result?.dependencySnapshot && (
                   <p>
-                    依赖环境：npm · {record.result.dependencySnapshot.root || '项目根目录'}
+                    {interfaceCopy('依赖环境：npm · ')}
+                    {record.result.dependencySnapshot.root || interfaceCopy('项目根目录')}
                     <br />
                     <code>{record.result.dependencySnapshot.digest}</code>
                     <br />
-                    离线安装，安装生命周期脚本已关闭。
+                    {interfaceCopy('离线安装，安装生命周期脚本已关闭。')}
                   </p>
                 )}
               </details>
@@ -153,12 +178,18 @@ function ExecutionHistory({ projectId }: { projectId: string }) {
                   record.result?.[stream].text && (
                     <details key={stream} open>
                       <summary>
-                        {stream === 'stdout' ? '标准输出' : '错误输出'}
-                        {record.result[stream].truncated ? '（已截断）' : ''}
+                        {stream === 'stdout'
+                          ? interfaceCopy('标准输出')
+                          : interfaceCopy('错误输出')}
+                        {record.result[stream].truncated ? interfaceCopy('（已截断）') : ''}
                       </summary>
                       <pre
                         tabIndex={0}
-                        aria-label={stream === 'stdout' ? '标准输出内容' : '错误输出内容'}
+                        aria-label={
+                          stream === 'stdout'
+                            ? interfaceCopy('标准输出内容')
+                            : interfaceCopy('错误输出内容')
+                        }
                       >
                         {record.result[stream].text}
                       </pre>

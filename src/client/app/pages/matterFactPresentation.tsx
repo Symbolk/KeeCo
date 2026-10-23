@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ChevronRight } from 'lucide-react';
 import type { MatterFactView } from '@keeco/shared/api';
@@ -46,7 +47,7 @@ export function MatterFactDetails({
           <dt>记录时间</dt>
           <dd>
             <time dateTime={recordedAt}>
-              {new Date(recordedAt).toLocaleString('zh-CN', {
+              {new Date(recordedAt).toLocaleString(interfaceLocale(), {
                 year: 'numeric',
                 month: 'numeric',
                 day: 'numeric',

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, SaveButton } from '@keeco/components/basic';
@@ -12,6 +13,8 @@ interface LoginMethods {
 }
 
 export function useAccountLoginMethods() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   return useQuery({
     queryKey: ['account-login-methods', user?.accountId ?? user?.id],
@@ -22,6 +25,8 @@ export function useAccountLoginMethods() {
 }
 
 export function AccountLoginMethods() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const methods = useAccountLoginMethods();
   const [operation, setOperation] = useState<'setup' | string | null>(null);
@@ -61,41 +66,46 @@ export function AccountLoginMethods() {
     setOperation(value);
   };
   return (
-    <section className="settings-detail-section" aria-label="登录方式">
-      <h3>登录方式</h3>
+    <section className="settings-detail-section" aria-label={interfaceCopy('登录方式')}>
+      <h3>{interfaceCopy('登录方式')}</h3>
       {!methods.data.passwordEnabled && (
         <>
           <p className="settings-detail-help">
-            设置密码后，可使用账号登录名 {user?.email} 和密码登录同一个账号。
+            {interfaceCopy('设置密码后，可使用账号登录名 ')}
+            {user?.email}
+            {interfaceCopy(' 和密码登录同一个账号。')}
           </p>
           <Button type="text" onClick={() => open('setup')}>
-            设置登录密码
+            {interfaceCopy('设置登录密码')}
           </Button>
         </>
       )}
       {methods.data.external.map((binding) => (
         <div key={binding.id}>
           <span>
-            {binding.provider === 'feishu' ? '飞书' : binding.provider} · {binding.clientId}
+            {binding.provider === 'feishu' ? interfaceCopy('飞书') : binding.provider} ·{' '}
+            {binding.clientId}
           </span>
           <Button
             type="text"
             disabled={!methods.data!.passwordEnabled}
             onClick={() => open(binding.id)}
           >
-            解绑
+            {interfaceCopy('解绑')}
           </Button>
         </div>
       ))}
       {!methods.data.passwordEnabled && methods.data.external.length > 0 && (
-        <p className="settings-detail-help">先设置密码，再解绑飞书，以保留可用的登录方式。</p>
+        <p className="settings-detail-help">
+          {interfaceCopy('先设置密码，再解绑飞书，以保留可用的登录方式。')}
+        </p>
       )}
       <Modal
         open={operation !== null}
         overlaySize="compact"
         destroyOnHidden
         footer={null}
-        title={setup ? '设置登录密码' : '解绑飞书'}
+        title={setup ? interfaceCopy('设置登录密码') : interfaceCopy('解绑飞书')}
         closable={!busy}
         mask={{ closable: !busy }}
         onCancel={() => setOperation(null)}
@@ -103,12 +113,12 @@ export function AccountLoginMethods() {
         <Form key={operation} layout="vertical" onFinish={submit}>
           <p>
             {setup
-              ? '需要最近五分钟内的飞书登录验证。'
-              : '验证账号密码后解绑。其他设备上的登录会失效，账号和数据保留。'}
+              ? interfaceCopy('需要最近五分钟内的飞书登录验证。')
+              : interfaceCopy('验证账号密码后解绑。其他设备上的登录会失效，账号和数据保留。')}
           </p>
           <Form.Item
             name="password"
-            label={setup ? '新密码' : '账号密码'}
+            label={setup ? interfaceCopy('新密码') : interfaceCopy('账号密码')}
             rules={[{ required: true }, ...(setup ? [{ min: 8 }] : [])]}
           >
             <Input.Password
@@ -120,7 +130,7 @@ export function AccountLoginMethods() {
           {setup && (
             <Form.Item
               name="confirmation"
-              label="确认密码"
+              label={interfaceCopy('确认密码')}
               dependencies={['password']}
               rules={[
                 { required: true },
@@ -137,7 +147,7 @@ export function AccountLoginMethods() {
           )}
           {error && <p role="alert">{error}</p>}
           <SaveButton htmlType="submit" loading={busy}>
-            {setup ? '保存密码' : '确认解绑'}
+            {setup ? interfaceCopy('保存密码') : interfaceCopy('确认解绑')}
           </SaveButton>
         </Form>
       </Modal>

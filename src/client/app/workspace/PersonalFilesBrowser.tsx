@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -27,6 +29,7 @@ export function PersonalFilesBrowser({
   compactView?: PersonalFilesView;
   onCompactViewChange?: (view: Partial<PersonalFilesView>) => void;
 }) {
+  useInterfaceLanguage();
   const openInWorkspace = useFileOpen();
   const catalogOperation = useFileCatalogOperation();
   const [routeParams, setRouteParams] = useSearchParams();
@@ -63,7 +66,10 @@ export function PersonalFilesBrowser({
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    const changed = () => { setOffset(0); setRevision((value) => value + 1); };
+    const changed = () => {
+      setOffset(0);
+      setRevision((value) => value + 1);
+    };
     window.addEventListener(FILE_CATALOG_CHANGED, changed);
     return () => window.removeEventListener(FILE_CATALOG_CHANGED, changed);
   }, []);
@@ -97,7 +103,9 @@ export function PersonalFilesBrowser({
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : '文件列表暂时无法加载');
+          setError(
+            reason instanceof Error ? reason.message : interfaceCopy('文件列表暂时无法加载')
+          );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -129,7 +137,7 @@ export function PersonalFilesBrowser({
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : '文件无法打开');
+          setError(reason instanceof Error ? reason.message : interfaceCopy('文件无法打开'));
       });
     return () => controller.abort();
   }, [fileId, fileKind, revision, openInWorkspace, compact, setRouteParams]);
@@ -167,7 +175,12 @@ export function PersonalFilesBrowser({
     setRevision((value) => value + 1);
   }
   async function operate(operation: FileSystemOperation<Item>) {
-    await catalogOperation(operation.action, operation.item?.entry, folderId || null, operation.name);
+    await catalogOperation(
+      operation.action,
+      operation.item?.entry,
+      folderId || null,
+      operation.name
+    );
   }
   const items: Item[] = (directory?.data ?? []).map((entry) => ({
     id: `${entry.kind}:${entry.id}`,
@@ -175,15 +188,15 @@ export function PersonalFilesBrowser({
     folder: entry.kind === 'folder',
     entry,
     icon: <FileEntryArtwork entry={entry} />,
-    modified: new Date(entry.updatedAt).toLocaleDateString(),
-    type: entry.kind === 'document' ? '文档' : '附件',
+    modified: new Date(entry.updatedAt).toLocaleDateString(interfaceLocale()),
+    type: entry.kind === 'document' ? interfaceCopy('文档') : interfaceCopy('附件'),
     size: formatFileSize(entry.sizeBytes)
   }));
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
       <FileSystemExplorer
-        label="我的文件"
+        label={interfaceCopy('我的文件')}
         compact={compact}
         items={items}
         path={directory?.ancestors ?? []}
@@ -207,14 +220,14 @@ export function PersonalFilesBrowser({
               disabled={loading}
               onClick={() => setOffset((value) => value + 100)}
             >
-              加载更多
+              {interfaceCopy('加载更多')}
             </ControlButton>
           )
         }
       ></FileSystemExplorer>
       {error && folderId && !directory && (
         <ControlButton htmlType="button" onClick={() => void navigate('')}>
-          返回我的文件
+          {interfaceCopy('返回我的文件')}
         </ControlButton>
       )}
       {opened && (

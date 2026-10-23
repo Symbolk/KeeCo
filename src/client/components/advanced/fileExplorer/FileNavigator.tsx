@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useCallback,
   useContext,
@@ -96,6 +97,7 @@ export function FileNavigator<T extends ExplorerEntry>({
   onMove,
   onRefresh
 }: FileNavigatorProps<T>) {
+  const interfaceLanguage = useInterfaceLanguage();
   const dismissNavigation = useContext(FileNavigationDismiss);
   const openEntry = (entry: T, preview: boolean) => {
     onOpen(entry, preview);
@@ -207,7 +209,8 @@ export function FileNavigator<T extends ExplorerEntry>({
         queue.push(...cache.current[entry.key].entries);
       }
     } catch (reason) {
-      if (current()) setError(reason instanceof Error ? reason.message : '目录读取失败');
+      if (current())
+        setError(reason instanceof Error ? reason.message : interfaceCopy('目录读取失败'));
     } finally {
       if (current()) setRefreshing(false);
     }
@@ -345,7 +348,7 @@ export function FileNavigator<T extends ExplorerEntry>({
                         }}
                       >
                         <IconButton
-                          label={`文件操作：${entry.name}`}
+                          label={interfaceCopy('文件操作：{{v0}}', { v0: entry.name })}
                           icon={<Ellipsis size={15} />}
                         />
                       </Dropdown>
@@ -365,7 +368,7 @@ export function FileNavigator<T extends ExplorerEntry>({
           };
         });
     return build(null) ?? [];
-  }, [directories, expanded, rowActions, menu, isCut, dropKey]);
+  }, [directories, expanded, rowActions, menu, isCut, dropKey, interfaceLanguage]);
   const contextEntry = contextKey ? nodes.get(contextKey) : undefined;
   const isVisible = (key: string) => {
     let node = nodes.get(key);
@@ -392,7 +395,8 @@ export function FileNavigator<T extends ExplorerEntry>({
       )
         continue;
       void read(entry).catch((reason) => {
-        if (!signal.aborted) setError(reason instanceof Error ? reason.message : '目录读取失败');
+        if (!signal.aborted)
+          setError(reason instanceof Error ? reason.message : interfaceCopy('目录读取失败'));
       });
     }
   }, [nodes, expanded, read]);
@@ -462,7 +466,8 @@ export function FileNavigator<T extends ExplorerEntry>({
       if (signal.aborted) return;
       changeExpanded([...new Set([...expanded, dropKey])]);
       void read(target).catch((reason) => {
-        if (!signal.aborted) setError(reason instanceof Error ? reason.message : '目录读取失败');
+        if (!signal.aborted)
+          setError(reason instanceof Error ? reason.message : interfaceCopy('目录读取失败'));
       });
     }, 800);
     return () => window.clearTimeout(timer);
@@ -538,30 +543,34 @@ export function FileNavigator<T extends ExplorerEntry>({
     <section className="file-navigator" aria-label={label} aria-busy={busy}>
       <header className="file-navigator-header">
         <span
-          title={canDropAtRoot ? `将 ${dragSource.current!.entry.name} 移到根目录` : label}
+          title={
+            canDropAtRoot
+              ? interfaceCopy('将 {{v0}} 移到根目录', { v0: dragSource.current!.entry.name })
+              : label
+          }
           data-root-drop={canDropAtRoot ? (rootDropActive ? 'active' : 'available') : undefined}
           onDragOver={rootDragOver}
           onDragLeave={() => setRootDropActive(false)}
           onDrop={rootDrop}
         >
-          {canDropAtRoot ? '移到根目录' : label}
+          {canDropAtRoot ? interfaceCopy('移到根目录') : label}
         </span>
         <div>
           {toolbar}
           {selectedKey && (
             <IconButton
-              label="定位当前文件"
+              label={interfaceCopy('定位当前文件')}
               icon={<LocateFixed size={15} />}
               onClick={() => setRevealRequest((value) => value + 1)}
             />
           )}
           <IconButton
-            label="折叠全部文件夹"
+            label={interfaceCopy('折叠全部文件夹')}
             onClick={() => changeExpanded([])}
             icon={<ChevronsDownUp size={15} />}
           />
           <IconButton
-            label={`刷新${label}`}
+            label={interfaceCopy('刷新{{v0}}', { v0: label })}
             disabled={busy}
             onClick={() => (onRefresh ? onRefresh() : void refresh())}
             icon={<RefreshCw size={15} />}
@@ -769,7 +778,14 @@ export function FileNavigator<T extends ExplorerEntry>({
                 const entry = nodes.get(String(node.key))?.entry;
                 if (entry && !entry.folder) openEntry(entry, false);
               }}
-              draggable={onMove ? { icon: false, nodeDraggable: (node) => !nodes.get(String(node.key))?.entry.readOnly } : false}
+              draggable={
+                onMove
+                  ? {
+                      icon: false,
+                      nodeDraggable: (node) => !nodes.get(String(node.key))?.entry.readOnly
+                    }
+                  : false
+              }
               onDragStart={({ node, event }) => {
                 const source = nodes.get(String(node.key));
                 if (!source || source.entry.readOnly || busy || moving.current) {
@@ -787,14 +803,14 @@ export function FileNavigator<T extends ExplorerEntry>({
           {!busy &&
             !error &&
             directories[ROOT]?.entries.length === 0 &&
-            (emptyState ?? <p className="file-navigator-empty">此文件夹为空</p>)}
+            (emptyState ?? <p className="file-navigator-empty">{interfaceCopy('此文件夹为空')}</p>)}
         </div>
       </Dropdown>
-      {busy && !directories[ROOT] && <p role="status">正在读取文件…</p>}
+      {busy && !directories[ROOT] && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
       {error && (
         <div className="file-navigator-error" role="alert">
           {error}
-          <button onClick={() => void refresh()}>重试</button>
+          <button onClick={() => void refresh()}>{interfaceCopy('重试')}</button>
         </div>
       )}
       {Object.values(directories).some((directory) => directory.notice) && (

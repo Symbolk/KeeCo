@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic';
@@ -21,6 +22,8 @@ export default function McpInputRequests({
   runId: string;
   sessionId?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const query = useQuery({
     queryKey: ['mcp-input-requests', user?.accountId, runId, sessionId],
@@ -38,14 +41,14 @@ export default function McpInputRequests({
   if (!items.length)
     return query.isError ? (
       <p role="alert">
-        无法读取插件的补充输入请求。
+        {interfaceCopy('无法读取插件的补充输入请求。')}
         <Button type="text" onClick={() => void query.refetch()}>
-          重试
+          {interfaceCopy('重试')}
         </Button>
       </p>
     ) : null;
   return (
-    <section className="human-decision-panel" aria-label="插件补充输入">
+    <section className="human-decision-panel" aria-label={interfaceCopy('插件补充输入')}>
       {items.map((item) => (
         <RequestForm key={item.requestId} item={item} settled={() => query.refetch()} />
       ))}
@@ -53,6 +56,8 @@ export default function McpInputRequests({
   );
 }
 function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unknown> }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [value, setValue] = useState<Record<string, unknown>>({});
   const [valid, setValid] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -76,8 +81,8 @@ function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unkn
   };
   return (
     <article>
-      <strong>插件需要补充信息</strong>
-      <p>{item.request.params?.message ?? '请确认是否继续。'}</p>
+      <strong>{interfaceCopy('插件需要补充信息')}</strong>
+      <p>{item.request.params?.message ?? interfaceCopy('请确认是否继续。')}</p>
       {schema && (
         <PluginConfigEditor
           name="插件补充信息"
@@ -90,13 +95,13 @@ function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unkn
       {error && <p role="alert">{error}</p>}
       <div className="human-decision-actions">
         <Button type="text" disabled={busy || !valid || !schema} onClick={() => void act('accept')}>
-          提交补充信息
+          {interfaceCopy('提交补充信息')}
         </Button>
         <Button type="text" disabled={busy} onClick={() => void act('decline')}>
-          拒绝提供
+          {interfaceCopy('拒绝提供')}
         </Button>
         <Button type="text" disabled={busy} onClick={() => void act('cancel')}>
-          取消此次请求
+          {interfaceCopy('取消此次请求')}
         </Button>
       </div>
     </article>

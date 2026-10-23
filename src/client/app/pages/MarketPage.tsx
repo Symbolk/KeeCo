@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetSearchText } from '@keeco/contracts';
 import { ExternalAgentManager } from '../permissions/ExternalAgentManager';
 import { readHostBridge } from '../../shared/host/hostBridge';
@@ -76,16 +78,46 @@ interface MarketAgent {
 }
 
 const listTagOptions: CatalogBrowseOption<AgentListTagId>[] = [
-  { label: '全部', value: 'all', icon: LayoutGrid },
-  { label: '热门', value: 'popular', icon: Flame },
-  { label: '官方', value: 'official', icon: BadgeCheck },
-  { label: '自研', value: 'selfBuilt', icon: WandSparkles }
+  {
+    get label() {
+      return interfaceCopy('全部');
+    },
+    value: 'all',
+    icon: LayoutGrid
+  },
+  {
+    get label() {
+      return interfaceCopy('热门');
+    },
+    value: 'popular',
+    icon: Flame
+  },
+  {
+    get label() {
+      return interfaceCopy('官方');
+    },
+    value: 'official',
+    icon: BadgeCheck
+  },
+  {
+    get label() {
+      return interfaceCopy('自研');
+    },
+    value: 'selfBuilt',
+    icon: WandSparkles
+  }
 ];
 
 const agentListTagLabels: Record<Exclude<AgentListTagId, 'all'>, string> = {
-  popular: '热门',
-  official: '官方',
-  selfBuilt: '自研'
+  get popular() {
+    return interfaceCopy('热门');
+  },
+  get official() {
+    return interfaceCopy('官方');
+  },
+  get selfBuilt() {
+    return interfaceCopy('自研');
+  }
 };
 
 const agentIconMap: Record<string, LucideIcon> = {
@@ -99,10 +131,12 @@ const agentIconMap: Record<string, LucideIcon> = {
 };
 
 export default function MarketPage() {
+  useInterfaceLanguage();
   return <MarketPageContent />;
 }
 
 function MarketPageContent() {
+  useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -114,43 +148,48 @@ function MarketPageContent() {
   const [pluginImportOpen, setPluginImportOpen] = useState(false);
   const accountConnection = useAccountConnection();
   const localCatalog = accountConnection.data?.mode === 'local';
-  const localAgentsView = activeTab === 'agents' && searchParams.get('tab') === 'local' && (localCatalog || readHostBridge() !== null);
+  const localAgentsView =
+    activeTab === 'agents' &&
+    searchParams.get('tab') === 'local' &&
+    (localCatalog || readHostBridge() !== null);
 
   const createActions: CreateAction[] = [
     {
-      key: 'plugin-import', label: '导入插件', icon: <Download size={14} />,
+      key: 'plugin-import',
+      label: interfaceCopy('导入插件'),
+      icon: <Download size={14} />,
       onClick: () => setPluginImportOpen(true)
     },
     {
       key: 'agent',
-      label: '新建智能体',
+      label: interfaceCopy('新建智能体'),
       icon: <Bot size={14} />,
       permissions: 'agent.manage',
       onClick: () => navigate(marketAgentEditorHref())
     },
     {
       key: 'model',
-      label: '新建模型',
+      label: interfaceCopy('新建模型'),
       icon: <Server size={14} />,
       onClick: () => navigate('/profile/model-access')
     },
     {
       key: 'skill',
-      label: '导入开源技能',
+      label: interfaceCopy('导入开源技能'),
       icon: <Download size={14} />,
       permissions: 'agent.manage',
       onClick: () => setSkillImportOpen(true)
     },
     {
       key: 'workflow',
-      label: '新建工作流',
+      label: interfaceCopy('新建工作流'),
       icon: <Sparkles size={14} />,
       permissions: ['workflow.author', 'agent.manage'],
       onClick: () => navigate(marketWorkflowCreateHref())
     },
     {
       key: 'workflow-ai',
-      label: '对话创建工作流',
+      label: interfaceCopy('对话创建工作流'),
       icon: <WandSparkles size={14} />,
       permissions: ['workflow.author', 'agent.manage'],
       onClick: () => {
@@ -168,7 +207,7 @@ function MarketPageContent() {
   return (
     <main
       className="market-page workspace-app-page workspace-market-page workspace-market-shell"
-      aria-label="应用商店"
+      aria-label={interfaceCopy('应用商店')}
     >
       {location.state?.marketReturnTo && (
         <MarketDetailBack onBack={() => navigate('/market/agents')} />
@@ -177,8 +216,10 @@ function MarketPageContent() {
         expanded
         section={activeTab}
         onChange={(section) => navigate(marketPanelHref(section), { state: location.state })}
-        actions={!localAgentsView &&
-          <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
+        actions={
+          !localAgentsView && (
+            <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
+          )
         }
       >
         {!localAgentsView && (activeTab === 'models' || activeTab === 'agents') && (
@@ -199,11 +240,15 @@ function MarketPageContent() {
         )}
       </MarketPanel>
       <OpenSkillImportDrawer open={skillImportOpen} onClose={() => setSkillImportOpen(false)} />
-      {pluginImportOpen && <StandardPluginImportModal onClose={() => setPluginImportOpen(false)}
-        onImported={(revision) => {
-          setPluginImportOpen(false);
-          navigate(marketPluginHref(revision.packageKey, 'agent-plugins', revision.packageId));
-        }} />}
+      {pluginImportOpen && (
+        <StandardPluginImportModal
+          onClose={() => setPluginImportOpen(false)}
+          onImported={(revision) => {
+            setPluginImportOpen(false);
+            navigate(marketPluginHref(revision.packageKey, 'agent-plugins', revision.packageId));
+          }}
+        />
+      )}
       <WorkflowCreateModal
         open={activeTab === 'workflows' && searchParams.get('create') === 'workflow'}
         onCancel={() => {
@@ -218,6 +263,7 @@ function MarketPageContent() {
 }
 
 function PluginLibraryPanel() {
+  useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const signedIn = useSignedIn();
@@ -226,7 +272,7 @@ function PluginLibraryPanel() {
   const sort = params.get('sort');
 
   if (!signedIn || !user?.tenantId) {
-    return <GuestAccessEmpty description="登录后查看并组合当前租户开放的插件" />;
+    return <GuestAccessEmpty description={interfaceCopy('登录后查看并组合当前租户开放的插件')} />;
   }
 
   return (
@@ -266,17 +312,22 @@ function PluginLibraryPanel() {
 }
 
 function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolean }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const localAvailable = localCatalog || readHostBridge() !== null;
   const [catalogTag, setCatalogTag] = useState<AgentListTagId>('all');
-  const activeListTag = localAvailable && searchParams.get('tab') === 'local' ? 'local' : catalogTag;
+  const activeListTag =
+    localAvailable && searchParams.get('tab') === 'local' ? 'local' : catalogTag;
   const setActiveListTag = (value: AgentListTagId | 'local') => {
     const next = new URLSearchParams(searchParams);
     if (value === 'local') next.set('tab', 'local');
-    else { next.delete('tab'); setCatalogTag(value); }
+    else {
+      next.delete('tab');
+      setCatalogTag(value);
+    }
     setSearchParams(next, { replace: true });
   };
   const [sort, setSort] = useState<'default' | 'popular' | 'name'>('default');
@@ -295,9 +346,9 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
         : items.filter((agent) => agent.listTags.includes(activeListTag));
     return filtered.sort((left, right) =>
       sort === 'popular'
-        ? right.usage - left.usage || left.name.localeCompare(right.name, 'zh-CN')
+        ? right.usage - left.usage || left.name.localeCompare(right.name, interfaceLocale())
         : sort === 'name'
-          ? left.name.localeCompare(right.name, 'zh-CN')
+          ? left.name.localeCompare(right.name, interfaceLocale())
           : 0
     );
   }, [activeListTag, agentsQuery.data, sort]);
@@ -314,8 +365,8 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
   return (
     <Flex vertical gap={20} className="market-workspace">
       <CatalogBrowseControls
-        searchLabel="搜索智能体"
-        searchPlaceholder="搜索智能体名称、描述或标签"
+        searchLabel={interfaceCopy('搜索智能体')}
+        searchPlaceholder={interfaceCopy('搜索智能体名称、描述或标签')}
         searchValue={searchParams.get('keyword') ?? ''}
         onSearchChange={(value) => {
           const next = new URLSearchParams(searchParams);
@@ -323,58 +374,71 @@ function AgentMarketplacePanel({ localCatalog = false }: { localCatalog?: boolea
           else next.delete('keyword');
           setSearchParams(next, { replace: true });
         }}
-        filterLabel="智能体标签"
-        options={localAvailable ? [...listTagOptions, { label: '本地智能体', value: 'local', icon: Monitor }] : listTagOptions}
+        filterLabel={interfaceCopy('智能体标签')}
+        options={
+          localAvailable
+            ? [
+                ...listTagOptions,
+                { label: interfaceCopy('本地智能体'), value: 'local', icon: Monitor }
+              ]
+            : listTagOptions
+        }
         value={activeListTag}
         onFilterChange={setActiveListTag}
-        searchActions={activeListTag !== 'local' &&
-          <CatalogViewControls
-            label="智能体目录"
-            sort={sort}
-            sortOptions={[
-              { value: 'default', label: '默认排序' },
-              { value: 'popular', label: '最多使用' },
-              { value: 'name', label: '名称排序' }
-            ]}
-            onSortChange={setSort}
-            layout={layout}
-            onLayoutChange={setLayout}
-          />
+        searchActions={
+          activeListTag !== 'local' && (
+            <CatalogViewControls
+              label={interfaceCopy('智能体目录')}
+              sort={sort}
+              sortOptions={[
+                { value: 'default', label: interfaceCopy('默认排序') },
+                { value: 'popular', label: interfaceCopy('最多使用') },
+                { value: 'name', label: interfaceCopy('名称排序') }
+              ]}
+              onSortChange={setSort}
+              layout={layout}
+              onLayoutChange={setLayout}
+            />
+          )
         }
       />
 
-      {activeListTag === 'local' ? <ExternalAgentManager keyword={deferredSearch} /> : <Spin spinning={signedIn && agentsQuery.isFetching && !agentsQuery.isLoading}>
-        <QueryState
-          layout="fill"
-          isLoading={signedIn && agentsQuery.isLoading}
-          error={signedIn ? agentsQuery.error : null}
-          data={signedIn ? catalogAgents : []}
-          isEmpty={(data) => data.length === 0}
-          empty={
-            signedIn ? undefined : <GuestAccessEmpty description={t('auth.agentsAfterLogin')} />
-          }
-          emptyDescription={
-            deferredSearch || activeListTag !== 'all'
-              ? '没有找到匹配的智能体'
-              : localCatalog
-                ? '本机暂无已安装的智能体'
-                : '暂无可使用的智能体'
-          }
-          onRetry={() => void agentsQuery.refetch()}
-          skeleton={<AgentGridSkeleton count={4} layout={layout} />}
-        >
-          {(data) => (
-            <section className="market-section" aria-label="智能体目录">
-              <AgentCardGrid
-                agents={data}
-                layout={layout}
-                onLaunch={openAgent}
-                onEdit={editAgent}
-              />
-            </section>
-          )}
-        </QueryState>
-      </Spin>}
+      {activeListTag === 'local' ? (
+        <ExternalAgentManager keyword={deferredSearch} />
+      ) : (
+        <Spin spinning={signedIn && agentsQuery.isFetching && !agentsQuery.isLoading}>
+          <QueryState
+            layout="fill"
+            isLoading={signedIn && agentsQuery.isLoading}
+            error={signedIn ? agentsQuery.error : null}
+            data={signedIn ? catalogAgents : []}
+            isEmpty={(data) => data.length === 0}
+            empty={
+              signedIn ? undefined : <GuestAccessEmpty description={t('auth.agentsAfterLogin')} />
+            }
+            emptyDescription={
+              deferredSearch || activeListTag !== 'all'
+                ? interfaceCopy('没有找到匹配的智能体')
+                : localCatalog
+                  ? interfaceCopy('本机暂无已安装的智能体')
+                  : interfaceCopy('暂无可使用的智能体')
+            }
+            onRetry={() => void agentsQuery.refetch()}
+            skeleton={<AgentGridSkeleton count={4} layout={layout} />}
+          >
+            {(data) => (
+              <section className="market-section" aria-label={interfaceCopy('智能体目录')}>
+                <AgentCardGrid
+                  agents={data}
+                  layout={layout}
+                  onLaunch={openAgent}
+                  onEdit={editAgent}
+                />
+              </section>
+            )}
+          </QueryState>
+        </Spin>
+      )}
     </Flex>
   );
 }
@@ -390,6 +454,7 @@ function AgentCardGrid({
   onLaunch: (agent: MarketAgent) => void;
   onEdit: (agent: MarketAgent) => void;
 }) {
+  useInterfaceLanguage();
   return (
     <CatalogLayout layout={layout} surface="plain">
       <div className="market-agent-grid" data-layout={layout}>
@@ -402,6 +467,7 @@ function AgentCardGrid({
 }
 
 function WorkflowMarketplacePanel() {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
@@ -438,18 +504,18 @@ function WorkflowMarketplacePanel() {
       .sort((left, right) =>
         sort === 'recent'
           ? (right.updatedAt ?? '').localeCompare(left.updatedAt ?? '') ||
-            left.name.localeCompare(right.name, 'zh-CN')
+            left.name.localeCompare(right.name, interfaceLocale())
           : sort === 'name'
-            ? left.name.localeCompare(right.name, 'zh-CN')
+            ? left.name.localeCompare(right.name, interfaceLocale())
             : 0
       );
   }, [activeTag, keyword, sort, workflowsQuery.data]);
 
   return (
-    <section className="market-section" aria-label="工作流目录">
+    <section className="market-section" aria-label={interfaceCopy('工作流目录')}>
       <CatalogBrowseControls
-        searchLabel="搜索工作流"
-        searchPlaceholder="搜索工作流名称、描述或节点"
+        searchLabel={interfaceCopy('搜索工作流')}
+        searchPlaceholder={interfaceCopy('搜索工作流名称、描述或节点')}
         searchValue={searchParams.get('keyword') ?? ''}
         onSearchChange={(value) => {
           const next = new URLSearchParams(searchParams);
@@ -457,18 +523,18 @@ function WorkflowMarketplacePanel() {
           else next.delete('keyword');
           setSearchParams(next, { replace: true });
         }}
-        filterLabel="工作流标签"
+        filterLabel={interfaceCopy('工作流标签')}
         options={tagOptions}
         value={activeTag}
         onFilterChange={setActiveTag}
         searchActions={
           <CatalogViewControls
-            label="工作流目录"
+            label={interfaceCopy('工作流目录')}
             sort={sort}
             sortOptions={[
-              { value: 'default', label: '默认排序' },
-              { value: 'recent', label: '最近更新' },
-              { value: 'name', label: '名称排序' }
+              { value: 'default', label: interfaceCopy('默认排序') },
+              { value: 'recent', label: interfaceCopy('最近更新') },
+              { value: 'name', label: interfaceCopy('名称排序') }
             ]}
             onSortChange={setSort}
             layout={layout}
@@ -485,7 +551,11 @@ function WorkflowMarketplacePanel() {
         empty={
           signedIn ? undefined : <GuestAccessEmpty description={t('auth.workflowsAfterLogin')} />
         }
-        emptyDescription={keyword || activeTag !== 'all' ? '没有匹配的工作流' : '暂无可用工作流'}
+        emptyDescription={
+          keyword || activeTag !== 'all'
+            ? interfaceCopy('没有匹配的工作流')
+            : interfaceCopy('暂无可用工作流')
+        }
         onRetry={() => {
           void workflowsQuery.refetch();
         }}
@@ -511,6 +581,7 @@ function WorkflowMarketplacePanel() {
 }
 
 function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: () => void }) {
+  useInterfaceLanguage();
   const tags = workflowCardTags(workflow);
   const nodeCount = workflow.graph?.nodeCount ?? 0;
   return (
@@ -520,14 +591,20 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
         title: workflow.name,
         description: workflow.description?.trim() || '',
         icon: <Sparkles size={22} strokeWidth={1.75} />,
-        source: '工作流',
+        source: interfaceCopy('工作流'),
         tags: tags.map((tag) => tag.label),
         tagCounts: Object.fromEntries(tags.map((tag) => [tag.label, tag.count])),
         status: workflowReleaseStatusView(workflow.releaseStatus).label,
         meta: (
           <>
-            <span>{nodeCount > 0 ? `${nodeCount} 个节点` : '尚未编排节点'}</span>
-            {workflow.updatedAt ? ` · 更新于 ${formatFullDateTime(workflow.updatedAt)}` : ''}
+            <span>
+              {nodeCount > 0
+                ? interfaceCopy('{{v0}} 个节点', { v0: nodeCount })
+                : interfaceCopy('尚未编排节点')}
+            </span>
+            {workflow.updatedAt
+              ? interfaceCopy(' · 更新于 {{v0}}', { v0: formatFullDateTime(workflow.updatedAt) })
+              : ''}
           </>
         )
       }}
@@ -550,7 +627,7 @@ function workflowTagOptions(workflows: readonly Workflow[]): CatalogBrowseOption
     }
   }
   return [
-    { label: '全部', value: 'all', icon: LayoutGrid },
+    { label: interfaceCopy('全部'), value: 'all', icon: LayoutGrid },
     ...Array.from(options, ([value, label]) => ({ value, label }))
   ];
 }
@@ -577,12 +654,14 @@ function workflowReleaseStatusView(status: Workflow['releaseStatus']): {
   label: string;
   tone: 'ready' | 'pending' | 'revoked';
 } {
-  if (status === 'stable') return { label: '已发布', tone: 'ready' };
-  if (status === 'beta' || status === 'canary') return { label: '灰度中', tone: 'pending' };
-  return { label: '未发布', tone: 'pending' };
+  if (status === 'stable') return { label: interfaceCopy('已发布'), tone: 'ready' };
+  if (status === 'beta' || status === 'canary')
+    return { label: interfaceCopy('灰度中'), tone: 'pending' };
+  return { label: interfaceCopy('未发布'), tone: 'pending' };
 }
 
 function AgentGridSkeleton({ count, layout }: { count: number; layout: 'list' | 'grid' }) {
+  useInterfaceLanguage();
   return (
     <div className="market-agent-grid" data-layout={layout} aria-busy="true" role="status">
       {Array.from({ length: count }, (_, index) => (
@@ -618,22 +697,26 @@ function AgentCard({
   onLaunch: (agent: MarketAgent) => void;
   onEdit: (agent: MarketAgent) => void;
 }) {
+  useInterfaceLanguage();
   const Icon = agent.icon;
   return (
     <CatalogItem
       className="market-agent-card"
-      ariaLabel={`${agent.name}，查看详情`}
+      ariaLabel={interfaceCopy('{{v0}}，查看详情', { v0: agent.name })}
       item={{
         title: agent.name,
         enterpriseProvided: agent.enterpriseProvided,
         description: agent.description || agent.subtitle || '',
         icon: agent.avatarUrl ? <img src={agent.avatarUrl} alt="" /> : <Icon size={22} />,
-        source: agent.publisher || '平台',
+        source: agent.publisher || interfaceCopy('平台'),
         tags: agent.tags.filter(
           (tag) => !Object.values(agentListTagLabels).includes(tag) && tag !== '我的'
         ),
         status: resolveStatusBadge(agent)?.label,
-        meta: agent.usage > 0 ? `使用 ${formatCompactNumber(agent.usage)} 次` : undefined
+        meta:
+          agent.usage > 0
+            ? interfaceCopy('使用 {{v0}} 次', { v0: formatCompactNumber(agent.usage) })
+            : undefined
       }}
       onOpen={() => onLaunch(agent)}
       actions={
@@ -646,7 +729,7 @@ function AgentCard({
               icon={<Pencil size={14} />}
               onClick={() => onEdit(agent)}
             >
-              编辑
+              {interfaceCopy('编辑')}
             </Button>
           ) : null}
         </>
@@ -658,11 +741,12 @@ function AgentCard({
 function resolveStatusBadge(
   agent: MarketAgent
 ): { label: string; tone: 'official' | 'self' | 'mine' } | null {
-  if (agent.listTags.includes('official')) return { label: '官方', tone: 'official' };
-  if (agent.listTags.includes('selfBuilt')) return { label: '自研', tone: 'self' };
-  if (agent.sourceLabel === '官方') return { label: '官方', tone: 'official' };
-  if (agent.sourceLabel === '自研') return { label: '自研', tone: 'self' };
-  if (agent.sourceLabel === '个人') return { label: '我的', tone: 'mine' };
+  if (agent.listTags.includes('official'))
+    return { label: interfaceCopy('官方'), tone: 'official' };
+  if (agent.listTags.includes('selfBuilt')) return { label: interfaceCopy('自研'), tone: 'self' };
+  if (agent.sourceLabel === '官方') return { label: interfaceCopy('官方'), tone: 'official' };
+  if (agent.sourceLabel === '自研') return { label: interfaceCopy('自研'), tone: 'self' };
+  if (agent.sourceLabel === '个人') return { label: interfaceCopy('我的'), tone: 'mine' };
   return null;
 }
 
@@ -729,20 +813,20 @@ function resolveSourceLabel(
 ): string {
   switch ((source ?? '').toLowerCase()) {
     case 'official':
-      return '官方';
+      return interfaceCopy('官方');
     case 'community':
-      return '社区';
+      return interfaceCopy('社区');
     case 'tenant_custom':
     case 'self_built':
     case 'selfbuilt':
-      return view.listTags?.includes('mine') ? '个人' : '自研';
+      return view.listTags?.includes('mine') ? interfaceCopy('个人') : interfaceCopy('自研');
     default:
       break;
   }
-  if (listTags.includes('official')) return '官方';
-  if (view.listTags?.includes('mine')) return '个人';
-  if (listTags.includes('selfBuilt')) return '自研';
-  return '平台';
+  if (listTags.includes('official')) return interfaceCopy('官方');
+  if (view.listTags?.includes('mine')) return interfaceCopy('个人');
+  if (listTags.includes('selfBuilt')) return interfaceCopy('自研');
+  return interfaceCopy('平台');
 }
 
 function isListTag(value: string): value is Exclude<AgentListTagId, 'all'> {

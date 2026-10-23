@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { App, Button, Drawer, Typography } from '@keeco/components/basic';
 import { Bot, Trash2, UserRound, X } from 'lucide-react';
@@ -123,19 +124,21 @@ function DebugSurface({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (presentation === 'panel') {
     if (!open) return null;
     return (
-      <aside className="agent-workbench-debug-panel" aria-label="调试对话">
+      <aside className="agent-workbench-debug-panel" aria-label={interfaceCopy('调试对话')}>
         <header className="agent-workbench-debug-panel-heading">
-          <strong>调试对话</strong>
+          <strong>{interfaceCopy('调试对话')}</strong>
           <div className="agent-workbench-debug-panel-actions">
             {toolbar}
             <Button
               type="text"
               size="small"
               icon={<X size={16} aria-hidden />}
-              aria-label="关闭调试对话"
+              aria-label={interfaceCopy('关闭调试对话')}
               onClick={onClose}
             />
           </div>
@@ -151,7 +154,7 @@ function DebugSurface({
       open={open}
       onClose={onClose}
       overlaySize={drawerSize}
-      title="调试对话"
+      title={interfaceCopy('调试对话')}
       extra={toolbar}
       className="agent-workbench-debug-drawer"
       footer={footer}
@@ -174,6 +177,8 @@ export function DebugDrawer({
   onCreateSnapshot,
   onRuntimeSnapshotChange
 }: DebugDrawerProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
 
   const sessionWorkflowIdRef = useRef(workflowId);
@@ -545,14 +550,16 @@ export function DebugDrawer({
     conversationTurns.length > 0 ? (
       <>
         {runtimeExecution?.sessionId ? (
-          <Link to={`/session/${encodeURIComponent(runtimeExecution.sessionId)}`}>查看会话</Link>
+          <Link to={`/session/${encodeURIComponent(runtimeExecution.sessionId)}`}>
+            {interfaceCopy('查看会话')}
+          </Link>
         ) : null}
         <ConfirmActionButton
           type="text"
           size="small"
           icon={<Trash2 size={15} aria-hidden />}
-          aria-label="清空调试对话"
-          title="清空"
+          aria-label={interfaceCopy('清空调试对话')}
+          title={interfaceCopy('清空')}
           disabled={executionActive}
           onConfirm={clearConversation}
         />
@@ -566,7 +573,11 @@ export function DebugDrawer({
       surfaceClassName="agent-workbench-debug-composer"
       inputAriaLabel="调试消息"
       inputDisabled={!conversationAvailable}
-      placeholder={conversationAvailable ? '发送消息' : '当前工作流不支持对话输入'}
+      placeholder={
+        conversationAvailable
+          ? interfaceCopy('发送消息')
+          : interfaceCopy('当前工作流不支持对话输入')
+      }
       value={conversationInput}
       onValueChange={setConversationInput}
       onSubmit={sendConversationMessage}
@@ -585,7 +596,7 @@ export function DebugDrawer({
         busy: executionActive,
         stop: executionActive
           ? {
-              label: '停止调试',
+              label: interfaceCopy('停止调试'),
               pendingLabel: '正在停止调试',
               pending: cancelExecution.isPending || runtimeExecution?.status === 'cancelling',
               disabled: !runtimeExecution || runtimeExecution.version < 1,
@@ -621,12 +632,17 @@ export function DebugDrawer({
           />
         </div>
       ) : null}
-      <section className="agent-workbench-debug-conversation" aria-label="调试对话">
+      <section
+        className="agent-workbench-debug-conversation"
+        aria-label={interfaceCopy('调试对话')}
+      >
         {conversationTurns.length === 0 ? (
           <div className="agent-workbench-debug-conversation-empty">
             <Bot size={22} aria-hidden />
             <Text type="secondary">
-              {conversationAvailable ? '发送消息开始调试' : '当前工作流不支持对话输入'}
+              {conversationAvailable
+                ? interfaceCopy('发送消息开始调试')
+                : interfaceCopy('当前工作流不支持对话输入')}
             </Text>
           </div>
         ) : (
@@ -676,13 +692,19 @@ function createAttemptID() {
 }
 
 function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatus }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div
       role="status"
-      aria-label="平台调试状态"
-      style={{ color: 'var(--ant-color-text-tertiary)', fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))', paddingBlock: 8 }}
+      aria-label={interfaceCopy('平台调试状态')}
+      style={{
+        color: 'var(--ant-color-text-tertiary)',
+        fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))',
+        paddingBlock: 8
+      }}
     >
-      <span>平台 · </span>
+      <span>{interfaceCopy('平台 · ')}</span>
       <span>{workflowDebugPlatformCopy(status)}</span>
       {status.phase ? <code> {status.phase}</code> : null}
       {status.code ? <code> [{status.code}]</code> : null}

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Select as AntSelect } from 'antd';
 import { Button as TextButton } from './Controls';
 import { LayoutGrid, List } from 'lucide-react';
@@ -20,10 +21,11 @@ export function CatalogViewControls<Sort extends string>({
   layout: CatalogLayout;
   onLayoutChange: (layout: CatalogLayout) => void;
 }) {
+  useInterfaceLanguage();
   return (
     <div className="catalog-view-controls">
       <AntSelect
-        aria-label={`${label}排序`}
+        aria-label={interfaceCopy('{{v0}}排序', { v0: label })}
         value={String(sort)}
         onChange={(selectedValue) => onSortChange(selectedValue as Sort)}
         options={[
@@ -35,7 +37,7 @@ export function CatalogViewControls<Sort extends string>({
       />
       <div
         role="group"
-        aria-label={`${label}展示方式`}
+        aria-label={interfaceCopy('{{v0}}展示方式', { v0: label })}
         className="catalog-view-controls__layout tm-option-switch"
       >
         {(['list', 'grid'] as const).map((value) => (
@@ -43,7 +45,7 @@ export function CatalogViewControls<Sort extends string>({
             autoInsertSpace={false}
             key={value}
             htmlType="button"
-            aria-label={value === 'list' ? '列表' : '网格'}
+            aria-label={value === 'list' ? interfaceCopy('列表') : interfaceCopy('网格')}
             aria-pressed={layout === value}
             onClick={() => onLayoutChange(value)}
             type="text"

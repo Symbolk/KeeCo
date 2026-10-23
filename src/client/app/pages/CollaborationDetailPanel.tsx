@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Drawer, type DrawerProps } from '@keeco/components/basic';
 import { X } from 'lucide-react';
@@ -6,6 +7,8 @@ import './CollaborationWorkspaceSurface.css';
 
 /** Keep the working list visible beside details when the workspace has room. */
 export function CollaborationDetailPanel(props: DrawerProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLElement>(null);
   const [docked, setDocked] = useState(false);
@@ -46,7 +49,11 @@ export function CollaborationDetailPanel(props: DrawerProps) {
             <header className="collaboration-workspace-detail-header">
               <strong>{props.title}</strong>
               {props.extra}
-              <ControlButton htmlType="button" aria-label="关闭详情" onClick={props.onClose}>
+              <ControlButton
+                htmlType="button"
+                aria-label={interfaceCopy('关闭详情')}
+                onClick={props.onClose}
+              >
                 <X size={18} aria-hidden />
               </ControlButton>
             </header>

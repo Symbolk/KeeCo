@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { AuthContext } from '../../shared/auth/AuthContext';
 import { useProjectFileClipboard } from './projectFileClipboard';
@@ -63,6 +64,7 @@ interface ProjectFileTreeProps {
 }
 const noReferences: ProjectMaterialView[] = [];
 export function ProjectFileTree(props: ProjectFileTreeProps) {
+  useInterfaceLanguage();
   return <ProjectFiles key={props.projectId} {...props} />;
 }
 function ProjectFiles({
@@ -72,6 +74,7 @@ function ProjectFiles({
   toolbar,
   notice
 }: ProjectFileTreeProps) {
+  useInterfaceLanguage();
   const referenceFor = (entry: ExplorerEntry) =>
     references.find((item) => projectReferenceKey(item.id) === entry.key);
   const open = useProjectOpen();
@@ -190,7 +193,8 @@ function ProjectFiles({
           });
       }
     } catch (reason) {
-      if (mounted.current) setError(reason instanceof Error ? reason.message : '文件读取失败');
+      if (mounted.current)
+        setError(reason instanceof Error ? reason.message : interfaceCopy('文件读取失败'));
     } finally {
       working.current = false;
       if (mounted.current) setBusy(false);
@@ -212,7 +216,8 @@ function ProjectFiles({
         revision: current.revision
       });
     } catch (reason) {
-      if (mounted.current) setError(reason instanceof Error ? reason.message : '文件读取失败');
+      if (mounted.current)
+        setError(reason instanceof Error ? reason.message : interfaceCopy('文件读取失败'));
     } finally {
       working.current = false;
       if (mounted.current) setBusy(false);
@@ -249,7 +254,8 @@ function ProjectFiles({
       const current = await observeProjectFileNode(projectId, entry.key);
       await move(entry.key, destination, current.revision);
     } catch (reason) {
-      if (mounted.current) setError(reason instanceof Error ? reason.message : '移动失败');
+      if (mounted.current)
+        setError(reason instanceof Error ? reason.message : interfaceCopy('移动失败'));
     } finally {
       changed();
       working.current = false;
@@ -284,7 +290,11 @@ function ProjectFiles({
         setTransfer({ projectId, entry, revision: observed.revision, action });
     } catch (reason) {
       if (mounted.current && sequence === transferSequence.current)
-        setError(reason instanceof Error ? reason.message : '无法准备文件操作，请刷新文件列表');
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : interfaceCopy('无法准备文件操作，请刷新文件列表')
+        );
     } finally {
       if (transferRequest.current === controller) {
         transferRequest.current = null;
@@ -318,8 +328,11 @@ function ProjectFiles({
       const dot = pending.entry.folder ? -1 : pending.entry.name.lastIndexOf('.');
       setName(
         dot > 0
-          ? `${pending.entry.name.slice(0, dot)} 副本${pending.entry.name.slice(dot)}`
-          : `${pending.entry.name} 副本`
+          ? interfaceCopy('{{v0}} 副本{{v1}}', {
+              v0: pending.entry.name.slice(0, dot),
+              v1: pending.entry.name.slice(dot)
+            })
+          : interfaceCopy('{{v0}} 副本', { v0: pending.entry.name })
       );
       setError('');
       setDialog({ action: 'copy', parent, path: pending.entry.key, revision: pending.revision });
@@ -350,7 +363,10 @@ function ProjectFiles({
       if (mounted.current) {
         setTransfer((current) => (current === pending ? undefined : current));
         setError(
-          `${reason instanceof Error ? reason.message : '文件操作失败'}；请刷新核对后重新${pending.action === 'cut' ? '剪切' : '复制'}。`
+          interfaceCopy('{{v0}}；请刷新核对后重新{{v1}}。', {
+            v0: reason instanceof Error ? reason.message : interfaceCopy('文件操作失败'),
+            v1: pending.action === 'cut' ? interfaceCopy('剪切') : interfaceCopy('复制')
+          })
         );
       }
     } finally {
@@ -397,9 +413,11 @@ function ProjectFiles({
           setTransfer(undefined);
           setDialog(undefined);
           setError(
-            `${reason instanceof Error ? reason.message : '复制失败'}；请刷新核对后重新复制。`
+            interfaceCopy('{{v0}}；请刷新核对后重新复制。', {
+              v0: reason instanceof Error ? reason.message : interfaceCopy('复制失败')
+            })
           );
-        } else setError(reason instanceof Error ? reason.message : '文件操作失败');
+        } else setError(reason instanceof Error ? reason.message : interfaceCopy('文件操作失败'));
       }
     } finally {
       working.current = false;
@@ -453,13 +471,13 @@ function ProjectFiles({
                   ? 'U'
                   : change?.status.trim() || (descendant ? '•' : ''),
               badgeLabel: change?.conflicted
-                ? '存在合并冲突'
+                ? interfaceCopy('存在合并冲突')
                 : change?.untracked
-                  ? '未跟踪'
+                  ? interfaceCopy('未跟踪')
                   : descendant
-                    ? '目录包含变更'
+                    ? interfaceCopy('目录包含变更')
                     : change
-                      ? `Git 状态 ${change.status}`
+                      ? interfaceCopy('Git 状态 {{v0}}', { v0: change.status })
                       : ''
             };
           }),
@@ -470,12 +488,25 @@ function ProjectFiles({
                 name: item.title,
                 folder: false,
                 readOnly: true,
-                badge: '项目参考',
-                pathLabel: `${item.title} · 固定 v${item.pinnedVersion}`,
-                badgeLabel: `项目参考 · 固定 v${item.pinnedVersion}${item.source === 'revised' ? ' · 已有新版本' : item.source === 'missing' ? ' · 来源已删除' : ''}`
+                badge: interfaceCopy('项目参考'),
+                pathLabel: interfaceCopy('{{v0}} · 固定 v{{v1}}', {
+                  v0: item.title,
+                  v1: item.pinnedVersion
+                }),
+                badgeLabel: interfaceCopy('项目参考 · 固定 v{{v0}}{{v1}}', {
+                  v0: item.pinnedVersion,
+                  v1:
+                    item.source === 'revised'
+                      ? interfaceCopy(' · 已有新版本')
+                      : item.source === 'missing'
+                        ? interfaceCopy(' · 来源已删除')
+                        : ''
+                })
               })))
         ],
-        ...(result.truncated ? { notice: '目录超过 2000 项，当前仅显示前 2000 项' } : {})
+        ...(result.truncated
+          ? { notice: interfaceCopy('目录超过 2000 项，当前仅显示前 2000 项') }
+          : {})
       };
     },
     [projectId, references]
@@ -496,7 +527,7 @@ function ProjectFiles({
         references={references}
       />
       <FileNavigator
-        label="项目文件"
+        label={interfaceCopy('项目文件')}
         expansionScope={
           store.scope ? JSON.stringify([store.scope, 'project', projectId]) : undefined
         }
@@ -509,11 +540,17 @@ function ProjectFiles({
                 <span title={transfer?.entry.key}>
                   {transfer
                     ? transfer.action === 'cut'
-                      ? `已剪切 ${transfer.entry.name}${transfer.projectId !== projectId ? '（请在源项目内粘贴）' : ''}`
-                      : `已复制 ${transfer.entry.name}（已保存内容）`
+                      ? interfaceCopy('已剪切 {{v0}}{{v1}}', {
+                          v0: transfer.entry.name,
+                          v1:
+                            transfer.projectId !== projectId
+                              ? interfaceCopy('（请在源项目内粘贴）')
+                              : ''
+                        })
+                      : interfaceCopy('已复制 {{v0}}（已保存内容）', { v0: transfer.entry.name })
                     : transferLoading === 'cut'
-                      ? '正在准备剪切…'
-                      : '正在准备复制…'}
+                      ? interfaceCopy('正在准备剪切…')
+                      : interfaceCopy('正在准备复制…')}
                 </span>
                 <Button
                   type="text"
@@ -521,7 +558,9 @@ function ProjectFiles({
                   disabled={busy && !transferLoading}
                   onClick={cancelTransfer}
                 >
-                  {(transfer?.action ?? transferLoading) === 'cut' ? '取消剪切' : '取消复制'}
+                  {(transfer?.action ?? transferLoading) === 'cut'
+                    ? interfaceCopy('取消剪切')
+                    : interfaceCopy('取消复制')}
                 </Button>
               </div>
             )}
@@ -582,15 +621,15 @@ function ProjectFiles({
         emptyState={
           <ContentState
             layout="fill"
-            title="还没有项目文件"
-            description="在项目中创建文件或文件夹，集中保存和管理工作内容。"
+            title={interfaceCopy('还没有项目文件')}
+            description={interfaceCopy('在项目中创建文件或文件夹，集中保存和管理工作内容。')}
             actions={
               <>
                 <Button disabled={busy} onClick={() => create('')}>
-                  新建文件
+                  {interfaceCopy('新建文件')}
                 </Button>
                 <Button disabled={busy} onClick={() => create('', true)}>
-                  新建文件夹
+                  {interfaceCopy('新建文件夹')}
                 </Button>
               </>
             }
@@ -601,24 +640,24 @@ function ProjectFiles({
             {toolbar}
             {open?.openEnvironment && (
               <IconButton
-                label="项目依赖"
+                label={interfaceCopy('项目依赖')}
                 icon={<Package size={15} />}
                 onClick={() => open.openEnvironment?.(projectId)}
               />
             )}
             <IconButton
-              label="快速打开文件（Ctrl / ⌘ P）"
+              label={interfaceCopy('快速打开文件（Ctrl / ⌘ P）')}
               icon={<Search size={15} />}
               onClick={() => setQuickOpen(true)}
             />
             <IconButton
-              label="新建文件"
+              label={interfaceCopy('新建文件')}
               disabled={busy}
               icon={<FilePlus size={15} />}
               onClick={() => create(directory)}
             />
             <IconButton
-              label="新建文件夹"
+              label={interfaceCopy('新建文件夹')}
               disabled={busy}
               icon={<FolderPlus size={15} />}
               onClick={() => create(directory, true)}
@@ -630,7 +669,7 @@ function ProjectFiles({
             ? [
                 {
                   key: 'open-reference',
-                  label: '查看固定版本',
+                  label: interfaceCopy('查看固定版本'),
                   onClick: () => {
                     const reference = referenceFor(entry)!;
                     open?.openProjectReference?.(projectId, reference.id, reference.title);
@@ -638,7 +677,7 @@ function ProjectFiles({
                 },
                 {
                   key: 'manage-reference',
-                  label: '管理项目参考',
+                  label: interfaceCopy('管理项目参考'),
                   onClick: () => open?.openProjectFiles?.(projectId)
                 }
               ]
@@ -647,7 +686,7 @@ function ProjectFiles({
                   ? [
                       {
                         key: 'open',
-                        label: '打开并保留',
+                        label: interfaceCopy('打开并保留'),
                         icon: <SquareArrowOutUpRight size={15} />,
                         onClick: () =>
                           open?.openProjectFile(projectId, entry.key, { preview: false })
@@ -657,14 +696,14 @@ function ProjectFiles({
                   : []),
                 {
                   key: 'create',
-                  label: '新建文件',
+                  label: interfaceCopy('新建文件'),
                   icon: <FilePlus size={15} />,
                   disabled: busy,
                   onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''))
                 },
                 {
                   key: 'folder',
-                  label: '新建文件夹',
+                  label: interfaceCopy('新建文件夹'),
                   icon: <FolderPlus size={15} />,
                   disabled: busy,
                   onClick: () => create(entry?.folder ? entry.key : (parent?.key ?? ''), true)
@@ -673,8 +712,8 @@ function ProjectFiles({
                   ? [
                       {
                         key: 'copy',
-                        label: '复制',
-                        'aria-label': '复制',
+                        label: interfaceCopy('复制'),
+                        'aria-label': interfaceCopy('复制'),
                         icon: <Copy size={15} />,
                         extra: 'Ctrl / ⌘ C',
                         disabled: busy,
@@ -687,7 +726,7 @@ function ProjectFiles({
                     ? [
                         {
                           key: 'cut',
-                          label: '剪切',
+                          label: interfaceCopy('剪切'),
                           icon: <Scissors size={15} />,
                           extra: 'Ctrl / ⌘ X',
                           disabled: busy,
@@ -697,7 +736,7 @@ function ProjectFiles({
                     : []),
                   {
                     key: 'paste',
-                    label: '粘贴',
+                    label: interfaceCopy('粘贴'),
                     icon: <ClipboardPaste size={15} />,
                     extra: 'Ctrl / ⌘ V',
                     disabled: busy || !canPaste(entry?.folder ? entry.key : (parent?.key ?? '')),
@@ -709,20 +748,20 @@ function ProjectFiles({
                       { type: 'divider' as const },
                       {
                         key: 'copy-path',
-                        label: '复制相对路径',
+                        label: interfaceCopy('复制相对路径'),
                         icon: <Copy size={15} />,
                         onClick: () => {
                           void navigator.clipboard
                             .writeText(entry.key)
-                            .catch(() => setError('无法复制路径，请重试'));
+                            .catch(() => setError(interfaceCopy('无法复制路径，请重试')));
                         }
                       },
                       ...(open?.fileMoved
                         ? [
                             {
                               key: 'rename',
-                              label: '重命名',
-                              'aria-label': '重命名',
+                              label: interfaceCopy('重命名'),
+                              'aria-label': interfaceCopy('重命名'),
                               icon: <Pencil size={15} />,
                               extra: 'F2',
                               disabled: busy,
@@ -736,8 +775,12 @@ function ProjectFiles({
                         ? [
                             {
                               key: 'delete',
-                              label: entry.folder ? '删除文件夹' : '删除文件',
-                              'aria-label': entry.folder ? '删除文件夹' : '删除文件',
+                              label: entry.folder
+                                ? interfaceCopy('删除文件夹')
+                                : interfaceCopy('删除文件'),
+                              'aria-label': entry.folder
+                                ? interfaceCopy('删除文件夹')
+                                : interfaceCopy('删除文件'),
                               icon: <Trash2 size={15} />,
                               extra: 'Delete',
                               danger: true,
@@ -753,7 +796,7 @@ function ProjectFiles({
                 { type: 'divider' },
                 {
                   key: 'git',
-                  label: '源代码管理',
+                  label: interfaceCopy('源代码管理'),
                   icon: <GitBranch size={15} />,
                   onClick: () => open?.openGit(projectId)
                 },
@@ -761,7 +804,7 @@ function ProjectFiles({
                   ? [
                       {
                         key: 'environment',
-                        label: '项目依赖',
+                        label: interfaceCopy('项目依赖'),
                         icon: <Package size={15} />,
                         onClick: () => open.openEnvironment?.(projectId)
                       }
@@ -776,36 +819,36 @@ function ProjectFiles({
         title={
           dialog?.action === 'delete'
             ? dialog.folder
-              ? '删除文件夹'
-              : '删除文件'
+              ? interfaceCopy('删除文件夹')
+              : interfaceCopy('删除文件')
             : dialog?.action === 'copy'
-              ? '复制副本'
+              ? interfaceCopy('复制副本')
               : dialog?.action === 'rename'
-                ? '重命名'
+                ? interfaceCopy('重命名')
                 : dialog?.action === 'folder'
-                  ? '新建文件夹'
-                  : '新建文件'
+                  ? interfaceCopy('新建文件夹')
+                  : interfaceCopy('新建文件')
         }
         okText={
           dialog?.action === 'delete'
-            ? '删除'
+            ? interfaceCopy('删除')
             : dialog?.action === 'copy'
-              ? '复制'
+              ? interfaceCopy('复制')
               : dialog?.action === 'rename'
-                ? '重命名'
-                : '创建'
+                ? interfaceCopy('重命名')
+                : interfaceCopy('创建')
         }
-        cancelText="取消"
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         okButtonProps={{
           'aria-label':
             dialog?.action === 'delete'
-              ? '删除'
+              ? interfaceCopy('删除')
               : dialog?.action === 'copy'
-                ? '复制'
+                ? interfaceCopy('复制')
                 : dialog?.action === 'rename'
-                  ? '重命名'
-                  : '创建',
+                  ? interfaceCopy('重命名')
+                  : interfaceCopy('创建'),
           danger: dialog?.action === 'delete',
           disabled:
             busy ||
@@ -819,28 +862,32 @@ function ProjectFiles({
       >
         {dialog?.action === 'delete' ? (
           <p>
-            删除 {dialog.path}
-            {dialog.folder ? ' 及其中所有文件和子文件夹' : ''}？
+            {interfaceCopy('删除 ')}
+            {dialog.path}
+            {dialog.folder ? interfaceCopy(' 及其中所有文件和子文件夹') : ''}？
           </p>
         ) : (
           <>
-            <p>保存位置：{dialog?.parent || '项目根目录'}</p>
+            <p>
+              {interfaceCopy('保存位置：')}
+              {dialog?.parent || interfaceCopy('项目根目录')}
+            </p>
             {dialog?.action === 'copy' && (
-              <p>复制已保存的文件内容；原文件的未保存编辑仍留在原标签中。</p>
+              <p>{interfaceCopy('复制已保存的文件内容；原文件的未保存编辑仍留在原标签中。')}</p>
             )}
             <Input
               autoFocus
               disabled={busy}
               aria-label={
                 dialog?.action === 'copy'
-                  ? '副本名称'
+                  ? interfaceCopy('副本名称')
                   : dialog?.action === 'rename'
-                    ? '新名称'
+                    ? interfaceCopy('新名称')
                     : dialog?.action === 'folder'
-                      ? '文件夹名称'
-                      : '新文件名称'
+                      ? interfaceCopy('文件夹名称')
+                      : interfaceCopy('新文件名称')
               }
-              placeholder="例如 index.ts 或 src/index.ts"
+              placeholder={interfaceCopy('例如 index.ts 或 src/index.ts')}
               value={name}
               onChange={(event) => setName(event.target.value)}
               onPressEnter={() => {

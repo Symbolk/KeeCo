@@ -205,7 +205,7 @@ it('downloads non-previewable files on card click even without metadata and prev
   expect(downloadAgentAttachment).toHaveBeenCalledTimes(1);
   expect(downloadAgentAttachment).toHaveBeenCalledWith('file', 'report.zip');
   finish();
-  await waitFor(() => expect(button.getAttribute('aria-busy')).toBeNull());
+  await waitFor(() => expect(button.getAttribute('aria-busy')).toBe('false'));
 });
 
 it('allows a failed fallback download to be retried from the same card', async () => {

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import {
   Alert,
@@ -32,6 +33,8 @@ import {
 const { Paragraph, Text } = Typography;
 
 export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const { user } = useAuth();
 
@@ -169,7 +172,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
 
   return (
     <Drawer
-      title="导入开源技能"
+      title={interfaceCopy('导入开源技能')}
       open={open}
       onClose={onClose}
       overlaySize="standard"
@@ -182,16 +185,16 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
           loading={importMutation.isPending}
           onClick={() => void runImport()}
         >
-          确认注册
+          {interfaceCopy('确认注册')}
         </Button>
       }
     >
       <Space orientation="vertical" size={16} style={{ width: '100%' }}>
         <div>
-          <Text type="secondary">市场</Text>
+          <Text type="secondary">{interfaceCopy('市场')}</Text>
           <div style={{ marginTop: 8 }}>
             <Radio.Group
-              aria-label="技能来源市场"
+              aria-label={interfaceCopy('技能来源市场')}
               className="tm-option-switch"
               value={market}
               onChange={(event) => {
@@ -221,7 +224,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
               <UnifiedSearchInput
                 allowClear
 
-                placeholder="搜索公开技能"
+                placeholder={interfaceCopy('搜索公开技能')}
                 value={query}
                 onChange={(value) => setQuery(value)}
                 onPressEnter={() => void runSearch()}
@@ -229,7 +232,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
             }
             actions={
               <Button loading={searchMutation.isPending} onClick={() => void runSearch()}>
-                搜索
+                {interfaceCopy('搜索')}
               </Button>
             }
           />
@@ -238,19 +241,21 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
             type="info"
             showIcon
             message="该来源不提供目录搜索"
-            description="请粘贴 GitHub blob/raw 或 allowlisted 的 SKILL.md HTTPS 链接后预览导入。"
+            description={interfaceCopy(
+              '请粘贴 GitHub blob/raw 或 allowlisted 的 SKILL.md HTTPS 链接后预览导入。'
+            )}
           />
         )}
 
         <FieldActions
           field={
             <Input
-              aria-label="技能来源链接或标识"
+              aria-label={interfaceCopy('技能来源链接或标识')}
               allowClear
               placeholder={
                 supportsSearch
-                  ? '或粘贴 owner/slug 或技能 URL'
-                  : '粘贴 SKILL.md / GitHub blob 或 raw URL'
+                  ? interfaceCopy('或粘贴 owner/slug 或技能 URL')
+                  : interfaceCopy('粘贴 SKILL.md / GitHub blob 或 raw URL')
               }
               value={refInput}
               onChange={(event) => setRefInput(event.target.value)}
@@ -262,7 +267,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
               loading={previewMutation.isPending}
               onClick={() => void runPreview({ market, ref: refInput.trim() })}
             >
-              预览
+              {interfaceCopy('预览')}
             </Button>
           }
         />
@@ -287,7 +292,7 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
                       })
                     }
                   >
-                    预览
+                    {interfaceCopy('预览')}
                   </Button>
                 ]}
               >
@@ -337,15 +342,15 @@ export function OpenSkillImportDrawer({ open, onClose }: { open: boolean; onClos
               {preview.draft.sourceUrl ? (
                 <Paragraph type="secondary" style={{ marginBottom: 0 }}>
                   <a href={preview.draft.sourceUrl} target="_blank" rel="noreferrer">
-                    查看来源
+                    {interfaceCopy('查看来源')}
                   </a>
                 </Paragraph>
               ) : null}
             </div>
             <div>
-              <Text type="secondary">适配后的 SKILL.md</Text>
+              <Text type="secondary">{interfaceCopy('适配后的 SKILL.md')}</Text>
               <Input.TextArea
-                aria-label="适配后的 SKILL.md"
+                aria-label={interfaceCopy('适配后的 SKILL.md')}
                 value={preview.draft.instruction}
                 readOnly
                 autoSize={{ minRows: 10, maxRows: 24 }}

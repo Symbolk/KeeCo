@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Input, type InputProps, type InputRef } from 'antd';
 import { Search } from 'lucide-react';
 import { createContext, useContext, type Ref } from 'react';
@@ -26,10 +27,10 @@ export function UnifiedSearchInput({
   onChange,
   onSearch,
   className,
-  searchLabel = '搜索',
+  searchLabel = interfaceCopy('搜索'),
   showSearchButton,
   disabled,
-  placeholder = '搜索',
+  placeholder = interfaceCopy('搜索'),
   allowClear = true,
   inputRef,
   ref,
@@ -38,6 +39,7 @@ export function UnifiedSearchInput({
   onPressEnter,
   ...inputProps
 }: UnifiedSearchInputProps) {
+  useInterfaceLanguage();
   const actionAllowed = useContext(UnifiedSearchInputActionContext);
   const editable = useEditableInputValue(value, (next) => onChange?.(next));
   const hasAction = actionAllowed && Boolean(onSearch) && showSearchButton !== false;

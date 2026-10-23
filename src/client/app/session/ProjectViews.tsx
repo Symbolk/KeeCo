@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
@@ -39,7 +41,8 @@ import './projects.css';
 import './SessionHighlightsCard.css';
 import { SessionProjectDialog, SessionProjectMenu } from './SessionProjectMenu';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
 
 export { ProjectNavigation } from './ProjectNavigation';
 
@@ -52,6 +55,7 @@ export function ProjectOverview({
   onAvailability: (ready: boolean) => void;
   contribution?: { key: string; label: string; content: ReactNode };
 }) {
+  useInterfaceLanguage();
   const location = useLocation();
   const layout = useSharedSessionLayout();
   const navigate = useNavigate();
@@ -70,7 +74,9 @@ export function ProjectOverview({
         'highlights',
         contribution?.key
       ].includes(requestedTab ?? '')
-        ? requestedTab === 'materials' ? 'files' : requestedTab!
+        ? requestedTab === 'materials'
+          ? 'files'
+          : requestedTab!
         : (contribution?.key ?? 'overview')
     );
   }, [requestedTab, projectId, contribution?.key]);
@@ -90,13 +96,17 @@ export function ProjectOverview({
   const [project, setProject] = useState<ProjectView>();
   const openedFiles = useRef('');
   useEffect(() => {
-    if (requestedTab !== 'files' && requestedTab !== 'materials') { openedFiles.current = ''; return; }
+    if (requestedTab !== 'files' && requestedTab !== 'materials') {
+      openedFiles.current = '';
+      return;
+    }
     if (!project || project.id !== projectId || !layout?.openProjectFiles) return;
     const key = `${projectId}:${requestedTab}`;
     if (openedFiles.current === key) return;
     openedFiles.current = key;
     layout.openProjectFiles(project.id, project.name);
-    if (requestedTab === 'materials') navigate(projectHref(projectId) + '&tab=files', { replace: true });
+    if (requestedTab === 'materials')
+      navigate(projectHref(projectId) + '&tab=files', { replace: true });
   }, [project, projectId, requestedTab, layout?.openProjectFiles, navigate]);
   useEffect(() => {
     setProject(undefined);
@@ -181,7 +191,7 @@ export function ProjectOverview({
     item.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );
   return (
-    <section className="sess-project-overview" aria-label="项目概览">
+    <section className="sess-project-overview" aria-label={interfaceCopy('项目概览')}>
       {error ? (
         <p role="alert">
           {error}
@@ -191,13 +201,13 @@ export function ProjectOverview({
             onClick={() => setReload((v) => v + 1)}
             type="text"
           >
-            刷新
+            {interfaceCopy('刷新')}
           </TextButton>
         </p>
       ) : null}
       {!project && !error ? (
         <p className="sess-muted" role="status">
-          读取项目…
+          {interfaceCopy('读取项目…')}
         </p>
       ) : null}
       {project ? (
@@ -216,17 +226,19 @@ export function ProjectOverview({
                 type="text"
               >
                 <Pencil size={14} />
-                编辑
+                {interfaceCopy('编辑')}
               </TextButton>
               {project.lifecycle === 'active' ? (
                 <ConfirmActionButton
                   disabled={busy}
                   icon={<Archive size={14} />}
-                  confirmTitle={`归档“${project.name}”？`}
-                  confirmContent="归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。"
+                  confirmTitle={interfaceCopy('归档“{{v0}}”？', { v0: project.name })}
+                  confirmContent={interfaceCopy(
+                    '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。'
+                  )}
                   onConfirm={() => save({ lifecycle: 'archived' })}
                 >
-                  归档
+                  {interfaceCopy('归档')}
                 </ConfirmActionButton>
               ) : (
                 <TextButton
@@ -234,22 +246,22 @@ export function ProjectOverview({
                   icon={<Archive size={14} />}
                   onClick={() => void save({ lifecycle: 'active' })}
                 >
-                  恢复
+                  {interfaceCopy('恢复')}
                 </TextButton>
               )}
             </div>
           </header>
 
-          <div className="sess-project-tabs" role="tablist" aria-label="项目内容">
+          <div className="sess-project-tabs" role="tablist" aria-label={interfaceCopy('项目内容')}>
             {(
               [
                 ...(contribution ? [[contribution.key, contribution.label]] : []),
-                ['overview', '概览'],
-                ['sessions', '会话'],
-                ['memory', '记忆'],
-                ['highlights', '收藏夹'],
-                ['files', '文件'],
-                ['settings', '设置']
+                ['overview', interfaceCopy('概览')],
+                ['sessions', interfaceCopy('会话')],
+                ['memory', interfaceCopy('记忆')],
+                ['highlights', interfaceCopy('收藏夹')],
+                ['files', interfaceCopy('文件')],
+                ['settings', interfaceCopy('设置')]
               ] as const
             ).map(([value, label]) => (
               <TextButton
@@ -287,14 +299,18 @@ export function ProjectOverview({
               layout?.openProjectFiles ? (
                 <TextButton onClick={() => layout.openProjectFiles?.(project.id, project.name)}>
                   <Folder size={16} />
-                  浏览项目文件
+                  {interfaceCopy('浏览项目文件')}
                 </TextButton>
               ) : (
                 <>
                   <ProjectFiles projectId={project.id} />
-                  <ProjectReferences key={project.id} projectId={project.id} active={project.lifecycle === 'active'} />
+                  <ProjectReferences
+                    key={project.id}
+                    projectId={project.id}
+                    active={project.lifecycle === 'active'}
+                  />
                   <Disclosure className="sess-project-environment">
-                    <Disclosure.Summary>代码工作区</Disclosure.Summary>
+                    <Disclosure.Summary>{interfaceCopy('代码工作区')}</Disclosure.Summary>
                     <ProjectWorkspacePanel projectId={project.id} />
                   </Disclosure>
                 </>
@@ -304,33 +320,39 @@ export function ProjectOverview({
               !project.description.trim() ? (
                 <ContentState
                   layout="fill"
-                  title="尚未填写项目说明"
-                  description="说明项目的目标、背景或协作要求，供本项目的新输入参考。"
+                  title={interfaceCopy('尚未填写项目说明')}
+                  description={interfaceCopy(
+                    '说明项目的目标、背景或协作要求，供本项目的新输入参考。'
+                  )}
                   actions={
                     <TextButton disabled={busy} onClick={editProject}>
-                      添加项目说明
+                      {interfaceCopy('添加项目说明')}
                     </TextButton>
                   }
                 />
               ) : (
                 <div className="sess-project-settings">
-                  <h3>项目说明</h3>
+                  <h3>{interfaceCopy('项目说明')}</h3>
                   <p>{project.description}</p>
                   <p className="sess-muted">
-                    说明用于本项目的新输入；不会自动读取其他会话的全部历史。可通过上方「编辑」修改。
+                    {interfaceCopy(
+                      '说明用于本项目的新输入；不会自动读取其他会话的全部历史。可通过上方「编辑」修改。'
+                    )}
                   </p>
                 </div>
               )
             ) : null}
             {project.lifecycle === 'archived' ? (
-              <p className="sess-muted">项目已归档，历史会话仍然保留。恢复后可以继续工作。</p>
+              <p className="sess-muted">
+                {interfaceCopy('项目已归档，历史会话仍然保留。恢复后可以继续工作。')}
+              </p>
             ) : null}
             {tab === 'sessions' ? (
               <div className="sess-project-sessions">
                 {sessions.length > 0 ? (
                   <>
                     <div className="sess-project-section-heading">
-                      <h3>项目会话</h3>
+                      <h3>{interfaceCopy('项目会话')}</h3>
                       <div className="sess-project-actions">
                         <TextButton
                           autoInsertSpace={false}
@@ -340,24 +362,26 @@ export function ProjectOverview({
                           onClick={startConversation}
                           type="text"
                         >
-                          新建会话
+                          {interfaceCopy('新建会话')}
                         </TextButton>
                       </div>
                     </div>
                     <UnifiedSearchInput
                       className="sess-project-session-search"
-                      aria-label="搜索项目会话"
-                      placeholder="搜索项目会话"
+                      aria-label={interfaceCopy('搜索项目会话')}
+                      placeholder={interfaceCopy('搜索项目会话')}
                       value={search}
                       onChange={(value) => setSearch(value)}
                     />
                   </>
                 ) : null}
-                {sessionsLoading ? <p role="status">读取会话…</p> : null}
+                {sessionsLoading ? <p role="status">{interfaceCopy('读取会话…')}</p> : null}
                 {sessionsError ? (
                   <p role="alert">
                     {sessionsError}
-                    <TextButton onClick={() => setReload((value) => value + 1)}>重试</TextButton>
+                    <TextButton onClick={() => setReload((value) => value + 1)}>
+                      {interfaceCopy('重试')}
+                    </TextButton>
                   </p>
                 ) : null}
                 {shownSessions.map((item) => (
@@ -368,11 +392,15 @@ export function ProjectOverview({
                       to={'/session/' + encodeURIComponent(item.id)}
                     >
                       <span>
-                        {item.title || '未命名会话'}
-                        {item.lifecycle === 'archived' ? <small> · 已归档</small> : null}
+                        {item.title || interfaceCopy('未命名会话')}
+                        {item.lifecycle === 'archived' ? (
+                          <small> {interfaceCopy(' · 已归档')}</small>
+                        ) : null}
                       </span>
                       <NativeAgentBadge source={item.externalAgent} />
-                      <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
+                      <small>
+                        {new Date(item.updatedAt).toLocaleDateString(interfaceLocale())}
+                      </small>
                     </Link>
                   </SessionProjectMenu>
                 ))}
@@ -381,21 +409,25 @@ export function ProjectOverview({
             {tab === 'sessions' && !sessionsLoading && !sessionsError && !shownSessions.length ? (
               <ContentState
                 layout="fill"
-                title={search.trim() ? '没有匹配的会话' : '还没有项目会话'}
+                title={
+                  search.trim() ? interfaceCopy('没有匹配的会话') : interfaceCopy('还没有项目会话')
+                }
                 description={
                   search.trim()
-                    ? '换个关键词，或清除搜索查看全部会话。'
-                    : '在这里开始讨论，相关会话和工作记录会保留在本项目中。'
+                    ? interfaceCopy('换个关键词，或清除搜索查看全部会话。')
+                    : interfaceCopy('在这里开始讨论，相关会话和工作记录会保留在本项目中。')
                 }
                 actions={
                   search.trim() ? (
-                    <TextButton onClick={() => setSearch('')}>清除搜索</TextButton>
+                    <TextButton onClick={() => setSearch('')}>
+                      {interfaceCopy('清除搜索')}
+                    </TextButton>
                   ) : (
                     <TextButton
                       disabled={project.lifecycle !== 'active'}
                       onClick={startConversation}
                     >
-                      新建会话
+                      {interfaceCopy('新建会话')}
                     </TextButton>
                   )
                 }
@@ -403,24 +435,24 @@ export function ProjectOverview({
             ) : null}
           </div>
           <Modal
-            title="编辑项目"
+            title={interfaceCopy('编辑项目')}
             open={editing}
             onCancel={() => {
               if (!busy) setEditing(false);
             }}
             onOk={() => void save({ name: name.trim(), description })}
-            okText="保存"
-            cancelText="取消"
+            okText={interfaceCopy('保存')}
+            cancelText={interfaceCopy('取消')}
             confirmLoading={busy}
             okButtonProps={{ disabled: !name.trim() }}
           >
             <div className="sess-project-form">
               <label>
-                项目名称
+                {interfaceCopy('项目名称')}
                 <TextInput maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               <label>
-                项目说明
+                {interfaceCopy('项目说明')}
                 <MultilineInput
                   rows={7}
                   maxLength={12000}
@@ -439,6 +471,7 @@ export function ProjectOverview({
 
 /** Phase 3 file browser: one-level listings of the database file workspace, with paginated text reads. */
 export function ProjectFiles({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const host = useProjectOpen();
   return host ? (
     <ProjectFilesNavigation projectId={projectId} />
@@ -447,6 +480,7 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
   );
 }
 function StandaloneProjectFiles({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const [prefix, setPrefix] = useState('');
   const [entries, setEntries] = useState<ProjectFileEntry[]>([]);
@@ -516,9 +550,9 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
     }
   }
   return (
-    <section className="sess-project-files" aria-label="项目文件">
+    <section className="sess-project-files" aria-label={interfaceCopy('项目文件')}>
       <h3>
-        <FileText size={14} /> 项目文件
+        <FileText size={14} /> {interfaceCopy(' 项目文件')}
       </h3>
       {error ? (
         <p role="alert">
@@ -529,25 +563,25 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
             onClick={() => setReload((v) => v + 1)}
             type="text"
           >
-            重试
+            {interfaceCopy('重试')}
           </TextButton>
         </p>
       ) : null}
       {loading ? (
         <p className="sess-muted" role="status">
-          读取文件列表…
+          {interfaceCopy('读取文件列表…')}
         </p>
       ) : !error && entries.length === 0 ? (
         <ContentState
           layout="fill"
-          title={prefix ? '此文件夹为空' : '还没有项目文件'}
-          description="项目文件用于保存工作内容，可在项目会话中让助手创建。"
+          title={prefix ? interfaceCopy('此文件夹为空') : interfaceCopy('还没有项目文件')}
+          description={interfaceCopy('项目文件用于保存工作内容，可在项目会话中让助手创建。')}
           actions={
             prefix ? (
-              <TextButton onClick={() => setPrefix('')}>返回根目录</TextButton>
+              <TextButton onClick={() => setPrefix('')}>{interfaceCopy('返回根目录')}</TextButton>
             ) : (
               <TextButton onClick={() => navigate(projectHref(projectId) + '&tab=sessions')}>
-                前往项目会话
+                {interfaceCopy('前往项目会话')}
               </TextButton>
             )
           }
@@ -562,7 +596,7 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                 onClick={() => setPrefix('')}
                 type="text"
               >
-                根目录
+                {interfaceCopy('根目录')}
               </TextButton>
               {prefix.split('/').map((segment, index, parts) => (
                 <span key={parts.slice(0, index + 1).join('/')}>
@@ -614,9 +648,14 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                 </li>
               ))}
           </ul>
-          {truncated ? <p className="sess-muted">文件较多，仅显示前 2000 项。</p> : null}
+          {truncated ? (
+            <p className="sess-muted">{interfaceCopy('文件较多，仅显示前 2000 项。')}</p>
+          ) : null}
           {selected ? (
-            <div className="sess-project-file-view" aria-label={`文件 ${selected.path}`}>
+            <div
+              className="sess-project-file-view"
+              aria-label={interfaceCopy('文件 {{v0}}', { v0: selected.path })}
+            >
               <header>
                 <code>{selected.path}</code>
                 <TextButton
@@ -625,12 +664,12 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                   onClick={() => setSelected(null)}
                   type="text"
                 >
-                  关闭
+                  {interfaceCopy('关闭')}
                 </TextButton>
               </header>
               {reading && !page ? (
                 <p className="sess-muted" role="status">
-                  读取文件…
+                  {interfaceCopy('读取文件…')}
                 </p>
               ) : null}
               {page ? (
@@ -640,7 +679,9 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                   <>
                     <pre>{text}</pre>
                     <p className="sess-muted">
-                      共 {page.totalCharacters} 字符 · 版本 {page.file.version}
+                      {interfaceCopy('共 ')}
+                      {page.totalCharacters} {interfaceCopy(' 字符 · 版本 ')}
+                      {page.file.version}
                       {page.nextOffset !== null ? (
                         <TextButton
                           autoInsertSpace={false}
@@ -649,7 +690,7 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                           onClick={() => void more()}
                           type="text"
                         >
-                          继续读取
+                          {interfaceCopy('继续读取')}
                         </TextButton>
                       ) : null}
                     </p>
@@ -670,22 +711,25 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
  * marks. Featured (精选) entries pin to the top; organizers curate here.
  */
 export function ProjectHighlights({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   return <HighlightsList scope={{ kind: 'project', id: projectId }} />;
 }
 
 /** Recorded branch/dirty/last-command facts plus live diff and history readback. */
 export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const host = useProjectOpen();
   return host ? (
     <TextButton type="text" onClick={() => host.openGit(projectId)}>
       <GitBranch size={14} />
-      源代码管理
+      {interfaceCopy('源代码管理')}
     </TextButton>
   ) : (
     <StandaloneProjectWorkspacePanel projectId={projectId} />
   );
 }
 function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const [state, setState] = useState<ProjectWorkspaceStateView | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
   const [dirtyFiles, setDirtyFiles] = useState(0);
@@ -741,27 +785,35 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
   }
   if (unavailable)
     return (
-      <section className="sess-project-workspace" aria-label="执行工作区">
+      <section className="sess-project-workspace" aria-label={interfaceCopy('执行工作区')}>
         <h3>
-          <GitBranch size={14} /> 执行工作区
+          <GitBranch size={14} /> {interfaceCopy(' 执行工作区')}
         </h3>
         <p className="sess-muted">
-          未配置项目执行工作区目录（projects.workspacesDirectory），进程与 Git 能力未开启。
+          {interfaceCopy(
+            '未配置项目执行工作区目录（projects.workspacesDirectory），进程与 Git 能力未开启。'
+          )}
         </p>
       </section>
     );
   return (
-    <section className="sess-project-workspace" aria-label="执行工作区">
+    <section className="sess-project-workspace" aria-label={interfaceCopy('执行工作区')}>
       <h3>
-        <GitBranch size={14} /> 执行工作区
+        <GitBranch size={14} /> {interfaceCopy(' 执行工作区')}
       </h3>
       {error ? <p role="alert">{error}</p> : null}
       <p className="sess-muted">
-        分支 {branch ?? '—'} · 未提交变更 {dirtyFiles} 项
+        {interfaceCopy('分支 ')}
+        {branch ?? '—'} {interfaceCopy(' · 未提交变更 ')}
+        {dirtyFiles} {interfaceCopy(' 项')}
         {state?.lastCommand
-          ? ` · 最近命令 ${state.lastCommand.command}（exit ${
-              state.lastCommand.exitCode === null ? '未正常退出' : state.lastCommand.exitCode
-            }）`
+          ? interfaceCopy(' · 最近命令 {{v0}}（exit {{v1}}）', {
+              v0: state.lastCommand.command,
+              v1:
+                state.lastCommand.exitCode === null
+                  ? interfaceCopy('未正常退出')
+                  : state.lastCommand.exitCode
+            })
           : ''}
       </p>
       <div className="sess-project-workspace-actions">
@@ -772,7 +824,7 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
           onClick={() => void showDiff()}
           type="text"
         >
-          查看差异
+          {interfaceCopy('查看差异')}
         </TextButton>
         <TextButton
           autoInsertSpace={false}
@@ -781,7 +833,7 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
           onClick={() => void showLog()}
           type="text"
         >
-          <History size={14} /> 提交历史
+          <History size={14} /> {interfaceCopy(' 提交历史')}
         </TextButton>
       </div>
       {diff ? (
@@ -790,12 +842,12 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
             <pre className="sess-project-diff">{diff.patch.slice(0, 64_000)}</pre>
             {diff.patch.length > 64_000 || diff.truncated ? (
               <p className="sess-muted">
-                差异内容较长，仅显示开头部分；完整差异请通过会话助手或 API 读取。
+                {interfaceCopy('差异内容较长，仅显示开头部分；完整差异请通过会话助手或 API 读取。')}
               </p>
             ) : null}
           </>
         ) : (
-          <p className="sess-muted">工作区与最近提交没有差异。</p>
+          <p className="sess-muted">{interfaceCopy('工作区与最近提交没有差异。')}</p>
         )
       ) : null}
       {log ? (
@@ -808,7 +860,7 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
             ))}
           </ul>
         ) : (
-          <p className="sess-muted">还没有提交记录。</p>
+          <p className="sess-muted">{interfaceCopy('还没有提交记录。')}</p>
         )
       ) : null}
     </section>
@@ -817,7 +869,7 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
 
 export function ProjectAssignment({
   sessionId,
-  title = '当前会话',
+  title = interfaceCopy('当前会话'),
   projectId,
   disabled,
   onChanged
@@ -829,6 +881,7 @@ export function ProjectAssignment({
   disabled: boolean;
   onChanged: () => void;
 }) {
+  useInterfaceLanguage();
   const catalog = useProjectsCatalog();
   const [action, setAction] = useState<'choose' | 'remove'>();
   if (!catalog.available) return null;
@@ -836,22 +889,23 @@ export function ProjectAssignment({
     <div className="sess-project-assignment">
       {projectId ? (
         <Link className="sess-text-button" to={projectHref(projectId)}>
-          {catalog.projects.find((project) => project.id === projectId)?.name ?? '打开项目'}
+          {catalog.projects.find((project) => project.id === projectId)?.name ??
+            interfaceCopy('打开项目')}
         </Link>
       ) : (
-        <span>未归入项目</span>
+        <span>{interfaceCopy('未归入项目')}</span>
       )}
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
         className="sess-text-button"
-        aria-label="移动会话"
+        aria-label={interfaceCopy('移动会话')}
         disabled={disabled}
         onClick={() => setAction('choose')}
-        title={disabled ? '请等待当前任务与排队输入结束后再移动会话。' : undefined}
+        title={disabled ? interfaceCopy('请等待当前任务与排队输入结束后再移动会话。') : undefined}
         type="text"
       >
-        {projectId ? '移动到其他项目' : '添加到项目'}
+        {projectId ? interfaceCopy('移动到其他项目') : interfaceCopy('添加到项目')}
       </TextButton>
       {projectId ? (
         <TextButton
@@ -862,10 +916,10 @@ export function ProjectAssignment({
           onClick={() => setAction('remove')}
           type="text"
         >
-          移出项目
+          {interfaceCopy('移出项目')}
         </TextButton>
       ) : null}
-      {disabled ? <small>当前有未结束的工作，暂不能移动</small> : null}
+      {disabled ? <small>{interfaceCopy('当前有未结束的工作，暂不能移动')}</small> : null}
       {action ? (
         <SessionProjectDialog
           session={{ id: sessionId, title, projectId }}

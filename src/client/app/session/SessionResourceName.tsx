@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { describeSessionResource } from './sessionApi';
 
@@ -11,6 +12,7 @@ export function SessionResourceName({
   resourceId?: string;
   versionRef?: string;
 }) {
+  useInterfaceLanguage();
   const [name, setName] = useState<string>();
   useEffect(() => {
     let active = true;
@@ -26,5 +28,5 @@ export function SessionResourceName({
       active = false;
     };
   }, [sessionId, resourceId, versionRef]);
-  return <>{name || '文件'}</>;
+  return <>{name || interfaceCopy('文件')}</>;
 }

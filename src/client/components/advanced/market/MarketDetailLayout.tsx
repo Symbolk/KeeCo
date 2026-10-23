@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Tag, Tabs, type TabsProps } from '@keeco/components/basic';
 import { MarketDetailBack } from './MarketDetailBack';
@@ -12,7 +13,7 @@ export function MarketDetailLayout({
   status,
   tags = [],
   onBack,
-  backLabel = '返回目录',
+  backLabel = interfaceCopy('返回目录'),
   actions,
   facts,
   tabs,
@@ -31,6 +32,7 @@ export function MarketDetailLayout({
   tabs: TabsProps;
   children?: ReactNode;
 }) {
+  useInterfaceLanguage();
   return (
     <div className="market-skill-detail">
       {onBack && <MarketDetailBack onBack={onBack} label={backLabel} />}
@@ -64,7 +66,10 @@ export function MarketDetailLayout({
         )}
       </section>
       <div className="market-skill-detail-layout">
-        <section className="market-skill-product-content is-skill" aria-label={`${name}详情`}>
+        <section
+          className="market-skill-product-content is-skill"
+          aria-label={interfaceCopy('{{v0}}详情', { v0: name })}
+        >
           {children}
           <Tabs
             {...tabs}
@@ -73,13 +78,13 @@ export function MarketDetailLayout({
               ...(tabs.items ?? []),
               {
                 key: 'information',
-                label: '信息',
+                label: interfaceCopy('信息'),
                 children: (
-                  <dl className="market-detail-facts" aria-label="资源信息">
+                  <dl className="market-detail-facts" aria-label={interfaceCopy('资源信息')}>
                     {facts.map(({ label, value }) => (
                       <div key={label}>
                         <dt>{label}</dt>
-                        <dd>{value ?? '未提供'}</dd>
+                        <dd>{value ?? interfaceCopy('未提供')}</dd>
                       </div>
                     ))}
                   </dl>

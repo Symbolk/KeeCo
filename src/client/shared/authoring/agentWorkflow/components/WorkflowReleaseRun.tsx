@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { localizedText } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { PrimaryActionButton } from '@keeco/components/basic';
@@ -34,6 +35,8 @@ export function WorkflowReleaseRun({
   release: WorkflowProductionRelease;
   onSessionOpened?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const viewer = useCurrentUser();
   return viewer ? (
     <WorkflowReleaseRunForViewer
@@ -56,6 +59,8 @@ function WorkflowReleaseRunForViewer({
   viewerId: string;
   onSessionOpened?: (() => void) | undefined;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const storageKey = `workflow-release-run:${viewerId}:${release.workflowId}:${release.id}`;
@@ -218,17 +223,17 @@ function WorkflowReleaseRunForViewer({
 
   if (loading) return <Spin />;
   return (
-    <section aria-label="运行已发布工作流">
+    <section aria-label={interfaceCopy('运行已发布工作流')}>
       {error ? <Alert type="error" showIcon title={error} /> : null}
       {!trigger ? (
-        <p>此版本未配置手动启动入口。</p>
+        <p>{interfaceCopy('此版本未配置手动启动入口。')}</p>
       ) : !schema ? (
-        <p>无法读取此版本的输入要求。</p>
+        <p>{interfaceCopy('无法读取此版本的输入要求。')}</p>
       ) : (
         <Space orientation="vertical" style={{ width: '100%' }}>
           {triggers.length > 1 ? (
             <Select
-              aria-label="启动入口"
+              aria-label={interfaceCopy('启动入口')}
               value={trigger.id}
               disabled={!!intent}
               onChange={(id) => {
@@ -237,7 +242,7 @@ function WorkflowReleaseRunForViewer({
               }}
               options={triggers.map((entry, index) => ({
                 value: entry.id,
-                label: `入口 ${index + 1}`
+                label: interfaceCopy('入口 {{v0}}', { v0: index + 1 })
               }))}
             />
           ) : null}
@@ -245,7 +250,7 @@ function WorkflowReleaseRunForViewer({
             <label key={field.name} style={{ display: 'block' }}>
               {localizedText(field.schema.presentation?.label, i18n.language) ||
                 fieldLabel(field.name)}
-              {field.required ? '（必填）' : ''}
+              {field.required ? interfaceCopy('（必填）') : ''}
               {field.schema.presentation?.help ? (
                 <p>{localizedText(field.schema.presentation.help, i18n.language)}</p>
               ) : null}
@@ -266,12 +271,14 @@ function WorkflowReleaseRunForViewer({
               <p role="status">
                 {terminal.has(execution.data?.status ?? '')
                   ? execution.data?.status === 'succeeded'
-                    ? '运行已结束，尚未读取到对应会话。'
-                    : '这次运行未能完成，请检查输入与工作流配置。'
-                  : '正在打开会话…'}
+                    ? interfaceCopy('运行已结束，尚未读取到对应会话。')
+                    : interfaceCopy('这次运行未能完成，请检查输入与工作流配置。')
+                  : interfaceCopy('正在打开会话…')}
               </p>
               {execution.isError || terminal.has(execution.data?.status ?? '') ? (
-                <Button onClick={() => void execution.refetch()}>重新读取运行状态</Button>
+                <Button onClick={() => void execution.refetch()}>
+                  {interfaceCopy('重新读取运行状态')}
+                </Button>
               ) : null}
               {terminal.has(execution.data?.status ?? '') ? (
                 <Button
@@ -286,13 +293,13 @@ function WorkflowReleaseRunForViewer({
                     setError(undefined);
                   }}
                 >
-                  填写新的请求
+                  {interfaceCopy('填写新的请求')}
                 </Button>
               ) : null}
             </>
           ) : (
             <PrimaryActionButton loading={busy} onClick={() => void start()}>
-              {intent ? '重试本次启动' : '在会话中运行'}
+              {intent ? interfaceCopy('重试本次启动') : interfaceCopy('在会话中运行')}
             </PrimaryActionButton>
           )}
         </Space>
@@ -314,6 +321,8 @@ function WorkflowInput({
   disabled: boolean;
   onChange: (value: string | number | boolean | undefined) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const placeholder = localizedText(schema.presentation?.placeholder, i18n.language);
   if (schema.presentation?.options?.length)
@@ -343,8 +352,8 @@ function WorkflowInput({
         disabled={disabled}
         onChange={(next) => onChange(next === 'true')}
         options={[
-          { value: 'true', label: '是' },
-          { value: 'false', label: '否' }
+          { value: 'true', label: interfaceCopy('是') },
+          { value: 'false', label: interfaceCopy('否') }
         ]}
       />
     );
@@ -358,7 +367,7 @@ function WorkflowInput({
         onChange={(next) => onChange(next ?? undefined)}
       />
     );
-  if (schema.type === 'null') return <span>无</span>;
+  if (schema.type === 'null') return <span>{interfaceCopy('无')}</span>;
   return (
     <Input.TextArea
       aria-label={label}
@@ -367,7 +376,9 @@ function WorkflowInput({
       autoSize={{ minRows: 2, maxRows: 8 }}
       placeholder={
         placeholder ||
-        (schema.type === 'object' || schema.type === 'array' ? '输入 JSON 内容' : undefined)
+        (schema.type === 'object' || schema.type === 'array'
+          ? interfaceCopy('输入 JSON 内容')
+          : undefined)
       }
       onChange={(event) => onChange(event.target.value)}
     />

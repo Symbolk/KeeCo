@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { changeInterfaceLanguage } from '@keeco/shared/i18n';
 import {
   AppearanceRow,
   appearanceSelectProps
@@ -38,26 +40,53 @@ const permissionOptions: Array<{
 }> = [
   {
     value: 'always_ask',
-    label: '请求批准',
-    hint: '会话内部操作之外的工具调用均先询问'
+    get label() {
+      return interfaceCopy('请求批准');
+    },
+    get hint() {
+      return interfaceCopy('会话内部操作之外的工具调用均先询问');
+    }
   },
   {
     value: 'on_demand',
-    label: '帮我批准',
-    hint: '修改已有数据或产生外部影响时询问'
+    get label() {
+      return interfaceCopy('帮我批准');
+    },
+    get hint() {
+      return interfaceCopy('修改已有数据或产生外部影响时询问');
+    }
   },
   {
     value: 'full_access',
-    label: '完全访问',
-    hint: '免除工具批准询问，仍受资源权限和沙箱限制'
+    get label() {
+      return interfaceCopy('完全访问');
+    },
+    get hint() {
+      return interfaceCopy('免除工具批准询问，仍受资源权限和沙箱限制');
+    }
   }
 ];
 
 const thinkingOptions: CollaborationThinkingMode[] = ['low', 'standard', 'high'];
 const speedOptions: Array<{ value: CollaborationSpeedMode; label: string }> = [
-  { value: 'fast', label: '快速' },
-  { value: 'balanced', label: '平衡' },
-  { value: 'stable', label: '稳定' }
+  {
+    value: 'fast',
+    get label() {
+      return interfaceCopy('快速');
+    }
+  },
+  {
+    value: 'balanced',
+    get label() {
+      return interfaceCopy('平衡');
+    }
+  },
+  {
+    value: 'stable',
+    get label() {
+      return interfaceCopy('稳定');
+    }
+  }
 ];
 const appVersion = (import.meta.env.VITE_APP_VERSION ?? '').trim();
 
@@ -68,6 +97,8 @@ export function UserTaskDefaultsSettings({
   collapsed: boolean;
   onNavigate?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const location = useLocation();
   const active = location.pathname === '/settings';
   const returnTo = `${location.pathname}${location.search}`;
@@ -77,17 +108,21 @@ export function UserTaskDefaultsSettings({
       to="/settings"
       state={{ from: returnTo }}
       className={`app-app-sidebar-settings${active ? ' is-active' : ''}`}
-      aria-label="设置"
+      aria-label={interfaceCopy('设置')}
       aria-current={active ? 'page' : undefined}
       onClick={onNavigate}
     >
       <Settings size={18} aria-hidden />
-      {collapsed ? null : <span className="app-app-sidebar-settings-label">设置</span>}
+      {collapsed ? null : (
+        <span className="app-app-sidebar-settings-label">{interfaceCopy('设置')}</span>
+      )}
     </Link>
   );
 }
 
 export function UserTaskDefaultsSettingsPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const { status, user } = useAuth();
@@ -144,15 +179,16 @@ export function UserTaskDefaultsSettingsPage() {
 
   const modelOptions = useMemo(
     () => [
-      { value: 'auto', label: '自动选择' },
+      { value: 'auto', label: interfaceCopy('自动选择') },
       ...(models.data ?? []).map((model) => ({
         value: model.modelCatalogId || model.modelId,
-        label: `${model.displayName || model.modelId} · ${model.providerName || '模型服务'}`,
+        label: `${model.displayName || model.modelId} · ${model.providerName || interfaceCopy('模型服务')}`,
         disabled: Boolean(model.unavailableReason)
       }))
     ],
-    [models.data]
+    [models.data, interfaceLanguage]
   );
+  const [languageError, setLanguageError] = useState(false);
   const modelValue = defaultModel.data?.defaultModelId ?? 'auto';
 
   return (
@@ -160,12 +196,16 @@ export function UserTaskDefaultsSettingsPage() {
       <div className="app-settings-page-body">
         <header className="app-settings-page-heading">
           <h1>{t('settings.common.root')}</h1>
-          <p>调整界面显示与日常使用偏好。</p>
+          <p>{interfaceCopy('调整界面显示与日常使用偏好。')}</p>
         </header>
+        {languageError ? <p role="alert">{t('errors.language_save_failed')}</p> : null}
         <AppearanceSettings
           sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
           currentLanguage={currentLanguage}
-          onLanguageChange={(value) => void i18n.changeLanguage(value)}
+          onLanguageChange={(value) => {
+            setLanguageError(false);
+            void changeInterfaceLanguage(value).catch(() => setLanguageError(true));
+          }}
           themeMode={themeMode}
           resolvedThemeMode={resolvedThemeMode}
           themePackageId={themePackageId}
@@ -198,12 +238,12 @@ export function UserTaskDefaultsSettingsPage() {
 
           <AppearanceRow
             id="settings-task-preferences"
-            title="默认模型"
-            description="新任务优先使用的模型，自动选择会按可用模型分配。"
+            title={interfaceCopy('默认模型')}
+            description={interfaceCopy('新任务优先使用的模型，自动选择会按可用模型分配。')}
           >
             <div className="general-settings-model-control">
               <Select
-                aria-label="默认模型"
+                aria-label={interfaceCopy('默认模型')}
                 value={modelValue}
                 options={
                   modelOptions.some((option) => option.value === modelValue)
@@ -227,24 +267,34 @@ export function UserTaskDefaultsSettingsPage() {
                 onChange={(modelId) => defaultModel.save.mutate(modelId)}
               />
               <Button type="text" onClick={() => setModelSetupOpen(true)}>
-                连接或配置模型
+                {interfaceCopy('连接或配置模型')}
               </Button>
             </div>
           </AppearanceRow>
           {modelSetupOpen && <DefaultModelSetup onClose={() => setModelSetupOpen(false)} />}
           {(defaultModel.errorMessage || defaultModel.save.isError) && (
             <p role="alert">
-              {defaultModel.save.isError ? '默认模型保存失败，请重试。' : defaultModel.errorMessage}
+              {defaultModel.save.isError
+                ? interfaceCopy('默认模型保存失败，请重试。')
+                : defaultModel.errorMessage}
             </p>
           )}
           <AppearanceRow
-            title="执行权限"
-            description={`新任务默认权限。${permissionOptions.find((option) => option.value === defaults.permission)?.hint ?? ''}。`}
+            title={interfaceCopy('执行权限')}
+            description={interfaceCopy('新任务默认权限。{{v0}}。', {
+              v0: interfaceCopy(
+                permissionOptions.find((option) => option.value === defaults.permission)?.hint ?? ''
+              )
+            })}
           >
             <Select
-              aria-label="执行权限"
+              aria-label={interfaceCopy('执行权限')}
               value={defaults.permission}
-              options={permissionOptions}
+              options={permissionOptions.map((option) => ({
+                ...option,
+                label: interfaceCopy(option.label),
+                hint: interfaceCopy(option.hint)
+              }))}
               onChange={(permission: CollaborationPermissionMode) => {
                 if (permission === 'full_access') setConfirmFullAccess(true);
                 else persist({ permission });
@@ -253,11 +303,11 @@ export function UserTaskDefaultsSettingsPage() {
             />
           </AppearanceRow>
           <AppearanceRow
-            title="推理强度"
-            description="设置新任务的思考深度，实际支持程度取决于所用模型。"
+            title={interfaceCopy('推理强度')}
+            description={interfaceCopy('设置新任务的思考深度，实际支持程度取决于所用模型。')}
           >
             <Select
-              aria-label="推理强度"
+              aria-label={interfaceCopy('推理强度')}
               value={defaults.thinking}
               options={thinkingOptions.map((value) => ({
                 value,
@@ -268,43 +318,59 @@ export function UserTaskDefaultsSettingsPage() {
             />
           </AppearanceRow>
           <AppearanceRow
-            title="速度"
-            description="设置新任务的响应速度偏好，实际支持程度取决于所用模型。"
+            title={interfaceCopy('速度')}
+            description={interfaceCopy('设置新任务的响应速度偏好，实际支持程度取决于所用模型。')}
           >
             <Select
-              aria-label="速度"
+              aria-label={interfaceCopy('速度')}
               value={defaults.speed}
-              options={speedOptions}
+              options={speedOptions.map((option) => ({
+                ...option,
+                label: interfaceCopy(option.label)
+              }))}
               onChange={(speed: CollaborationSpeedMode) => persist({ speed })}
               {...appearanceSelectProps}
             />
           </AppearanceRow>
           {preferenceSaveError && (
-            <p role="alert">偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。</p>
+            <p role="alert">
+              {interfaceCopy('偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。')}
+            </p>
           )}
           <DecisionSettings />
         </AppearanceSettings>
-        <section id="settings-voice" className="app-settings-section" aria-label="语音输入">
+        <section
+          id="settings-voice"
+          className="app-settings-section"
+          aria-label={interfaceCopy('语音输入')}
+        >
           {signedIn ? (
             <>
               <header className="settings-detail-intro">
-                <h2>语音输入</h2>
-                <p>选择识别方式，配置输入框麦克风使用的语音服务。</p>
+                <h2>{interfaceCopy('语音输入')}</h2>
+                <p>{interfaceCopy('选择识别方式，配置输入框麦克风使用的语音服务。')}</p>
               </header>
               <VoiceInputSettings key={user?.id} showIntro={false} />
             </>
           ) : (
-            <SignedOutSettingsHint label="语音输入" />
+            <SignedOutSettingsHint label={interfaceCopy('语音输入')} />
           )}
         </section>
-        <section id="settings-performance" className="app-settings-section" aria-label="性能与存储">
+        <section
+          id="settings-performance"
+          className="app-settings-section"
+          aria-label={interfaceCopy('性能与存储')}
+        >
           <header className="settings-detail-intro">
-            <h2>性能与存储</h2>
-            <p>查看本机运行与空间占用。</p>
+            <h2>{interfaceCopy('性能与存储')}</h2>
+            <p>{interfaceCopy('查看本机运行与空间占用。')}</p>
           </header>
           <LocalPerformanceSettings />
         </section>
-        <section className="app-settings-section tlaic-appearance" aria-label="应用信息">
+        <section
+          className="app-settings-section tlaic-appearance"
+          aria-label={interfaceCopy('应用信息')}
+        >
           <AboutSettingsPanel />
         </section>
       </div>
@@ -323,35 +389,55 @@ export function UserTaskDefaultsSettingsPage() {
 }
 
 function AboutSettingsPanel() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const desktop = Boolean(readHostBridge());
   return (
     <>
-      <AppearanceRow id="settings-about" title="关于 KeeCo" description="版本信息与应用更新。">
+      <AppearanceRow
+        id="settings-about"
+        title={interfaceCopy('关于 KeeCo')}
+        description={interfaceCopy('版本信息与应用更新。')}
+      >
         <div className="general-settings-version">
           {desktop ? (
             <DesktopUpdateButton details />
           ) : (
             <>
-              <span>{appVersion ? `版本 ${appVersion}` : '版本信息暂不可用'}</span>
-              <Link to="/download">下载应用</Link>
+              <span>
+                {appVersion
+                  ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
+                  : interfaceCopy('版本信息暂不可用')}
+              </span>
+              <Link to="/download">{interfaceCopy('下载应用')}</Link>
             </>
           )}
         </div>
       </AppearanceRow>
-      <AppearanceRow title="产品文档" description="了解功能与使用方法。">
+      <AppearanceRow
+        title={interfaceCopy('产品文档')}
+        description={interfaceCopy('了解功能与使用方法。')}
+      >
         <a
           className="general-settings-link"
           href="/docs/app/"
           target="_blank"
           rel="noreferrer"
-          aria-label="产品文档"
+          aria-label={interfaceCopy('产品文档')}
         >
-          查看文档
+          {interfaceCopy('查看文档')}
         </a>
       </AppearanceRow>
-      <AppearanceRow title="更新记录" description="查看新功能与近期改进。">
-        <a className="general-settings-link" href="/docs/app/changelog" aria-label="更新记录">
-          查看记录
+      <AppearanceRow
+        title={interfaceCopy('更新记录')}
+        description={interfaceCopy('查看新功能与近期改进。')}
+      >
+        <a
+          className="general-settings-link"
+          href="/docs/app/changelog"
+          aria-label={interfaceCopy('更新记录')}
+        >
+          {interfaceCopy('查看记录')}
         </a>
       </AppearanceRow>
     </>
@@ -359,15 +445,20 @@ function AboutSettingsPanel() {
 }
 
 function SignedOutSettingsHint({ label }: { label: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { requestLogin } = useAuthChallenge();
   return (
     <div className="settings-detail">
       <header className="settings-detail-intro">
         <h2>{label}</h2>
-        <p>登录后可管理{label}。</p>
+        <p>
+          {interfaceCopy('登录后可管理')}
+          {label}。
+        </p>
       </header>
       <Button type="primary" onClick={() => requestLogin('manual')}>
-        登录 KeeCo
+        {interfaceCopy('登录 KeeCo')}
       </Button>
     </div>
   );

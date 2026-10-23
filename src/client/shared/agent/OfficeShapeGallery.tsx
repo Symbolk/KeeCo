@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, Shapes } from 'lucide-react';
@@ -6,6 +7,8 @@ import { OfficeShapePreview } from './OfficeShapePreview';
 
 /** Opens the catalog only. Shape insertion is deliberately not wired yet. */
 export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [focused, setFocused] = useState<Record<string, number>>({});
@@ -20,7 +23,7 @@ export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
         <div
           className="office-shape-gallery"
           role="region"
-          aria-label="形状库"
+          aria-label={interfaceCopy('形状库')}
           tabIndex={0}
           onKeyDownCapture={(event) => {
             if (event.key !== 'Escape') return;
@@ -31,14 +34,17 @@ export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
           }}
         >
           {officeShapeCatalog.map((category) => (
-            <section key={category.label} aria-label={category.label}>
-              <h3>{category.label}</h3>
+            <section key={category.label} aria-label={interfaceCopy(category.label)}>
+              <h3>{interfaceCopy(category.label)}</h3>
               <div className="office-shape-grid">
                 {category.items.map(({ preset, label }, index) => (
-                  <Tooltip key={preset} title={`${label} · 此功能暂未接入`}>
+                  <Tooltip
+                    key={preset}
+                    title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
+                  >
                     <span
                       tabIndex={(focused[category.label] ?? 0) === index ? 0 : -1}
-                      aria-label={`${label} · 此功能暂未接入`}
+                      aria-label={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
                       onKeyDown={(event) => {
                         const count = category.items.length;
                         const next =
@@ -65,7 +71,7 @@ export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
                         )?.focus();
                       }}
                     >
-                      <Button type="text" size="small" disabled aria-label={label}>
+                      <Button type="text" size="small" disabled aria-label={interfaceCopy(label)}>
                         <OfficeShapePreview preset={preset} />
                       </Button>
                     </span>
@@ -81,12 +87,12 @@ export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
         ref={trigger}
         type="text"
         className={inline ? 'office-shape-inline' : 'office-ppt-command'}
-        aria-label="形状"
+        aria-label={interfaceCopy('形状')}
         aria-expanded={open}
         onMouseDown={(event) => event.preventDefault()}
       >
         <Shapes size={inline ? 15 : 18} aria-hidden />
-        <span>形状</span>
+        <span>{interfaceCopy('形状')}</span>
         <ChevronDown
           className={inline ? undefined : 'office-ppt-command-arrow'}
           size={10}

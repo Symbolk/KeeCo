@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Building2, ShieldCheck } from 'lucide-react';
 import './EnterpriseResourceMark.css';
 
@@ -9,8 +10,12 @@ export function EnterpriseResourceMark({
   enterprise?: boolean;
   securityConfigured?: boolean;
 }) {
+  useInterfaceLanguage();
   if (!enterprise && !securityConfigured) return null;
-  const label = [enterprise && '企业资源', securityConfigured && '已设置安全规则']
+  const label = [
+    enterprise && interfaceCopy('企业资源'),
+    securityConfigured && interfaceCopy('已设置安全规则')
+  ]
     .filter(Boolean)
     .join(' · ');
   return (

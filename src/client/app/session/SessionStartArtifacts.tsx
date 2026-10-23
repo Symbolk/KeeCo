@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import {
@@ -29,6 +30,7 @@ export function SessionStartArtifacts({
     description: SessionResourceDescription
   ) => boolean | Promise<boolean>;
 }) {
+  useInterfaceLanguage();
   const [limit, setLimit] = useState(8);
   const files = useMemo(() => {
     const latest = new Map<string, StartArtifact>();
@@ -65,25 +67,25 @@ export function SessionStartArtifacts({
     setError('');
     try {
       if (!(await onOpen(artifact, description)) && mounted.current)
-        setError('未能打开这份产物，请重试。');
+        setError(interfaceCopy('未能打开这份产物，请重试。'));
     } catch {
-      if (mounted.current) setError('未能打开这份产物，请检查访问权限后重试。');
+      if (mounted.current) setError(interfaceCopy('未能打开这份产物，请检查访问权限后重试。'));
     } finally {
       openingRef.current = false;
       if (mounted.current) setOpening(undefined);
     }
   };
   return (
-    <section className="sess-start-artifacts" aria-label="本次对话的产物">
+    <section className="sess-start-artifacts" aria-label={interfaceCopy('本次对话的产物')}>
       <header>
-        <h2>产物</h2>
+        <h2>{interfaceCopy('产物')}</h2>
         <span>{files.length}</span>
       </header>
       {!files.length ? (
         <div className="sess-start-empty">
           <FileText size={28} aria-hidden />
-          <p>本次对话还没有产物</p>
-          <span>打开一份文档，或在左侧让 AI 创建。</span>
+          <p>{interfaceCopy('本次对话还没有产物')}</p>
+          <span>{interfaceCopy('打开一份文档，或在左侧让 AI 创建。')}</span>
         </div>
       ) : (
         <ul className="sess-start-artifact-grid">
@@ -105,7 +107,7 @@ export function SessionStartArtifacts({
       ) : null}
       {files.length > limit ? (
         <Button type="text" onClick={() => setLimit((value) => value + 8)}>
-          显示更多产物
+          {interfaceCopy('显示更多产物')}
         </Button>
       ) : null}
     </section>
@@ -123,6 +125,7 @@ function ArtifactCard({
   opening: boolean;
   onOpen: (description: SessionResourceDescription) => void;
 }) {
+  useInterfaceLanguage();
   const [description, setDescription] = useState<SessionResourceDescription>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -153,14 +156,14 @@ function ArtifactCard({
             : kind === 'image' || kind === 'svg'
               ? FileImage
               : FileText;
-  const name = description?.name || '未命名产物';
+  const name = description?.name || interfaceCopy('未命名产物');
   return (
     <li>
       {failed ? (
         <div className="sess-start-artifact-error" role="alert">
-          <span>产物信息无法读取</span>
+          <span>{interfaceCopy('产物信息无法读取')}</span>
           <Button type="text" onClick={() => setRetry((value) => value + 1)}>
-            重试
+            {interfaceCopy('重试')}
           </Button>
         </div>
       ) : (
@@ -168,7 +171,11 @@ function ArtifactCard({
           type="text"
           className="sess-start-artifact"
           disabled={disabled || !description}
-          aria-label={description ? `打开产物 ${name}` : '正在读取产物'}
+          aria-label={
+            description
+              ? interfaceCopy('打开产物 {{v0}}', { v0: name })
+              : interfaceCopy('正在读取产物')
+          }
           title={description ? name : undefined}
           onClick={() => description && onOpen(description)}
         >
@@ -176,9 +183,13 @@ function ArtifactCard({
             <Icon size={23} aria-hidden />
           </span>
           <span className="sess-start-artifact-copy">
-            <strong>{description ? name : '正在读取产物…'}</strong>
+            <strong>{description ? name : interfaceCopy('正在读取产物…')}</strong>
             <small>
-              {opening ? '正在打开…' : description ? artifactTypeLabel(kind) : '请稍候'}
+              {opening
+                ? interfaceCopy('正在打开…')
+                : description
+                  ? artifactTypeLabel(kind)
+                  : interfaceCopy('请稍候')}
             </small>
           </span>
           <ArrowUpRight size={14} className="sess-start-artifact-open" aria-hidden />

@@ -55,7 +55,7 @@ describe('ModelCatalogForm helpers', () => {
       publicModelId: undefined,
       modelSpecId: 'zai/glm-5.2',
       baseModelName: 'GLM-5.2',
-      displayName: 'GLM-5.2',
+      name: { zh:'GLM-5.2', en:'GLM-5.2' },
       modelVendor: 'Z.AI',
       modelTypes: [],
       capabilities: [],

@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { LucideIcon } from 'lucide-react';
 import { applicationCatalog, type ApplicationId } from '../../shared/applications/catalog';
 
@@ -27,8 +28,12 @@ export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
   const application = applicationCatalog[key];
   return {
     key,
-    label: application.name,
-    description: application.description,
+    get label() {
+      return application.name;
+    },
+    get description() {
+      return application.description;
+    },
     icon: application.icon,
     to: key === 'market' ? '/market' : key === 'memory' ? '/memory' : application.href,
     ...(key === 'automation' ? { action: 'automation' as const } : {})
@@ -36,7 +41,9 @@ export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
 });
 
 export const appNavPlanningCopy: Record<AppRootNavAction, string> = {
-  automation: `打开${applicationCatalog.automation.name}`
+  get automation() {
+    return interfaceCopy('打开{{v0}}', { v0: applicationCatalog.automation.name });
+  }
 };
 
 export function isAppRootNavActive(item: AppRootNavItem, pathname: string, search = ''): boolean {

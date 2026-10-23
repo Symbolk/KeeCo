@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { App, Button, Drawer, Empty, Space, Tabs, Typography } from '@keeco/components/basic';
 import { Copy, GitBranch, Pencil, Plus } from 'lucide-react';
@@ -23,12 +24,16 @@ const WORKFLOW_TEMPLATES: Array<{
 }> = [
   {
     id: 'blank',
-    title: '空白工作流',
+    get title() {
+      return interfaceCopy('空白工作流');
+    },
     description: '从空画布开始，自行编排节点与连线'
   },
   {
     id: 'conversation',
-    title: '对话流程模板',
+    get title() {
+      return interfaceCopy('对话流程模板');
+    },
     description: '复制 Start → ModelCall → Output → End 模板到工作台'
   }
 ];
@@ -81,6 +86,8 @@ export function WorkflowPickerDrawer({
   onClose,
   onSelect
 }: WorkflowPickerDrawerProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const { message } = App.useApp();
   const workflowsQuery = useWorkflows({ enabled: open });
@@ -134,7 +141,7 @@ export function WorkflowPickerDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="添加工作流"
+      title={interfaceCopy('添加工作流')}
       overlaySize="standard"
       destroyOnHidden
       extra={
@@ -145,7 +152,7 @@ export function WorkflowPickerDrawer({
           hidden={!workflowEditorHref}
           onClick={() => openWorkspace()}
         >
-          新建工作流
+          {interfaceCopy('新建工作流')}
         </Button>
       }
     >
@@ -155,7 +162,7 @@ export function WorkflowPickerDrawer({
         items={[
           {
             key: 'owned',
-            label: '已创建',
+            label: interfaceCopy('已创建'),
             children:
               workflows.length === 0 ? (
                 <Empty
@@ -174,10 +181,10 @@ export function WorkflowPickerDrawer({
                       hidden={!workflowEditorHref}
                       onClick={() => openWorkspace()}
                     >
-                      新建工作流
+                      {interfaceCopy('新建工作流')}
                     </Button>
                     <Button disabled={disabled} onClick={() => setTab('market')}>
-                      模板市场
+                      {interfaceCopy('模板市场')}
                     </Button>
                   </Space>
                 </Empty>
@@ -219,7 +226,7 @@ export function WorkflowPickerDrawer({
                               }
                             >
                               <GitBranch size={14} aria-hidden />
-                              {selected ? '已选用' : '选用'}
+                              {selected ? interfaceCopy('已选用') : interfaceCopy('选用')}
                             </span>
                           </ControlButton>
                           <Button
@@ -229,7 +236,7 @@ export function WorkflowPickerDrawer({
                             disabled={disabled || !workflowEditorHref}
                             onClick={() => openWorkspace(workflow.id)}
                           >
-                            编辑
+                            {interfaceCopy('编辑')}
                           </Button>
                         </div>
                       </li>
@@ -240,7 +247,7 @@ export function WorkflowPickerDrawer({
           },
           {
             key: 'market',
-            label: '模板市场',
+            label: interfaceCopy('模板市场'),
             children: (
               <ul className="agent-workflow-picker-list agent-workflow-template-list">
                 {WORKFLOW_TEMPLATES.map((template) => (
@@ -260,7 +267,9 @@ export function WorkflowPickerDrawer({
                         </span>
                         <span className="agent-workflow-picker-action">
                           <Copy size={14} aria-hidden />
-                          {creatingTemplate === template.id ? '创建中…' : '复制并选用'}
+                          {creatingTemplate === template.id
+                            ? interfaceCopy('创建中…')
+                            : interfaceCopy('复制并选用')}
                         </span>
                       </ControlButton>
                     </div>

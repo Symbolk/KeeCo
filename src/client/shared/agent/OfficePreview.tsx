@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FileEditingTab } from './FileEditingState';
 import { EditorDraftScope, EditorDraftContinuation } from './editorDraftStorage';
 import { SplitHandle } from '@keeco/components/basic';
@@ -155,6 +156,8 @@ export function OfficeDocumentReferenceProvider({
   documentsByAttachment: Readonly<Record<string, string>>;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <DocumentReferenceContext.Provider value={documentsByAttachment}>
       {children}
@@ -325,6 +328,8 @@ function submittedAnnotationMatchesDecision(
 /** One document workspace for the whole conversation. Switching attachments
  * respects unsaved human edits; it never creates an independent editor state. */
 export function OfficePreviewProvider({ children }: { children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const instance = useRef({}).current;
   const [file, setFile] = useState<PreviewFile>();
   const [openError, setOpenError] = useState('');
@@ -882,6 +887,8 @@ export function OfficePreviewDock({
   actionsContainer?: HTMLElement | null;
   files?: PreviewFile[];
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const hostActive = useContext(OfficeViewActive);
   const workspace = useContext(WorkspaceContext);
   const draftScope = useContext(EditorDraftScope) ?? workspace?.collaborationId;
@@ -919,19 +926,19 @@ export function OfficePreviewDock({
   return (
     <aside
       className={`office-preview-dock${dragging ? ' is-resizing' : ''}`}
-      aria-label="文档工作区"
+      aria-label={interfaceCopy('文档工作区')}
       hidden={!visible}
     >
       {resize ? (
         <SplitHandle
           edge={resize.edge ?? 'right'}
           active={dragging}
-          aria-label="调整文档预览宽度"
+          aria-label={interfaceCopy('调整文档预览宽度')}
           aria-orientation="vertical"
           aria-valuenow={resize.width}
           aria-valuemin={resize.min}
           aria-valuemax={resize.max}
-          title="拖动调整宽度；双击恢复默认布局"
+          title={interfaceCopy('拖动调整宽度；双击恢复默认布局')}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.preventDefault();
@@ -1026,6 +1033,8 @@ function RetainedOfficeDocument({
   agentEditing: boolean;
   actionsContainer?: HTMLElement | null;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const current = useRef({ workspace, active });
   current.current = { workspace, active };
   const cache = useRef<{
@@ -1097,6 +1106,8 @@ function RetainedOfficeDocument({
 }
 
 export function useOfficePreview() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
   const documentReferences = useContext(DocumentReferenceContext);
   const open = workspace?.openOfficePreview ?? noopOfficePreview;
@@ -1149,6 +1160,8 @@ export function useOfficePreview() {
  * document canvas remains the locator; accepting and rejecting never depends
  * on that pane being open. */
 export function useOfficeProposalReviewIndex(review?: OfficeProposalReviewState, scopeKey = '') {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const proposals = review?.proposals ?? [];
   const [active, setActive] = useState<{
     scopeKey: string;
@@ -1186,6 +1199,8 @@ export function useOfficeProposalReviewIndex(review?: OfficeProposalReviewState,
 }
 
 export function OfficeConversationReview() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
   const review = workspace?.proposalReview;
   const proposals = review?.proposals ?? [];
@@ -1197,9 +1212,12 @@ export function OfficeConversationReview() {
   const proposal = proposals[index];
   if (!proposal) {
     return (
-      <section className="office-conversation-review is-decision" aria-label="AI 修改核对">
+      <section
+        className="office-conversation-review is-decision"
+        aria-label={interfaceCopy('AI 修改核对')}
+      >
         <Check size={15} aria-hidden />
-        <span role="status" aria-label="提案处理结果">
+        <span role="status" aria-label={interfaceCopy('提案处理结果')}>
           {review.decision}
         </span>
       </section>
@@ -1214,14 +1232,14 @@ export function OfficeConversationReview() {
   return (
     <section
       className={`office-conversation-review${stale ? ' is-stale' : ''}`}
-      aria-label="AI 修改核对"
+      aria-label={interfaceCopy('AI 修改核对')}
       aria-live="polite"
     >
       <span className="office-conversation-review-icon" aria-hidden>
         <Sparkles size={15} />
       </span>
       <span className="office-conversation-review-copy">
-        <strong>{stale ? 'AI 修改已过期' : '局部修改待核对'}</strong>
+        <strong>{stale ? interfaceCopy('AI 修改已过期') : interfaceCopy('局部修改待核对')}</strong>
         <small title={officeProposalSummary(proposal)}>
           {workspace.docFile?.name} · {officeProposalSummary(proposal)}
         </small>
@@ -1229,12 +1247,15 @@ export function OfficeConversationReview() {
       {proposals.length > 1 ? (
         <span
           className="office-conversation-review-pagination"
-          aria-label={`第 ${index + 1} 个，共 ${proposals.length} 个提案`}
+          aria-label={interfaceCopy('第 {{v0}} 个，共 {{v1}} 个提案', {
+            v0: index + 1,
+            v1: proposals.length
+          })}
         >
           <Button
             type="text"
             size="small"
-            aria-label="上一个待核对修改"
+            aria-label={interfaceCopy('上一个待核对修改')}
             disabled={index === 0 || Boolean(review.busy)}
             onClick={() => selectProposal(Math.max(0, index - 1))}
             icon={<ChevronLeft size={14} />}
@@ -1245,7 +1266,7 @@ export function OfficeConversationReview() {
           <Button
             type="text"
             size="small"
-            aria-label="下一个待核对修改"
+            aria-label={interfaceCopy('下一个待核对修改')}
             disabled={index === proposals.length - 1 || Boolean(review.busy)}
             onClick={() => selectProposal(Math.min(proposals.length - 1, index + 1))}
             icon={<ChevronRight size={14} />}
@@ -1260,16 +1281,16 @@ export function OfficeConversationReview() {
             onClick={() => workspace.focusOfficeProposal(proposal.proposalId)}
             icon={<FileSearch size={14} />}
           >
-            在文档中查看
+            {interfaceCopy('在文档中查看')}
           </Button>
           <Popover
             trigger="click"
             placement="top"
             destroyOnHidden
             classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
-            title="修改详情"
+            title={interfaceCopy('修改详情')}
             content={
-              <section aria-label="提案修改详情">
+              <section aria-label={interfaceCopy('提案修改详情')}>
                 <OfficeProposalChanges
                   before={review.before}
                   after={proposal.candidate}
@@ -1287,7 +1308,11 @@ export function OfficeConversationReview() {
             }
           >
             <Button type="text" size="small">
-              {stale ? '查看候选内容' : changeCount ? `${changeCount} 处改动` : '查看改动'}
+              {stale
+                ? interfaceCopy('查看候选内容')
+                : changeCount
+                  ? interfaceCopy('{{v0}} 处改动', { v0: changeCount })
+                  : interfaceCopy('查看改动')}
             </Button>
           </Popover>
         </span>
@@ -1299,7 +1324,7 @@ export function OfficeConversationReview() {
             danger={stale}
             onClick={() => void workspace.rejectOfficeProposal(proposal.proposalId)}
           >
-            {stale ? '移除' : '不采用'}
+            {stale ? interfaceCopy('移除') : interfaceCopy('不采用')}
           </Button>
           {!stale ? (
             <Button
@@ -1310,7 +1335,7 @@ export function OfficeConversationReview() {
               onClick={() => void workspace.confirmOfficeProposal(proposal.proposalId)}
               icon={<Check size={14} />}
             >
-              采纳
+              {interfaceCopy('采纳')}
             </Button>
           ) : null}
         </span>
@@ -1319,7 +1344,7 @@ export function OfficeConversationReview() {
         <span
           className="office-conversation-review-decision"
           role="status"
-          aria-label="提案处理结果"
+          aria-label={interfaceCopy('提案处理结果')}
         >
           {review.decision}
         </span>
@@ -1340,6 +1365,8 @@ export function OfficePreviewSurface({
   actionsContainer?: HTMLElement | null;
   registerCloseGuard?: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const workspace = useContext(WorkspaceContext);
   return (
     <OfficeDocumentEditor

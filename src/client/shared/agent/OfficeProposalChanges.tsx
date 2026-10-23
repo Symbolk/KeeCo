@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -117,12 +118,15 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   if (!view) return result;
   view.slides?.forEach((slide, index) => {
     result.set(`slide:${slide.slideId}`, {
-      label: `幻灯片 · ${index + 1}`,
+      label: interfaceCopy('幻灯片 · {{v0}}', { v0: index + 1 }),
       content: `顺序：${index + 1}\n备注：${slide.notes || '无'}`
     });
     slide.elements.forEach((element) =>
       result.set(`element:${element.elementId}`, {
-        label: `第 ${index + 1} 页 · ${elementLabel(element.name, element.kind)}`,
+        label: interfaceCopy('第 {{v0}} 页 · {{v1}}', {
+          v0: index + 1,
+          v1: elementLabel(element.name, element.kind)
+        }),
         content: [
           element.text,
           describe(element as unknown as Record<string, unknown>),
@@ -156,7 +160,7 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   );
   view.sheets?.forEach((sheet, index) => {
     result.set(`sheet:${sheet.sheetId}`, {
-      label: `工作表 · ${sheet.name}`,
+      label: interfaceCopy('工作表 · {{v0}}', { v0: sheet.name }),
       content: `名称：${sheet.name} · 顺序：${index + 1}`
     });
     sheet.cells.forEach((cell) =>
@@ -178,12 +182,15 @@ function entries(view?: OfficeInspectResult): Map<string, Entry> {
   });
   view.pages?.forEach((page) => {
     result.set(`pdf-page:${page.page}`, {
-      label: `PDF 页位置 · ${page.page}`,
+      label: interfaceCopy('PDF 页位置 · {{v0}}', { v0: page.page }),
       content: `${page.widthPt} × ${page.heightPt} pt · 旋转 ${page.rotation}°`
     });
     page.annotations.forEach((note) =>
       result.set(`pdf-note:${page.page}:${note.annotationId || note.objectNumber}`, {
-        label: `第 ${page.page} 页 · ${note.type === 'Text' ? '批注' : note.type}`,
+        label: interfaceCopy('第 {{v0}} 页 · {{v1}}', {
+          v0: page.page,
+          v1: note.type === 'Text' ? interfaceCopy('批注') : note.type
+        }),
         content: `${note.text}\n位置：${note.rect.join(', ')} pt`
       })
     );
@@ -201,8 +208,11 @@ export function officeProposalChanges(
       key: `source:${patch.startCharacter}:${patch.endCharacter}:${index}`,
       label:
         patch.startCharacter === patch.endCharacter
-          ? `原文字符 ${patch.startCharacter + 1} 处插入`
-          : `原文字符 ${patch.startCharacter + 1}–${patch.endCharacter}`,
+          ? interfaceCopy('原文字符 {{v0}} 处插入', { v0: patch.startCharacter + 1 })
+          : interfaceCopy('原文字符 {{v0}}–{{v1}}', {
+              v0: patch.startCharacter + 1,
+              v1: patch.endCharacter
+            }),
       before: patch.expectedText,
       after: patch.replacement
     }));
@@ -268,8 +278,8 @@ export function officeProposalChangeTarget(
       endCharacter,
       label:
         startCharacter === endCharacter
-          ? `原文字符 ${startCharacter + 1} 处`
-          : `原文字符 ${startCharacter + 1}–${endCharacter}`
+          ? interfaceCopy('原文字符 {{v0}} 处', { v0: startCharacter + 1 })
+          : interfaceCopy('原文字符 {{v0}}–{{v1}}', { v0: startCharacter + 1, v1: endCharacter })
     };
   }
   if (key.startsWith('element:')) {
@@ -328,9 +338,15 @@ export function OfficeProposalChanges({
   changeKey?: string;
   onNavigate?: (key: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!after)
     return (
-      <p>{purpose === 'version' ? '此版本暂未载入内容摘要。' : '提案未返回可核对的内容摘要。'}</p>
+      <p>
+        {purpose === 'version'
+          ? interfaceCopy('此版本暂未载入内容摘要。')
+          : interfaceCopy('提案未返回可核对的内容摘要。')}
+      </p>
     );
   // Never compare a stale candidate against a different baseline and present
   // that as the agent's actual edit. Positional Word/PDF IDs are not identity.
@@ -343,15 +359,19 @@ export function OfficeProposalChanges({
   const exactSourcePatches = sourceProposalPatches(after).length > 0;
   return (
     <div className="office-proposal-diff">
-      {stale ? <p>此提案已过期。以下仅为候选内容，不能与当前版本视为同一基线。</p> : null}
+      {stale ? (
+        <p>{interfaceCopy('此提案已过期。以下仅为候选内容，不能与当前版本视为同一基线。')}</p>
+      ) : null}
       {!exactSourcePatches && (before?.partial || after.partial) ? (
-        <p>按已加载选区核对；未加载区域不代表空白或删除，完整文件保留。</p>
+        <p>{interfaceCopy('按已加载选区核对；未加载区域不代表空白或删除，完整文件保留。')}</p>
       ) : null}
       {!changes.length ? (
         <p>
           {purpose === 'version'
-            ? '结构摘要未显示差异；其他部件或样式仍需结合文件核对。'
-            : '结构摘要未显示差异；可能涉及当前视图未覆盖的部件或样式，请核对后再采纳。'}
+            ? interfaceCopy('结构摘要未显示差异；其他部件或样式仍需结合文件核对。')
+            : interfaceCopy(
+                '结构摘要未显示差异；可能涉及当前视图未覆盖的部件或样式，请核对后再采纳。'
+              )}
         </p>
       ) : null}
       {changes.slice(0, 200).map((change, index) => {
@@ -370,44 +390,46 @@ export function OfficeProposalChanges({
                 htmlType="button"
                 className="office-proposal-locate"
                 onClick={() => onNavigate(change.key)}
-                aria-label={`定位到${change.label}`}
+                aria-label={interfaceCopy('定位到{{v0}}', { v0: change.label })}
               >
-                定位
+                {interfaceCopy('定位')}
               </ControlButton>
             ) : null}
             {activeSourcePatch || activeChange ? (
               <span className="office-source-current-marker">
-                {activeChange ? '已定位' : '当前选择'}
+                {activeChange ? interfaceCopy('已定位') : interfaceCopy('当前选择')}
               </span>
             ) : null}
             {!formatOnly && !stale && change.before !== undefined ? (
               <div className="is-before">
-                <span>原内容</span>
-                <pre>{change.before || '（空）'}</pre>
+                <span>{interfaceCopy('原内容')}</span>
+                <pre>{change.before || interfaceCopy('（空）')}</pre>
               </div>
             ) : null}
             {!formatOnly &&
               (change.after !== undefined ? (
                 <div className="is-after">
-                  <span>{stale ? '候选内容' : '修改后'}</span>
-                  <pre>{change.after || '（空）'}</pre>
+                  <span>{stale ? interfaceCopy('候选内容') : interfaceCopy('修改后')}</span>
+                  <pre>{change.after || interfaceCopy('（空）')}</pre>
                 </div>
               ) : (
-                <small>删除</small>
+                <small>{interfaceCopy('删除')}</small>
               ))}
             {change.beforeFormat !== undefined || change.afterFormat !== undefined ? (
               <Disclosure className="office-proposal-format" open={formatOnly}>
-                <Disclosure.Summary>{formatOnly ? '格式调整' : '查看格式'}</Disclosure.Summary>
+                <Disclosure.Summary>
+                  {formatOnly ? interfaceCopy('格式调整') : interfaceCopy('查看格式')}
+                </Disclosure.Summary>
                 {!stale && change.beforeFormat !== undefined ? (
                   <div className="is-before">
-                    <span>原格式</span>
-                    <pre>{change.beforeFormat || '默认格式'}</pre>
+                    <span>{interfaceCopy('原格式')}</span>
+                    <pre>{change.beforeFormat || interfaceCopy('默认格式')}</pre>
                   </div>
                 ) : null}
                 {change.afterFormat !== undefined ? (
                   <div className="is-after">
-                    <span>{stale ? '候选格式' : '修改后格式'}</span>
-                    <pre>{change.afterFormat || '默认格式'}</pre>
+                    <span>{stale ? interfaceCopy('候选格式') : interfaceCopy('修改后格式')}</span>
+                    <pre>{change.afterFormat || interfaceCopy('默认格式')}</pre>
                   </div>
                 ) : null}
               </Disclosure>
@@ -415,7 +437,13 @@ export function OfficeProposalChanges({
           </section>
         );
       })}
-      {changes.length > 200 ? <p>共 {changes.length} 处结构变化，此处展示前 200 处。</p> : null}
+      {changes.length > 200 ? (
+        <p>
+          {interfaceCopy('共 ')}
+          {changes.length}
+          {interfaceCopy(' 处结构变化，此处展示前 200 处。')}
+        </p>
+      ) : null}
     </div>
   );
 }

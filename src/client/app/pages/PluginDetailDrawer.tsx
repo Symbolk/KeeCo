@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Alert, Button, Drawer, Skeleton } from '@keeco/components/basic';
 import { ArrowLeft, Check, LockKeyhole, Plug } from 'lucide-react';
@@ -32,6 +33,7 @@ export function PluginDetailDrawer({
   plugin?: ExecutionPluginCatalogItemView | null;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   return (
     <Drawer
       className="plugin-detail-drawer"
@@ -39,7 +41,7 @@ export function PluginDetailDrawer({
       onClose={onClose}
       overlaySize="standard"
       destroyOnHidden
-      title="插件详情"
+      title={interfaceCopy('插件详情')}
     >
       {plugin ? <PluginDetailPanel plugin={plugin} onClose={onClose} /> : null}
     </Drawer>
@@ -55,6 +57,7 @@ export function PluginDetailPanel({
   onClose: () => void;
   executionRecord?: boolean;
 }) {
+  useInterfaceLanguage();
   const back = useRef<HTMLButtonElement>(null);
   const configurable = pluginSupportsConfiguration(plugin);
   useEffect(() => {
@@ -62,7 +65,10 @@ export function PluginDetailPanel({
   }, [plugin.id]);
 
   return (
-    <section className="plugin-detail-panel" aria-label={`${plugin.name} · 插件详情`}>
+    <section
+      className="plugin-detail-panel"
+      aria-label={interfaceCopy('{{v0}} · 插件详情', { v0: plugin.name })}
+    >
       <div className="plugin-detail-panel__navigation">
         <ControlButton
           ref={back}
@@ -71,9 +77,9 @@ export function PluginDetailPanel({
           className="plugin-detail-back"
         >
           <ArrowLeft size={16} aria-hidden />
-          返回插件目录
+          {interfaceCopy('返回插件目录')}
         </ControlButton>
-        <span>插件详情</span>
+        <span>{interfaceCopy('插件详情')}</span>
       </div>
       <PluginProductDetail
         document={executionItemToDisplay(plugin)}
@@ -85,14 +91,18 @@ export function PluginDetailPanel({
               type="warning"
               showIcon
               title={pluginAvailabilityLabel(plugin)}
-              description="该插件暂不可用，不影响其他任务。启用状态请联系管理员处理。"
+              description={interfaceCopy(
+                '该插件暂不可用，不影响其他任务。启用状态请联系管理员处理。'
+              )}
             />
           ) : null}
           {executionRecord ? (
             <div className="plugin-detail-ready">
-              <h3>本轮装载的能力</h3>
-              <p>这里保留任务执行时的能力记录。下一次任务可在“下一轮搭配”中调整。</p>
-              <Button onClick={onClose}>返回本轮记录</Button>
+              <h3>{interfaceCopy('本轮装载的能力')}</h3>
+              <p>
+                {interfaceCopy('这里保留任务执行时的能力记录。下一次任务可在“下一轮搭配”中调整。')}
+              </p>
+              <Button onClick={onClose}>{interfaceCopy('返回本轮记录')}</Button>
             </div>
           ) : configurable ? (
             (plugin.installationHandle || plugin.packageKey) && plugin.pluginKey ? (
@@ -106,8 +116,8 @@ export function PluginDetailPanel({
                 <Alert
                   type="warning"
                   showIcon
-                  title="插件配置服务尚未就绪"
-                  description="配置服务暂时无法连接，请稍后重试。"
+                  title={interfaceCopy('插件配置服务尚未就绪')}
+                  description={interfaceCopy('配置服务暂时无法连接，请稍后重试。')}
                 />
               </>
             )
@@ -116,14 +126,14 @@ export function PluginDetailPanel({
               <span>
                 <Check size={24} aria-hidden />
               </span>
-              <h3>无需额外配置</h3>
+              <h3>{interfaceCopy('无需额外配置')}</h3>
               <p>
                 {plugin.selectable
-                  ? '返回目录，将此插件添加到当前会话即可使用。'
-                  : '插件目前不可添加，请等待服务就绪。'}
+                  ? interfaceCopy('返回目录，将此插件添加到当前会话即可使用。')
+                  : interfaceCopy('插件目前不可添加，请等待服务就绪。')}
               </p>
               <Button onClick={onClose} icon={<Plug size={15} aria-hidden />}>
-                返回目录
+                {interfaceCopy('返回目录')}
               </Button>
             </div>
           )}
@@ -134,21 +144,23 @@ export function PluginDetailPanel({
 }
 
 function ConfigurationHeading() {
+  useInterfaceLanguage();
   return (
     <header className="plugin-configuration-heading">
       <div>
-        <h3>我的配置</h3>
+        <h3>{interfaceCopy('我的配置')}</h3>
         <span>
           <LockKeyhole size={12} aria-hidden />
-          仅自己可见
+          {interfaceCopy('仅自己可见')}
         </span>
       </div>
-      <p>设置连接信息，以便任务调用这项能力。</p>
+      <p>{interfaceCopy('设置连接信息，以便任务调用这项能力。')}</p>
     </header>
   );
 }
 
 function SelfPluginConfigurationSection({ plugin }: { plugin: ExecutionPluginCatalogItemView }) {
+  useInterfaceLanguage();
   const target: PluginConfigurationTarget = {
     scope: plugin.configurationScope === 'tenant' ? 'tenant' : 'self',
     ...(plugin.installationHandle ? { installationHandle: plugin.installationHandle } : {}),
@@ -171,14 +183,14 @@ function SelfPluginConfigurationSection({ plugin }: { plugin: ExecutionPluginCat
         <Alert
           type="info"
           showIcon
-          title="租户共享插件配置"
-          description="仅管理员可以修改，变更会影响本租户后续执行。"
+          title={interfaceCopy('租户共享插件配置')}
+          description={interfaceCopy('仅管理员可以修改，变更会影响本租户后续执行。')}
         />
       ) : (
         <ConfigurationHeading />
       )}
       {configuration.isLoading ? (
-        <div role="status" aria-label="正在加载配置">
+        <div role="status" aria-label={interfaceCopy('正在加载配置')}>
           <Skeleton active paragraph={{ rows: 4 }} />
         </div>
       ) : null}
@@ -186,11 +198,11 @@ function SelfPluginConfigurationSection({ plugin }: { plugin: ExecutionPluginCat
         <Alert
           type="warning"
           showIcon
-          title="暂时无法读取插件配置"
+          title={interfaceCopy('暂时无法读取插件配置')}
           description={configuration.error.message}
           action={
             <Button size="small" onClick={() => void configuration.refetch()}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />

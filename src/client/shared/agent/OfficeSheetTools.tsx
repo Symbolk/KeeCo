@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button as TextButton, Dropdown } from '@keeco/components/basic';
 import {
@@ -62,6 +63,7 @@ export function OfficeSheetTools({
   onRange: (range: string) => void;
   onFormula: (cell: string, formula: string) => void;
 }) {
+  useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -101,31 +103,31 @@ export function OfficeSheetTools({
   const actions = [
     {
       command: 'mergeCells',
-      label: '合并',
+      label: interfaceCopy('合并'),
       icon: Merge,
       run: () => execute({ type: 'mergeCells' })
     },
     {
       command: 'unmergeCells',
-      label: '取消合并',
+      label: interfaceCopy('取消合并'),
       icon: UnfoldHorizontal,
       run: () => execute({ type: 'unmergeCells' })
     },
     {
       command: 'sortRange',
-      label: '按选区首列升序排序',
+      label: interfaceCopy('按选区首列升序排序'),
       icon: ArrowDownAZ,
       run: () => execute({ type: 'sortRange', sortColumn: 1, header: true, descending: false })
     },
     {
       command: 'sortRange',
-      label: '按选区首列降序排序',
+      label: interfaceCopy('按选区首列降序排序'),
       icon: ArrowUpAZ,
       run: () => execute({ type: 'sortRange', sortColumn: 1, header: true, descending: true })
     },
     {
       command: 'setCellFormula',
-      label: '求和',
+      label: interfaceCopy('求和'),
       icon: Sigma,
       run: () => {
         if (!selected) return;
@@ -146,10 +148,10 @@ export function OfficeSheetTools({
       aria-label={label}
       title={
         !commands.includes(command)
-          ? `${label} · 此功能暂未接入`
+          ? interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })
           : multiple
             ? label
-            : `${label} · 请先选择多个单元格`
+            : interfaceCopy('{{v0}} · 请先选择多个单元格', { v0: label })
       }
       disabled={locked || !multiple || !commands.includes(command)}
       onClick={run}
@@ -173,20 +175,20 @@ export function OfficeSheetTools({
               items: [
                 {
                   key: 'merge',
-                  label: '合并单元格',
+                  label: interfaceCopy('合并单元格'),
                   disabled: locked || !multiple || !commands.includes('mergeCells'),
                   onClick: actions[0]!.run
                 },
                 {
                   key: 'merge-center',
-                  label: '合并并居中',
+                  label: interfaceCopy('合并并居中'),
                   disabled: true,
-                  title: '合并并居中 · 此功能暂未接入'
+                  title: interfaceCopy('合并并居中 · 此功能暂未接入')
                 },
                 { type: 'divider' },
                 {
                   key: 'unmerge',
-                  label: '取消合并',
+                  label: interfaceCopy('取消合并'),
                   disabled: locked || !multiple || !commands.includes('unmergeCells'),
                   onClick: actions[1]!.run
                 }
@@ -197,8 +199,8 @@ export function OfficeSheetTools({
               type="text"
               size="small"
               className="office-sheet-split-arrow"
-              aria-label="合并更多选项"
-              title="合并更多选项"
+              aria-label={interfaceCopy('合并更多选项')}
+              title={interfaceCopy('合并更多选项')}
             >
               <ChevronDown size={10} aria-hidden />
             </TextButton>
@@ -210,12 +212,16 @@ export function OfficeSheetTools({
   if (!active) return null;
   if (toolbarHidden)
     return (
-      <div className="office-sheet-toolbar-shell is-hidden" role="toolbar" aria-label="选区编辑">
+      <div
+        className="office-sheet-toolbar-shell is-hidden"
+        role="toolbar"
+        aria-label={interfaceCopy('选区编辑')}
+      >
         <TextButton
           type="text"
           size="small"
-          title="展开工具栏"
-          aria-label="展开表格工具栏"
+          title={interfaceCopy('展开工具栏')}
+          aria-label={interfaceCopy('展开表格工具栏')}
           aria-expanded={false}
           onClick={() => setToolbarHidden(false)}
         >
@@ -228,7 +234,7 @@ export function OfficeSheetTools({
       ref={toolbarRef}
       className={`office-sheet-toolbar-shell${toolbarHidden ? ' is-hidden' : ''}`}
       role="toolbar"
-      aria-label="选区编辑"
+      aria-label={interfaceCopy('选区编辑')}
     >
       <div className="office-context-actions office-sheet-range-actions office-sheet-visible-tools office-hover-actions">
         <Dropdown
@@ -241,18 +247,18 @@ export function OfficeSheetTools({
             items: [
               {
                 key: 'insert',
-                label: '插入',
+                label: interfaceCopy('插入'),
                 children: officeSheetInsertItems(range)
               },
               {
                 key: 'data',
-                label: '数据',
+                label: interfaceCopy('数据'),
                 children: [
-                  { key: 'pivot', label: '数据透视表', disabled: true },
-                  { key: 'filter', label: '筛选', disabled: true },
+                  { key: 'pivot', label: interfaceCopy('数据透视表'), disabled: true },
+                  { key: 'filter', label: interfaceCopy('筛选'), disabled: true },
                   {
                     key: 'sort',
-                    label: '排序',
+                    label: interfaceCopy('排序'),
                     children: actions
                       .filter((action) => action.command === 'sortRange')
                       .map((action) => ({
@@ -262,27 +268,42 @@ export function OfficeSheetTools({
                         onClick: action.run
                       }))
                   },
-                  ...['条件格式', '分列', '分组', '数据验证', '下拉选项'].map((label) => ({
+                  ...[
+                    interfaceCopy('条件格式'),
+                    interfaceCopy('分列'),
+                    interfaceCopy('分组'),
+                    interfaceCopy('数据验证'),
+                    interfaceCopy('下拉选项')
+                  ].map((label) => ({
                     key: label,
                     label,
                     disabled: true
                   }))
                 ]
               },
-              { key: 'formula', label: '公式', children: officeSheetFormulaItems },
-              { key: 'view', label: '视图', children: officeSheetViewItems(activeCell) }
+              { key: 'formula', label: interfaceCopy('公式'), children: officeSheetFormulaItems },
+              {
+                key: 'view',
+                label: interfaceCopy('视图'),
+                children: officeSheetViewItems(activeCell)
+              }
             ]
           }}
         >
-          <TextButton type="text" size="small" aria-label="表格菜单">
+          <TextButton
+            type="text"
+            size="small"
+            data-control="sheet-menu"
+            aria-label={interfaceCopy('表格菜单')}
+          >
             <Menu size={14} />
-            <span className="office-sheet-command-label">菜单</span>
+            <span className="office-sheet-command-label">{interfaceCopy('菜单')}</span>
             <ChevronDown size={12} />
           </TextButton>
         </Dropdown>
         <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
-        <OfficePendingCommand label="格式刷" icon={PaintRoller} compact />
-        <OfficePendingCommand label="清除格式" icon={Eraser} compact />
+        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         <OfficeSheetInsertMenu range={range} />
         {formatActions}
         {showExtended ? extended : null}
@@ -295,67 +316,73 @@ export function OfficeSheetTools({
               <TextButton
                 type="text"
                 size="small"
-                aria-label="更多表格工具"
-                title="更多功能"
+                aria-label={interfaceCopy('更多表格工具')}
+                title={interfaceCopy('更多功能')}
                 aria-expanded={open}
               >
                 <MoreHorizontal size={16} />
               </TextButton>
             )}
           >
-            <div className="office-sheet-more-panel" role="group" aria-label="更多表格工具">
+            <div
+              className="office-sheet-more-panel"
+              role="group"
+              aria-label={interfaceCopy('更多表格工具')}
+            >
               {!showExtended ? extended : null}
               <div className="office-sheet-more-range">
-                <OfficePendingCommand label="筛选" icon={Filter} compact />
+                <OfficePendingCommand label={interfaceCopy('筛选')} icon={Filter} compact />
                 <OfficeSheetMenuButton
-                  label="冻结"
+                  label={interfaceCopy('冻结')}
                   icon={Snowflake}
                   items={officeSheetFreezeItems(activeCell)}
                 />
                 <OfficeSheetMenuButton
-                  label="排序"
+                  label={interfaceCopy('排序')}
                   icon={ArrowDownAZ}
                   items={[
                     ...actions
                       .filter((action) => action.command === 'sortRange')
                       .map((action, index) => ({
                         key: action.label,
-                        label: index === 0 ? '升序' : '降序',
-                        title: `${action.label}，以首行为表头`,
+                        label: index === 0 ? interfaceCopy('升序') : interfaceCopy('降序'),
+                        title: interfaceCopy('{{v0}}，以首行为表头', { v0: action.label }),
                         disabled: locked || !multiple || !commands.includes(action.command),
                         onClick: action.run
                       })),
                     {
                       key: 'custom-sort',
-                      label: '自定义排序',
+                      label: interfaceCopy('自定义排序'),
                       disabled: true,
-                      title: '自定义排序 · 此功能暂未接入'
+                      title: interfaceCopy('自定义排序 · 此功能暂未接入')
                     }
                   ]}
                 />
                 <span className="office-sheet-split-command">
                   {commandButton(actions[4]!)}
                   <OfficeSheetMenuButton
-                    label="求和更多选项"
+                    label={interfaceCopy('求和更多选项')}
                     items={officeSheetCommonFunctionItems}
                   />
                 </span>
                 <OfficeSheetMenuButton
-                  label="数据"
+                  label={interfaceCopy('数据')}
                   icon={ListFilter}
                   items={officeSheetQuickDataItems(range)}
                 />
-                <OfficePendingCommand label="打印" icon={Printer} compact />
+                <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
               </div>
             </div>
           </OfficeToolbarPopover>
         </div>
-        <OfficePendingCommand label="查找和替换" icon={Search} compact />
+        <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
         <TextButton
           type="text"
           size="small"
-          title={toolbarHidden ? '展开工具栏' : '收起工具栏'}
-          aria-label={toolbarHidden ? '展开表格工具栏' : '收起表格工具栏'}
+          title={toolbarHidden ? interfaceCopy('展开工具栏') : interfaceCopy('收起工具栏')}
+          aria-label={
+            toolbarHidden ? interfaceCopy('展开表格工具栏') : interfaceCopy('收起表格工具栏')
+          }
           aria-expanded={!toolbarHidden}
           onClick={() => setToolbarHidden(!toolbarHidden)}
         >
@@ -367,6 +394,7 @@ export function OfficeSheetTools({
 }
 
 function OfficeSheetInsertMenu({ range }: { range: string }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
     <Dropdown
@@ -381,9 +409,15 @@ function OfficeSheetInsertMenu({ range }: { range: string }) {
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}
     >
-      <TextButton type="text" size="small" aria-label="表格插入" aria-expanded={open}>
+      <TextButton
+        type="text"
+        size="small"
+        data-control="sheet-insert"
+        aria-label={interfaceCopy('表格插入')}
+        aria-expanded={open}
+      >
         <Plus size={14} />
-        <span className="office-sheet-command-label">插入</span>
+        <span className="office-sheet-command-label">{interfaceCopy('插入')}</span>
         <ChevronDown size={12} />
       </TextButton>
     </Dropdown>

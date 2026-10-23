@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '../../shared/api/client';
@@ -24,6 +25,8 @@ export function StandardPluginImportModal({
   onClose(): void;
   onImported(revision: Revision): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -105,16 +108,24 @@ export function StandardPluginImportModal({
     }
   };
   return (
-    <Modal title="导入插件" open overlaySize="standard" onCancel={onClose} footer={null}>
+    <Modal
+      title={interfaceCopy('导入插件')}
+      open
+      overlaySize="standard"
+      onCancel={onClose}
+      footer={null}
+    >
       <p>
-        选择包含 plugin.json 的完整标准插件目录。导入后可在详情中安装，连接及工具授权需另行确认。
+        {interfaceCopy(
+          '选择包含 plugin.json 的完整标准插件目录。导入后可在详情中安装，连接及工具授权需另行确认。'
+        )}
       </p>
       <label>
-        插件目录
+        {interfaceCopy('插件目录')}
         <input
           type="file"
           multiple
-          aria-label="插件目录"
+          aria-label={interfaceCopy('插件目录')}
           disabled={busy || !ready}
           ref={(node) => {
             node?.setAttribute('webkitdirectory', '');
@@ -126,16 +137,22 @@ export function StandardPluginImportModal({
           }}
         />
       </label>
-      {files.length > 0 && <p>已选择 {files.length} 个文件</p>}
+      {files.length > 0 && (
+        <p>
+          {interfaceCopy('已选择 ')}
+          {files.length}
+          {interfaceCopy(' 个文件')}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <Button
-        aria-label="导入插件目录"
+        aria-label={interfaceCopy('导入插件目录')}
         type="text"
         loading={busy}
         disabled={!files.length || busy || !ready}
         onClick={() => void submit()}
       >
-        导入
+        {interfaceCopy('导入')}
       </Button>
     </Modal>
   );

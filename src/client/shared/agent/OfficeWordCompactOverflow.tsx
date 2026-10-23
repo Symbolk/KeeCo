@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Button, Dropdown, type MenuProps } from '@keeco/components/basic';
 import {
@@ -45,6 +46,8 @@ export function OfficeWordCompactOverflow({
   onChange: (change: Record<string, unknown>) => void;
   onParagraphSettings?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const AlignmentIcon = alignments.find(([value]) => value === format.align)?.[2] ?? AlignLeft;
   const menu = (items: MenuProps['items'], selectedKeys: string[]): MenuProps => ({
     items,
@@ -57,28 +60,44 @@ export function OfficeWordCompactOverflow({
       id={id}
       className="office-word-compact-overflow"
       role="group"
-      aria-label="更多文档工具"
+      aria-label={interfaceCopy('更多文档工具')}
       onMouseDown={(event) => {
         if ((event.target as HTMLElement).closest('button')) event.preventDefault();
       }}
     >
       {selectors ? <div className="office-word-overflow-selectors">{selectors}</div> : null}
       {font ? (
-        <div className="office-word-overflow-row" role="group" aria-label="文字格式">
+        <div
+          className="office-word-overflow-row"
+          role="group"
+          aria-label={interfaceCopy('文字格式')}
+        >
           {font}
         </div>
       ) : null}
       {fontMore ? (
-        <div className="office-word-overflow-row" role="group" aria-label="更多文字格式">
+        <div
+          className="office-word-overflow-row"
+          role="group"
+          aria-label={interfaceCopy('更多文字格式')}
+        >
           {fontMore}
         </div>
       ) : null}
       {paragraph ? (
-        <div className="office-word-overflow-row" role="group" aria-label="列表和缩进">
+        <div
+          className="office-word-overflow-row"
+          role="group"
+          aria-label={interfaceCopy('列表和缩进')}
+        >
           {paragraph}
         </div>
       ) : null}
-      <div className="office-word-overflow-row" role="group" aria-label="段落和打印">
+      <div
+        className="office-word-overflow-row"
+        role="group"
+        aria-label={interfaceCopy('段落和打印')}
+      >
         <Dropdown
           trigger={['click']}
           destroyOnHidden
@@ -97,7 +116,10 @@ export function OfficeWordCompactOverflow({
               {
                 key: 'distributed',
                 label: (
-                  <span aria-label="分散对齐" title="分散对齐 · 此功能暂未接入">
+                  <span
+                    aria-label={interfaceCopy('分散对齐')}
+                    title={interfaceCopy('分散对齐 · 此功能暂未接入')}
+                  >
                     <AlignJustify size={15} aria-hidden />
                   </span>
                 ),
@@ -107,7 +129,12 @@ export function OfficeWordCompactOverflow({
             mixed.has('align') ? [] : [format.align || 'left']
           )}
         >
-          <Button type="text" aria-label="对齐" title="对齐" disabled={disabled}>
+          <Button
+            type="text"
+            aria-label={interfaceCopy('对齐')}
+            title={interfaceCopy('对齐')}
+            disabled={disabled}
+          >
             <AlignmentIcon size={15} aria-hidden />
             <ChevronDown size={10} aria-hidden />
           </Button>
@@ -125,15 +152,20 @@ export function OfficeWordCompactOverflow({
             mixed.has('lineSpacingPercent') ? [] : [String(format.lineSpacingPercent || 100)]
           )}
         >
-          <Button type="text" aria-label="行距" title="行距" disabled={disabled}>
+          <Button
+            type="text"
+            aria-label={interfaceCopy('行距')}
+            title={interfaceCopy('行距')}
+            disabled={disabled}
+          >
             <ListChevronsUpDown size={15} aria-hidden />
             <ChevronDown size={10} aria-hidden />
           </Button>
         </Dropdown>
         <Button
           type="text"
-          aria-label="段落设置"
-          title="段落设置"
+          aria-label={interfaceCopy('段落设置')}
+          title={interfaceCopy('段落设置')}
           aria-haspopup="dialog"
           disabled={!onParagraphSettings}
           onClick={onParagraphSettings}
@@ -141,7 +173,7 @@ export function OfficeWordCompactOverflow({
           <Pilcrow size={15} aria-hidden />
         </Button>
         <span className="office-word-overflow-print">
-          <OfficePendingCommand label="打印" icon={Printer} />
+          <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
         </span>
       </div>
     </div>

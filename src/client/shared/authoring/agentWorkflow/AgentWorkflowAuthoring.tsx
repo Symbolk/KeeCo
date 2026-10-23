@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { localizedText } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
@@ -221,6 +223,8 @@ const AVATAR_STORAGE_PREFIX = 'tlaic.agent-studio.avatar:';
 const AVATAR_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 function useActivatedSurface(open: boolean) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [activated, setActivated] = useState(open);
   useEffect(() => {
     if (open) setActivated(true);
@@ -229,10 +233,15 @@ function useActivatedSurface(open: boolean) {
 }
 
 function DeferredPanelFallback({ label }: { label: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="agent-workbench-deferred-loading" role="status" aria-live="polite">
       <Spin size="small" />
-      <Text type="secondary">正在加载{label}…</Text>
+      <Text type="secondary">
+        {interfaceCopy('正在加载')}
+        {label}…
+      </Text>
     </div>
   );
 }
@@ -250,6 +259,8 @@ function DeferredDrawerFallback({
   placement?: ComponentProps<typeof Drawer>['placement'];
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Drawer
       open={open}
@@ -274,6 +285,8 @@ function DeferredModalFallback({
   overlaySize: ComponentProps<typeof Modal>['overlaySize'];
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Modal open={open} title={title} overlaySize={overlaySize} footer={null} onCancel={onClose}>
       <DeferredPanelFallback label={title} />
@@ -306,6 +319,8 @@ function readStoredAvatar(agentId?: string) {
  * drops the auth headers, so it never loads.
  */
 function useResolvedAvatarUrl(avatarRef: string | null | undefined) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [url, setUrl] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (!avatarRef) {
@@ -350,6 +365,8 @@ function useResolvedAvatarUrl(avatarRef: string | null | undefined) {
  * replaced/unmounted previews get revoked, static paths pass through.
  */
 function usePendingAvatarChoice() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [pending, setPending] = useState<{ url: string; ref: string | null }>();
   const urlRef = useRef(pending?.url);
   urlRef.current = pending?.url;
@@ -454,6 +471,8 @@ function WorkbenchCanvasAction({
   ariaKeyShortcuts?: string;
   onClick: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Tooltip
       title={tooltip ?? (shortcutLabel ? `${label}（${shortcutLabel}）` : label)}
@@ -533,9 +552,11 @@ interface WorkbenchCanvasMenuAction {
 }
 
 function WorkbenchCanvasMoreActions({ actions }: { actions: WorkbenchCanvasMenuAction[] }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const actionByKey = new Map(actions.map((action) => [action.key, action]));
   return (
-    <Tooltip title="更多画布操作" placement="left">
+    <Tooltip title={interfaceCopy('更多画布操作')} placement="left">
       <Dropdown
         trigger={['click']}
         placement="bottomRight"
@@ -554,7 +575,7 @@ function WorkbenchCanvasMoreActions({ actions }: { actions: WorkbenchCanvasMenuA
             type="text"
             size="small"
             icon={<MoreHorizontal size={16} />}
-            aria-label="更多画布操作"
+            aria-label={interfaceCopy('更多画布操作')}
           />
         </span>
       </Dropdown>
@@ -613,6 +634,8 @@ export default function AgentWorkflowAuthoring({
   surface = 'admin',
   navigation
 }: AgentWorkflowAuthoringProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const mode = resolveAgentWorkbenchMode(resourceId);
   if (mode === 'create') {
     return kind === 'workflow' ? (
@@ -681,6 +704,8 @@ function AgentCreateStudio({
   surface: WorkbenchSurface;
   navigation: AgentWorkflowAuthoringNavigation;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const { message } = App.useApp();
@@ -840,7 +865,7 @@ function AgentCreateStudio({
             headerExtra={
               screens.xl ? null : (
                 <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
-                  调试
+                  {interfaceCopy('调试')}
                 </Button>
               )
             }
@@ -887,6 +912,8 @@ function AuthoringWorkbench({
   surface?: WorkbenchSurface;
   navigation: AgentWorkflowAuthoringNavigation;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1337,7 +1364,7 @@ function AuthoringWorkbench({
         );
         setAgentRevisionResources(
           [...uniqueByRevision.values()].sort((left, right) =>
-            left.agentName.localeCompare(right.agentName, 'zh-CN')
+            left.agentName.localeCompare(right.agentName, interfaceLocale())
           )
         );
         if (fulfilled.length === 0) {
@@ -1416,7 +1443,7 @@ function AuthoringWorkbench({
         );
         setWorkflowRevisionResources(
           [...uniqueByRevision.values()].sort((left, right) =>
-            left.workflowName.localeCompare(right.workflowName, 'zh-CN')
+            left.workflowName.localeCompare(right.workflowName, interfaceLocale())
           )
         );
         if (fulfilled.length === 0) {
@@ -1645,10 +1672,10 @@ function AuthoringWorkbench({
   useEffect(() => {
     if (navigationBlocker.state !== 'blocked') return;
     const instance = modal.confirm({
-      title: '还有修改没有保存',
+      title: interfaceCopy('还有修改没有保存'),
       content: '现在离开会丢失本次修改。可以继续编辑，保存后再离开。',
-      okText: '仍要离开',
-      cancelText: '继续编辑',
+      okText: interfaceCopy('仍要离开'),
+      cancelText: interfaceCopy('继续编辑'),
       okButtonProps: { danger: true },
       onOk: () => navigationBlocker.proceed(),
       onCancel: () => navigationBlocker.reset()
@@ -1825,7 +1852,7 @@ function AuthoringWorkbench({
         className="agent-workbench-page"
       >
         <div className="agent-workbench-loading">
-          <Spin description="正在转入智能体工作台…" />
+          <Spin description={interfaceCopy('正在转入智能体工作台…')} />
         </div>
       </ProPageContainer>
     );
@@ -1839,7 +1866,11 @@ function AuthoringWorkbench({
       >
         <div className="agent-workbench-loading">
           <Spin size="large" />
-          <Text type="secondary">正在加载{forceCanvas ? '工作流' : '智能体'}草稿…</Text>
+          <Text type="secondary">
+            {interfaceCopy('正在加载')}
+            {forceCanvas ? interfaceCopy('工作流') : interfaceCopy('智能体')}
+            {interfaceCopy('草稿…')}
+          </Text>
         </div>
       </ProPageContainer>
     );
@@ -1855,7 +1886,9 @@ function AuthoringWorkbench({
         <Alert
           type="error"
           showIcon
-          title={`${forceCanvas ? '工作流' : '智能体'}工作台加载失败`}
+          title={interfaceCopy('{{v0}}工作台加载失败', {
+            v0: forceCanvas ? interfaceCopy('工作流') : interfaceCopy('智能体')
+          })}
           description={
             (loadError as Error | undefined)?.message ||
             (specKindMismatch
@@ -1872,7 +1905,7 @@ function AuthoringWorkbench({
                 ]);
               }}
             >
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />
@@ -2837,12 +2870,12 @@ function AuthoringWorkbench({
     onProgress: (progress: AgentPublishProgress) => void;
   }) {
     if (target.kind !== 'agent') throw new Error('工作流不能进入智能体发布链路。');
-    input.onProgress({ stage: 'saving', title: '正在保存当前配置' });
+    input.onProgress({ stage: 'saving', title: interfaceCopy('正在保存当前配置') });
     const draft = await saveDraft({ announceSuccess: false });
     const savedAgentSpec = requireAgentSpec(draft.spec);
     let pluginProviderSelections: PluginProviderSelection[] = [];
     if (savedAgentSpec.pluginBindings.length > 0) {
-      input.onProgress({ stage: 'preparing', title: '正在准备当前配置' });
+      input.onProgress({ stage: 'preparing', title: interfaceCopy('正在准备当前配置') });
       const [pluginResult, skillResult, mcpTools] = await Promise.all([
         pluginsQuery.refetch(),
         skillsQuery.refetch(),
@@ -2879,6 +2912,8 @@ function AuthoringWorkbench({
    * in-flight runs keep their sealed bindings.
    */
   async function useCurrentAgentForSession() {
+    const interfaceLanguage = useInterfaceLanguage();
+    void interfaceLanguage;
     if (target.kind !== 'agent') throw new Error('工作流不能用于会话。');
     const draft = await saveDraft({ announceSuccess: false });
     const savedAgentSpec = requireAgentSpec(draft.spec);
@@ -3036,10 +3071,10 @@ function AuthoringWorkbench({
   function restoreConflictRecovery() {
     if (!conflictRecovery) return;
     modal.confirm({
-      title: '恢复本地修改？',
+      title: interfaceCopy('恢复本地修改？'),
       content: '恢复后会把本地节点、连线和布局重新标记为待保存，并更新当前远端版本。',
-      okText: '恢复本地修改',
-      cancelText: '取消',
+      okText: interfaceCopy('恢复本地修改'),
+      cancelText: interfaceCopy('取消'),
       onOk: () => {
         recordUndoSnapshot(activeSpec);
         restoreHistorySnapshot(conflictRecovery);
@@ -3167,16 +3202,16 @@ function AuthoringWorkbench({
   }
 
   const saveState = conflict
-    ? { label: '保存冲突', color: 'error' as const }
+    ? { label: interfaceCopy('保存冲突'), color: 'error' as const }
     : updateDraftPending || updateEditorPending
-      ? { label: '保存中', color: 'processing' as const }
+      ? { label: interfaceCopy('保存中'), color: 'processing' as const }
       : editorSaveError
-        ? { label: '布局保存失败', color: 'error' as const }
+        ? { label: interfaceCopy('布局保存失败'), color: 'error' as const }
         : draftDirty
-          ? { label: '未保存', color: 'warning' as const }
+          ? { label: interfaceCopy('未保存'), color: 'warning' as const }
           : editorDirty
-            ? { label: '正在保存布局', color: 'processing' as const }
-            : { label: '已保存', color: 'success' as const };
+            ? { label: interfaceCopy('正在保存布局'), color: 'processing' as const }
+            : { label: interfaceCopy('已保存'), color: 'success' as const };
   function openConversationSurface() {
     if (target.kind !== 'agent') {
       throw new Error('工作流没有会话式智能体配置界面。');
@@ -3228,7 +3263,7 @@ function AuthoringWorkbench({
   const canvasSecondaryActions: WorkbenchCanvasMenuAction[] = [
     {
       key: 'layout',
-      label: '自动整理节点',
+      label: interfaceCopy('自动整理节点'),
       icon: <LayoutGrid size={15} />,
       onClick: () =>
         applyLayout({ type: 'auto-layout', graph: requireWorkflowSpec(activeSpec).graph })
@@ -3237,7 +3272,7 @@ function AuthoringWorkbench({
       ? [
           {
             key: 'main-canvas',
-            label: '返回主画布',
+            label: interfaceCopy('返回主画布'),
             icon: <ArrowLeft size={15} />,
             onClick: leaveSubcanvas
           }
@@ -3246,7 +3281,7 @@ function AuthoringWorkbench({
         ? [
             {
               key: 'subcanvas',
-              label: '进入所选子画布',
+              label: interfaceCopy('进入所选子画布'),
               icon: <Focus size={15} />,
               onClick: () => {
                 setSubcanvasRootId(selectedNode!.id);
@@ -3257,7 +3292,7 @@ function AuthoringWorkbench({
         : []),
     {
       key: 'draft',
-      label: '生成草稿建议',
+      label: interfaceCopy('生成草稿建议'),
       icon: <Sparkles size={15} />,
       onClick: () => setDraftOpen(true)
     },
@@ -3265,7 +3300,7 @@ function AuthoringWorkbench({
       ? [
           {
             key: 'conversation',
-            label: '返回会话式配置',
+            label: interfaceCopy('返回会话式配置'),
             icon: <ArrowLeft size={15} />,
             onClick: openConversationSurface
           }
@@ -3306,12 +3341,16 @@ function AuthoringWorkbench({
                 type="warning"
                 showIcon
                 title={
-                  conflict === 'draft' ? '草稿已被其他编辑者更新' : '画布布局已被其他编辑者更新'
+                  conflict === 'draft'
+                    ? interfaceCopy('草稿已被其他编辑者更新')
+                    : interfaceCopy('画布布局已被其他编辑者更新')
                 }
-                description="为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。"
+                description={interfaceCopy(
+                  '为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。'
+                )}
                 action={
                   <Button loading={conflictReloading} onClick={() => void reloadConflict()}>
-                    加载最新版本
+                    {interfaceCopy('加载最新版本')}
                   </Button>
                 }
               />
@@ -3320,15 +3359,17 @@ function AuthoringWorkbench({
                 className="agent-workbench-conflict"
                 type="info"
                 showIcon
-                title="已保留本地修改"
-                description="当前页面已载入最新版本。你可以先检查远端内容，再恢复本地配置。"
+                title={interfaceCopy('已保留本地修改')}
+                description={interfaceCopy(
+                  '当前页面已载入最新版本。你可以先检查远端内容，再恢复本地配置。'
+                )}
                 action={
                   <Space size={4}>
                     <Button type="primary" onClick={restoreConflictRecovery}>
-                      恢复本地修改
+                      {interfaceCopy('恢复本地修改')}
                     </Button>
                     <Button type="text" onClick={() => setConflictRecovery(undefined)}>
-                      丢弃本地副本
+                      {interfaceCopy('丢弃本地副本')}
                     </Button>
                   </Space>
                 }
@@ -3360,7 +3401,7 @@ function AuthoringWorkbench({
               headerExtra={
                 compact ? (
                   <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
-                    调试
+                    {interfaceCopy('调试')}
                   </Button>
                 ) : null
               }
@@ -3405,7 +3446,10 @@ function AuthoringWorkbench({
               .filter(Boolean)
               .join(' ')}
           >
-            <section className="agent-workbench-canvas-column" aria-label="工作流画布">
+            <section
+              className="agent-workbench-canvas-column"
+              aria-label={interfaceCopy('工作流画布')}
+            >
               <WorkflowCanvas
                 key={subcanvasRootId ?? 'main'}
                 spec={requireWorkflowSpec(activeSpec)}
@@ -3420,15 +3464,24 @@ function AuthoringWorkbench({
                 catalogInsertionContext={catalogInsertionContext}
                 overlay={
                   <>
-                    <div className="agent-workbench-canvas-meta" aria-label="工作流信息">
+                    <div
+                      className="agent-workbench-canvas-meta"
+                      aria-label={interfaceCopy('工作流信息')}
+                    >
                       <Tooltip
-                        title={target.kind === 'workflow' ? '返回工作流管理' : '返回智能体管理'}
+                        title={
+                          target.kind === 'workflow'
+                            ? interfaceCopy('返回工作流管理')
+                            : interfaceCopy('返回智能体管理')
+                        }
                       >
                         <Button
                           type="text"
                           size="small"
                           aria-label={
-                            target.kind === 'workflow' ? '返回工作流管理' : '返回智能体管理'
+                            target.kind === 'workflow'
+                              ? interfaceCopy('返回工作流管理')
+                              : interfaceCopy('返回智能体管理')
                           }
                           icon={<ArrowLeft size={16} />}
                           onClick={() =>
@@ -3454,8 +3507,8 @@ function AuthoringWorkbench({
                                     : workflowNameDraft || displayName
                                 }
                                 maxLength={256}
-                                aria-label="画布工作流名称"
-                                title="点击编辑工作流名称"
+                                aria-label={interfaceCopy('画布工作流名称')}
+                                title={interfaceCopy('点击编辑工作流名称')}
                                 disabled={renameWorkflow.isPending}
                                 onFocus={() => {
                                   workflowNameEditCancelledRef.current = false;
@@ -3505,12 +3558,14 @@ function AuthoringWorkbench({
                         </div>
                         <Text type="secondary">
                           {requireWorkflowSpec(activeSpec).executionRequirements.sandbox
-                            ? '隔离运行环境'
-                            : '平台运行环境'}
+                            ? interfaceCopy('隔离运行环境')
+                            : interfaceCopy('平台运行环境')}
                           {' · '}
-                          {requireWorkflowSpec(activeSpec).graph.nodes.length} 节点
+                          {requireWorkflowSpec(activeSpec).graph.nodes.length}
+                          {interfaceCopy(' 节点')}
                           {' · '}
-                          {requireWorkflowSpec(activeSpec).graph.controlEdges.length} 连线
+                          {requireWorkflowSpec(activeSpec).graph.controlEdges.length}
+                          {interfaceCopy(' 连线')}
                         </Text>
                       </div>
                     </div>
@@ -3522,13 +3577,15 @@ function AuthoringWorkbench({
                         showIcon
                         title={
                           conflict === 'draft'
-                            ? '草稿已被其他编辑者更新'
-                            : '画布布局已被其他编辑者更新'
+                            ? interfaceCopy('草稿已被其他编辑者更新')
+                            : interfaceCopy('画布布局已被其他编辑者更新')
                         }
-                        description="为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。"
+                        description={interfaceCopy(
+                          '为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。'
+                        )}
                         action={
                           <Button loading={conflictReloading} onClick={() => void reloadConflict()}>
-                            加载最新版本
+                            {interfaceCopy('加载最新版本')}
                           </Button>
                         }
                       />
@@ -3539,15 +3596,17 @@ function AuthoringWorkbench({
                         className="agent-workbench-canvas-conflict"
                         type="info"
                         showIcon
-                        title="已保留本地修改"
-                        description="当前画布已载入最新版本。你可以先检查远端内容，再恢复本地节点、连线和布局。"
+                        title={interfaceCopy('已保留本地修改')}
+                        description={interfaceCopy(
+                          '当前画布已载入最新版本。你可以先检查远端内容，再恢复本地节点、连线和布局。'
+                        )}
                         action={
                           <Space size={4}>
                             <Button type="primary" onClick={restoreConflictRecovery}>
-                              恢复本地修改
+                              {interfaceCopy('恢复本地修改')}
                             </Button>
                             <Button type="text" onClick={() => setConflictRecovery(undefined)}>
-                              丢弃本地副本
+                              {interfaceCopy('丢弃本地副本')}
                             </Button>
                           </Space>
                         }
@@ -3558,22 +3617,22 @@ function AuthoringWorkbench({
                       <div
                         className="agent-workbench-serial-repair"
                         role="status"
-                        aria-label="流程尚未串联"
+                        aria-label={interfaceCopy('流程尚未串联')}
                       >
                         <span className="agent-workbench-serial-repair-icon" aria-hidden>
                           <Link2 size={16} />
                         </span>
                         <span className="agent-workbench-serial-repair-copy">
-                          <strong>节点还没有形成完整执行链</strong>
-                          <small>可按画布从左到右连接，整次修改支持撤销</small>
+                          <strong>{interfaceCopy('节点还没有形成完整执行链')}</strong>
+                          <small>{interfaceCopy('可按画布从左到右连接，整次修改支持撤销')}</small>
                         </span>
                         <Button
                           type="primary"
                           size="small"
-                          aria-label="按画布顺序串联"
+                          aria-label={interfaceCopy('按画布顺序串联')}
                           onClick={connectCanvasInSerialOrder}
                         >
-                          一键串联
+                          {interfaceCopy('一键串联')}
                         </Button>
                       </div>
                     ) : null}
@@ -3583,18 +3642,25 @@ function AuthoringWorkbench({
                       className="agent-workbench-canvas-status agent-workbench-canvas-status--floating"
                       aria-label={
                         issues.length > 0
-                          ? `${issues.length} 个待修复问题，打开校验结果`
-                          : '结构校验通过，打开校验结果'
+                          ? interfaceCopy('{{v0}} 个待修复问题，打开校验结果', {
+                              v0: issues.length
+                            })
+                          : interfaceCopy('结构校验通过，打开校验结果')
                       }
                       onClick={() => setValidationModalOpen(true)}
                     >
                       <Space size={8}>
                         <span className={issues.length > 0 ? 'has-error' : 'is-valid'} />
                         <Text>
-                          {issues.length > 0 ? `${issues.length} 个待修复问题` : '结构校验通过'}
+                          {issues.length > 0
+                            ? interfaceCopy('{{v0}} 个待修复问题', { v0: issues.length })
+                            : interfaceCopy('结构校验通过')}
                         </Text>
                         {subcanvasRootId ? (
-                          <Text type="secondary">子画布 · {subcanvasRootLabel}</Text>
+                          <Text type="secondary">
+                            {interfaceCopy('子画布 · ')}
+                            {subcanvasRootLabel}
+                          </Text>
                         ) : null}
                       </Space>
                     </ControlButton>
@@ -3612,43 +3678,43 @@ function AuthoringWorkbench({
                       onDebug={() => requestRuntimeAction('debug')}
                     />
                     <WorkbenchCanvasAction
-                      label="定位节点"
+                      label={interfaceCopy('定位节点')}
                       icon={<Search size={16} />}
                       onClick={() => setNodeFinderOpen(true)}
                     />
                     <WorkbenchCanvasAction
-                      label="检查工作流"
+                      label={interfaceCopy('检查工作流')}
                       icon={<BadgeCheck size={16} />}
                       onClick={() => setValidationModalOpen(true)}
                     />
                     <WorkbenchCanvasAction
-                      label="配置插件"
+                      label={interfaceCopy('配置插件')}
                       icon={<Blocks size={16} />}
                       onClick={() => setPluginComposerOpen(true)}
                     />
                     <WorkbenchCanvasAction
-                      label="试运行"
+                      label={interfaceCopy('试运行')}
                       icon={<Play size={16} />}
                       primary
-                      tooltip="打开试运行面板（⌘ / Ctrl + Enter）"
+                      tooltip={interfaceCopy('打开试运行面板（⌘ / Ctrl + Enter）')}
                       shortcutLabel="⌘ / Ctrl + Enter"
                       ariaKeyShortcuts="Control+Enter Meta+Enter"
                       onClick={() => requestRuntimeAction('debug')}
                     />
                     <WorkbenchCanvasAction
-                      label="版本与发布"
+                      label={interfaceCopy('版本与发布')}
                       icon={<Rocket size={16} />}
                       onClick={() => requestRuntimeAction('release')}
                     />
                     <WorkbenchCanvasAction
                       label={
                         draftDirty
-                          ? '保存草稿'
+                          ? interfaceCopy('保存草稿')
                           : editorSaveError
-                            ? '重试保存布局'
+                            ? interfaceCopy('重试保存布局')
                             : editorDirty
-                              ? '保存画布布局'
-                              : '草稿已保存'
+                              ? interfaceCopy('保存画布布局')
+                              : interfaceCopy('草稿已保存')
                       }
                       icon={<Save size={16} />}
                       disabled={!draftDirty && !editorDirty}
@@ -3659,13 +3725,13 @@ function AuthoringWorkbench({
                     />
                     <FloatingControlDivider />
                     <WorkbenchCanvasAction
-                      label="撤销"
+                      label={interfaceCopy('撤销')}
                       icon={<Undo2 size={16} />}
                       disabled={undoStack.length === 0}
                       onClick={undo}
                     />
                     <WorkbenchCanvasAction
-                      label="重做"
+                      label={interfaceCopy('重做')}
                       icon={<Redo2 size={16} />}
                       disabled={redoStack.length === 0}
                       onClick={redo}
@@ -3755,9 +3821,9 @@ function AuthoringWorkbench({
                   debugOpen ? (
                     <aside
                       className="agent-workbench-debug-panel agent-workbench-debug-panel--loading"
-                      aria-label="调试对话"
+                      aria-label={interfaceCopy('调试对话')}
                     >
-                      <DeferredPanelFallback label="调试对话" />
+                      <DeferredPanelFallback label={interfaceCopy('调试对话')} />
                     </aside>
                   ) : null
                 }
@@ -3798,7 +3864,7 @@ function AuthoringWorkbench({
           open={catalogOpen}
           placement="left"
           overlaySize="compact"
-          title="节点组件"
+          title={interfaceCopy('节点组件')}
           onClose={() => setCatalogOpen(false)}
           className="agent-workbench-responsive-drawer"
         >
@@ -3822,7 +3888,11 @@ function AuthoringWorkbench({
       <Drawer
         open={pluginComposerOpen}
         onClose={() => setPluginComposerOpen(false)}
-        title={target.kind === 'agent' ? '配置智能体插件' : '配置工作流插件'}
+        title={
+          target.kind === 'agent'
+            ? interfaceCopy('配置智能体插件')
+            : interfaceCopy('配置工作流插件')
+        }
         overlaySize="wide"
         destroyOnHidden
       >
@@ -3830,8 +3900,10 @@ function AuthoringWorkbench({
           className="agent-plugin-composer-notice"
           type="info"
           showIcon
-          title="配置任务运行所需的插件"
-          description="基础运行组件的变更对下次运行生效；可插拔扩展支持在排队或等待时添加、移除或替换。每次调整都会检查依赖、冲突和可用状态。"
+          title={interfaceCopy('配置任务运行所需的插件')}
+          description={interfaceCopy(
+            '基础运行组件的变更对下次运行生效；可插拔扩展支持在排队或等待时添加、移除或替换。每次调整都会检查依赖、冲突和可用状态。'
+          )}
         />
         <PluginCompositionSelector
           tenantId={tenantId}
@@ -3847,7 +3919,7 @@ function AuthoringWorkbench({
           fallback={
             <DeferredModalFallback
               open={releaseOpen}
-              title="发布智能体"
+              title={interfaceCopy('发布智能体')}
               overlaySize="compact"
               onClose={() => setReleaseOpen(false)}
             />
@@ -3871,7 +3943,7 @@ function AuthoringWorkbench({
           fallback={
             <DeferredDrawerFallback
               open={releaseOpen}
-              title="版本与发布"
+              title={interfaceCopy('版本与发布')}
               overlaySize="standard"
               onClose={() => setReleaseOpen(false)}
             />
@@ -3888,10 +3960,10 @@ function AuthoringWorkbench({
       {target.kind === 'workflow' ? (
         <Modal
           open={draftOpen}
-          title="生成草稿建议"
+          title={interfaceCopy('生成草稿建议')}
           overlaySize="compact"
-          okText={draftProposal ? '应用到草稿' : '生成建议'}
-          cancelText="取消"
+          okText={draftProposal ? interfaceCopy('应用到草稿') : interfaceCopy('生成建议')}
+          cancelText={interfaceCopy('取消')}
           confirmLoading={draftGenerating}
           okButtonProps={{
             disabled:
@@ -3902,12 +3974,12 @@ function AuthoringWorkbench({
         >
           <div className="agent-workbench-draft-body">
             <Form layout="vertical" requiredMark={false}>
-              <Form.Item label="已授权模型">
+              <Form.Item label={interfaceCopy('已授权模型')}>
                 <Select
                   value={draftModelId}
                   loading={draftModelsLoading}
                   disabled={draftGenerating || Boolean(draftProposal)}
-                  placeholder="选择已授权模型"
+                  placeholder={interfaceCopy('选择已授权模型')}
                   showSearch={{ optionFilterProp: 'label' }}
                   options={draftModels.map((model) => ({
                     value: model.id,
@@ -3920,14 +3992,16 @@ function AuthoringWorkbench({
                   }}
                 />
               </Form.Item>
-              <Form.Item label="构建要求">
+              <Form.Item label={interfaceCopy('构建要求')}>
                 <TextArea
                   value={draftInstruction}
                   disabled={draftGenerating || Boolean(draftProposal)}
                   autoSize={{ minRows: 5, maxRows: 10 }}
                   maxLength={4_000}
                   showCount
-                  placeholder="例如：增加一个条件分支节点判断用户意图，再分别为不同意图连接大模型调用或知识检索节点"
+                  placeholder={interfaceCopy(
+                    '例如：增加一个条件分支节点判断用户意图，再分别为不同意图连接大模型调用或知识检索节点'
+                  )}
                   onChange={(event) => {
                     setDraftInstruction(event.target.value);
                     setDraftProposal(undefined);
@@ -3940,7 +4014,7 @@ function AuthoringWorkbench({
               <Alert
                 type="error"
                 showIcon
-                title="草稿建议不可用"
+                title={interfaceCopy('草稿建议不可用')}
                 description={draftError}
                 action={
                   !draftGenerating ? (
@@ -3948,7 +4022,7 @@ function AuthoringWorkbench({
                       size="small"
                       onClick={() => setDraftModelReload((current) => current + 1)}
                     >
-                      重新加载模型
+                      {interfaceCopy('重新加载模型')}
                     </Button>
                   ) : undefined
                 }
@@ -3958,7 +4032,7 @@ function AuthoringWorkbench({
               <Alert
                 type="success"
                 showIcon
-                title="待确认的草稿变更"
+                title={interfaceCopy('待确认的草稿变更')}
                 description={
                   <div>
                     <Paragraph>{draftProposal.summary}</Paragraph>

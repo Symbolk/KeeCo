@@ -1,5 +1,21 @@
 # 验收数据隔离
 
+## 插件内部技能归属
+
+`node scripts/acceptance/meeting-skills.mjs` 与 `node scripts/acceptance/coding-skills.mjs` 使用独立 SQLite、附件与 cookie，验证各自只存在一个父插件、插件详情包含四份 Skill、共享会话选择及刷新恢复，结束清理临时数据。结构与发布生命周期测试见 `tests/bundled-plugin-skills.test.ts`、`tests/meeting-skills.test.ts` 和 `tests/coding-skills.test.ts`。本轮结果和未通过的扩展检查见 `docs/reviews/2026-10-24-plugin-owned-skills.md`。
+
+## 标准插件 Skill 与 stdio
+
+Node 24 下构建当前后端，保持当前工作区 Vite 5173 运行后，执行 `npx vitest run tests/local-agent-plugin-mixed.test.ts`。macOS 再执行 `KEECO_TEST_AGENT_PLUGIN_DESKTOP=1 npx vitest run tests/local-agent-plugin-mixed.test.ts`，验证真实工作区 Electron、私有宿主通道、钥匙串和受管后端。
+
+两组均在独立 SQLite、附件、cookie、浏览器目录中，经界面导入 Skill + 标准 stdio MCP 混合包、安装、授权和启用；同一共享会话加载 Skill 指令并实际调用子进程工具，验证完整重启、升级保留数据、撤销拒绝和停用清理。模型为本机确定性 HTTP 协议对端。证据分别位于 `.local/agentplugins-acceptance/` 和 `.local/agentplugins-desktop-acceptance/`，报告须同时 `passed=true`、`cleaned=true`，桌面组清理专用钥匙串项。不是在线 Web 或安装包验收。边界和实现见 [标准插件验收记录](../../docs/reviews/2026-10-24-standard-plugin-desktop.md)。
+
+## 共享标签与本机终端
+
+Node 24 构建当前后端和前端后，运行 `node scripts/acceptance/user-terminal.mjs`，使用独立 SQLite、附件、cookie、HOME、项目、Vite 和浏览器上下文，验证真实 PTY、共享标签、刷新恢复、控制权、断线、Tab／Ctrl+C／vi、关闭清理及窄屏。桌面能力和目录选择是显式测试端口。
+
+macOS 另运行 `node scripts/acceptance/user-terminal-desktop.mjs`，验证真实当前工作区 Electron 的私有能力通道、受管后端 PTY 和宿主退出清理，无终端能力替身；独立数据、浏览器目录和钥匙串项在退出时清理。证据分别位于 `.local/user-terminal-acceptance/<timestamp>/` 和 `.local/user-terminal-desktop-acceptance/<timestamp>/`，须同时 `passed=true`、`cleaned=true`。不代表 Windows、EXE／DMG 安装或物理输入法验收，详见 [终端实施记录](../../docs/reviews/2026-10-23-cordis-terminal-workspace.md)。
+
 ## 项目分支选择
 
 保持当前工作区 5173 前端运行，构建当前 API 后，用 Node 24 执行 `node scripts/acceptance/project-branches.mjs`。使用独立 SQLite、附件、cookie、临时宿主密钥和真实临时 Git 仓库，验证输入框上方的当前分支、已有分支列表、实际切换、未提交修改保留、刷新恢复、390px 窄屏及非 Git 文件夹隐藏入口。目录选择使用显式测试端口，不代表 Electron 原生选择器或在线 Web 验收。证据位于 `.local/project-branches-acceptance/`，报告须同时 `passed=true`、`cleaned=true`；退出清理临时数据。
@@ -572,3 +588,13 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 
 
 工作区日历能力验证：macOS 执行 node scripts/acceptance/meeting-agenda-dev-calendar.mjs，先完成服务端构建并通过 scripts/dev.ts 准备原生辅助程序。检查真实开发 Electron、私有宿主通道及 EventKit 的未授权状态与发现接口的 authorize 状态；仅在 OS 状态为 not-determined 时运行，不触发许可或读取日历内容。独立数据、附件、cookie、浏览器 profile、钥匙串身份在结束时清理，报告在 .local/meeting-agenda-dev-calendar/report.json。检查 passed、cleaned 与 errors，不能将权限入口可用当作真实授权/同步验收。
+
+## 双语链路补齐
+
+Node 24 构建当前 API 和桌面宿主、保持工作区 Vite 5173 运行后，执行 `node scripts/acceptance/bilingual-followup.mjs`。使用独立 SQLite、附件、cookie、浏览器 profile 和钥匙串身份，验证双语默认/语音模型、原生菜单、英文资产编辑、清空浏览器语言存储后的宿主重启恢复与切回中文。无真实模型调用，退出清理临时数据；`.local/bilingual-followup/acceptance/report.json` 必须同时 `passed=true`、`cleaned=true`。
+
+运行 `node scripts/acceptance/user-terminal.mjs --bilingual` 追加真实 PTY 的实时中英文切换验证，确认 shell PID 和原文输出保持不变，并完成原有终端回归；数据、HOME、项目、cookie、附件和进程均隔离并清理。范围及完整检查结果见 [双语验收记录](../../docs/reviews/2026-10-24-bilingual-followup.md)。
+
+## 应用端前端 i18n
+
+Node 24 构建当前 API 后执行 `node scripts/acceptance/frontend-i18n.mjs`。脚本自启独立 Vite 与 SQLite HTTP 宿主，隔离附件、cookie、密钥和浏览器 context，验证 1440／768／390 像素下菜单、输入框、已打开标签、文件名保留、语言刷新恢复和窄屏商店。报告写入 `.local/frontend-i18n/acceptance/<timestamp>/report.json`，须同时 `passed=true`、`cleaned=true` 且页面错误为空；不调用模型、不写日常数据。真实 Electron 重启与原生菜单配合 `bilingual-followup.mjs` 验证。管理台、线上后端与移动真机不在本批验收范围，详见 [应用端 i18n 验收记录](../../docs/reviews/2026-10-24-frontend-i18n.md)。

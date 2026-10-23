@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectFileView } from '@keeco/contracts';
 import type { OnMount } from '@keeco/components/advanced/CodeEditor';
@@ -41,6 +42,7 @@ export function ProjectFileEditor({
   actionsContainer: HTMLElement | null;
   registerGuard: RegisterFileGuard;
 }) {
+  useInterfaceLanguage();
   const { modal } = App.useApp();
   const { store, error: recoveryError } = useEditorDraft<{
     file: ProjectFileView;
@@ -95,10 +97,10 @@ export function ProjectFileEditor({
     if (store.enabled && persist()) return true;
     return Boolean(
       await modal.confirm({
-        title: '放弃未保存的文件修改？',
-        content: `${path} 的修改尚未保存，放弃后无法恢复。`,
-        okText: '放弃修改',
-        cancelText: '继续编辑',
+        title: interfaceCopy('放弃未保存的文件修改？'),
+        content: interfaceCopy('{{v0}} 的修改尚未保存，放弃后无法恢复。', { v0: path }),
+        okText: interfaceCopy('放弃修改'),
+        cancelText: interfaceCopy('继续编辑'),
         okButtonProps: { danger: true }
       })
     );
@@ -155,7 +157,7 @@ export function ProjectFileEditor({
             !draft.file ||
             draft.file.path !== path)
         )
-          throw new Error('本地草稿无法读取，恢复记录已保留。');
+          throw new Error(interfaceCopy('本地草稿无法读取，恢复记录已保留。'));
         if (draft && draft.text !== result.text) {
           const sameContent =
             draft.file.digest === result.file.digest && draft.saved === result.text;
@@ -170,7 +172,9 @@ export function ProjectFileEditor({
             setConflict(true);
             setRemote({ file: result.file, text: result.text });
             setError(
-              '已恢复未保存草稿，但服务器内容已有更新。草稿和原始版本均已保留，请核对后继续。'
+              interfaceCopy(
+                '已恢复未保存草稿，但服务器内容已有更新。草稿和原始版本均已保留，请核对后继续。'
+              )
             );
           }
         } else {
@@ -183,7 +187,8 @@ export function ProjectFileEditor({
         recoveryReady.current = true;
       })
       .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : '文件读取失败');
+        if (active)
+          setError(cause instanceof Error ? cause.message : interfaceCopy('文件读取失败'));
       });
     return () => {
       active = false;
@@ -211,13 +216,15 @@ export function ProjectFileEditor({
         if (latest.file.version < baseline.version) return;
         if (latest.formatClass === 'binary') {
           setConflict(true);
-          setUpdateNotice('文件已变为二进制，当前内容仍保留，请重新打开文件。');
+          setUpdateNotice(interfaceCopy('文件已变为二进制，当前内容仍保留，请重新打开文件。'));
           return;
         }
         if (current.current.text !== current.current.saved) {
           setConflict(true);
           setRemote({ file: latest.file, text: latest.text });
-          setUpdateNotice('文件已有更新，未保存的修改已保留。请对照最新内容后继续。');
+          setUpdateNotice(
+            interfaceCopy('文件已有更新，未保存的修改已保留。请对照最新内容后继续。')
+          );
         } else {
           current.current = {
             ...current.current,
@@ -231,10 +238,10 @@ export function ProjectFileEditor({
           setText(latest.text);
           setConflict(false);
           setRemote(undefined);
-          setUpdateNotice('已载入文件的最新内容');
+          setUpdateNotice(interfaceCopy('已载入文件的最新内容'));
         }
       } catch {
-        if (active) setSyncError('暂时无法检查文件更新，当前内容和草稿仍保留。');
+        if (active) setSyncError(interfaceCopy('暂时无法检查文件更新，当前内容和草稿仍保留。'));
       } finally {
         checking = false;
         if (active) setSyncing(false);
@@ -249,7 +256,9 @@ export function ProjectFileEditor({
     const folderChanged = (event: Event) => {
       if ((event as CustomEvent<string>).detail !== projectId) return;
       setConflict(true);
-      setUpdateNotice('项目关联文件夹已变化，当前草稿已保留。请重新读取文件后再保存。');
+      setUpdateNotice(
+        interfaceCopy('项目关联文件夹已变化，当前草稿已保留。请重新读取文件后再保存。')
+      );
       void check();
     };
     const timer = window.setInterval(visibleCheck, 10000);
@@ -273,9 +282,9 @@ export function ProjectFileEditor({
     if (
       current.current.text !== current.current.saved &&
       !(await modal.confirm({
-        title: '放弃未保存的修改并重新读取文件？',
-        okText: '放弃修改',
-        cancelText: '继续编辑'
+        title: interfaceCopy('放弃未保存的修改并重新读取文件？'),
+        okText: interfaceCopy('放弃修改'),
+        cancelText: interfaceCopy('继续编辑')
       }))
     )
       return;
@@ -285,10 +294,11 @@ export function ProjectFileEditor({
     try {
       const latest = await readProjectFileContent(projectId, path);
       if (startedVisit !== visit.current) return;
-      if (latest.formatClass === 'binary') throw new Error('文件已变为二进制，当前草稿仍保留。');
+      if (latest.formatClass === 'binary')
+        throw new Error(interfaceCopy('文件已变为二进制，当前草稿仍保留。'));
       // Discard only after a successful read; failed reloads must remain recoverable.
       if (store.enabled && !store.write(resource))
-        throw new Error('无法更新草稿恢复记录，当前修改仍保留。');
+        throw new Error(interfaceCopy('无法更新草稿恢复记录，当前修改仍保留。'));
       current.current = {
         ...current.current,
         file: latest.file,
@@ -303,11 +313,13 @@ export function ProjectFileEditor({
       setRemote(undefined);
       setError('');
       setSyncError('');
-      setUpdateNotice('已载入文件的最新内容');
+      setUpdateNotice(interfaceCopy('已载入文件的最新内容'));
       setReload((value) => value + 1);
     } catch (cause) {
       if (startedVisit !== visit.current) return;
-      setSyncError(cause instanceof Error ? cause.message : '读取失败，当前修改仍保留。');
+      setSyncError(
+        cause instanceof Error ? cause.message : interfaceCopy('读取失败，当前修改仍保留。')
+      );
     } finally {
       if (startedVisit === visit.current) {
         current.current.busy = false;
@@ -334,7 +346,11 @@ export function ProjectFileEditor({
       if (startedVisit !== visit.current) return;
       if (cause instanceof ApiError && cause.status === 409) setConflict(true);
       persist();
-      setError(`${cause instanceof Error ? cause.message : '保存失败'}；本地草稿已保留。`);
+      setError(
+        interfaceCopy('{{v0}}；本地草稿已保留。', {
+          v0: cause instanceof Error ? cause.message : interfaceCopy('保存失败')
+        })
+      );
     } finally {
       if (startedVisit === visit.current) {
         current.current.busy = false;
@@ -363,8 +379,8 @@ export function ProjectFileEditor({
             {file && canRender && (
               <Button
                 htmlType="button"
-                aria-label={preview ? '编辑源文件' : '渲染文件'}
-                title={preview ? '编辑源文件' : '渲染文件'}
+                aria-label={preview ? interfaceCopy('编辑源文件') : interfaceCopy('渲染文件')}
+                title={preview ? interfaceCopy('编辑源文件') : interfaceCopy('渲染文件')}
                 onClick={() => setPreview((value) => !value)}
               >
                 {preview ? <Code size={16} /> : <Eye size={16} />}
@@ -372,8 +388,8 @@ export function ProjectFileEditor({
             )}
             <Button
               htmlType="button"
-              aria-label="重新读取文件"
-              title="重新读取文件"
+              aria-label={interfaceCopy('重新读取文件')}
+              title={interfaceCopy('重新读取文件')}
               disabled={busy}
               onClick={() => void reloadFile()}
             >
@@ -386,8 +402,8 @@ export function ProjectFileEditor({
           <>
             <Button
               htmlType="button"
-              aria-label="撤销"
-              title="撤销"
+              aria-label={interfaceCopy('撤销')}
+              title={interfaceCopy('撤销')}
               disabled={!file || busy || preview}
               onClick={() => {
                 editor.current?.trigger('workbench', 'undo', null);
@@ -398,8 +414,8 @@ export function ProjectFileEditor({
             </Button>
             <Button
               htmlType="button"
-              aria-label="重做"
-              title="重做"
+              aria-label={interfaceCopy('重做')}
+              title={interfaceCopy('重做')}
               disabled={!file || busy || preview}
               onClick={() => {
                 editor.current?.trigger('workbench', 'redo', null);
@@ -412,8 +428,8 @@ export function ProjectFileEditor({
               htmlType="button"
               className="office-source-save"
               type="primary"
-              aria-label="保存"
-              title="保存 ⌘/Ctrl+S"
+              aria-label={interfaceCopy('保存')}
+              title={interfaceCopy('保存 ⌘/Ctrl+S')}
               disabled={!dirty || busy || conflict}
               onClick={() => void save()}
             >
@@ -439,14 +455,14 @@ export function ProjectFileEditor({
       )}
       {conflict && remote && (
         <details className="workspace-file-conflict" open>
-          <summary>对照最新文件内容</summary>
-          <Suspense fallback={<p role="status">加载差异视图…</p>}>
+          <summary>{interfaceCopy('对照最新文件内容')}</summary>
+          <Suspense fallback={<p role="status">{interfaceCopy('加载差异视图…')}</p>}>
             <FileContentDiff
               path={path}
               original={remote.text}
               modified={text}
-              originalLabel="文件最新版本"
-              modifiedLabel="未保存草稿"
+              originalLabel={interfaceCopy('文件最新版本')}
+              modifiedLabel={interfaceCopy('未保存草稿')}
             />
           </Suspense>
         </details>
@@ -463,7 +479,7 @@ export function ProjectFileEditor({
               const latest = await readProjectFileContent(projectId, path);
               if (startedVisit !== visit.current) return;
               if (latest.formatClass === 'binary')
-                throw new Error('服务器文件已变为二进制，草稿已保留。');
+                throw new Error(interfaceCopy('服务器文件已变为二进制，草稿已保留。'));
               if (
                 !remote ||
                 latest.file.version !== remote.file.version ||
@@ -471,15 +487,15 @@ export function ProjectFileEditor({
                 latest.text !== remote.text
               ) {
                 setRemote({ file: latest.file, text: latest.text });
-                setUpdateNotice('已更新对照内容，请核对最新差异后再保留草稿。');
+                setUpdateNotice(interfaceCopy('已更新对照内容，请核对最新差异后再保留草稿。'));
                 return;
               }
               if (
                 !(await modal.confirm({
-                  title: '以当前草稿继续编辑？',
-                  content: '下次保存将用草稿替换服务器当前内容，请确认已核对差异。',
-                  okText: '保留草稿继续',
-                  cancelText: '返回核对'
+                  title: interfaceCopy('以当前草稿继续编辑？'),
+                  content: interfaceCopy('下次保存将用草稿替换服务器当前内容，请确认已核对差异。'),
+                  okText: interfaceCopy('保留草稿继续'),
+                  cancelText: interfaceCopy('返回核对')
                 }))
               )
                 return;
@@ -489,10 +505,12 @@ export function ProjectFileEditor({
               setConflict(false);
               setRemote(undefined);
               setUpdateNotice('');
-              setError('已保留草稿，请核对内容后保存。');
+              setError(interfaceCopy('已保留草稿，请核对内容后保存。'));
             } catch (cause) {
               if (startedVisit === visit.current)
-                setError(cause instanceof Error ? cause.message : '读取失败，草稿已保留。');
+                setError(
+                  cause instanceof Error ? cause.message : interfaceCopy('读取失败，草稿已保留。')
+                );
             } finally {
               if (startedVisit === visit.current) {
                 current.current.busy = false;
@@ -501,16 +519,18 @@ export function ProjectFileEditor({
             }
           }}
         >
-          {remote ? '保留草稿并继续编辑' : '读取最新版本进行核对'}
+          {remote ? interfaceCopy('保留草稿并继续编辑') : interfaceCopy('读取最新版本进行核对')}
         </Button>
       )}
-      {recovered && !error && !recoveryError && <p role="status">已恢复未保存草稿</p>}
+      {recovered && !error && !recoveryError && (
+        <p role="status">{interfaceCopy('已恢复未保存草稿')}</p>
+      )}
       {note ? (
         <p className="workspace-file-notice">{note}</p>
       ) : file ? (
         <>
           <div className="workspace-file-editor-body" hidden={preview}>
-            <Suspense fallback={<span role="status">正在载入编辑器…</span>}>
+            <Suspense fallback={<span role="status">{interfaceCopy('正在载入编辑器…')}</span>}>
               <OfficeCodeEditor
                 key={reload}
                 modelKey={tabKey}
@@ -534,10 +554,18 @@ export function ProjectFileEditor({
           {preview && <FileTextPreview name={path} kind={kind} text={text} />}
         </>
       ) : (
-        !error && <p role="status">正在读取文件…</p>
+        !error && <p role="status">{interfaceCopy('正在读取文件…')}</p>
       )}
       <span className="office-source-save-status" role="status">
-        {busy ? '正在处理文件' : syncing ? '正在检查更新' : dirty ? '未保存' : file ? '已保存' : ''}
+        {busy
+          ? interfaceCopy('正在处理文件')
+          : syncing
+            ? interfaceCopy('正在检查更新')
+            : dirty
+              ? interfaceCopy('未保存')
+              : file
+                ? interfaceCopy('已保存')
+                : ''}
       </span>
     </div>
   );

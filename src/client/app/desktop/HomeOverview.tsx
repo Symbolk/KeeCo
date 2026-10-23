@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic/Controls';
@@ -17,54 +18,61 @@ export function HomeOverview({
   onStartIdea: () => void;
   onChooseFiles: () => void;
 }) {
+  useInterfaceLanguage();
   return (
-    <section className="workspace-home" aria-label="首页">
+    <section className="workspace-home" aria-label={interfaceCopy('首页')}>
       <div className="workspace-home-content">
         <div className="workspace-home-scroll">
           <section className="home-start" aria-labelledby="home-start-title">
             <div className="home-start-intro">
-              <h1 id="home-start-title">{nativeAgentName || '从一个想法开始'}</h1>
-              {!nativeAgentName && <p>写下想法，带上资料，也可以留一点时间给自己。</p>}
+              <h1 id="home-start-title">{nativeAgentName || interfaceCopy('从一个想法开始')}</h1>
+              {!nativeAgentName && (
+                <p>{interfaceCopy('写下想法，带上资料，也可以留一点时间给自己。')}</p>
+              )}
             </div>
             {!nativeAgentName && (
               <div className="home-start-options">
                 <Button
                   className="home-entry home-entry-idea"
-                  aria-label="理清一个想法"
+                  aria-label={interfaceCopy('理清一个想法')}
                   onClick={onStartIdea}
                 >
                   <HomeEntryArtwork kind="idea" />
                   <span className="home-entry-copy">
-                    <strong>理清一个想法</strong>
+                    <strong>{interfaceCopy('理清一个想法')}</strong>
                     <span>
-                      {draft.trim() ? '接着写，把想法慢慢展开。' : '从一句话，找到下一步。'}
+                      {draft.trim()
+                        ? interfaceCopy('接着写，把想法慢慢展开。')
+                        : interfaceCopy('从一句话，找到下一步。')}
                     </span>
                   </span>
                 </Button>
                 <Button
                   className="home-entry home-entry-file"
-                  aria-label="读懂一份资料，选择文件"
+                  aria-label={interfaceCopy('读懂一份资料，选择文件')}
                   onClick={onChooseFiles}
                 >
                   <HomeEntryArtwork kind="file" />
                   <span className="home-entry-copy">
-                    <strong>读懂一份资料</strong>
+                    <strong>{interfaceCopy('读懂一份资料')}</strong>
                     <span>
                       {attachmentNames.length
-                        ? `已选 ${attachmentNames.length} 份资料，可以继续添加。`
-                        : '带上文档，聊聊你关心的。'}
+                        ? interfaceCopy('已选 {{v0}} 份资料，可以继续添加。', {
+                            v0: attachmentNames.length
+                          })
+                        : interfaceCopy('带上文档，聊聊你关心的。')}
                     </span>
                   </span>
                 </Button>
                 <Link
                   className="home-entry home-entry-heart"
-                  aria-label="也可以，只是聊聊：去交心"
+                  aria-label={interfaceCopy('也可以，只是聊聊：去交心')}
                   to="/session/heart-to-heart"
                 >
                   <HomeEntryArtwork kind="heart" />
                   <span className="home-entry-copy">
-                    <strong>也可以，只是聊聊</strong>
-                    <span>放下任务，留一点时间给自己。</span>
+                    <strong>{interfaceCopy('也可以，只是聊聊')}</strong>
+                    <span>{interfaceCopy('放下任务，留一点时间给自己。')}</span>
                   </span>
                 </Link>
               </div>
@@ -79,6 +87,7 @@ export function HomeOverview({
 
 /** Decorative entry illustrations, independent of history and never presented as user data. */
 function HomeEntryArtwork({ kind }: { kind: 'idea' | 'file' | 'heart' }) {
+  useInterfaceLanguage();
   return (
     <span className="home-entry-art" aria-hidden="true">
       <svg viewBox="0 0 240 136" fill="none" focusable="false">

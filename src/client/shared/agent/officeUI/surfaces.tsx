@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, Suspense, lazy, useState, type ReactNode } from 'react';
 import { Button, Spin } from '@keeco/components/basic';
 import { createBundledOfficeUI } from './bundled';
@@ -27,9 +28,9 @@ class EditorFailureBoundary extends Component<
     if (!this.state.failed) return this.props.children;
     return (
       <div className="office-preview-state" role="alert">
-        <p>编辑器暂时无法加载，请重试。</p>
+        <p>{interfaceCopy('编辑器暂时无法加载，请重试。')}</p>
         <Button type="text" onClick={this.props.onRetry}>
-          重新加载编辑器
+          {interfaceCopy('重新加载编辑器')}
         </Button>
       </div>
     );
@@ -38,6 +39,8 @@ class EditorFailureBoundary extends Component<
 
 function createSurface<K extends OfficeEditorKind>(kind: K) {
   function Binding(props: OfficeEditorProps[K]) {
+    const interfaceLanguage = useInterfaceLanguage();
+    void interfaceLanguage;
     // The binding is pinned for this document. Registry upgrades affect the next
     // admission, not the running editor's focus, selection or unsaved composition.
     const [Editor] = useState(() =>
@@ -51,7 +54,7 @@ function createSurface<K extends OfficeEditorKind>(kind: K) {
         fallback={
           <div className="office-preview-state" role="status">
             <Spin />
-            <p>正在加载编辑器…</p>
+            <p>{interfaceCopy('正在加载编辑器…')}</p>
           </div>
         }
       >

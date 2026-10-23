@@ -1,7 +1,11 @@
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
-  'coding-skills': [
-    'Coding skills',
+  meeting: [
+    'Meetings',
+    'Record, transcribe and organize meetings in shared conversations, with bundled review and analysis skills.'
+  ],
+  coding: [
+    'Coding',
     'Versioned skills for requirements, implementation, verification, Git and code review.'
   ],
   'creator-registry': [

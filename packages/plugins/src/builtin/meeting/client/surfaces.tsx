@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Mic,
@@ -42,6 +44,7 @@ export function MeetingControls({
   meeting: UnifiedMeeting;
   onConfigureSpeech?: () => void;
 }) {
+  const { i18n } = useTranslation();
   if (!m.open && !m.record) return null;
   const modelOptions = [
     { value: '', label: '个人语音配置', source: '使用已保存的语音服务' },
@@ -58,8 +61,8 @@ export function MeetingControls({
       : []),
     ...m.speechModels.map((item) => ({
       value: item.modelId,
-      label: item.name,
-      source: item.source
+      label: localizedText(item.name, i18n.language),
+      source: localizedText(item.source, i18n.language)
     }))
   ];
   return (

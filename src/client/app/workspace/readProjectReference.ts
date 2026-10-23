@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { invokeOffice, type OfficeDocument } from '../../shared/api/office';
 import { listProjectMaterials } from '../session/projectApi';
 import type { ReadSnapshot } from '../session/OfficeSnapshotPreview';
@@ -14,8 +15,8 @@ export async function readProjectReference(
   const { materials } = await listProjectMaterials(projectId);
   signal?.throwIfAborted();
   const material = materials.find((item) => item.id === materialId && item.lifecycle === 'active');
-  if (!material) throw new Error('此项目参考已移除或不可访问。');
-  if (material.source === 'missing') throw new Error('来源文档已删除或不可访问。');
+  if (!material) throw new Error(interfaceCopy('此项目参考已移除或不可访问。'));
+  if (material.source === 'missing') throw new Error(interfaceCopy('来源文档已删除或不可访问。'));
   const view = await invokeOffice(operation, {
     ...target,
     documentId: material.documentId,
@@ -27,6 +28,6 @@ export async function readProjectReference(
     view.version !== material.pinnedVersion ||
     view.digest.replace(/^sha256:/, '') !== material.pinnedDigest.replace(/^sha256:/, '')
   )
-    throw new Error('引用版本校验失败，请重试。');
+    throw new Error(interfaceCopy('引用版本校验失败，请重试。'));
   return view;
 }

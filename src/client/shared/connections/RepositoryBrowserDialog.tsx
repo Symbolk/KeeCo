@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -37,9 +38,11 @@ export function RepositoryBrowserDialog({
   onClose(): void;
   project?: PushProject;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Modal
-      title="代码仓库"
+      title={interfaceCopy('代码仓库')}
       open={open}
       onCancel={onClose}
       footer={null}
@@ -62,13 +65,16 @@ function ProjectRepositoryBrowser({
   onOpenReview(): void;
   project?: PushProject;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const current = useQuery({ ...projectRepositoryQuery(project?.id ?? ''), enabled: !!project });
-  if (project && current.isPending) return <p role="status">正在读取项目仓库…</p>;
+  if (project && current.isPending)
+    return <p role="status">{interfaceCopy('正在读取项目仓库…')}</p>;
   if (project && current.isError)
     return (
       <p role="alert">
         {current.error.message}
-        <Button onClick={() => void current.refetch()}>重试</Button>
+        <Button onClick={() => void current.refetch()}>{interfaceCopy('重试')}</Button>
       </p>
     );
   return (
@@ -89,6 +95,8 @@ function RepositoryBrowser({
   project?: PushProject;
   initialTarget?: ProjectRepositoryLink;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [connectionId, setConnectionId] = useState(initialTarget?.connectionId ?? '');
   const [form, setForm] = useState<'connect' | 'update' | null>(null);
   const [query, setQuery] = useState('');
@@ -255,7 +263,7 @@ function RepositoryBrowser({
       <>
         <Button onClick={() => setForm(null)}>
           <ArrowLeft size={16} />
-          返回仓库
+          {interfaceCopy('返回仓库')}
         </Button>
         <ConnectServiceForm
           initialProvider={connection?.connectorId}
@@ -296,8 +304,8 @@ function RepositoryBrowser({
     <div className="repository-browser">
       <div className="repository-browser-toolbar">
         <Select
-          aria-label="仓库服务账号"
-          placeholder="选择已连接账号"
+          aria-label={interfaceCopy('仓库服务账号')}
+          placeholder={interfaceCopy('选择已连接账号')}
           value={id}
           loading={accounts.isPending}
           disabled={loading}
@@ -312,7 +320,7 @@ function RepositoryBrowser({
         />
         <Button onClick={() => setForm('connect')}>
           <Plus size={16} />
-          连接账号
+          {interfaceCopy('连接账号')}
         </Button>
       </div>
       {connection && (
@@ -324,25 +332,26 @@ function RepositoryBrowser({
               setReload((value) => value + 1);
             }}
           >
-            刷新仓库
+            {interfaceCopy('刷新仓库')}
           </Button>
           <Button disabled={loading} onClick={() => setForm('update')}>
-            更新令牌
+            {interfaceCopy('更新令牌')}
           </Button>
         </div>
       )}
       <Input
-        aria-label="筛选仓库"
-        placeholder="筛选已加载仓库，或输入 owner/repo"
+        aria-label={interfaceCopy('筛选仓库')}
+        placeholder={interfaceCopy('筛选已加载仓库，或输入 owner/repo')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
       {connection?.status !== 'active' && connection && (
-        <p role="alert">此连接当前不可用，请更新令牌后重试。</p>
+        <p role="alert">{interfaceCopy('此连接当前不可用，请更新令牌后重试。')}</p>
       )}
       {accounts.isError && (
         <p role="alert">
-          无法读取连接账号。<Button onClick={() => void accounts.refetch()}>重试</Button>
+          {interfaceCopy('无法读取连接账号。')}
+          <Button onClick={() => void accounts.refetch()}>{interfaceCopy('重试')}</Button>
         </p>
       )}
       {error && (
@@ -353,34 +362,39 @@ function RepositoryBrowser({
           )}
         </>
       )}
-      <div className="repository-browser-list" aria-label="可访问的仓库">
+      <div className="repository-browser-list" aria-label={interfaceCopy('可访问的仓库')}>
         {filtered.map((repo) => (
           <Button key={repo.externalId} onClick={() => chooseRepository(repo)}>
             <GitBranch size={16} />
             <span>
               <strong>{repo.fullName}</strong>
-              <small>{repo.description || '暂无描述'}</small>
+              <small>{repo.description || interfaceCopy('暂无描述')}</small>
             </span>
-            {repo.private && <LockKeyhole aria-label="私有仓库" size={14} />}
-            {repo.archived && <small>已归档</small>}
+            {repo.private && <LockKeyhole aria-label={interfaceCopy('私有仓库')} size={14} />}
+            {repo.archived && <small>{interfaceCopy('已归档')}</small>}
           </Button>
         ))}
       </div>
-      {loading && <p role="status">正在读取仓库…</p>}
+      {loading && <p role="status">{interfaceCopy('正在读取仓库…')}</p>}
       {!loading && !error && !accounts.isPending && !accounts.data?.length && (
-        <p>连接 GitHub 或 Gitee 账号后，在这里查看可访问的仓库。</p>
+        <p>{interfaceCopy('连接 GitHub 或 Gitee 账号后，在这里查看可访问的仓库。')}</p>
       )}
       {!loading && !error && connection?.status === 'active' && !filtered.length && (
-        <p>{query ? '已加载仓库中没有匹配项。' : '此账号当前没有可读取的仓库。'}</p>
+        <p>
+          {query
+            ? interfaceCopy('已加载仓库中没有匹配项。')
+            : interfaceCopy('此账号当前没有可读取的仓库。')}
+        </p>
       )}
       {direct.success && query.split('/').length === 2 && connection?.status === 'active' && (
         <Button disabled={loading} onClick={() => void openNamed()}>
-          打开仓库 {query.trim()}
+          {interfaceCopy('打开仓库 ')}
+          {query.trim()}
         </Button>
       )}
       {hasMore && connection?.status === 'active' && (
         <Button disabled={loading} onClick={() => setPage((value) => value + 1)}>
-          加载更多仓库
+          {interfaceCopy('加载更多仓库')}
         </Button>
       )}
     </div>
@@ -399,6 +413,8 @@ function RepositoryDetail({
   onOpenReview(): void;
   project?: PushProject;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const pushAvailable = useRepositoryPushCapability(repository.provider);
   const fetchAvailable = useRepositoryPushCapability(repository.provider, 'fetch');
   const linkedProject = useQuery({
@@ -434,17 +450,20 @@ function RepositoryDetail({
     <div className="repository-browser">
       <Button onClick={onBack}>
         <ArrowLeft size={16} />
-        返回仓库
+        {interfaceCopy('返回仓库')}
       </Button>
       <h3>{repository.fullName}</h3>
       <p>{repository.description}</p>
       <p>
-        {repository.private ? '私有仓库' : '公开仓库'}
-        {repository.archived ? ' · 已归档' : ''} · 默认分支：
-        {repository.defaultBranch ?? '尚无默认分支'}
+        {repository.private ? interfaceCopy('私有仓库') : interfaceCopy('公开仓库')}
+        {repository.archived ? interfaceCopy(' · 已归档') : ''}
+        {interfaceCopy(' · 默认分支：')}
+        {repository.defaultBranch ?? interfaceCopy('尚无默认分支')}
       </p>
       <a href={repository.webUrl} target="_blank" rel="noreferrer">
-        在 {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'} 打开仓库
+        {interfaceCopy('在 ')}
+        {connection.connectorId === 'github' ? 'GitHub' : 'Gitee'}
+        {interfaceCopy(' 打开仓库')}
       </a>
       {project && (
         <ProjectRepositoryControls
@@ -457,15 +476,15 @@ function RepositoryDetail({
         items={[
           {
             key: 'branches',
-            label: '分支',
+            label: interfaceCopy('分支'),
             children: (
               <>
                 <RepositoryCloneControls repository={repository} connection={connection} />
-                {branches.isPending && <p role="status">正在读取分支…</p>}
+                {branches.isPending && <p role="status">{interfaceCopy('正在读取分支…')}</p>}
                 {branches.isError && (
                   <p role="alert">
                     {branches.error.message}
-                    <Button onClick={() => void branches.refetch()}>重试</Button>
+                    <Button onClick={() => void branches.refetch()}>{interfaceCopy('重试')}</Button>
                   </p>
                 )}
                 <ul className="repository-browser-branches">
@@ -475,13 +494,13 @@ function RepositoryDetail({
                       <span>{branch.name}</span>
                       <small>
                         {branch.commit.slice(0, 8)}
-                        {branch.protected ? ' · 受保护' : ''}
+                        {branch.protected ? interfaceCopy(' · 受保护') : ''}
                       </small>
                     </li>
                   ))}
                 </ul>
                 {!branches.isError && branches.data && !branches.data.branches.length && (
-                  <p>当前没有可读取的分支。</p>
+                  <p>{interfaceCopy('当前没有可读取的分支。')}</p>
                 )}
                 <div className="repository-browser-actions">
                   {page > 1 && (
@@ -489,7 +508,7 @@ function RepositoryDetail({
                       disabled={branches.isFetching}
                       onClick={() => setPage((value) => value - 1)}
                     >
-                      上一页
+                      {interfaceCopy('上一页')}
                     </Button>
                   )}
                   {branches.data?.hasMore && (
@@ -497,7 +516,7 @@ function RepositoryDetail({
                       disabled={branches.isFetching}
                       onClick={() => setPage((value) => value + 1)}
                     >
-                      下一页
+                      {interfaceCopy('下一页')}
                     </Button>
                   )}
                 </div>
@@ -508,7 +527,7 @@ function RepositoryDetail({
             ? [
                 {
                   key: 'fetch',
-                  label: '获取更新',
+                  label: interfaceCopy('获取更新'),
                   children: (
                     <RepositoryFetchControls
                       onOpen={onOpenReview}
@@ -523,7 +542,7 @@ function RepositoryDetail({
             : []),
           {
             key: 'pulls',
-            label: '合并请求',
+            label: interfaceCopy('合并请求'),
             children: (
               <RepositoryPullList
                 repository={repository}
@@ -536,7 +555,7 @@ function RepositoryDetail({
             ? [
                 {
                   key: 'push',
-                  label: '推送项目',
+                  label: interfaceCopy('推送项目'),
                   children: (
                     <RepositoryPushControls
                       key={`${connection.connectionId}:${repository.externalId}:${project.id}:${pushProject?.branch ?? ''}`}

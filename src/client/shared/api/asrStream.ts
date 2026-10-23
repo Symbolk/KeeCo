@@ -1,3 +1,4 @@
+import type { AssetText } from '@keeco/contracts';
 import { apiBaseUrl, apiQuery, apiUpdate } from './client';
 import { getActiveTenantScope } from './tenantScope';
 
@@ -195,8 +196,8 @@ function asrStreamURL(modelId?: string): string {
 
 export interface SpeechModelChoice {
   modelId: string;
-  name: string;
-  source: string;
+  name: AssetText;
+  source: AssetText;
 }
 export async function fetchSpeechModels(): Promise<SpeechModelChoice[]> {
   return (await apiQuery<{ models: SpeechModelChoice[] }>('/api/self/v1/asr-models')).models;

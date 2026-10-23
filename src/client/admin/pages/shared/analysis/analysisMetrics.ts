@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type {
   ObservabilityCapacity,
   ObservabilityHealthScore,
@@ -50,16 +51,16 @@ export interface AnalysisRankItem {
 export function shortBucketLabel(bucket: string, interval: AnalysisTrendInterval = 'day'): string {
   const date = new Date(bucket);
   if (interval === 'hour') {
-    return date.toLocaleTimeString('zh-CN', {
+    return date.toLocaleTimeString(interfaceLocale(), {
       hour: '2-digit',
       minute: '2-digit',
       hour12: false
     });
   }
   if (interval === 'month') {
-    return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit' });
+    return date.toLocaleDateString(interfaceLocale(), { year: 'numeric', month: '2-digit' });
   }
-  return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+  return date.toLocaleDateString(interfaceLocale(), { month: '2-digit', day: '2-digit' });
 }
 
 /** Full bucket timeline for the selected range — keeps chart axes complete when data is sparse. */
@@ -172,7 +173,7 @@ export function formatMetricValue(value: number, metric: AnalysisTrendMetric): s
       return formatTokens(value);
     case 'requests':
     default:
-      return value.toLocaleString('zh-CN');
+      return value.toLocaleString(interfaceLocale());
   }
 }
 
@@ -193,7 +194,7 @@ function formatCompactYuanAxis(yuan: number): string {
   const absolute = Math.abs(value);
   if (absolute >= 10_000) return `￥${(value / 10_000).toFixed(1)}万`;
   if (absolute >= 1_000) return `￥${(value / 1_000).toFixed(1)}K`;
-  return `￥${value.toLocaleString('zh-CN', {
+  return `￥${value.toLocaleString(interfaceLocale(), {
     minimumFractionDigits: absolute > 0 && absolute < 10 ? 2 : 0,
     maximumFractionDigits: absolute > 0 && absolute < 10 ? 2 : 0
   })}`;
@@ -203,7 +204,7 @@ function formatCompactCountAxis(value: number): string {
   const absolute = Math.abs(value);
   if (absolute >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (absolute >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return Math.round(value).toLocaleString('zh-CN');
+  return Math.round(value).toLocaleString(interfaceLocale());
 }
 
 export function formatBreakdownValue(item: UsageBreakdown, metric: AnalysisTrendMetric): string {

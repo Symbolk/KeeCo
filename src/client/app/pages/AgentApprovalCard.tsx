@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -29,6 +30,8 @@ export function AgentApprovalCard({
   steps?: ApprovalPlanStep[];
   onDecide: (action: ApprovalDecisionAction, approved: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const title = readableApprovalTitle(request.title, request.details, goalTitle);
   const hostOperation = request.scope === 'run' && Boolean(request.review);
   const plan = approvalPlanItems(hostOperation ? [] : steps, request.details);
@@ -46,14 +49,23 @@ export function AgentApprovalCard({
     !request.review &&
     !details.some((item) => !['操作类型', '对象'].includes(item.label));
   return (
-    <section className="agent-approval-card" aria-label="需要你的批准" aria-busy={pending}>
+    <section
+      className="agent-approval-card"
+      aria-label={interfaceCopy('需要你的批准')}
+      aria-busy={pending}
+    >
       <header>
         <ShieldAlert size={20} className="agent-approval-card-icon" aria-hidden />
         <div className="agent-approval-card-heading">
           <div className="agent-approval-card-eyebrow">
-            <span>操作授权</span>
-            <span>等待你确认</span>
-            {riskLevel ? <span className="agent-approval-risk-level">{riskLevel}风险</span> : null}
+            <span>{interfaceCopy('操作授权')}</span>
+            <span>{interfaceCopy('等待你确认')}</span>
+            {riskLevel ? (
+              <span className="agent-approval-risk-level">
+                {riskLevel}
+                {interfaceCopy('风险')}
+              </span>
+            ) : null}
           </div>
           <h3>{title}</h3>
           {description && description !== title ? <p>{description}</p> : null}
@@ -62,7 +74,7 @@ export function AgentApprovalCard({
       <dl className="agent-approval-card-facts">
         {goalTitle && !hostOperation ? (
           <div>
-            <dt>所属任务</dt>
+            <dt>{interfaceCopy('所属任务')}</dt>
             <dd className="agent-approval-card-goal" title={goalTitle}>
               {goalTitle}
             </dd>
@@ -70,19 +82,19 @@ export function AgentApprovalCard({
         ) : null}
         {plan.length ? (
           <div>
-            <dt>申请执行者</dt>
+            <dt>{interfaceCopy('申请执行者')}</dt>
             <dd>{plan.map((item) => item.agentName).join('、')}</dd>
           </div>
         ) : null}
         {request.review ? (
           <>
             <div>
-              <dt>本次操作</dt>
+              <dt>{interfaceCopy('本次操作')}</dt>
               <dd>{request.review.operation}</dd>
             </div>
             {request.review.target ? (
               <div>
-                <dt>操作对象</dt>
+                <dt>{interfaceCopy('操作对象')}</dt>
                 <dd>{request.review.target}</dd>
               </div>
             ) : null}
@@ -98,17 +110,21 @@ export function AgentApprovalCard({
       <div className="agent-approval-card-scope">
         <ShieldCheck size={17} aria-hidden />
         <div>
-          <strong>{isRun ? '授权范围：本轮规划' : '授权范围：仅本次操作'}</strong>
+          <strong>
+            {isRun ? interfaceCopy('授权范围：本轮规划') : interfaceCopy('授权范围：仅本次操作')}
+          </strong>
           <p>
             {isRun
-              ? '仅启动上方规划，后续操作仍按本轮权限策略检查。'
-              : '授权绑定本次调用及其参数，不授予插件长期权限，也不自动批准后续调用。'}
+              ? interfaceCopy('仅启动上方规划，后续操作仍按本轮权限策略检查。')
+              : interfaceCopy(
+                  '授权绑定本次调用及其参数，不授予插件长期权限，也不自动批准后续调用。'
+                )}
           </p>
         </div>
       </div>
       {request.risk ? (
         <p className={'agent-approval-card-risk' + (riskTone === 'warn' ? ' is-warn' : '')}>
-          <span>操作影响</span>
+          <span>{interfaceCopy('操作影响')}</span>
           {request.risk}
         </p>
       ) : null}
@@ -116,18 +132,18 @@ export function AgentApprovalCard({
         <Disclosure className="agent-approval-card-preview">
           <Disclosure.Summary>
             <ChevronRight size={14} aria-hidden />
-            查看本次调用内容
+            {interfaceCopy('查看本次调用内容')}
           </Disclosure.Summary>
           <p>
-            以下内容来自待执行调用；凭据字段已隐藏。
-            {request.review.previewTruncated ? '预览已截断。' : ''}
+            {interfaceCopy('以下内容来自待执行调用；凭据字段已隐藏。')}
+            {request.review.previewTruncated ? interfaceCopy('预览已截断。') : ''}
           </p>
           <pre>{request.review.preview}</pre>
         </Disclosure>
       ) : null}
       {reviewUnavailable ? (
         <p className="agent-approval-card-error" role="alert">
-          本次调用内容暂时无法读取，请刷新后核对再授权。
+          {interfaceCopy('本次调用内容暂时无法读取，请刷新后核对再授权。')}
         </p>
       ) : null}
       {error ? (
@@ -136,7 +152,9 @@ export function AgentApprovalCard({
         </p>
       ) : null}
       <footer>
-        <span className="agent-approval-card-wait-note">确认前，此操作保持暂停。</span>
+        <span className="agent-approval-card-wait-note">
+          {interfaceCopy('确认前，此操作保持暂停。')}
+        </span>
         <div className="agent-approval-card-actions">
           <ControlButton
             htmlType="button"
@@ -144,7 +162,7 @@ export function AgentApprovalCard({
             disabled={pending}
             onClick={() => onDecide(request.reject, false)}
           >
-            {isRun ? '拒绝本轮规划' : '拒绝本次操作'}
+            {isRun ? interfaceCopy('拒绝本轮规划') : interfaceCopy('拒绝本次操作')}
           </ControlButton>
           <PrimaryActionButton
             htmlType="button"
@@ -157,7 +175,11 @@ export function AgentApprovalCard({
             ) : (
               <ShieldCheck size={15} aria-hidden />
             )}
-            {pending ? '正在提交决定…' : isRun ? '批准本轮规划' : '仅允许本次操作'}
+            {pending
+              ? interfaceCopy('正在提交决定…')
+              : isRun
+                ? interfaceCopy('批准本轮规划')
+                : interfaceCopy('仅允许本次操作')}
           </PrimaryActionButton>
         </div>
       </footer>

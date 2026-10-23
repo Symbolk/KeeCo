@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { apiCommand } from '@keeco/shared/api';
@@ -30,14 +31,34 @@ type Result = {
 };
 type Response = { items: Result[]; unavailable: Exclude<Category, 'all'>[]; hasMore: boolean };
 const categories: { id: Category; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'sessions', label: '会话' },
+  {
+    id: 'all',
+    get label() {
+      return interfaceCopy('全部');
+    }
+  },
+  {
+    id: 'sessions',
+    get label() {
+      return interfaceCopy('会话');
+    }
+  },
   { id: 'files', label: applicationCatalog.files.name },
   { id: 'knowledge', label: applicationCatalog.knowledge.name },
   { id: 'matters', label: applicationCatalog.matters.name },
   { id: 'memory', label: applicationCatalog.memory.name },
-  { id: 'capabilities', label: '能力' },
-  { id: 'other', label: '其他' }
+  {
+    id: 'capabilities',
+    get label() {
+      return interfaceCopy('能力');
+    }
+  },
+  {
+    id: 'other',
+    get label() {
+      return interfaceCopy('其他');
+    }
+  }
 ];
 const categoryName = Object.fromEntries(categories.map(({ id, label }) => [id, label]));
 const icons = {
@@ -59,6 +80,8 @@ interface SearchProps {
 }
 
 export function WorkspaceSearch(props: SearchProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   // Remount for each opening or identity so a previous account's results never flash.
   if (!props.open) return null;
@@ -77,6 +100,8 @@ function WorkspaceSearchPanel({
   initialCategory = 'all',
   beforeNavigate
 }: SearchProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -187,7 +212,7 @@ function WorkspaceSearchPanel({
         category: 'other' as const,
         title: app.name,
         excerpt: app.description,
-        location: '应用入口',
+        location: interfaceCopy('应用入口'),
         href: app.href,
         updatedAt: '',
         matchedField: 'title' as const
@@ -200,24 +225,25 @@ function WorkspaceSearchPanel({
         category: 'other' as const,
         title: app.name,
         excerpt: app.description,
-        location: '应用入口',
+        location: interfaceCopy('应用入口'),
         href: accessibleEntryLocation(app, accessContext) ?? '',
         updatedAt: '',
         matchedField: 'title' as const
       }));
     return [...local, ...managed];
-  }, [category, query, signedIn, user, management.scopes]);
+  }, [category, query, signedIn, user, management.scopes, interfaceLanguage]);
 
   const remoteItems = signedIn ? response.items : [];
   const groups = categories
     .filter((item) => item.id !== 'all')
     .map((item) => ({
       key: item.id,
-      label: !query.trim() && item.id === 'sessions' ? '最近会话' : item.label,
+      label: !query.trim() && item.id === 'sessions' ? interfaceCopy('最近会话') : item.label,
       items: remoteItems.filter((result) => result.category === item.id)
     }))
     .filter((group) => group.items.length);
-  if (query.trim() && apps.length) groups.push({ key: 'all', label: '应用', items: apps });
+  if (query.trim() && apps.length)
+    groups.push({ key: 'all', label: interfaceCopy('应用'), items: apps });
   if (recent)
     groups.forEach((group) => {
       group.items = group.items.slice(0, 9);
@@ -239,7 +265,7 @@ function WorkspaceSearchPanel({
     setActive(0);
     input.current?.focus();
   }
-  const title = sessionsOnly ? '搜索会话' : '搜索工作空间';
+  const title = sessionsOnly ? interfaceCopy('搜索会话') : interfaceCopy('搜索工作空间');
   return (
     <Modal
       open
@@ -291,7 +317,11 @@ function WorkspaceSearchPanel({
       >
         <div className="os-search-toolbar">
           {!sessionsOnly ? (
-            <div className="os-search-categories" role="tablist" aria-label="搜索范围">
+            <div
+              className="os-search-categories"
+              role="tablist"
+              aria-label={interfaceCopy('搜索范围')}
+            >
               {categories.map(({ id, label }, index) => (
                 <ControlButton
                   key={id}
@@ -325,7 +355,7 @@ function WorkspaceSearchPanel({
               ))}
             </div>
           ) : null}
-          <ControlButton htmlType="button" aria-label="关闭搜索" onClick={onClose}>
+          <ControlButton htmlType="button" aria-label={interfaceCopy('关闭搜索')} onClick={onClose}>
             <X size={16} />
           </ControlButton>
         </div>
@@ -339,8 +369,12 @@ function WorkspaceSearchPanel({
             aria-autocomplete="list"
             aria-controls={listId}
             aria-activedescendant={selected ? `${listId}-${selectedIndex}` : undefined}
-            aria-label="搜索工作空间内容"
-            placeholder={category === 'sessions' ? '搜索会话' : '搜索会话、文件或其他内容'}
+            aria-label={interfaceCopy('搜索工作空间内容')}
+            placeholder={
+              category === 'sessions'
+                ? interfaceCopy('搜索会话')
+                : interfaceCopy('搜索会话、文件或其他内容')
+            }
             maxLength={120}
             value={query}
             onChange={changeQuery}
@@ -352,7 +386,12 @@ function WorkspaceSearchPanel({
           role={sessionsOnly ? undefined : 'tabpanel'}
           aria-labelledby={sessionsOnly ? undefined : `${listId}-tab-${category}`}
         >
-          <div id={listId} role="listbox" aria-label="搜索结果" aria-busy={loading}>
+          <div
+            id={listId}
+            role="listbox"
+            aria-label={interfaceCopy('搜索结果')}
+            aria-busy={loading}
+          >
             {groups.map((group) => (
               <div
                 role="group"
@@ -381,7 +420,7 @@ function WorkspaceSearchPanel({
                         <span className="os-search-icon-spacer" aria-hidden="true" />
                       )}
                       <span className="os-search-result-body">
-                        <strong>{result.title || '未命名会话'}</strong>
+                        <strong>{result.title || interfaceCopy('未命名会话')}</strong>
                         {query.trim() && result.matchedField === 'content' && result.excerpt ? (
                           <small>{result.excerpt}</small>
                         ) : null}
@@ -402,47 +441,49 @@ function WorkspaceSearchPanel({
           </div>
           {loading ? (
             <p className="os-search-status" role="status">
-              正在搜索…
+              {interfaceCopy('正在搜索…')}
             </p>
           ) : null}
           {!signedIn ? (
             <p className="os-search-status">
-              登录后可搜索个人和团队工作内容。
+              {interfaceCopy('登录后可搜索个人和团队工作内容。')}
               <ControlButton htmlType="button" onClick={onLogin}>
-                登录 KeeCo
+                {interfaceCopy('登录 KeeCo')}
               </ControlButton>
             </p>
           ) : null}
           {signedIn && error ? (
             <p className="os-search-status" role="alert">
-              搜索暂时不可用。
+              {interfaceCopy('搜索暂时不可用。')}
               <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
-                重试
+                {interfaceCopy('重试')}
               </ControlButton>
             </p>
           ) : null}
           {signedIn && !loading && !error && response.unavailable.length ? (
             <p className="os-search-status" role="status">
-              部分内容暂时无法搜索：
+              {interfaceCopy('部分内容暂时无法搜索：')}
               {response.unavailable.map((item) => categoryName[item]).join('、')}
             </p>
           ) : null}
           {signedIn && !loading && !error && !items.length && !response.unavailable.length ? (
-            <p className="os-search-status">{query.trim() ? '没有找到匹配内容' : '暂无最近记录'}</p>
+            <p className="os-search-status">
+              {query.trim() ? interfaceCopy('没有找到匹配内容') : interfaceCopy('暂无最近记录')}
+            </p>
           ) : null}
           {signedIn &&
           !loading &&
           !error &&
           (response.hasMore || (recent && remoteItems.length > 9)) ? (
             category === 'all' && !recent ? (
-              <p className="os-search-status">选择搜索范围可查看更多结果</p>
+              <p className="os-search-status">{interfaceCopy('选择搜索范围可查看更多结果')}</p>
             ) : recent ? (
               <ControlButton
                 htmlType="button"
                 className="os-search-more"
                 onClick={() => changeCategory('sessions')}
               >
-                显示更多会话
+                {interfaceCopy('显示更多会话')}
               </ControlButton>
             ) : (
               <ControlButton
@@ -450,7 +491,7 @@ function WorkspaceSearchPanel({
                 className="os-search-more"
                 onClick={() => setOffset((value) => value + 20)}
               >
-                加载更多结果
+                {interfaceCopy('加载更多结果')}
               </ControlButton>
             )
           ) : null}

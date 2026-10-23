@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   forwardRef,
   useEffect,
@@ -13,6 +14,7 @@ import './EditorTabStrip.css';
 
 export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(
   function EditorTabHeader({ className, ...props }, ref) {
+    useInterfaceLanguage();
     return (
       <header
         {...props}
@@ -25,6 +27,7 @@ export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElemen
 
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {
+    useInterfaceLanguage();
     const list = useRef<HTMLDivElement>(null);
     useImperativeHandle(ref, () => list.current!, []);
     useEffect(() => {
@@ -75,6 +78,7 @@ export const EditorTab = forwardRef<
   HTMLDivElement,
   Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
     title: string;
+    description?: string;
     icon?: ReactNode;
     selected: boolean;
     dirty?: boolean;
@@ -82,9 +86,22 @@ export const EditorTab = forwardRef<
     onClose: () => void;
   }
 >(function EditorTab(
-  { title, icon, selected, dirty, tabProps, onClose, onMouseDown, onAuxClick, className, ...props },
+  {
+    title,
+    description,
+    icon,
+    selected,
+    dirty,
+    tabProps,
+    onClose,
+    onMouseDown,
+    onAuxClick,
+    className,
+    ...props
+  },
   ref
 ) {
+  useInterfaceLanguage();
   return (
     <div
       {...props}
@@ -109,15 +126,19 @@ export const EditorTab = forwardRef<
         className="keeco-editor-tab-select"
         role="tab"
         aria-selected={selected}
-        title={dirty ? `${title} · 未保存` : title}
-        aria-label={dirty ? `${title} · 未保存` : title}
+        title={
+          dirty
+            ? interfaceCopy('{{v0}} · 未保存', { v0: description ?? title })
+            : (description ?? title)
+        }
+        aria-label={dirty ? interfaceCopy('{{v0}} · 未保存', { v0: title }) : title}
       >
         {icon}
         <span>{title}</span>
       </Button>
       <EditorTabAction
         className="keeco-editor-tab-close"
-        aria-label={`关闭标签页：${title}`}
+        aria-label={interfaceCopy('关闭标签页：{{v0}}', { v0: title })}
         onClick={onClose}
       >
         {dirty && <span className="keeco-editor-tab-dirty" aria-hidden="true" />}
@@ -129,6 +150,7 @@ export const EditorTab = forwardRef<
 
 export const EditorTabAction = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
   function EditorTabAction({ className, ...props }, ref) {
+    useInterfaceLanguage();
     return (
       <Button
         {...props}
@@ -142,5 +164,6 @@ export const EditorTabAction = forwardRef<HTMLButtonElement | HTMLAnchorElement,
 export function EditorTabMenu(
   props: Omit<DropdownProps, 'classNames' | 'styles' | 'overlayStyle' | 'overlayClassName'>
 ) {
+  useInterfaceLanguage();
   return <Dropdown {...props} classNames={{ root: 'keeco-editor-tab-menu' }} />;
 }

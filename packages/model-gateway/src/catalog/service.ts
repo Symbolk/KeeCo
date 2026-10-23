@@ -1,4 +1,4 @@
-import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { resolveDefaultModelIdentifier } from '../default-model.js';
 import { lookupProtocol } from '@keeco/model-adapters';
 import { newEntityId } from '@keeco/ids';
@@ -740,7 +740,7 @@ export class ModelCatalogService {
       userId,
       modelScope: 'personal',
       defaultModelId: input.defaultModelId,
-      defaultModelName: resolved ? localizedAsset(resolved.model, 'zh-CN').name : null
+      defaultModelName: resolved ? (resolved.model.name ?? {}) : null
     });
   }
 
@@ -751,7 +751,12 @@ export class ModelCatalogService {
     return this.store.getPreference(actor.tenantId, requireUserId(actor), modelScope);
   }
 
-  async defaultPreferenceView(actor: CatalogActor) {
+  async defaultPreferenceView(actor: CatalogActor): Promise<{
+    defaultModelId: string;
+    effectiveModelId: string | null;
+    displayName: import('@keeco/contracts').AssetText | null;
+    available: boolean;
+  }> {
     const userId = requireUserId(actor);
     const principal = {
       tenantId: actor.tenantId,
@@ -768,7 +773,7 @@ export class ModelCatalogService {
       return {
         defaultModelId,
         effectiveModelId: identifier,
-        displayName: localizedAsset(resolved.model, 'zh-CN').name,
+        displayName: resolved.model.name ?? {},
         available: true
       };
     } catch (error) {

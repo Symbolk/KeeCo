@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Input, Modal, type MenuProps } from '@keeco/components/basic';
@@ -22,6 +23,7 @@ const treeEntry = (file: FileEntry): Entry => ({
   file
 });
 export function PersonalFileTree() {
+  useInterfaceLanguage();
   const scope = useContext(EditorDraftScope);
   const [params, setParams] = useSearchParams();
   const folderId = params.get('folderId') ?? '';
@@ -54,7 +56,8 @@ export function PersonalFileTree() {
       if (!parent) setReady(result.directoriesReady);
       entries.push(...result.data.map(treeEntry));
       if (!result.hasMore) break;
-      if (!result.data.length || offset >= 100000) throw new Error('目录过大，无法完整读取');
+      if (!result.data.length || offset >= 100000)
+        throw new Error(interfaceCopy('目录过大，无法完整读取'));
     }
     return { entries };
   }, []);
@@ -92,8 +95,8 @@ export function PersonalFileTree() {
       action === 'rename'
         ? entry!.name
         : action === 'create-file'
-          ? '新建文本文件.txt'
-          : '新建文件夹'
+          ? interfaceCopy('新建文本文件.txt')
+          : interfaceCopy('新建文件夹')
     );
     setDialog({ action, entry, parentId });
   }
@@ -110,7 +113,7 @@ export function PersonalFileTree() {
     try {
       return await operation(action, entry?.file, parentId, value);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '文件操作失败');
+      setError(reason instanceof Error ? reason.message : interfaceCopy('文件操作失败'));
       return false;
     } finally {
       working.current = false;
@@ -124,7 +127,7 @@ export function PersonalFileTree() {
         ? [
             {
               key: 'open',
-              label: '打开',
+              label: interfaceCopy('打开'),
               onClick: () => {
                 void open?.(entry.file);
               }
@@ -135,12 +138,12 @@ export function PersonalFileTree() {
         ? [
             {
               key: 'new-folder',
-              label: '新建文件夹',
+              label: interfaceCopy('新建文件夹'),
               onClick: () => ask('create-folder', undefined, destination)
             },
             {
               key: 'new-file',
-              label: '新建文本文件',
+              label: interfaceCopy('新建文本文件'),
               onClick: () => ask('create-file', undefined, destination)
             },
             { type: 'divider' as const },
@@ -148,17 +151,25 @@ export function PersonalFileTree() {
               ? [
                   {
                     key: 'rename',
-                    label: '重命名',
+                    label: interfaceCopy('重命名'),
                     extra: 'F2',
                     onClick: () => ask('rename', entry)
                   },
-                  { key: 'cut', label: '剪切', onClick: () => setClipboard({ entry, cut: true }) },
-                  { key: 'copy', label: '复制', onClick: () => setClipboard({ entry, cut: false }) }
+                  {
+                    key: 'cut',
+                    label: interfaceCopy('剪切'),
+                    onClick: () => setClipboard({ entry, cut: true })
+                  },
+                  {
+                    key: 'copy',
+                    label: interfaceCopy('复制'),
+                    onClick: () => setClipboard({ entry, cut: false })
+                  }
                 ]
               : []),
             {
               key: 'paste',
-              label: '粘贴',
+              label: interfaceCopy('粘贴'),
               disabled: !clipboard,
               onClick: async () => {
                 if (
@@ -173,7 +184,7 @@ export function PersonalFileTree() {
               ? [
                   {
                     key: 'delete',
-                    label: '删除',
+                    label: interfaceCopy('删除'),
                     danger: true,
                     onClick: () => ask('delete', entry)
                   }
@@ -185,7 +196,7 @@ export function PersonalFileTree() {
         ? [
             {
               key: 'download',
-              label: '下载',
+              label: interfaceCopy('下载'),
               onClick: () => {
                 void downloadFileEntry(entry.file).catch((reason) => setError(String(reason)));
               }
@@ -206,7 +217,7 @@ export function PersonalFileTree() {
   return (
     <>
       <FileNavigator
-        label="我的文件"
+        label={interfaceCopy('我的文件')}
         expansionScope={scope ? JSON.stringify([scope, 'files']) : undefined}
         load={load}
         revision={revision}
@@ -257,12 +268,12 @@ export function PersonalFileTree() {
           ready && (
             <>
               <IconButton
-                label="新建文本文件"
+                label={interfaceCopy('新建文本文件')}
                 icon={<FilePlus size={15} />}
                 onClick={() => ask('create-file')}
               />
               <IconButton
-                label="新建文件夹"
+                label={interfaceCopy('新建文件夹')}
                 icon={<FolderPlus size={15} />}
                 onClick={() => ask('create-folder')}
               />
@@ -280,15 +291,15 @@ export function PersonalFileTree() {
         overlaySize="compact"
         title={
           dialog?.action === 'delete'
-            ? `删除“${dialog.entry?.name}”？`
+            ? interfaceCopy('删除“{{v0}}”？', { v0: dialog.entry?.name })
             : dialog?.action === 'rename'
-              ? '重命名'
+              ? interfaceCopy('重命名')
               : dialog?.action === 'create-file'
-                ? '新建文本文件'
-                : '新建文件夹'
+                ? interfaceCopy('新建文本文件')
+                : interfaceCopy('新建文件夹')
         }
-        okText={dialog?.action === 'delete' ? '删除' : '确定'}
-        cancelText="取消"
+        okText={dialog?.action === 'delete' ? interfaceCopy('删除') : interfaceCopy('确定')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         okButtonProps={{
           danger: dialog?.action === 'delete',
@@ -303,10 +314,10 @@ export function PersonalFileTree() {
         }}
       >
         {dialog?.action === 'delete' ? (
-          <p>该项目及文件夹中的内容将被删除。</p>
+          <p>{interfaceCopy('该项目及文件夹中的内容将被删除。')}</p>
         ) : (
           <Input
-            aria-label="文件名称"
+            aria-label={interfaceCopy('文件名称')}
             autoFocus
             value={name}
             onChange={(event) => setName(event.target.value)}

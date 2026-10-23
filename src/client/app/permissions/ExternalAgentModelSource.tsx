@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import type { ExternalAgentSetup } from '@keeco/contracts';
@@ -16,6 +17,8 @@ export function ExternalAgentModelSource({
   models: AuthorizedModel[];
   disabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [mode, setMode] = useState<'local' | 'keeco'>('local');
   const [model, setModel] = useState('');
   const [saved, setSaved] = useState('');
@@ -65,30 +68,30 @@ export function ExternalAgentModelSource({
     }
   }
   return (
-    <section className="external-model-source" aria-label="智能体模型来源">
+    <section className="external-model-source" aria-label={interfaceCopy('智能体模型来源')}>
       <div className="external-model-source-controls">
-        <span className="external-model-source-label">模型来源</span>
+        <span className="external-model-source-label">{interfaceCopy('模型来源')}</span>
         <select
-          aria-label="模型来源"
+          aria-label={interfaceCopy('模型来源')}
           value={mode}
           disabled={disabled || busy}
           onChange={(event) => setMode(event.target.value as 'local' | 'keeco')}
         >
-          <option value="local">沿用本机配置</option>
-          <option value="keeco">使用 KeeCo 模型</option>
+          <option value="local">{interfaceCopy('沿用本机配置')}</option>
+          <option value="keeco">{interfaceCopy('使用 KeeCo 模型')}</option>
         </select>
         {mode === 'keeco' && (
           <select
-            aria-label="智能体使用的 KeeCo 模型"
+            aria-label={interfaceCopy('智能体使用的 KeeCo 模型')}
             value={model}
             disabled={disabled || busy}
             onChange={(event) => setModel(event.target.value)}
           >
-            <option value="">选择已授权模型</option>
+            <option value="">{interfaceCopy('选择已授权模型')}</option>
             {model &&
               !options.some(
                 (item) => item.modelId === model || (item.modelCatalogId ?? item.id) === model
-              ) && <option value={model}>当前模型暂不可用</option>}
+              ) && <option value={model}>{interfaceCopy('当前模型暂不可用')}</option>}
             {options.map((item) => (
               <option
                 key={item.modelCatalogId ?? item.id ?? item.modelId}
@@ -110,12 +113,12 @@ export function ExternalAgentModelSource({
             disabled={disabled || busy || (mode === 'keeco' && !model)}
             onClick={() => void save()}
           >
-            应用
+            {interfaceCopy('应用')}
           </Button>
         )}
       </div>
       {mode === 'keeco' && !options.length && (
-        <p>暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。</p>
+        <p>{interfaceCopy('暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。')}</p>
       )}
       {error && <p role="alert">{error}</p>}
     </section>

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AgentConversationLayout, AgentInputComposer } from '@keeco/components/advanced';
 import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
 import {
@@ -43,6 +44,8 @@ export function PlatformAgentRuntime({
   triggerKind,
   surface
 }: PlatformAgentRuntimeProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [question, setQuestion] = useState('');
   const [executionId, setExecutionId] = useState<string>();
   const [pluginActionMessage, setPluginActionMessage] = useState('');
@@ -133,7 +136,7 @@ export function PlatformAgentRuntime({
           onValueChange={setQuestion}
           onSubmit={run}
           inputAriaLabel="智能体输入"
-          placeholder="输入要交给智能体处理的问题"
+          placeholder={interfaceCopy('输入要交给智能体处理的问题')}
           submitLabel="运行智能体"
           submitPending={trigger.isPending}
           submitDisabled={!question.trim() || running}
@@ -163,7 +166,7 @@ export function PlatformAgentRuntime({
             </div>
 
             <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-              <Text type="secondary">插件仅用于本次运行</Text>
+              <Text type="secondary">{interfaceCopy('插件仅用于本次运行')}</Text>
               <Flex gap={8}>
                 {running && current ? (
                   <ConfirmActionButton
@@ -171,7 +174,7 @@ export function PlatformAgentRuntime({
                     loading={cancel.isPending}
                     onConfirm={() => cancelExecution()}
                   >
-                    取消执行
+                    {interfaceCopy('取消执行')}
                   </ConfirmActionButton>
                 ) : null}
               </Flex>
@@ -180,11 +183,21 @@ export function PlatformAgentRuntime({
         </section>
 
         {trigger.error ? (
-          <Alert type="error" showIcon title="执行提交失败" description={trigger.error.message} />
+          <Alert
+            type="error"
+            showIcon
+            title={interfaceCopy('执行提交失败')}
+            description={trigger.error.message}
+          />
         ) : null}
 
         {cancel.error ? (
-          <Alert type="error" showIcon title="取消执行失败" description={cancel.error.message} />
+          <Alert
+            type="error"
+            showIcon
+            title={interfaceCopy('取消执行失败')}
+            description={cancel.error.message}
+          />
         ) : null}
 
         {current ? (
@@ -195,29 +208,36 @@ export function PlatformAgentRuntime({
           >
             <strong>
               {status === 'succeeded'
-                ? '执行成功'
+                ? interfaceCopy('执行成功')
                 : status === 'dead_letter'
-                  ? '执行未完成'
+                  ? interfaceCopy('执行未完成')
                   : status === 'failed'
-                    ? '执行失败'
+                    ? interfaceCopy('执行失败')
                     : status === 'waiting'
-                      ? '正在等待关联工作完成'
+                      ? interfaceCopy('正在等待关联工作完成')
                       : status === 'cancelling'
-                        ? '正在停止执行'
+                        ? interfaceCopy('正在停止执行')
                         : cancelled
-                          ? '执行已取消'
+                          ? interfaceCopy('执行已取消')
                           : status === 'queued'
-                            ? '正在排队'
-                            : '执行中'}
+                            ? interfaceCopy('正在排队')
+                            : interfaceCopy('执行中')}
             </strong>
             {terminalFailure ? (
-              <Text type="secondary">{current.failureCode || '本次执行失败，请稍后重试。'}</Text>
+              <Text type="secondary">
+                {current.failureCode || interfaceCopy('本次执行失败，请稍后重试。')}
+              </Text>
             ) : null}
           </div>
         ) : null}
 
         {result.error ? (
-          <Alert type="warning" showIcon title="结果读取失败" description={result.error.message} />
+          <Alert
+            type="warning"
+            showIcon
+            title={interfaceCopy('结果读取失败')}
+            description={result.error.message}
+          />
         ) : null}
 
         {status === 'succeeded' && result.data && artifactWorkspace?.ok ? (
@@ -236,14 +256,17 @@ export function PlatformAgentRuntime({
           <Alert
             type="error"
             showIcon
-            title="沙箱展示面不可用"
+            title={interfaceCopy('沙箱展示面不可用')}
             description={artifactWorkspace.message}
           />
         ) : null}
 
         {status === 'succeeded' && result.data && artifactWorkspace === null ? (
-          <section className="platform-agent-runtime__result" aria-label="执行结果">
-            <h2>执行结果</h2>
+          <section
+            className="platform-agent-runtime__result"
+            aria-label={interfaceCopy('执行结果')}
+          >
+            <h2>{interfaceCopy('执行结果')}</h2>
             <Flex vertical gap={12}>
               <pre className="platform-agent-runtime__output">
                 {readablePayload(result.data.payload)}
@@ -253,11 +276,14 @@ export function PlatformAgentRuntime({
         ) : null}
 
         {plugins.data && (running || plugins.data.items.length > 0) ? (
-          <section className="platform-agent-runtime__plugins" aria-label="本次运行的插件">
-            <h2>本次运行的插件</h2>
+          <section
+            className="platform-agent-runtime__plugins"
+            aria-label={interfaceCopy('本次运行的插件')}
+          >
+            <h2>{interfaceCopy('本次运行的插件')}</h2>
             {running ? (
               <Paragraph type="secondary" className="platform-agent-runtime__plugin-guide">
-                排队或等待时可以添加、移除或替换插件。
+                {interfaceCopy('排队或等待时可以添加、移除或替换插件。')}
               </Paragraph>
             ) : null}
             {pluginActionMessage ? (
@@ -280,7 +306,7 @@ export function PlatformAgentRuntime({
                             <Text strong>{plugin.name}</Text>
                             <Tag>{runtimePluginClassification(plugin)}</Tag>
                             <Tag color={plugin.removable ? 'purple' : 'default'}>
-                              {plugin.removable ? '本次添加' : '内置'}
+                              {plugin.removable ? interfaceCopy('本次添加') : interfaceCopy('内置')}
                             </Tag>
                           </Flex>
                           <Paragraph
@@ -294,16 +320,16 @@ export function PlatformAgentRuntime({
                           <Tag>{plugin.providerName}</Tag>
                           <Tag color={plugin.availability === 'ready' ? 'green' : 'orange'}>
                             {plugin.configurationStatus === 'unconfigured'
-                              ? '未配置'
+                              ? interfaceCopy('未配置')
                               : plugin.availability === 'ready'
-                                ? '可用'
-                                : '暂不可用'}
+                                ? interfaceCopy('可用')
+                                : interfaceCopy('暂不可用')}
                           </Tag>
                           {canRevisePlugins && plugin.removable ? (
                             <>
                               <AntSelect
                                 className="platform-agent-runtime__replace"
-                                aria-label={`替换${plugin.name}`}
+                                aria-label={interfaceCopy('替换{{v0}}', { v0: plugin.name })}
                                 value=""
                                 disabled={revisePlugins.isPending || replacements.length === 0}
                                 onChange={(selectedValue) => {
@@ -317,7 +343,13 @@ export function PlatformAgentRuntime({
                                   {
                                     value: '',
                                     disabled: true,
-                                    label: <>{replacements.length ? '替换为…' : '暂无同类替换'}</>
+                                    label: (
+                                      <>
+                                        {replacements.length
+                                          ? interfaceCopy('替换为…')
+                                          : interfaceCopy('暂无同类替换')}
+                                      </>
+                                    )
                                   },
                                   ...replacements.map((candidate) => ({
                                     value: String(candidate.id),
@@ -329,11 +361,11 @@ export function PlatformAgentRuntime({
                                 size="small"
                                 type="text"
                                 icon={<Unplug size={14} />}
-                                aria-label={`拔下${plugin.name}`}
+                                aria-label={interfaceCopy('拔下{{v0}}', { v0: plugin.name })}
                                 disabled={revisePlugins.isPending}
                                 onClick={() => void detachPlugin(plugin.id, plugin.name)}
                               >
-                                拔下
+                                {interfaceCopy('拔下')}
                               </Button>
                             </>
                           ) : null}
@@ -354,12 +386,12 @@ export function PlatformAgentRuntime({
                 })}
               </Flex>
             ) : (
-              <Text type="secondary">当前任务还没有可显示的插件。</Text>
+              <Text type="secondary">{interfaceCopy('当前任务还没有可显示的插件。')}</Text>
             )}
             {running && plugins.data.availableItems.length > 0 ? (
               <Flex vertical gap={10} className="platform-agent-runtime__available">
-                <Text strong>待接入插件</Text>
-                <Text type="secondary">仅列出本次运行有权使用的插件。</Text>
+                <Text strong>{interfaceCopy('待接入插件')}</Text>
+                <Text type="secondary">{interfaceCopy('仅列出本次运行有权使用的插件。')}</Text>
                 {plugins.data.availableItems.map((plugin) => (
                   <Flex
                     key={`available:${plugin.id}`}
@@ -387,11 +419,11 @@ export function PlatformAgentRuntime({
                     >
                       {!plugin.selectable
                         ? plugin.configurationStatus === 'unconfigured'
-                          ? '未配置 · 不可用'
-                          : '暂不可用'
+                          ? interfaceCopy('未配置 · 不可用')
+                          : interfaceCopy('暂不可用')
                         : canRevisePlugins
-                          ? '用于当前任务'
-                          : '当前状态不可接入'}
+                          ? interfaceCopy('用于当前任务')
+                          : interfaceCopy('当前状态不可接入')}
                     </Button>
                   </Flex>
                 ))}
@@ -404,8 +436,10 @@ export function PlatformAgentRuntime({
           <Alert
             type="warning"
             showIcon
-            title="插件列表未更新"
-            description="运行状态或插件清单刚刚发生变化，列表正在自动刷新，请稍后重试。"
+            title={interfaceCopy('插件列表未更新')}
+            description={interfaceCopy(
+              '运行状态或插件清单刚刚发生变化，列表正在自动刷新，请稍后重试。'
+            )}
           />
         ) : null}
 
@@ -413,8 +447,8 @@ export function PlatformAgentRuntime({
           <Alert
             type="warning"
             showIcon
-            title="插件目录暂不可用"
-            description="执行不受影响，稍后会自动重新读取。"
+            title={interfaceCopy('插件目录暂不可用')}
+            description={interfaceCopy('执行不受影响，稍后会自动重新读取。')}
           />
         ) : null}
       </Flex>

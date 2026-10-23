@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { App, Form, Modal, Select } from '@keeco/components/basic';
@@ -29,6 +30,8 @@ function normalizeWorkflowTags(tags: readonly string[] | undefined): string[] {
 
 /** Shared draft-creation dialog used by both management and marketplace workflow lists. */
 export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreateModalProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [form] = Form.useForm<WorkflowCreateFormValues>();
   const { message } = App.useApp();
   const createWorkflow = useCreateWorkflow();
@@ -71,9 +74,9 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
   return (
     <Modal
       open={open}
-      title="新建工作流"
-      okText="创建并进入编辑器"
-      cancelText="取消"
+      title={interfaceCopy('新建工作流')}
+      okText={interfaceCopy('创建并进入编辑器')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={createWorkflow.isPending}
       mask={{ closable: !createWorkflow.isPending }}
       keyboard={!createWorkflow.isPending}
@@ -94,9 +97,9 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
       >
         <AssetLocalizationFields />
         <Form.Item
-          label="标签"
+          label={interfaceCopy('标签')}
           name="tags"
-          extra="使用小写字母、数字、短横线或下划线，输入后按回车添加"
+          extra={interfaceCopy('使用小写字母、数字、短横线或下划线，输入后按回车添加')}
           rules={[
             {
               validator: async (_, value?: string[]) => {
@@ -110,11 +113,11 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
           ]}
         >
           <Select
-            aria-label="标签"
+            aria-label={interfaceCopy('标签')}
             mode="tags"
             maxCount={12}
             open={false}
-            placeholder="例如：finance、approval"
+            placeholder={interfaceCopy('例如：finance、approval')}
             tokenSeparators={[',', '，']}
           />
         </Form.Item>

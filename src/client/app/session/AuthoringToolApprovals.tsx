@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiCommand } from '@keeco/shared/api';
@@ -18,6 +19,8 @@ export function AuthoringToolApprovals({
   sessionId: string;
   enabled: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const query = useQuery({
@@ -45,20 +48,20 @@ export function AuthoringToolApprovals({
     }
   };
   if (!enabled) return null;
-  if (query.error) return <p role="alert">工具授权读取失败，请刷新后重试。</p>;
+  if (query.error) return <p role="alert">{interfaceCopy('工具授权读取失败，请刷新后重试。')}</p>;
   if (!query.data?.approvals.length) return null;
   return (
-    <section aria-label="创建与优化的工具授权">
-      <p>测试正在等待工具授权。请核对本次操作：</p>
+    <section aria-label={interfaceCopy('创建与优化的工具授权')}>
+      <p>{interfaceCopy('测试正在等待工具授权。请核对本次操作：')}</p>
       {query.data.approvals.map((approval) => (
         <div key={approval.callId}>
           <strong>{approval.capability}</strong>
           <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
           <Button disabled={Boolean(busy)} onClick={() => void decide(approval, 'approved')}>
-            允许本次操作
+            {interfaceCopy('允许本次操作')}
           </Button>
           <Button disabled={Boolean(busy)} onClick={() => void decide(approval, 'rejected')}>
-            拒绝
+            {interfaceCopy('拒绝')}
           </Button>
         </div>
       ))}

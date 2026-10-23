@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { PluginDisplayDocument as ProtocolPluginDisplayDocument } from '@linkeedeck/plugin-contracts';
 import type { ExecutionPluginCatalogItemView } from '../api/types';
@@ -196,7 +197,7 @@ export function remoteDeploymentToDisplay(
       sourceNamespace: 'enterprise',
       packageKey: item.bindingHandle,
       name: item.endpointHost || item.bindingHandle,
-      summary: `远程 ${item.protocol.toUpperCase()} 绑定`,
+      summary: interfaceCopy('远程 {{v0}} 绑定', { v0: item.protocol.toUpperCase() }),
       publisher: 'Enterprise',
       publisherOrigin: 'third-party',
       distributionSource: 'enterprise',

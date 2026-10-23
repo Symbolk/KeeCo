@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { HTMLAttributes } from 'react';
 import { resolveBrandingAsset, useBranding } from '../../shared/branding';
 import './BrandLoading.css';
@@ -20,10 +21,11 @@ export function BrandLoading({
   tip,
   variant = 'page',
   showLogo = true,
-  label = '加载中',
+  label = interfaceCopy('加载中'),
   className,
   ...rest
 }: BrandLoadingProps) {
+  useInterfaceLanguage();
   const { profile } = useBranding();
   const logoLight = resolveBrandingAsset(profile, 'logo');
   const logoDark = resolveBrandingAsset(profile, 'logo_dark');

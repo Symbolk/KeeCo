@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   PromptEditor as FlowgramPromptEditor,
   JsonCodeEditor as FlowgramJsonEditor,
@@ -12,6 +13,8 @@ export function PromptEditor({
   expanded = false,
   ...props
 }: Omit<ComponentProps<typeof FlowgramPromptEditor>, 'style'> & { expanded?: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="keeco-workflow-editor" data-expanded={expanded}>
       <FlowgramPromptEditor {...props} style={expanded ? { height: '100%' } : { minHeight: 156 }} />
@@ -19,6 +22,8 @@ export function PromptEditor({
   );
 }
 export function JsonCodeEditor(props: ComponentProps<typeof FlowgramJsonEditor>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="keeco-workflow-editor">
       <FlowgramJsonEditor {...props} />
@@ -36,6 +41,8 @@ export function VariableSelector({
   readonly,
   hasError
 }: Omit<VariableSelectorProps, 'style' | 'triggerRender'>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const variables = useVariableTree({ includeSchema, excludeSchema });
   const paths = new Map<string, string[]>();
   const labels = new Map<string, ReactNode>();
@@ -66,12 +73,13 @@ export function VariableSelector({
   return (
     <TreeSelect
       className="keeco-workflow-variable-select"
-      aria-label={config?.placeholder ?? '选择变量'}
+      aria-label={config?.placeholder ?? interfaceCopy('选择变量')}
       value={
         selected
           ? {
               value: selected,
-              label: labels.get(selected) ?? config?.notFoundContent ?? '变量已不存在'
+              label:
+                labels.get(selected) ?? config?.notFoundContent ?? interfaceCopy('变量已不存在')
             }
           : undefined
       }
@@ -80,7 +88,7 @@ export function VariableSelector({
       disabled={readonly}
       allowClear={!readonly}
       showSearch
-      placeholder={config?.placeholder ?? '选择变量'}
+      placeholder={config?.placeholder ?? interfaceCopy('选择变量')}
       treeNodeFilterProp="title"
       status={hasError ? 'error' : selected && !paths.has(selected) ? 'warning' : undefined}
       classNames={{ popup: { root: 'keeco-workflow-variable-popup' } }}

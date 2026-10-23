@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
@@ -2447,12 +2448,12 @@ function spanStatusTagColor(tone: string) {
 }
 
 function formatDateTime(value: string) {
-  return new Date(value).toLocaleString('zh-CN', { hour12: false });
+  return new Date(value).toLocaleString(interfaceLocale(), { hour12: false });
 }
 
 function formatSpanTime(value?: string) {
   if (!value) return '-';
-  return new Date(value).toLocaleTimeString('zh-CN', {
+  return new Date(value).toLocaleTimeString(interfaceLocale(), {
     hour12: false,
     hour: '2-digit',
     minute: '2-digit',
@@ -2904,7 +2905,7 @@ function formatTraceCost(costCents: number, currency: GatewayRequestTrace['costC
     return formatCostByCurrency([{ currency, costCents }], costCents);
   }
   if (!costCents) return '币种未记录';
-  return `币种未记录 · ${costCents.toLocaleString('zh-CN')} 个最小单位`;
+  return `币种未记录 · ${costCents.toLocaleString(interfaceLocale())} 个最小单位`;
 }
 
 function spanDisplayName(span: GatewayRequestTraceSpan) {
@@ -2995,7 +2996,9 @@ function TraceStatisticsSummary({
       key: 'requests',
       title: '请求数',
       value: totals ? totals.requestCount : '—',
-      formatter: totals ? (value: number) => Number(value).toLocaleString('zh-CN') : undefined
+      formatter: totals
+        ? (value: number) => Number(value).toLocaleString(interfaceLocale())
+        : undefined
     },
     {
       key: 'success-rate',
@@ -3038,7 +3041,9 @@ function TraceStatisticsSummary({
       title: '异常数',
       tip: '失败、HTTP≥400 或 LLM 捕获失败',
       value: totals ? totals.abnormalCount : '—',
-      formatter: totals ? (value: number) => Number(value).toLocaleString('zh-CN') : undefined
+      formatter: totals
+        ? (value: number) => Number(value).toLocaleString(interfaceLocale())
+        : undefined
     }
   ];
 
@@ -3166,9 +3171,9 @@ function TraceRequestTrendChart({ items }: { items: GatewayRequestTraceTrendPoin
           if (!point) return '';
           return [
             formatTraceChartDate(point.bucket),
-            `请求数 ${point.requestCount.toLocaleString('zh-CN')}`,
-            `成功 ${point.succeededCount.toLocaleString('zh-CN')}`,
-            `失败 ${point.failedCount.toLocaleString('zh-CN')}`
+            `请求数 ${point.requestCount.toLocaleString(interfaceLocale())}`,
+            `成功 ${point.succeededCount.toLocaleString(interfaceLocale())}`,
+            `失败 ${point.failedCount.toLocaleString(interfaceLocale())}`
           ].join('<br/>');
         }
       },
@@ -3238,7 +3243,7 @@ function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCoun
         confine: true,
         formatter: (params: unknown) => {
           const item = params as { name?: string; value?: number; percent?: number };
-          return `${item.name ?? ''}<br/>${Number(item.value ?? 0).toLocaleString('zh-CN')} 次（${Number(item.percent ?? 0).toFixed(1)}%）`;
+          return `${item.name ?? ''}<br/>${Number(item.value ?? 0).toLocaleString(interfaceLocale())} 次（${Number(item.percent ?? 0).toFixed(1)}%）`;
         }
       },
       legend: {
@@ -3289,7 +3294,7 @@ function traceChartPalette() {
 function formatTraceChartDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('zh-CN', {
+  return date.toLocaleString(interfaceLocale(), {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',

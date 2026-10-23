@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChoiceCard, Radio } from '@keeco/components/basic';
@@ -23,26 +24,31 @@ export function CollaborationAutomationSuggestionBar({
   onConfirm: () => void;
   onDismiss: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <section className="collaboration-automation-suggestion" aria-label="定时任务建议">
+    <section
+      className="collaboration-automation-suggestion"
+      aria-label={interfaceCopy('定时任务建议')}
+    >
       <header>
         <span aria-hidden>
           <Clock3 size={16} />
         </span>
         <div>
-          <strong>本轮结果中有可安排的任务</strong>
+          <strong>{interfaceCopy('本轮结果中有可安排的任务')}</strong>
           {collaborationTitle ? <small>{collaborationTitle}</small> : null}
         </div>
         <IconButton
           htmlType="button"
-          label="关闭定时任务建议"
+          label={interfaceCopy('关闭定时任务建议')}
           onClick={onDismiss}
           size="small"
           icon={<X size={15} aria-hidden />}
         />
       </header>
       <Radio.Group
-        aria-label="选择待创建的自动化任务"
+        aria-label={interfaceCopy('选择待创建的自动化任务')}
         value={selectedIndex}
         onChange={(event) => onSelect(event.target.value)}
       >
@@ -51,10 +57,10 @@ export function CollaborationAutomationSuggestionBar({
         ))}
       </Radio.Group>
       <footer>
-        <p>核对任务内容与执行时间，确认后即可创建。</p>
+        <p>{interfaceCopy('核对任务内容与执行时间，确认后即可创建。')}</p>
         <div>
           <ControlButton htmlType="button" onClick={onDismiss}>
-            暂不创建
+            {interfaceCopy('暂不创建')}
           </ControlButton>
           <ControlButton
             htmlType="button"
@@ -63,7 +69,7 @@ export function CollaborationAutomationSuggestionBar({
             disabled={confirmDisabled}
             onClick={onConfirm}
           >
-            核对并创建
+            {interfaceCopy('核对并创建')}
           </ControlButton>
         </div>
       </footer>

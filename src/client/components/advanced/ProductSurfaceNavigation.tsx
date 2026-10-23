@@ -1,4 +1,4 @@
-import { applicationCatalog } from '../../shared/applications/catalog';
+import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ProductSurfaceNavigation.css';
 
 export type ProductSurfaceNavigationKey =
@@ -25,12 +25,12 @@ const navigationCopy: Record<
   'zh-CN': {
     ariaLabel: '网站功能导航',
     labels: {
-      app: applicationCatalog.desktop.name,
-      profile: applicationCatalog.profile.name,
+      app: '桌面',
+      profile: '个人中心',
       admin: '租户控制台',
       platform: '平台管理',
       docs: '文档中心',
-      settings: applicationCatalog.settings.name
+      settings: '系统设置'
     }
   },
   'zh-TW': {
@@ -90,13 +90,14 @@ export interface ProductSurfaceNavigationProps {
 
 export function ProductSurfaceNavigation({
   current,
-  locale = 'zh-CN',
+  locale,
   showAdmin = true,
   showPlatform = true,
   docsHref,
   className = ''
 }: ProductSurfaceNavigationProps) {
-  const copy = resolveNavigationCopy(locale);
+  const interfaceLanguage = useInterfaceLanguage();
+  const copy = resolveNavigationCopy(locale ?? interfaceLanguage);
   const surfaces = productSurfaceDefinitions.filter(
     (surface) =>
       (surface.key !== 'admin' || showAdmin) && (surface.key !== 'platform' || showPlatform)

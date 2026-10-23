@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
@@ -15,6 +16,8 @@ export function ProjectHomeMaterials({
   reload: number;
   onBrowse: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [materials, setMaterials] = useState<ProjectMaterialView[]>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -39,11 +42,11 @@ export function ProjectHomeMaterials({
     };
   }, [projectId, reload, retry]);
   return (
-    <section className="sess-project-home-section" aria-label="最近项目参考">
+    <section className="sess-project-home-section" aria-label={interfaceCopy('最近项目参考')}>
       <div className="sess-project-section-heading">
-        <h3>最近项目参考</h3>
+        <h3>{interfaceCopy('最近项目参考')}</h3>
         <ControlButton htmlType="button" className="sess-text-button" onClick={onBrowse}>
-          浏览文件
+          {interfaceCopy('浏览文件')}
         </ControlButton>
       </div>
       {error ? (
@@ -54,12 +57,12 @@ export function ProjectHomeMaterials({
             className="sess-text-button"
             onClick={() => setRetry((value) => value + 1)}
           >
-            重试
+            {interfaceCopy('重试')}
           </ControlButton>
         </p>
       ) : !materials ? (
         <p role="status" className="sess-muted">
-          读取项目参考…
+          {interfaceCopy('读取项目参考…')}
         </p>
       ) : materials.length ? (
         materials.map((item) => (
@@ -73,15 +76,17 @@ export function ProjectHomeMaterials({
             <span>{item.title}</span>
             <small>
               {item.source === 'missing'
-                ? '来源已不可用'
+                ? interfaceCopy('来源已不可用')
                 : item.source === 'revised'
-                  ? '来源有更新'
+                  ? interfaceCopy('来源有更新')
                   : `v${item.pinnedVersion}`}
             </small>
           </ControlButton>
         ))
       ) : (
-        <p className="sess-muted">把参考文档加入项目，让后续会话可以继续使用。</p>
+        <p className="sess-muted">
+          {interfaceCopy('把参考文档加入项目，让后续会话可以继续使用。')}
+        </p>
       )}
     </section>
   );

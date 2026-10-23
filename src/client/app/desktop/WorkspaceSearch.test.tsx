@@ -72,7 +72,7 @@ it.each(['application', 'web'] as const)(
 it('shows recent conversations with project context and opens the keyboard selection', async () => {
   const { close } = show();
   await results().findByRole('option', { name: /发布计划/ });
-  expect(api.query.mock.calls[0]?.[1]).toEqual({ query: '', category: 'sessions', offset: 0 });
+  expect(api.query.mock.calls[0]?.[1]).toEqual({ query: '', category: 'sessions', offset: 0, language: 'zh' });
   expect(results().getAllByText('产品发布')).toHaveLength(2);
   fireEvent.keyDown(input(), { key: 'ArrowDown' });
   expect(

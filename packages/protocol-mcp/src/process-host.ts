@@ -20,6 +20,9 @@ export interface ApprovedMcpExecutable {
   readonly entry: string;
   /** Fixed leading arguments; per-call arguments never reach the spawn. */
   readonly args?: readonly string[];
+  /** Host-derived package working directory and public environment, never caller overrides. */
+  readonly cwd?: string;
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
 export interface NodeProcessHostOptions {
@@ -67,7 +70,8 @@ export function createNodeProcessHost(options: NodeProcessHostOptions): NodeProc
       try {
         child = spawn(executable.entry, [...(executable.args ?? [])], {
           // EXACTLY the leased environment — never a merge, never an inherit.
-          env: { ...input.environment },
+          env: { ...executable.environment, ...input.environment },
+          ...(executable.cwd ? { cwd: executable.cwd } : {}),
           stdio: ['pipe', 'pipe', 'pipe'],
           shell: false
         });

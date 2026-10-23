@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -89,20 +90,22 @@ const slideCursorSchema = z.object({
 const emptySlideCursor = { index: 0, id: '' };
 
 function officeElementLabel(element: OfficeElement): string {
-  if (/title/i.test(element.name)) return '标题';
-  if (/(body|content|text)/i.test(element.name)) return '正文';
-  if (element.kind === 'picture') return '图片';
-  if (element.kind === 'table') return '表格';
-  if (element.kind === 'chart') return '图表';
-  return element.name || element.text.slice(0, 32) || '图形';
+  if (/title/i.test(element.name)) return interfaceCopy('标题');
+  if (/(body|content|text)/i.test(element.name)) return interfaceCopy('正文');
+  if (element.kind === 'picture') return interfaceCopy('图片');
+  if (element.kind === 'table') return interfaceCopy('表格');
+  if (element.kind === 'chart') return interfaceCopy('图表');
+  return element.name || element.text.slice(0, 32) || interfaceCopy('图形');
 }
 
 export function officeProposalSummary(proposal: OfficeProposalSummary): string {
   if (proposal.candidate?.summary?.trim()) return proposal.candidate.summary.trim();
   const sourceCount = sourceProposalPatches(proposal.candidate).length;
-  if (sourceCount) return `${sourceCount} 处原文修改`;
+  if (sourceCount) return interfaceCopy('{{v0}} 处原文修改', { v0: sourceCount });
   const slideCount = proposal.candidate?.slides?.length ?? 0;
-  return slideCount ? `${slideCount} 页候选内容` : '修改内容待核对';
+  return slideCount
+    ? interfaceCopy('{{v0}} 页候选内容', { v0: slideCount })
+    : interfaceCopy('修改内容待核对');
 }
 
 function OfficePptProposalReview({
@@ -142,33 +145,36 @@ function OfficePptProposalReview({
   onConfirm: () => void;
   onReject: () => void;
 }) {
+  useInterfaceLanguage();
   const stale = proposal.baseVersion !== currentVersion;
   return (
     <section
       className={`office-ppt-proposal-review${expanded ? ' is-expanded' : ''}${stale ? ' is-stale' : ''}`}
-      aria-label="待确认提案"
+      aria-label={interfaceCopy('待确认提案')}
       aria-live="polite"
     >
       {!expanded ? (
         <ControlButton
           htmlType="button"
           className="office-ppt-proposal-peek"
-          aria-label="核对 AI 修改"
+          aria-label={interfaceCopy('核对 AI 修改')}
           onClick={() => onExpandedChange(true)}
         >
           <span className="office-ppt-proposal-icon" aria-hidden>
             <Sparkles size={15} />
           </span>
           <span className="office-ppt-proposal-copy">
-            <strong>{stale ? 'AI 修改已过期' : 'AI 修改待确认'}</strong>
+            <strong>
+              {stale ? interfaceCopy('AI 修改已过期') : interfaceCopy('AI 修改待确认')}
+            </strong>
             <small>
               {dirty
-                ? '先保存或撤销当前修改'
+                ? interfaceCopy('先保存或撤销当前修改')
                 : stale
-                  ? '查看候选内容'
+                  ? interfaceCopy('查看候选内容')
                   : changeCount
-                    ? `${changeCount} 处变化`
-                    : '点击核对修改'}
+                    ? interfaceCopy('{{v0}} 处变化', { v0: changeCount })
+                    : interfaceCopy('点击核对修改')}
             </small>
           </span>
           <ChevronUp size={14} aria-hidden />
@@ -178,7 +184,7 @@ function OfficePptProposalReview({
           <ControlButton
             htmlType="button"
             className="office-ppt-proposal-collapse"
-            aria-label="收起 AI 修改核对"
+            aria-label={interfaceCopy('收起 AI 修改核对')}
             onClick={() => onExpandedChange(false)}
           >
             <span className="office-ppt-proposal-icon" aria-hidden>
@@ -187,9 +193,13 @@ function OfficePptProposalReview({
             <ChevronDown size={13} aria-hidden />
           </ControlButton>
           <span className="office-ppt-proposal-copy">
-            <strong>{stale ? '提案已过期' : 'AI 修改待确认'}</strong>
-            <small title={dirty ? '先保存或撤销当前修改' : officeProposalSummary(proposal)}>
-              {dirty ? '先保存或撤销当前修改' : officeProposalSummary(proposal)}
+            <strong>{stale ? interfaceCopy('提案已过期') : interfaceCopy('AI 修改待确认')}</strong>
+            <small
+              title={
+                dirty ? interfaceCopy('先保存或撤销当前修改') : officeProposalSummary(proposal)
+              }
+            >
+              {dirty ? interfaceCopy('先保存或撤销当前修改') : officeProposalSummary(proposal)}
             </small>
           </span>
         </>
@@ -197,12 +207,12 @@ function OfficePptProposalReview({
       {expanded && total > 1 ? (
         <span
           className="office-ppt-proposal-pagination"
-          aria-label={`第 ${index + 1} 个，共 ${total} 个提案`}
+          aria-label={interfaceCopy('第 {{v0}} 个，共 {{v1}} 个提案', { v0: index + 1, v1: total })}
         >
           <Button
             type="text"
             size="small"
-            aria-label="上一个待确认提案"
+            aria-label={interfaceCopy('上一个待确认提案')}
             disabled={index === 0 || Boolean(busy)}
             onClick={onPrevious}
             icon={<ChevronLeft size={14} />}
@@ -213,7 +223,7 @@ function OfficePptProposalReview({
           <Button
             type="text"
             size="small"
-            aria-label="下一个待确认提案"
+            aria-label={interfaceCopy('下一个待确认提案')}
             disabled={index === total - 1 || Boolean(busy)}
             onClick={onNext}
             icon={<ChevronRight size={14} />}
@@ -226,9 +236,9 @@ function OfficePptProposalReview({
           placement="top"
           destroyOnHidden
           classNames={{ root: 'office-float-overlay office-ppt-proposal-popover' }}
-          title="修改详情"
+          title={interfaceCopy('修改详情')}
           content={
-            <section aria-label="提案修改详情">
+            <section aria-label={interfaceCopy('提案修改详情')}>
               <OfficeProposalChanges
                 before={before}
                 after={proposal.candidate}
@@ -240,7 +250,11 @@ function OfficePptProposalReview({
           }
         >
           <Button type="text" size="small" className="office-ppt-proposal-detail">
-            {stale ? '查看候选内容' : changeCount ? `查看 ${changeCount} 处修改` : '查看修改'}
+            {stale
+              ? interfaceCopy('查看候选内容')
+              : changeCount
+                ? interfaceCopy('查看 {{v0}} 处修改', { v0: changeCount })
+                : interfaceCopy('查看修改')}
           </Button>
         </Popover>
       ) : null}
@@ -253,7 +267,7 @@ function OfficePptProposalReview({
             danger={stale}
             onClick={onReject}
           >
-            {stale ? '移除' : '不采用'}
+            {stale ? interfaceCopy('移除') : interfaceCopy('不采用')}
           </Button>
           {!stale ? (
             <Button
@@ -264,7 +278,7 @@ function OfficePptProposalReview({
               onClick={onConfirm}
               icon={<Check size={14} />}
             >
-              采纳
+              {interfaceCopy('采纳')}
             </Button>
           ) : null}
         </span>
@@ -280,11 +294,12 @@ function OfficePptProposalDecisionNotice({
   message: string;
   elevated?: boolean;
 }) {
+  useInterfaceLanguage();
   return (
     <div
       className={`office-ppt-proposal-decision${elevated ? ' is-elevated' : ''}`}
       role="status"
-      aria-label="提案处理结果"
+      aria-label={interfaceCopy('提案处理结果')}
       aria-live="polite"
     >
       <Check size={14} aria-hidden />
@@ -392,6 +407,7 @@ export function OfficeDocumentEditor({
   registerCloseGuard,
   ...source
 }: Props) {
+  useInterfaceLanguage();
   const { modal, message } = App.useApp();
   const [annotationSaving, setAnnotationSaving] = useState(false);
   const confirmingRemoval = useRef(false);
@@ -516,7 +532,10 @@ export function OfficeDocumentEditor({
     });
   }, [document?.generation, dirty, busy]);
   const locked = Boolean(busy || conflict || uncertain || awaitingRefresh || sourceRebasePending);
-  const label = `第 ${index + 1} 页：${slide?.elements.find((item) => item.text)?.text || '幻灯片'}`;
+  const label = interfaceCopy('第 {{v0}} 页：{{v1}}', {
+    v0: index + 1,
+    v1: slide?.elements.find((item) => item.text)?.text || interfaceCopy('幻灯片')
+  });
   const completeTarget = (
     value: Partial<OfficeSelection>,
     fallbackLabel = label
@@ -696,7 +715,7 @@ export function OfficeDocumentEditor({
         if (active) setPreview({ slideId: slide.slideId, svg: view });
       })
       .catch(() => {
-        if (active) setRenderError('这一页暂时无法预览，请重试或载入最新版。');
+        if (active) setRenderError(interfaceCopy('这一页暂时无法预览，请重试或载入最新版。'));
       });
     return () => {
       active = false;
@@ -720,11 +739,11 @@ export function OfficeDocumentEditor({
     acceptedCommandIndexes?: number[]
   ) => {
     if (!document || proposal.baseVersion !== document.version) {
-      setProposalDecision('AI 建议基于旧版本，请重新生成后再采纳');
+      setProposalDecision(interfaceCopy('AI 建议基于旧版本，请重新生成后再采纳'));
       return false;
     }
     if (session.dirty) {
-      setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
+      setProposalDecision(interfaceCopy('先保存或撤销当前修改，再处理 AI 建议'));
       return false;
     }
     const decisionScope = document
@@ -759,19 +778,25 @@ export function OfficeDocumentEditor({
           : undefined;
       setProposalDecision(
         acceptedPatchIndexes
-          ? `已采纳第 ${acceptedPatchIndexes.map((index) => index + 1).join('、')} 处；其余建议已按新版本继续待审`
+          ? interfaceCopy('已采纳第 {{v0}} 处；其余建议已按新版本继续待审', {
+              v0: acceptedPatchIndexes.map((index) => index + 1).join('、')
+            })
           : acceptedCommandIndexes
-            ? `已采纳此${format === 'xlsx' ? '单元格' : '段落'}；其余建议已按新版本继续待审`
+            ? interfaceCopy('已采纳此{{v0}}；其余建议已按新版本继续待审', {
+                v0: format === 'xlsx' ? interfaceCopy('单元格') : interfaceCopy('段落')
+              })
             : decision?.retained
-              ? `已采纳 AI 修改；${decision.retained} 条已更新批注仍保留`
-              : '已采纳 AI 修改，可从顶部撤销'
+              ? interfaceCopy('已采纳 AI 修改；{{v0}} 条已更新批注仍保留', {
+                  v0: decision.retained
+                })
+              : interfaceCopy('已采纳 AI 修改，可从顶部撤销')
       );
     }
     return confirmed;
   };
   const rejectProposal = async (proposal: OfficeProposalSummary) => {
     if (session.dirty) {
-      setProposalDecision('先保存或撤销当前修改，再处理 AI 建议');
+      setProposalDecision(interfaceCopy('先保存或撤销当前修改，再处理 AI 建议'));
       return false;
     }
     if (document && proposal.baseVersion !== document.version) {
@@ -780,10 +805,10 @@ export function OfficeDocumentEditor({
       try {
         const confirmed = await Promise.resolve(
           modal.confirm({
-            title: '移除过期的 AI 建议？',
-            content: '此建议将被标记为不采用，当前文档和批注仍会保留。',
-            okText: '移除建议',
-            cancelText: '取消',
+            title: interfaceCopy('移除过期的 AI 建议？'),
+            content: interfaceCopy('此建议将被标记为不采用，当前文档和批注仍会保留。'),
+            okText: interfaceCopy('移除建议'),
+            cancelText: interfaceCopy('取消'),
             okButtonProps: { danger: true }
           })
         );
@@ -805,7 +830,7 @@ export function OfficeDocumentEditor({
     });
     if (rejected) {
       if (decisionScope) onRejectModificationAnnotations?.(decisionScope);
-      setProposalDecision('未采用，文档没有变化；批注仍然保留');
+      setProposalDecision(interfaceCopy('未采用，文档没有变化；批注仍然保留'));
     }
     return rejected;
   };
@@ -935,7 +960,7 @@ export function OfficeDocumentEditor({
   });
 
   const Icon = format === 'pptx' ? Presentation : format === 'xlsx' ? FileSpreadsheet : FileText;
-  const meta = `${format === 'markdown' ? 'Markdown' : format === 'text' ? '纯文本' : format === 'code' ? '代码' : format.toUpperCase()}${slides.length ? ` · ${slides.length} 页` : inspect?.pageCount ? ` · ${inspect.pageCount} 页` : ''}`;
+  const meta = `${format === 'markdown' ? 'Markdown' : format === 'text' ? interfaceCopy('纯文本') : format === 'code' ? interfaceCopy('代码') : format.toUpperCase()}${slides.length ? interfaceCopy(' · {{v0}} 页', { v0: slides.length }) : inspect?.pageCount ? interfaceCopy(' · {{v0}} 页', { v0: inspect.pageCount }) : ''}`;
   const tabHosted = actionsContainer !== undefined;
   const compactOffice = tabHosted && ['docx', 'xlsx', 'pptx', 'pdf'].includes(format);
   const editingActions = (
@@ -948,23 +973,23 @@ export function OfficeDocumentEditor({
           icon={<Sparkles size={14} />}
           aria-label={
             format === 'pdf' && selection.endCharacter
-              ? '引用 PDF 文字'
+              ? interfaceCopy('引用 PDF 文字')
               : selection.region
-                ? '引用 PDF 区域'
+                ? interfaceCopy('引用 PDF 区域')
                 : pdfSourceReference
-                  ? '引用 PDF 页面'
-                  : '交给 AI 修改'
+                  ? interfaceCopy('引用 PDF 页面')
+                  : interfaceCopy('交给 AI 修改')
           }
           title={
             format === 'pdf' && selection.endCharacter
-              ? '将选中文字作为只读来源交给 AI'
+              ? interfaceCopy('将选中文字作为只读来源交给 AI')
               : selection.region
-                ? '将框选区域作为只读来源交给 AI'
+                ? interfaceCopy('将框选区域作为只读来源交给 AI')
                 : pdfSourceReference
-                  ? '将当前 PDF 页面作为只读来源交给 AI'
+                  ? interfaceCopy('将当前 PDF 页面作为只读来源交给 AI')
                   : selection.elementId
-                    ? '将选中对象交给 AI 修改'
-                    : '将当前页面交给 AI 修改'
+                    ? interfaceCopy('将选中对象交给 AI 修改')
+                    : interfaceCopy('将当前页面交给 AI 修改')
           }
           disabled={dirty || locked}
           onClick={() => onRequestAgentEdit(target, targetAnnotations)}
@@ -993,14 +1018,14 @@ export function OfficeDocumentEditor({
           size="small"
           type="text"
           className="office-save-action"
-          aria-label={uncertain ? '确认保存结果' : '保存'}
-          title={uncertain ? '确认保存结果' : '保存文档'}
+          aria-label={uncertain ? interfaceCopy('确认保存结果') : interfaceCopy('保存')}
+          title={uncertain ? interfaceCopy('确认保存结果') : interfaceCopy('保存文档')}
           loading={busy === 'transact'}
           disabled={conflict || Boolean(busy) || sourceRebasePending || (!dirty && !uncertain)}
           onClick={() => void (uncertain ? session.retryPending() : session.save())}
           icon={<Save size={14} />}
         >
-          {uncertain ? '确认保存' : compactOffice ? null : '保存'}
+          {uncertain ? interfaceCopy('确认保存') : compactOffice ? null : interfaceCopy('保存')}
         </Button>
       ) : null}
     </>
@@ -1011,8 +1036,8 @@ export function OfficeDocumentEditor({
         <Button
           type="text"
           size="small"
-          aria-label="编辑生成大纲"
-          title="编辑生成大纲"
+          aria-label={interfaceCopy('编辑生成大纲')}
+          title={interfaceCopy('编辑生成大纲')}
           onClick={() => setEditingOutline(true)}
           icon={<ListTree size={14} />}
         />
@@ -1022,8 +1047,8 @@ export function OfficeDocumentEditor({
           ref={historyButton}
           type="text"
           size="small"
-          aria-label="查看文档版本"
-          title={`查看文档版本 v${document.version}`}
+          aria-label={interfaceCopy('查看文档版本')}
+          title={interfaceCopy('查看文档版本 v{{v0}}', { v0: document.version })}
           aria-expanded={historyVisible}
           onClick={() => setHistoryDocumentId(historyVisible ? undefined : document.documentId)}
           icon={<History size={14} />}
@@ -1033,8 +1058,8 @@ export function OfficeDocumentEditor({
         <Button
           type="text"
           size="small"
-          aria-label="刷新文档"
-          title="刷新文档"
+          aria-label={interfaceCopy('刷新文档')}
+          title={interfaceCopy('刷新文档')}
           disabled={Boolean(busy) || uncertain}
           onClick={() => void session.discard().then(() => setRenderRetry((value) => value + 1))}
           icon={<RefreshCw size={14} />}
@@ -1043,8 +1068,8 @@ export function OfficeDocumentEditor({
       <Button
         type="text"
         size="small"
-        aria-label={`下载 ${document?.name ?? source.name}`}
-        title="下载文档"
+        aria-label={interfaceCopy('下载 {{v0}}', { v0: document?.name ?? source.name })}
+        title={interfaceCopy('下载文档')}
         disabled={locked || loading}
         loading={busy === 'export'}
         onClick={() => {
@@ -1054,14 +1079,14 @@ export function OfficeDocumentEditor({
         }}
         icon={<Download size={15} />}
       >
-        {compactOffice ? null : '下载'}
+        {compactOffice ? null : interfaceCopy('下载')}
       </Button>
     </>
   );
   return (
     <section
       className={`office-preview-surface${docked ? ' is-docked' : ' is-inline'} office-document-editor`}
-      aria-label={`文档预览：${document?.name ?? source.name}`}
+      aria-label={interfaceCopy('文档预览：{{v0}}', { v0: document?.name ?? source.name })}
       data-format={format}
       style={{ '--office-document-zoom': zoom / 100 } as CSSProperties}
       onKeyDown={(event) => {
@@ -1092,7 +1117,7 @@ export function OfficeDocumentEditor({
         <header
           className={`office-preview-head${compactOffice ? ' is-compact-office' : ''}`}
           role="toolbar"
-          aria-label="文档操作"
+          aria-label={interfaceCopy('文档操作')}
         >
           <span className={`office-preview-badge is-${format}`}>
             <Icon size={17} aria-hidden />
@@ -1103,29 +1128,35 @@ export function OfficeDocumentEditor({
               {tabHosted
                 ? format === 'pdf'
                   ? inspect?.editable
-                    ? '阅读与批注'
-                    : '阅读原件'
-                  : '编辑文档'
+                    ? interfaceCopy('阅读与批注')
+                    : interfaceCopy('阅读原件')
+                  : interfaceCopy('编辑文档')
                 : meta}
               {document && !hideVersionInfo ? ` · v${document.version}` : ''}
-              {dirty && (!tabHosted || format === 'pdf' || sourceFormat) ? ' · 未保存' : ''}
-              {awaitingRefresh ? ' · 已保存，待刷新' : ''}
+              {dirty && (!tabHosted || format === 'pdf' || sourceFormat)
+                ? interfaceCopy(' · 未保存')
+                : ''}
+              {awaitingRefresh ? interfaceCopy(' · 已保存，待刷新') : ''}
             </small>
           </div>
           <div className="office-preview-actions">
             {editingActions}
             {compactOffice ? (
               <>
-                <OfficePendingCommand label="上传到云端" icon={CloudUpload} compact />
-                <OfficePendingCommand label="分享文档" icon={Share2} compact />
+                <OfficePendingCommand
+                  label={interfaceCopy('上传到云端')}
+                  icon={CloudUpload}
+                  compact
+                />
+                <OfficePendingCommand label={interfaceCopy('分享文档')} icon={Share2} compact />
                 <OfficeToolbarPopover
                   trigger={(open) => (
                     <Button
                       type="text"
                       size="small"
-                      aria-label="更多文件操作"
+                      aria-label={interfaceCopy('更多文件操作')}
                       aria-expanded={open}
-                      title="更多文件操作"
+                      title={interfaceCopy('更多文件操作')}
                       icon={<MoreHorizontal size={16} />}
                     />
                   )}
@@ -1140,8 +1171,8 @@ export function OfficeDocumentEditor({
               <Button
                 type="text"
                 size="small"
-                aria-label="关闭文档预览"
-                title="关闭文档预览"
+                aria-label={interfaceCopy('关闭文档预览')}
+                title={interfaceCopy('关闭文档预览')}
                 onClick={async () => {
                   if (await session.canLeave()) onClose();
                 }}
@@ -1197,7 +1228,7 @@ export function OfficeDocumentEditor({
       ) : null}
       {session.recovered && dirty && !error ? (
         <p role="status" className="office-upgrade-banner">
-          已恢复未保存草稿
+          {interfaceCopy('已恢复未保存草稿')}
         </p>
       ) : null}
       {session.refreshError ? (
@@ -1210,7 +1241,7 @@ export function OfficeDocumentEditor({
               disabled={session.refreshing || Boolean(busy)}
               onClick={() => void session.refresh().catch(() => undefined)}
             >
-              检查文档更新
+              {interfaceCopy('检查文档更新')}
             </Button>
           }
         />
@@ -1226,24 +1257,24 @@ export function OfficeDocumentEditor({
                 disabled={Boolean(busy)}
                 onClick={() => void session.retryPending()}
               >
-                重试同一操作
+                {interfaceCopy('重试同一操作')}
               </Button>
             ) : conflict ? (
               <Space>
                 <Button size="small" onClick={() => void session.keepDraft()}>
-                  保留修改并继续编辑
+                  {interfaceCopy('保留修改并继续编辑')}
                 </Button>
                 <Button size="small" onClick={() => void session.discard()}>
-                  放弃我的修改
+                  {interfaceCopy('放弃我的修改')}
                 </Button>
               </Space>
             ) : awaitingRefresh ? (
               <Button size="small" onClick={() => void session.discard()}>
-                载入最新版
+                {interfaceCopy('载入最新版')}
               </Button>
             ) : !document ? (
               <Button size="small" onClick={session.reload}>
-                重新加载
+                {interfaceCopy('重新加载')}
               </Button>
             ) : undefined
           }
@@ -1251,8 +1282,10 @@ export function OfficeDocumentEditor({
       ) : null}
       {inspect?.upgraded ? (
         <p className="office-upgrade-banner" role="status">
-          已从旧版 .{inspect.sourceFormat || 'office'} 升级为可编辑 {format.toUpperCase()}
-          ，版式可能简化。
+          {interfaceCopy('已从旧版 .')}
+          {inspect.sourceFormat || 'office'} {interfaceCopy(' 升级为可编辑 ')}
+          {format.toUpperCase()}
+          {interfaceCopy('，版式可能简化。')}
         </p>
       ) : null}
       {staleFocusedSelection && document ? (
@@ -1260,30 +1293,36 @@ export function OfficeDocumentEditor({
           type="warning"
           title={
             hideVersionInfo
-              ? '引用内容已变化，原位置可能已移动。请重新选择文档范围。'
+              ? interfaceCopy('引用内容已变化，原位置可能已移动。请重新选择文档范围。')
               : staleFocusedSelection.version === document.version
-                ? `引用与当前 v${document.version} 的内容摘要不一致，未定位原位置。请重新载入并核对来源。`
-                : `引用来自 v${staleFocusedSelection.version}，当前文档为 v${document.version}；原位置可能已变化，未在当前版本定位。`
+                ? interfaceCopy(
+                    '引用与当前 v{{v0}} 的内容摘要不一致，未定位原位置。请重新载入并核对来源。',
+                    { v0: document.version }
+                  )
+                : interfaceCopy(
+                    '引用来自 v{{v0}}，当前文档为 v{{v1}}；原位置可能已变化，未在当前版本定位。',
+                    { v0: staleFocusedSelection.version, v1: document.version }
+                  )
           }
           action={
             !hideVersionInfo && staleFocusedSelection.version < document.version ? (
               <Button size="small" onClick={() => setHistoryDocumentId(document.documentId)}>
-                查看版本对比
+                {interfaceCopy('查看版本对比')}
               </Button>
             ) : undefined
           }
         />
       ) : null}
       {!externalProposalReview && proposalNeedsFallbackRail && pendingProposals.length ? (
-        <section className="office-proposals" aria-label="待确认提案">
+        <section className="office-proposals" aria-label={interfaceCopy('待确认提案')}>
           <ul className="office-proposals-list">
             {pendingProposals.map((proposal) => (
               <li key={proposal.proposalId}>
                 <div className="office-proposals-summary">
-                  <strong>智能体修改提案</strong>
+                  <strong>{interfaceCopy('智能体修改提案')}</strong>
                   <small>{officeProposalSummary(proposal)}</small>
                   <Disclosure>
-                    <Disclosure.Summary>查看修改内容</Disclosure.Summary>
+                    <Disclosure.Summary>{interfaceCopy('查看修改内容')}</Disclosure.Summary>
                     <OfficeProposalChanges
                       before={inspect}
                       after={proposal.candidate}
@@ -1299,7 +1338,7 @@ export function OfficeDocumentEditor({
                       disabled={locked || dirty}
                       onClick={() => void confirmProposal(proposal)}
                     >
-                      采纳
+                      {interfaceCopy('采纳')}
                     </Button>
                   ) : null}
                   <Button
@@ -1308,7 +1347,9 @@ export function OfficeDocumentEditor({
                     danger={proposal.baseVersion !== document?.version}
                     onClick={() => void rejectProposal(proposal)}
                   >
-                    {proposal.baseVersion === document?.version ? '不采用' : '移除'}
+                    {proposal.baseVersion === document?.version
+                      ? interfaceCopy('不采用')
+                      : interfaceCopy('移除')}
                   </Button>
                 </div>
               </li>
@@ -1320,7 +1361,7 @@ export function OfficeDocumentEditor({
         <div
           className="office-document-toolbar"
           ref={setSlidesToolbar}
-          aria-label="幻灯片工具栏区域"
+          aria-label={interfaceCopy('幻灯片工具栏区域')}
         />
       ) : null}
       <div className={`office-document-workspace${format === 'pptx' ? ' is-pptx' : ''}`}>
@@ -1332,14 +1373,17 @@ export function OfficeDocumentEditor({
             items: [
               {
                 key: 'selection',
-                label: `当前范围：${target?.label ?? ''}`,
+                label: interfaceCopy('当前范围：{{v0}}', { v0: target?.label ?? '' }),
                 disabled: true
               },
               { type: 'divider' },
               {
                 key: 'add-annotation',
                 icon: <MessageSquarePlus size={14} aria-hidden />,
-                label: dirty || locked ? '保存后添加修改批注' : '添加修改批注',
+                label:
+                  dirty || locked
+                    ? interfaceCopy('保存后添加修改批注')
+                    : interfaceCopy('添加修改批注'),
                 disabled:
                   dirty || locked || !collaborationId || !onAddModificationAnnotation || !target
               },
@@ -1349,21 +1393,23 @@ export function OfficeDocumentEditor({
                 label:
                   dirty || locked
                     ? format === 'pdf' && selection.endCharacter
-                      ? '保存后引用 PDF 文字'
+                      ? interfaceCopy('保存后引用 PDF 文字')
                       : selection.region
-                        ? '保存后引用 PDF 区域'
+                        ? interfaceCopy('保存后引用 PDF 区域')
                         : pdfSourceReference
-                          ? '保存后引用 PDF 页面'
-                          : '保存后使用 AI 修改'
+                          ? interfaceCopy('保存后引用 PDF 页面')
+                          : interfaceCopy('保存后使用 AI 修改')
                     : format === 'pdf' && selection.endCharacter
-                      ? '引用 PDF 文字作为来源'
+                      ? interfaceCopy('引用 PDF 文字作为来源')
                       : selection.region
-                        ? '引用 PDF 区域作为来源'
+                        ? interfaceCopy('引用 PDF 区域作为来源')
                         : pdfSourceReference
-                          ? '引用 PDF 页面作为来源'
+                          ? interfaceCopy('引用 PDF 页面作为来源')
                           : targetAnnotations.length
-                            ? `使用 AI 修改 · ${targetAnnotations.length} 条批注`
-                            : '使用 AI 修改',
+                            ? interfaceCopy('使用 AI 修改 · {{v0}} 条批注', {
+                                v0: targetAnnotations.length
+                              })
+                            : interfaceCopy('使用 AI 修改'),
                 disabled: dirty || locked
               }
             ],
@@ -1376,30 +1422,36 @@ export function OfficeDocumentEditor({
         >
           <div
             className={`office-preview-stage${format === 'pptx' || format === 'pdf' ? ` is-${format}` : ''}`}
-            aria-label="文档预览"
+            aria-label={interfaceCopy('文档预览')}
             aria-busy={loading || Boolean(busy) || (format === 'pptx' && !svg && !renderError)}
           >
             {loading ? (
               <div className="office-preview-state" role="status">
                 <Spin />
-                <p>正在打开文档…</p>
+                <p>{interfaceCopy('正在打开文档…')}</p>
               </div>
             ) : !document ? (
-              <div className="office-preview-state">无法打开这份文档，请重试。</div>
+              <div className="office-preview-state">
+                {interfaceCopy('无法打开这份文档，请重试。')}
+              </div>
             ) : renderError ? (
               <div className="office-preview-state" role="alert">
                 <p>{renderError}</p>
-                <Button onClick={() => setRenderRetry((value) => value + 1)}>重试本页</Button>
+                <Button onClick={() => setRenderRetry((value) => value + 1)}>
+                  {interfaceCopy('重试本页')}
+                </Button>
               </div>
             ) : format === 'pptx' && !slide && document.generation ? (
               <div className="office-preview-state" role="status">
-                <p>大纲已就绪，生成的页面会依次显示在这里。</p>
-                <Button onClick={() => setEditingOutline(true)}>查看模板与大纲</Button>
+                <p>{interfaceCopy('大纲已就绪，生成的页面会依次显示在这里。')}</p>
+                <Button onClick={() => setEditingOutline(true)}>
+                  {interfaceCopy('查看模板与大纲')}
+                </Button>
               </div>
             ) : format === 'pptx' && !svg ? (
               <div className="office-preview-state" role="status">
                 <Spin />
-                <p>正在渲染幻灯片…</p>
+                <p>{interfaceCopy('正在渲染幻灯片…')}</p>
               </div>
             ) : format === 'pptx' && slide ? (
               <OfficeSlidesSurface
@@ -1564,10 +1616,14 @@ export function OfficeDocumentEditor({
                         const referencedSlide = slides[position];
                         if (!referencedSlide) return [];
                         const title =
-                          referencedSlide.elements.find((item) => item.text)?.text || '幻灯片';
+                          referencedSlide.elements.find((item) => item.text)?.text ||
+                          interfaceCopy('幻灯片');
                         const reference = completeTarget({
                           slideId: referencedSlide.slideId,
-                          label: `第 ${position + 1} 页：${title}`
+                          label: interfaceCopy('第 {{v0}} 页：{{v1}}', {
+                            v0: position + 1,
+                            v1: title
+                          })
                         });
                         return reference ? [reference] : [];
                       });
@@ -1616,10 +1672,10 @@ export function OfficeDocumentEditor({
                 if (locked || slides.length <= 1) return;
                 const slideId = slides[position]!.slideId;
                 modal.confirm({
-                  title: `删除第 ${position + 1} 页？`,
-                  content: '可通过撤销恢复。',
-                  okText: '删除',
-                  cancelText: '取消',
+                  title: interfaceCopy('删除第 {{v0}} 页？', { v0: position + 1 }),
+                  content: interfaceCopy('可通过撤销恢复。'),
+                  okText: interfaceCopy('删除'),
+                  cancelText: interfaceCopy('取消'),
                   okButtonProps: { danger: true },
                   onOk: () =>
                     session.run('transact', { commands: [{ type: 'deleteSlide', slideId }] })
@@ -1630,21 +1686,30 @@ export function OfficeDocumentEditor({
         ) : null}
       </div>
       {document && !sourceFormat && format !== 'pdf' ? (
-        <footer className="office-document-statusbar" aria-label="文档状态栏">
+        <footer className="office-document-statusbar" aria-label={interfaceCopy('文档状态栏')}>
           <span ref={setStatusActions} className="office-document-status-actions" />
           {format !== 'pptx' ? (
             <span>
               {format === 'docx'
-                ? `${wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks.reduce((count, block) => count + [...wordDraftText(block, session.values)].length, 0)} 字`
-                : '工作表'}
+                ? interfaceCopy('{{v0}} 字', {
+                    v0: wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks.reduce(
+                      (count, block) => count + [...wordDraftText(block, session.values)].length,
+                      0
+                    )
+                  })
+                : interfaceCopy('工作表')}
             </span>
           ) : null}
           {format === 'pptx' && slides.length > 0 ? (
             <div className="office-slide-view-controls">
               <ControlButton
                 htmlType="button"
-                aria-label={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
-                title={thumbnailsVisible ? '收起缩略图' : '展开缩略图'}
+                aria-label={
+                  thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
+                }
+                title={
+                  thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
+                }
                 aria-pressed={thumbnailsVisible}
                 onClick={() => setThumbnailsVisible((value) => !value)}
               >
@@ -1652,8 +1717,8 @@ export function OfficeDocumentEditor({
               </ControlButton>
               <ControlButton
                 htmlType="button"
-                aria-label="上一页幻灯片"
-                title="上一页幻灯片"
+                aria-label={interfaceCopy('上一页幻灯片')}
+                title={interfaceCopy('上一页幻灯片')}
                 disabled={index === 0}
                 onClick={() => {
                   setSlideIndex(index - 1);
@@ -1663,12 +1728,13 @@ export function OfficeDocumentEditor({
                 <ChevronLeft size={15} />
               </ControlButton>
               <span className="office-slide-position" aria-live="polite">
-                第 {index + 1} / {slides.length} 页
+                {interfaceCopy('第 ')}
+                {index + 1} / {slides.length} {interfaceCopy(' 页')}
               </span>
               <ControlButton
                 htmlType="button"
-                aria-label="下一页幻灯片"
-                title="下一页幻灯片"
+                aria-label={interfaceCopy('下一页幻灯片')}
+                title={interfaceCopy('下一页幻灯片')}
                 disabled={index === slides.length - 1}
                 onClick={() => {
                   setSlideIndex(index + 1);
@@ -1684,8 +1750,8 @@ export function OfficeDocumentEditor({
               size="small"
               type="text"
               icon={<Play size={14} />}
-              aria-label="放映"
-              title="放映幻灯片"
+              aria-label={interfaceCopy('放映')}
+              title={interfaceCopy('放映幻灯片')}
               disabled={locked || dirty}
               onClick={() => setPresenting(true)}
             />
@@ -1708,9 +1774,9 @@ export function OfficeDocumentEditor({
       ) : null}
       <Modal
         open={Boolean(annotationEditor)}
-        title={annotationEditor?.id ? '编辑修改批注' : '添加修改批注'}
-        okText="保存批注"
-        cancelText="取消"
+        title={annotationEditor?.id ? interfaceCopy('编辑修改批注') : interfaceCopy('添加修改批注')}
+        okText={interfaceCopy('保存批注')}
+        cancelText={interfaceCopy('取消')}
         rootClassName="office-float-modal"
         destroyOnHidden
         confirmLoading={annotationSaving}
@@ -1729,20 +1795,20 @@ export function OfficeDocumentEditor({
             if (!saved) throw new Error('annotation_save_failed');
             setAnnotationEditor((current) => (current === draft ? undefined : current));
           } catch {
-            void message.error('批注未保存，内容已保留，请重试。');
+            void message.error(interfaceCopy('批注未保存，内容已保留，请重试。'));
           } finally {
             setAnnotationSaving(false);
           }
         }}
       >
         <label className="office-modification-annotation-editor">
-          <span>修改批注内容</span>
+          <span>{interfaceCopy('修改批注内容')}</span>
           <Input.TextArea
-            aria-label="修改批注内容"
+            aria-label={interfaceCopy('修改批注内容')}
             autoFocus
             maxLength={1000}
             rows={4}
-            placeholder="例如：标题更简洁，保留现有配色…"
+            placeholder={interfaceCopy('例如：标题更简洁，保留现有配色…')}
             value={annotationEditor?.text ?? ''}
             onChange={(event) =>
               setAnnotationEditor((current) =>

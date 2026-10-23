@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronRight, Lightbulb, Wrench } from 'lucide-react';
@@ -30,6 +31,8 @@ export function CollaborationInlineProcess({
   running: boolean;
   renderMessage?: (text: string, streaming: boolean) => ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const entries = buildCollaborationProcessStream(
     message.deltas.filter((delta) => delta.kind === 'reasoning' || Boolean(renderMessage)),
     message.invocations
@@ -69,9 +72,9 @@ export function CollaborationInlineProcess({
         if (entry.kind === 'reasoning') {
           return (
             <Disclosure key={entry.id} open={latest} className="collaboration-inline-think">
-              <Disclosure.Summary aria-label="思考过程">
+              <Disclosure.Summary aria-label={interfaceCopy('思考过程')}>
                 <Lightbulb size={14} aria-hidden />
-                <span>思考过程</span>
+                <span>{interfaceCopy('思考过程')}</span>
                 <span className="collaboration-inline-preview" aria-hidden>
                   · {processLineSummary(entry.text, latest).slice(0, 96)}
                 </span>
@@ -102,8 +105,12 @@ export function CollaborationInlineProcess({
             >
               <Disclosure.Summary>
                 <Wrench size={14} aria-hidden />
-                <span>工具调用 · {entry.calls.length} 次</span>
-                {failed ? <span>· 含异常</span> : null}
+                <span>
+                  {interfaceCopy('工具调用 · ')}
+                  {entry.calls.length}
+                  {interfaceCopy(' 次')}
+                </span>
+                {failed ? <span>{interfaceCopy('· 含异常')}</span> : null}
                 <ChevronRight size={14} aria-hidden className="collaboration-inline-chevron" />
               </Disclosure.Summary>
               <CollaborationRunInvocationTrace run={run} items={entry.calls} running={running} />
@@ -124,6 +131,8 @@ export function CollaborationInlineProcess({
 }
 
 function ThinkingText({ text, active }: { text: string; active: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const shown = useCollaborationTypewriter(text, active);
   const body = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -137,7 +146,7 @@ function ThinkingText({ text, active }: { text: string; active: boolean }) {
       ref={body}
       tabIndex={0}
       role="region"
-      aria-label="思考过程内容"
+      aria-label={interfaceCopy('思考过程内容')}
       className={active ? 'is-streaming' : undefined}
       onScroll={() => {
         const node = body.current;

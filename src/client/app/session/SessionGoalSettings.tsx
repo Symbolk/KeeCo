@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
@@ -14,6 +15,8 @@ export function SessionGoalSettings({
   onClose(): void;
   onSelect(value: SessionGoalOptions): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [wakes, setWakes] = useState(String(value?.quota.maxWakes ?? 10));
   const [minutes, setMinutes] = useState(String((value?.quota.maxElapsedMs ?? 3_600_000) / 60_000));
   const [seconds, setSeconds] = useState(
@@ -48,25 +51,27 @@ export function SessionGoalSettings({
   };
   return (
     <Modal
-      title="目标预算"
+      title={interfaceCopy('目标预算')}
       open
       overlaySize="compact"
       onCancel={onClose}
       footer={[
         <Button key="cancel" onClick={onClose}>
-          取消
+          {interfaceCopy('取消')}
         </Button>,
         <Button key="select" className="sess-project-primary" onClick={select}>
-          使用目标方式
+          {interfaceCopy('使用目标方式')}
         </Button>
       ]}
     >
       <p>
-        发送后按当前项目、模型、技能与审批设置持续推进。忙碌时等待，遇到需要你回答的问题时暂停推进。
+        {interfaceCopy(
+          '发送后按当前项目、模型、技能与审批设置持续推进。忙碌时等待，遇到需要你回答的问题时暂停推进。'
+        )}
       </p>
       <div className="sess-goal-settings">
         <label>
-          最多续行次数
+          {interfaceCopy('最多续行次数')}
           <TextInput
             type="number"
             min={1}
@@ -77,7 +82,7 @@ export function SessionGoalSettings({
           />
         </label>
         <label>
-          有效时长（分钟，含暂停）
+          {interfaceCopy('有效时长（分钟，含暂停）')}
           <TextInput
             type="number"
             min={1}
@@ -88,7 +93,7 @@ export function SessionGoalSettings({
           />
         </label>
         <label>
-          续行间隔（秒）
+          {interfaceCopy('续行间隔（秒）')}
           <TextInput
             type="number"
             min={1}
@@ -99,20 +104,22 @@ export function SessionGoalSettings({
           />
         </label>
         <label>
-          模型 Token 上限（可选）
+          {interfaceCopy('模型 Token 上限（可选）')}
           <TextInput
             type="number"
             min={1}
             max={1_000_000_000}
             step={1}
             value={tokens}
-            placeholder="不额外限制"
+            placeholder={interfaceCopy('不额外限制')}
             onChange={(event) => setTokens(event.target.value)}
           />
         </label>
       </div>
       <p className="sess-goal-help">
-        到期后不再发起续行；模型调用需预留输入与输出额度。暂停或停止目标不会撤销已经执行的修改。
+        {interfaceCopy(
+          '到期后不再发起续行；模型调用需预留输入与输出额度。暂停或停止目标不会撤销已经执行的修改。'
+        )}
       </p>
       {error ? <p role="alert">{error}</p> : null}
     </Modal>

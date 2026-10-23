@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { assetSearchText } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
@@ -191,6 +192,7 @@ export default function SessionComposerAdapter({
   onCreatorHumanInput,
   renderSurface
 }: SessionComposerAdapterProps): JSX.Element {
+  useInterfaceLanguage();
   const {
     officeAgentRequest,
     clearOfficeAgentRequest,
@@ -245,7 +247,7 @@ export default function SessionComposerAdapter({
       recoveryApplied && session.state.session?.recovery
         ? session.state.session.recovery.draft.attachmentVersionIds.map((fileId) => ({
             fileId,
-            name: '正在恢复附件',
+            name: interfaceCopy('正在恢复附件'),
             mimeType: 'application/octet-stream',
             sizeBytes: 0
           }))
@@ -403,7 +405,7 @@ export default function SessionComposerAdapter({
     try {
       const receipt = await sendSessionInput(`${operationScope}:meeting`, {
         kind: 'context',
-        text: '会议记录已准备。',
+        text: interfaceCopy('会议记录已准备。'),
         plugins: []
       });
       saveSessionDraft(userId, `session:${receipt.sessionId}`, valueRef.current);
@@ -418,7 +420,7 @@ export default function SessionComposerAdapter({
       );
       navigateMeeting(`/session/${receipt.sessionId}?meeting=1`);
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : '会议创建失败');
+      setNotice(cause instanceof Error ? cause.message : interfaceCopy('会议创建失败'));
     }
   }
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -679,17 +681,17 @@ export default function SessionComposerAdapter({
   const selectedSkillById = new Map(selectedSkills.map((entry) => [entry.skillId, entry]));
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
-    label: '技能',
-    description: '为本轮任务启用已安装的技能',
+    label: interfaceCopy('技能'),
+    description: interfaceCopy('为本轮任务启用已安装的技能'),
     icon: Sparkles,
     limit: 8,
     loading: skillsCatalog.isLoading,
-    error: skillsCatalog.error ? '技能目录读取失败' : undefined,
-    emptyText: '还没有可用的技能，可先在技能中心安装',
+    error: skillsCatalog.error ? interfaceCopy('技能目录读取失败') : undefined,
+    emptyText: interfaceCopy('还没有可用的技能，可先在技能中心安装'),
     disabledReason: !signedIn
-      ? '登录后可选择技能'
+      ? interfaceCopy('登录后可选择技能')
       : agentId
-        ? '智能体发布自带技能，不能追加技能选择。'
+        ? interfaceCopy('智能体发布自带技能，不能追加技能选择。')
         : undefined,
     onOpen: openCatalogs,
     onReload: () => void skillsCatalog.refetch(),
@@ -703,10 +705,11 @@ export default function SessionComposerAdapter({
           enterpriseProvided: skill.enterpriseProvided,
           description:
             selection && selection.revisionId !== skill.latestRevisionId
-              ? '有新版本；取消后重新选择即可改用'
+              ? interfaceCopy('有新版本；取消后重新选择即可改用')
               : skill.description || undefined,
           selected: Boolean(selection),
-          warning: selection && agentId ? '智能体发布自带技能，发送前请移除' : undefined
+          warning:
+            selection && agentId ? interfaceCopy('智能体发布自带技能，发送前请移除') : undefined
         };
       }),
       ...selectedSkills
@@ -717,9 +720,9 @@ export default function SessionComposerAdapter({
             skillsCatalog.data?.find((skill) => skill.id === selection.skillId)?.name ??
             (prefill?.skillReference?.skillId === selection.skillId
               ? prefill.skillReference.name
-              : '已选择技能'),
+              : interfaceCopy('已选择技能')),
           selected: true,
-          warning: skillsCatalog.data ? '该技能已不可用，请移除' : undefined
+          warning: skillsCatalog.data ? interfaceCopy('该技能已不可用，请移除') : undefined
         }))
     ]
   };
@@ -782,10 +785,10 @@ export default function SessionComposerAdapter({
     !attachmentRestoreSettled ||
     attachments.some((item) => item.state === 'uploading' || !item.attachment);
   const projectSwitchReason = meetingBusy
-    ? '请先停止会议录音并等待附件保存完成。'
+    ? interfaceCopy('请先停止会议录音并等待附件保存完成。')
     : session.submitting
-      ? '请等待发送结果后切换项目。'
-      : '请等待附件上传或恢复完成；失败的附件请先重试或移除。';
+      ? interfaceCopy('请等待发送结果后切换项目。')
+      : interfaceCopy('请等待附件上传或恢复完成；失败的附件请先重试或移除。');
   const currentSnapshot = () =>
     sessionDraftSnapshotFrom({
       text: value,
@@ -800,7 +803,7 @@ export default function SessionComposerAdapter({
       skills: selectedSkills,
       references: resourceReferences,
       documents: documentReferences,
-      agent: agentId ? { id: agentId, name: agentName ?? '已选择智能体' } : undefined
+      agent: agentId ? { id: agentId, name: agentName ?? interfaceCopy('已选择智能体') } : undefined
     });
   const navigationGuardRef = useRef<() => boolean>(() => true);
   navigationGuardRef.current = () => {
@@ -813,7 +816,7 @@ export default function SessionComposerAdapter({
       saveSessionDraftSnapshot(userId, scope, currentSnapshot());
       return true;
     } catch {
-      setNotice('草稿未能保存，尚未离开当前项目。请恢复浏览器存储后重试。');
+      setNotice(interfaceCopy('草稿未能保存，尚未离开当前项目。请恢复浏览器存储后重试。'));
       return false;
     }
   };
@@ -881,7 +884,7 @@ export default function SessionComposerAdapter({
   }
   const projectChrome =
     signedIn && projectContext && !existingSession ? (
-      <div className="sess-project-context" aria-label="项目上下文">
+      <div className="sess-project-context" aria-label={interfaceCopy('项目上下文')}>
         <ProjectPicker
           projectId={currentProjectId}
           disabled={projectAssignmentBlocked}
@@ -889,7 +892,7 @@ export default function SessionComposerAdapter({
             projectSwitchBlocked
               ? projectSwitchReason
               : projectAssignmentBlocked
-                ? '请等待当前任务结束后切换项目。'
+                ? interfaceCopy('请等待当前任务结束后切换项目。')
                 : undefined
           }
           onSelect={(project) => void selectProject(project)}
@@ -931,7 +934,7 @@ export default function SessionComposerAdapter({
               }
             }}
           >
-            恢复切换前的草稿
+            {interfaceCopy('恢复切换前的草稿')}
           </ControlButton>
         ) : null}
       </div>
@@ -964,7 +967,7 @@ export default function SessionComposerAdapter({
         return;
       }
       if (reviewedPlan && (sendMode !== 'advance' || externalProvider || agentId)) {
-        setNotice('请使用默认助手，在当前任务结束后执行已审阅方案。');
+        setNotice(interfaceCopy('请使用默认助手，在当前任务结束后执行已审阅方案。'));
         return;
       }
       if (
@@ -972,7 +975,11 @@ export default function SessionComposerAdapter({
         goalOptions &&
         (externalProvider || nativeHistory || documentReferences.length)
       ) {
-        setNotice('持续目标请使用原生助手或智能体；文档修改选区请先单独发送。当前草稿已保留。');
+        setNotice(
+          interfaceCopy(
+            '持续目标请使用原生助手或智能体；文档修改选区请先单独发送。当前草稿已保留。'
+          )
+        );
         return;
       }
       const text =
@@ -986,11 +993,13 @@ export default function SessionComposerAdapter({
       const annotationsAttached = sendMode === 'steer' && (pendingAnnotations?.length ?? 0) > 0;
       if ((!text && !annotationsAttached) || session.submitting || creatorDeciding) return;
       if (nativeHistory && !nativeHistory.resumeSupported) {
-        setNotice('此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能在这里发送。');
+        setNotice(
+          interfaceCopy('此会话的原生续聊尚未接通 KeeCo 目录授权与审批，暂不能在这里发送。')
+        );
         return;
       }
       if (nativeHistory && externalProvider !== nativeHistory.provider) {
-        setNotice('继续这段会话需要选择原智能体；使用其他智能体请新建会话。');
+        setNotice(interfaceCopy('继续这段会话需要选择原智能体；使用其他智能体请新建会话。'));
         return;
       }
       let requiresProjectGrant = !!nativeHistory;
@@ -1007,7 +1016,9 @@ export default function SessionComposerAdapter({
           if (nativeHistory && expectedPath !== nativeHistory.projectPath) {
             setExternalProject(undefined);
             setNotice(
-              '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
+              interfaceCopy(
+                '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
+              )
             );
             return;
           }
@@ -1035,11 +1046,11 @@ export default function SessionComposerAdapter({
         return;
       }
       if (attachments.some((item) => item.state !== 'ready')) {
-        setNotice('请先处理未就绪的附件。');
+        setNotice(interfaceCopy('请先处理未就绪的附件。'));
         return;
       }
       if (sendMode === 'steer' && (resourceReferences.length || documentReferences.length)) {
-        setNotice('带文件引用的内容请排入下一轮。');
+        setNotice(interfaceCopy('带文件引用的内容请排入下一轮。'));
         return;
       }
       const submittedAgentId = isSessionCommand || externalProvider ? undefined : agentId;
@@ -1064,15 +1075,17 @@ export default function SessionComposerAdapter({
           documentReferences.length ||
           runtimeModeSelection
         ) {
-          setNotice('外部智能体请单独发送文本任务；移除附加资源与插件，并作为下一轮发送。');
+          setNotice(
+            interfaceCopy('外部智能体请单独发送文本任务；移除附加资源与插件，并作为下一轮发送。')
+          );
           return;
         }
       }
       if (!reviewedPlan && documentReferences.length && (!documentSync.ready || submittedAgentId)) {
         setNotice(
           submittedAgentId
-            ? '文档选区修改请使用默认助手，移除当前智能体后重试。'
-            : '请先恢复文档修改记录。'
+            ? interfaceCopy('文档选区修改请使用默认助手，移除当前智能体后重试。')
+            : interfaceCopy('请先恢复文档修改记录。')
         );
         return;
       }
@@ -1080,7 +1093,7 @@ export default function SessionComposerAdapter({
         return;
       }
       if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
-        setNotice('智能体发布自带技能，不能追加技能选择。');
+        setNotice(interfaceCopy('智能体发布自带技能，不能追加技能选择。'));
         return;
       }
       setNotice(undefined);
@@ -1104,7 +1117,9 @@ export default function SessionComposerAdapter({
           }
         } catch (error) {
           if (activeScope.current === operationScope)
-            setNotice(error instanceof Error ? error.message : '决定未完成，请重试。');
+            setNotice(
+              error instanceof Error ? error.message : interfaceCopy('决定未完成，请重试。')
+            );
           return;
         } finally {
           setCreatorDeciding(false);
@@ -1147,14 +1162,14 @@ export default function SessionComposerAdapter({
           await documentSync.saveNow();
         } catch {
           rollbackOfficeReviewAnnotations(documentReferences);
-          setNotice('文档修改记录未保存，修改要求仍保留，请重试。');
+          setNotice(interfaceCopy('文档修改记录未保存，修改要求仍保留，请重试。'));
           return;
         }
       }
       try {
         if (meeting?.record || meeting?.blocked) await meeting.flush();
       } catch {
-        setNotice('会议转写尚未保存，请重试保存后发送。');
+        setNotice(interfaceCopy('会议转写尚未保存，请重试保存后发送。'));
         return;
       }
       const result = await session.submit({
@@ -1346,7 +1361,7 @@ export default function SessionComposerAdapter({
       })
       .catch(() => {
         if (!stale && readVersion === permissionReadVersion.current)
-          setNotice('当前任务权限读取失败，切换时将重新核验。');
+          setNotice(interfaceCopy('当前任务权限读取失败，切换时将重新核验。'));
       });
     return () => {
       stale = true;
@@ -1371,13 +1386,13 @@ export default function SessionComposerAdapter({
       setExecutionOptions((prior) => ({ ...prior, approvalMode: updated.mode }));
       setNotice(
         updated.mode === 'full_access'
-          ? '当前任务已切换为完全访问，普通工具调用将继续执行。'
-          : '当前任务权限已更新。'
+          ? interfaceCopy('当前任务已切换为完全访问，普通工具调用将继续执行。')
+          : interfaceCopy('当前任务权限已更新。')
       );
       void Promise.resolve(session.refresh?.()).catch(() => undefined);
     } catch {
       if (permissionRunRef.current !== runId) return;
-      setNotice('权限切换未确认，请重试；当前任务继续使用服务端已保存的权限。');
+      setNotice(interfaceCopy('权限切换未确认，请重试；当前任务继续使用服务端已保存的权限。'));
       // An ambiguous response may have committed. Read authority before retrying.
       try {
         const current = await getRunApprovalMode(runId);
@@ -1437,7 +1452,9 @@ export default function SessionComposerAdapter({
             <p className="sess-notice" role={compaction.error ? 'alert' : 'status'}>
               {compaction.status}
               {compaction.pending ? (
-                <ControlButton onClick={compaction.cancel}>取消压缩</ControlButton>
+                <ControlButton onClick={compaction.cancel}>
+                  {interfaceCopy('取消压缩')}
+                </ControlButton>
               ) : null}
             </p>
           ) : null}
@@ -1456,9 +1473,9 @@ export default function SessionComposerAdapter({
                 active={busy || waitingToStart || session.submitting}
                 disabledReason={
                   locked
-                    ? '当前会话不可发送。'
+                    ? interfaceCopy('当前会话不可发送。')
                     : sendMode !== 'advance'
-                      ? '请等待当前任务结束。'
+                      ? interfaceCopy('请等待当前任务结束。')
                       : undefined
                 }
                 onExecute={handleSubmit}
@@ -1482,7 +1499,7 @@ export default function SessionComposerAdapter({
             }}
           />
           {resourceReferences.length ? (
-            <div className="sess-reference-list" aria-label="引用的文件">
+            <div className="sess-reference-list" aria-label={interfaceCopy('引用的文件')}>
               {resourceReferences.map((reference) => (
                 <span
                   className="sess-reference-chip"
@@ -1499,7 +1516,7 @@ export default function SessionComposerAdapter({
                   <ControlButton
                     htmlType="button"
                     disabled={session.submitting}
-                    aria-label="移除文件引用"
+                    aria-label={interfaceCopy('移除文件引用')}
                     onClick={() =>
                       setResourceReferences((prior) => prior.filter((entry) => entry !== reference))
                     }
@@ -1511,7 +1528,7 @@ export default function SessionComposerAdapter({
             </div>
           ) : null}
           {pendingAnnotations?.length ? (
-            <div className="sess-reference-list" aria-label="待发送的目标标注">
+            <div className="sess-reference-list" aria-label={interfaceCopy('待发送的目标标注')}>
               {pendingAnnotations.map((mark, index) => (
                 <span
                   className="sess-reference-chip"
@@ -1520,13 +1537,15 @@ export default function SessionComposerAdapter({
                   <Crosshair size={13} aria-hidden />
                   <span>
                     {mark.targetName || mark.targetRef}
-                    {mark.note ? `：${mark.note}` : ''}（观察 rev {mark.revision}）
+                    {mark.note ? `：${mark.note}` : ''}
+                    {interfaceCopy('（观察 rev ')}
+                    {mark.revision}）
                   </span>
                   {onRemoveAnnotation ? (
                     <ControlButton
                       htmlType="button"
                       disabled={session.submitting}
-                      aria-label="移除目标标注"
+                      aria-label={interfaceCopy('移除目标标注')}
                       onClick={() => onRemoveAnnotation(index)}
                     >
                       <X size={12} aria-hidden />
@@ -1536,8 +1555,8 @@ export default function SessionComposerAdapter({
               ))}
               <p className="sess-notice" data-tone="info">
                 {sendMode === 'steer'
-                  ? '目标标注将随这次补充发送。'
-                  : '暂无运行中任务；目标标注保存在这里，随下一次补充发送。'}
+                  ? interfaceCopy('目标标注将随这次补充发送。')
+                  : interfaceCopy('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')}
               </p>
             </div>
           ) : null}
@@ -1555,40 +1574,40 @@ export default function SessionComposerAdapter({
               ) : null}
               {skillDrift && selectedSkills.length ? (
                 <p className="sess-notice" role="alert">
-                  所选技能已变更，请重新选择
+                  {interfaceCopy('所选技能已变更，请重新选择')}
                 </p>
               ) : null}
               {!skillDrift && skillVersionUpdated ? (
                 <p className="sess-notice" data-tone="info">
-                  技能有新版本；本轮保留已选版本，发送时检查是否可用。
+                  {interfaceCopy('技能有新版本；本轮保留已选版本，发送时检查是否可用。')}
                 </p>
               ) : null}
               {runtimeModeDrift ? (
                 <p className="sess-notice" role="alert">
-                  所选执行机制已变更，请重新选择
+                  {interfaceCopy('所选执行机制已变更，请重新选择')}
                 </p>
               ) : null}
               {toolDrift ? (
                 <p className="sess-notice" role="alert">
-                  所选工具或操作当前不可用，请检查是否已启用
+                  {interfaceCopy('所选工具或操作当前不可用，请检查是否已启用')}
                 </p>
               ) : null}
               {agents.error ? (
                 <p className="sess-notice" role="alert">
-                  智能体目录加载失败。
+                  {interfaceCopy('智能体目录加载失败。')}
                   <ControlButton
                     htmlType="button"
                     className="sess-text-button"
                     onClick={() => void agents.refetch()}
                   >
-                    重试
+                    {interfaceCopy('重试')}
                   </ControlButton>
                 </p>
               ) : null}
             </div>
           ) : null}
           <Modal
-            title="目标项目已有草稿"
+            title={interfaceCopy('目标项目已有草稿')}
             open={!!projectConflict}
             onCancel={() => setProjectConflict(undefined)}
             footer={[
@@ -1598,7 +1617,7 @@ export default function SessionComposerAdapter({
                 className="sess-text-button"
                 onClick={() => setProjectConflict(undefined)}
               >
-                取消
+                {interfaceCopy('取消')}
               </ControlButton>,
               <ControlButton
                 key="target"
@@ -1606,7 +1625,7 @@ export default function SessionComposerAdapter({
                 className="sess-text-button"
                 onClick={() => resolveProjectConflict(false)}
               >
-                打开目标草稿
+                {interfaceCopy('打开目标草稿')}
               </ControlButton>,
               <ControlButton
                 key="current"
@@ -1614,12 +1633,14 @@ export default function SessionComposerAdapter({
                 className="sess-project-primary"
                 onClick={() => resolveProjectConflict(true)}
               >
-                使用当前草稿
+                {interfaceCopy('使用当前草稿')}
               </ControlButton>
             ]}
           >
             <p>
-              使用当前草稿后，可以恢复目标项目原来的草稿。当前项目也会保留一份副本，正文、附件和已选能力均会保留。
+              {interfaceCopy(
+                '使用当前草稿后，可以恢复目标项目原来的草稿。当前项目也会保留一份副本，正文、附件和已选能力均会保留。'
+              )}
             </p>
           </Modal>
           {agentAccessProvider && (
@@ -1673,7 +1694,7 @@ export default function SessionComposerAdapter({
             features={{ model: !externalProvider, runtimeModes: false }}
             voiceDisabledReason={
               meeting?.recording || meeting?.busy
-                ? '会议正在使用麦克风，暂停录音后可使用语音输入'
+                ? interfaceCopy('会议正在使用麦克风，暂停录音后可使用语音输入')
                 : undefined
             }
             onMeetingMode={locked ? undefined : () => void openMeeting()}
@@ -1698,7 +1719,7 @@ export default function SessionComposerAdapter({
                       name:
                         agentName ??
                         agents.data?.find((agent) => agent.id === agentId)?.name ??
-                        '已选择智能体'
+                        interfaceCopy('已选择智能体')
                     }
                   ]
                 : []
@@ -1717,10 +1738,10 @@ export default function SessionComposerAdapter({
                 void loadNativeAgentCatalog(selected.provider)
                   .then((result) => {
                     if (result.truncated)
-                      setNotice('已加载部分本机项目和会话，数量超过本次读取上限。');
+                      setNotice(interfaceCopy('已加载部分本机项目和会话，数量超过本次读取上限。'));
                   })
                   .catch(() => {
-                    setNotice('本机项目和会话暂未加载，可在智能体列表中重试。');
+                    setNotice(interfaceCopy('本机项目和会话暂未加载，可在智能体列表中重试。'));
                   });
             }}
             inputContext={
@@ -1743,7 +1764,7 @@ export default function SessionComposerAdapter({
                 />
                 {documentReferences.length && agentId ? (
                   <ControlButton htmlType="button" onClick={() => onAgentChange?.(undefined)}>
-                    使用默认助手修改文档
+                    {interfaceCopy('使用默认助手修改文档')}
                   </ControlButton>
                 ) : null}
               </>
@@ -1753,10 +1774,10 @@ export default function SessionComposerAdapter({
                 {session.state.session?.nativeHistory?.state === 'unavailable' && (
                   <ControlButton
                     type="text"
-                    title="原生会话记录读取失败，点击重新加载"
+                    title={interfaceCopy('原生会话记录读取失败，点击重新加载')}
                     onClick={() => void session.refresh()}
                   >
-                    重新加载会话记录
+                    {interfaceCopy('重新加载会话记录')}
                   </ControlButton>
                 )}
                 {knowledgeOpen || knowledgeBaseIds.length ? (
@@ -1792,13 +1813,17 @@ export default function SessionComposerAdapter({
             inputDisabled={Boolean(locked) || !signedIn}
             placeholder={
               locked
-                ? '当前会话不可发送'
+                ? interfaceCopy('当前会话不可发送')
                 : sendMode === 'steer'
-                  ? '补充当前任务…'
-                  : '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
+                  ? interfaceCopy('补充当前任务…')
+                  : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
             }
             submitLabel={
-              busy || waitingToStart ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'
+              busy || waitingToStart
+                ? sendMode === 'steer'
+                  ? interfaceCopy('立即执行')
+                  : interfaceCopy('排队')
+                : interfaceCopy('发送')
             }
             commands={[
               ...workspaceCommands,
@@ -1811,21 +1836,21 @@ export default function SessionComposerAdapter({
             compact={{
               pending: compaction.pending,
               disabledReason: !signedIn
-                ? '登录后可压缩上下文'
+                ? interfaceCopy('登录后可压缩上下文')
                 : !existingSession
-                  ? '开始会话后可压缩上下文'
+                  ? interfaceCopy('开始会话后可压缩上下文')
                   : locked || existingSession.lifecycle !== 'open'
-                    ? '当前会话不可操作'
+                    ? interfaceCopy('当前会话不可操作')
                     : busy || hasPendingSessionInput(session.state) || session.submitting
-                      ? '任务结束后可压缩上下文'
+                      ? interfaceCopy('任务结束后可压缩上下文')
                       : session.state.role !== 'owner'
-                        ? '只有会话所有者可压缩上下文'
+                        ? interfaceCopy('只有会话所有者可压缩上下文')
                         : externalProvider
-                          ? '外部智能体会话暂不支持压缩'
+                          ? interfaceCopy('外部智能体会话暂不支持压缩')
                           : session.state.eventHead < 0
-                            ? '暂无可压缩的历史'
+                            ? interfaceCopy('暂无可压缩的历史')
                             : !compactModelId
-                              ? '请选择用于压缩的模型'
+                              ? interfaceCopy('请选择用于压缩的模型')
                               : undefined,
               onExecute: () => {
                 void compaction.start();
@@ -1840,7 +1865,7 @@ export default function SessionComposerAdapter({
             }
             models={models.data ?? []}
             modelsLoading={models.isFetching}
-            modelsError={models.error ? '模型目录读取失败，请重试。' : undefined}
+            modelsError={models.error ? interfaceCopy('模型目录读取失败，请重试。') : undefined}
             modelUnavailableReason={
               !externalProvider && modelId === 'auto' ? defaultModel.errorMessage : undefined
             }
@@ -1854,7 +1879,9 @@ export default function SessionComposerAdapter({
             modelProvidersError={models.providersError}
             onModelProvidersReload={models.reloadProviders}
             onModelProviderSelect={models.loadProviderModels}
-            defaultModelLabel={externalProvider ? '沿用智能体模型' : defaultModel.label}
+            defaultModelLabel={
+              externalProvider ? interfaceCopy('沿用智能体模型') : defaultModel.label
+            }
             defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
             modelId={modelId}
             onModelChange={setModelId}
@@ -1863,14 +1890,14 @@ export default function SessionComposerAdapter({
               value: externalProvider ? 'execute' : (executionOptions.taskMode ?? 'execute'),
               unavailableModes: externalProvider
                 ? {
-                    ask: '所选本地智能体暂不支持问答模式',
-                    plan: '所选本地智能体暂不支持计划模式'
+                    ask: interfaceCopy('所选本地智能体暂不支持问答模式'),
+                    plan: interfaceCopy('所选本地智能体暂不支持计划模式')
                   }
                 : undefined,
               disabledReason: session.submitting
-                ? '正在提交，请稍候'
+                ? interfaceCopy('正在提交，请稍候')
                 : sendMode === 'steer'
-                  ? '当前追加内容沿用运行中的任务方式'
+                  ? interfaceCopy('当前追加内容沿用运行中的任务方式')
                   : undefined,
               onChange: (taskMode) => {
                 if (externalProvider) return;
@@ -1882,9 +1909,9 @@ export default function SessionComposerAdapter({
                 active: Boolean(goalOptions),
                 disabledReason:
                   externalProvider || nativeHistory
-                    ? '外部智能体的持续目标尚未接通'
+                    ? interfaceCopy('外部智能体的持续目标尚未接通')
                     : documentReferences.length
-                      ? '文档修改选区请先单独发送'
+                      ? interfaceCopy('文档修改选区请先单独发送')
                       : undefined,
                 onSelect: () => setGoalSettingsOpen(true)
               }
@@ -1911,9 +1938,9 @@ export default function SessionComposerAdapter({
               selected: effectiveRuntimeMode,
               loading: runtimeModeCatalog.isLoading,
               error: !signedIn
-                ? '登录后可选择执行机制'
+                ? interfaceCopy('登录后可选择执行机制')
                 : runtimeModeCatalog.error
-                  ? '执行机制加载失败，请重试'
+                  ? interfaceCopy('执行机制加载失败，请重试')
                   : undefined,
               onSelect: (mode) => setRuntimeModeSelection({ id: mode.id, revision: mode.revision }),
               onReset: () => setRuntimeModeSelection(null),
@@ -1924,7 +1951,7 @@ export default function SessionComposerAdapter({
               stop: {
                 visible: true,
                 disabled: !busy && !waitingToStart,
-                label: '停止',
+                label: interfaceCopy('停止'),
                 onAction: () => {
                   void session.stop();
                 }

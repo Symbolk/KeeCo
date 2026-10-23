@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { PersistentPermissionAction } from '../permissions/PersistentPermissionAction';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -53,9 +55,9 @@ function useOnce() {
         [key]:
           error instanceof Error
             ? error.message === 'stale'
-              ? '这项确认已失效，任务可能已经结束。请刷新会话后继续。'
+              ? interfaceCopy('这项确认已失效，任务可能已经结束。请刷新会话后继续。')
               : error.message === 'conflict'
-                ? '这项确认的状态已变更，请刷新后查看最新结果。'
+                ? interfaceCopy('这项确认的状态已变更，请刷新后查看最新结果。')
                 : error.message
             : fallback
       }));
@@ -78,10 +80,10 @@ function Pager({
 }): JSX.Element | null {
   if (total < 2) return null;
   return (
-    <nav className="sess-dock-pager" aria-label="切换待处理事项">
+    <nav className="sess-dock-pager" aria-label={interfaceCopy('切换待处理事项')}>
       <ControlButton
         htmlType="button"
-        aria-label="上一项"
+        aria-label={interfaceCopy('上一项')}
         disabled={index === 0}
         onClick={() => onMove(-1)}
       >
@@ -92,7 +94,7 @@ function Pager({
       </span>
       <ControlButton
         htmlType="button"
-        aria-label="下一项"
+        aria-label={interfaceCopy('下一项')}
         disabled={index === total - 1}
         onClick={() => onMove(1)}
       >
@@ -120,7 +122,7 @@ function ApprovalPage({
     <article
       className="sess-dock-page"
       data-kind="approval"
-      aria-label={`需要确认：${request.action}`}
+      aria-label={interfaceCopy('需要确认：{{v0}}', { v0: request.action })}
     >
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
@@ -128,9 +130,13 @@ function ApprovalPage({
         </span>
         <div className="sess-dock-title">
           <span className="sess-dock-kicker">
-            需要你的确认
+            {interfaceCopy('需要你的确认')}
             {request.mode ? (
-              <span className="sess-dock-mode">本次任务 · {approvalModeLabels[request.mode]}</span>
+              <span className="sess-dock-mode">
+                {interfaceCopy('本次任务 · {{mode}}', {
+                  mode: interfaceCopy(approvalModeLabels[request.mode])
+                })}
+              </span>
             ) : null}
           </span>
           <strong>
@@ -143,23 +149,30 @@ function ApprovalPage({
       <p className="sess-dock-reason">{request.reason}</p>
       {request.fileChange ? (
         <details className="sess-dock-file-change" open>
-          <summary>查看完整修改内容</summary>
-          <section aria-label="修改前">
-            <strong>修改前{request.fileChange.before === null ? '（文件尚不存在）' : ''}</strong>
+          <summary>{interfaceCopy('查看完整修改内容')}</summary>
+          <section aria-label={interfaceCopy('修改前')}>
+            <strong>
+              {interfaceCopy('修改前')}
+              {request.fileChange.before === null ? interfaceCopy('（文件尚不存在）') : ''}
+            </strong>
             <pre>{request.fileChange.before ?? '—'}</pre>
           </section>
-          <section aria-label="修改后">
-            <strong>修改后</strong>
+          <section aria-label={interfaceCopy('修改后')}>
+            <strong>{interfaceCopy('修改后')}</strong>
             <pre>{request.fileChange.after}</pre>
           </section>
         </details>
       ) : null}
       {request.changes.length ? (
-        <ul className="sess-dock-changes" aria-label="将要进行的修改">
+        <ul className="sess-dock-changes" aria-label={interfaceCopy('将要进行的修改')}>
           {request.changes.map((change, index) => (
             <li key={index}>{change}</li>
           ))}
-          {request.more ? <li className="sess-dock-more">另有 {request.more} 处修改</li> : null}
+          {request.more ? (
+            <li className="sess-dock-more">
+              {interfaceCopy('另有 {{count}} 处修改', { count: request.more })}
+            </li>
+          ) : null}
         </ul>
       ) : null}
       {error ? (
@@ -175,7 +188,7 @@ function ApprovalPage({
           disabled={busy}
           onClick={() => onDecide('rejected')}
         >
-          拒绝
+          {interfaceCopy('拒绝')}
         </ControlButton>
         <ControlButton
           htmlType="button"
@@ -185,7 +198,7 @@ function ApprovalPage({
           disabled={busy}
           onClick={() => onDecide('approved')}
         >
-          仅本次允许
+          {interfaceCopy('仅本次允许')}
         </ControlButton>
       </footer>
       <PersistentPermissionAction
@@ -243,7 +256,7 @@ function QuestionPage({
     <article
       className="sess-dock-page"
       data-kind="question"
-      aria-label="待回应问题"
+      aria-label={interfaceCopy('待回应问题')}
       aria-busy={busy}
     >
       <header className="sess-dock-head">
@@ -252,10 +265,12 @@ function QuestionPage({
         </span>
         <div className="sess-dock-title">
           <span className="sess-dock-kicker">
-            {options.length ? '选择回答' : '填写回答'}
-            {total > 1 ? ` · 已完成 ${completed}/${total}` : ''}
+            {options.length ? interfaceCopy('选择回答') : interfaceCopy('填写回答')}
+            {total > 1
+              ? interfaceCopy(' · 已完成 {{v0}}/{{v1}}', { v0: completed, v1: total })
+              : ''}
           </span>
-          <strong>{payload.question ?? '需要你的补充'}</strong>
+          <strong>{payload.question ?? interfaceCopy('需要你的补充')}</strong>
         </div>
         {pager}
       </header>
@@ -263,7 +278,7 @@ function QuestionPage({
       {options.length ? (
         <Radio.Group
           className="sess-dock-options"
-          aria-label="可选回答"
+          aria-label={interfaceCopy('可选回答')}
           value={other || customAnswer ? undefined : draft ? options.indexOf(draft) : undefined}
           disabled={busy || submitted}
           onChange={(event) => {
@@ -289,8 +304,12 @@ function QuestionPage({
       ) : null}
       <div className="sess-dock-reply">
         <MultilineInput
-          aria-label={options.length ? '其他回答' : '回答'}
-          placeholder={options.length ? '可以输入其他答案…' : '输入回答，可换行补充说明…'}
+          aria-label={options.length ? interfaceCopy('其他回答') : interfaceCopy('回答')}
+          placeholder={
+            options.length
+              ? interfaceCopy('可以输入其他答案…')
+              : interfaceCopy('输入回答，可换行补充说明…')
+          }
           value={options.length && !other ? customAnswer : draft}
           disabled={busy || submitted}
           autoSize={{ minRows: options.length ? 1 : 3, maxRows: 8 }}
@@ -320,18 +339,18 @@ function QuestionPage({
       <footer className="sess-dock-question-footer">
         <span className="sess-dock-hint" role="status">
           {submitted
-            ? '已提交，正在继续…'
+            ? interfaceCopy('已提交，正在继续…')
             : busy
-              ? '正在提交…'
+              ? interfaceCopy('正在提交…')
               : total > 1
-                ? `还有 ${total - completed} 项待填写`
+                ? interfaceCopy('还有 {{v0}} 项待填写', { v0: total - completed })
                 : payload.responseMode === 'respond'
-                  ? '提交后继续对话'
-                  : '提交后继续当前任务'}
+                  ? interfaceCopy('提交后继续对话')
+                  : interfaceCopy('提交后继续当前任务')}
         </span>
         {payload.responseMode === 'respond' && total === 1 ? (
           <ControlButton htmlType="button" disabled={busy || submitted} onClick={onSkip}>
-            先跳过
+            {interfaceCopy('先跳过')}
           </ControlButton>
         ) : null}
         {total > 1 && !canSubmit ? (
@@ -341,7 +360,7 @@ function QuestionPage({
             disabled={busy || submitted}
             onClick={onNextUnanswered}
           >
-            填写下一项
+            {interfaceCopy('填写下一项')}
           </ControlButton>
         ) : null}
         <ControlButton
@@ -351,7 +370,7 @@ function QuestionPage({
           disabled={busy || submitted || !canSubmit}
           onClick={onRespond}
         >
-          {total > 1 ? '提交全部回答' : '回答'}
+          {total > 1 ? interfaceCopy('提交全部回答') : interfaceCopy('回答')}
         </ControlButton>
       </footer>
     </article>
@@ -364,6 +383,7 @@ export default function InteractionDock({
   onAnswer,
   onDecideApproval
 }: InteractionDockProps): JSX.Element | null {
+  useTranslation();
   const { pending, errors, run } = useOnce();
   const entries: DockEntry[] = [
     ...approvals.map((request) => ({ kind: 'approval' as const, key: request.itemId, request })),
@@ -418,7 +438,11 @@ export default function InteractionDock({
   const canSubmit = questionGroup.every((item) => !!drafts[item.itemId]?.trim());
   const pager = <Pager index={index} total={entries.length} onMove={move} />;
   return (
-    <section className="sess-dock" aria-label="待你处理" data-direction={direction}>
+    <section
+      className="sess-dock"
+      aria-label={interfaceCopy('待你处理')}
+      data-direction={direction}
+    >
       {current.kind === 'approval' ? (
         <ApprovalPage
           key={current.key}
@@ -433,7 +457,7 @@ export default function InteractionDock({
                 offerDigest
                   ? onDecideApproval(current.request, decision, offerDigest)
                   : onDecideApproval(current.request, decision),
-              '确认未送达，请重试。'
+              interfaceCopy('确认未送达，请重试。')
             )
           }
         />
@@ -469,7 +493,7 @@ export default function InteractionDock({
                 ]);
                 setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
               },
-              '回应未发送，请重试。'
+              interfaceCopy('回应未发送，请重试。')
             )
           }
           onRespond={() =>
@@ -482,7 +506,7 @@ export default function InteractionDock({
                 );
                 setSubmitted((prior) => ({ ...prior, [groupKey]: true }));
               },
-              '回应未发送，请重试。'
+              interfaceCopy('回应未发送，请重试。')
             )
           }
         />

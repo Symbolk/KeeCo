@@ -400,6 +400,11 @@ export class HostKeyProvider implements MasterKeyProvider, HostMasterKeyProvider
     return result.path as string | null;
   }
 
+  async userTerminalsAvailable(): Promise<boolean> {
+    const info = await this.transport.request('host.info', {}, this.timeoutMs);
+    return !!info && typeof info === 'object' && 'userTerminals' in info && info.userTerminals === true;
+  }
+
   async syncAgendaReminders(batch: AgendaReminderBatch): Promise<AgendaReminderReceipt> {
     if (this.agendaRemindersSupported === undefined) {
       const info = await this.transport.request('host.info', {}, this.timeoutMs);

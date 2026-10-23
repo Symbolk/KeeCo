@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
@@ -32,6 +33,7 @@ export function ProjectActionsMenu({
   onOpen: () => void;
   children: (trigger: ReactNode) => ReactElement;
 }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const layout = useSharedSessionLayout();
   const [modal, modalHolder] = Modal.useModal();
@@ -71,7 +73,7 @@ export function ProjectActionsMenu({
               ? [
                   {
                     key: 'folder-projects',
-                    label: '同目录的项目',
+                    label: interfaceCopy('同目录的项目'),
                     children: relatedProjects.map((member) => ({
                       key: `project:${member.id}`,
                       label: (
@@ -83,28 +85,42 @@ export function ProjectActionsMenu({
                     }))
                   },
                   { type: 'divider' as const },
-                  { key: 'current-project', label: `当前操作项目：${project.name}`, disabled: true }
+                  {
+                    key: 'current-project',
+                    label: interfaceCopy('当前操作项目：{{v0}}', { v0: project.name }),
+                    disabled: true
+                  }
                 ]
               : []),
-            { key: 'compose', label: '新建会话', disabled: project.lifecycle !== 'active' },
-            { key: 'overview', label: '项目概览' },
-            { key: 'files', label: '浏览文件' },
+            {
+              key: 'compose',
+              label: interfaceCopy('新建会话'),
+              disabled: project.lifecycle !== 'active'
+            },
+            { key: 'overview', label: interfaceCopy('项目概览') },
+            { key: 'files', label: interfaceCopy('浏览文件') },
             {
               key: 'sessions',
-              label: relatedProjects.length > 1 ? '查看此项目会话' : '查看全部会话'
+              label:
+                relatedProjects.length > 1
+                  ? interfaceCopy('查看此项目会话')
+                  : interfaceCopy('查看全部会话')
             },
-            { key: 'memory', label: '查看项目记忆' },
+            { key: 'memory', label: interfaceCopy('查看项目记忆') },
             { type: 'divider' },
-            { key: 'pin', label: pinned ? '取消置顶' : '置顶项目' },
-            { key: 'rename', label: '重命名项目' },
-            { key: 'settings', label: '项目设置' },
+            { key: 'pin', label: pinned ? interfaceCopy('取消置顶') : interfaceCopy('置顶项目') },
+            { key: 'rename', label: interfaceCopy('重命名项目') },
+            { key: 'settings', label: interfaceCopy('项目设置') },
             { type: 'divider' },
-            { key: 'up', label: '上移项目', disabled: !onMoveUp },
-            { key: 'down', label: '下移项目', disabled: !onMoveDown },
+            { key: 'up', label: interfaceCopy('上移项目'), disabled: !onMoveUp },
+            { key: 'down', label: interfaceCopy('下移项目'), disabled: !onMoveDown },
             { type: 'divider' },
             {
               key: 'archive',
-              label: project.lifecycle === 'active' ? '归档项目' : '恢复项目',
+              label:
+                project.lifecycle === 'active'
+                  ? interfaceCopy('归档项目')
+                  : interfaceCopy('恢复项目'),
               danger: project.lifecycle === 'active',
               disabled: busy
             }
@@ -147,10 +163,12 @@ export function ProjectActionsMenu({
               if (project.lifecycle === 'archived') void save({ lifecycle: 'active' });
               else
                 modal.confirm({
-                  title: `归档“${project.name}”？`,
-                  content: '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。',
-                  okText: '归档项目',
-                  cancelText: '取消',
+                  title: interfaceCopy('归档“{{v0}}”？', { v0: project.name }),
+                  content: interfaceCopy(
+                    '归档后暂停在项目中继续工作，历史会话与资料保留，可随时恢复。'
+                  ),
+                  okText: interfaceCopy('归档项目'),
+                  cancelText: interfaceCopy('取消'),
                   okButtonProps: { danger: true },
                   onOk: () => save({ lifecycle: 'archived' })
                 });
@@ -171,7 +189,7 @@ export function ProjectActionsMenu({
             <SidebarIconButton
               htmlType="button"
               className="sess-icon-button sess-project-menu-trigger"
-              aria-label={`${project.name} 的更多操作`}
+              aria-label={interfaceCopy('{{v0}} 的更多操作', { v0: project.name })}
               aria-haspopup="menu"
               aria-expanded={open}
               onClick={() => setOpen(!open)}
@@ -188,9 +206,9 @@ export function ProjectActionsMenu({
       ) : null}
       <Modal
         open={renaming}
-        title="重命名项目"
-        okText="保存"
-        cancelText="取消"
+        title={interfaceCopy('重命名项目')}
+        okText={interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
         onCancel={() => {
           if (!working.current) setRenaming(false);
         }}
@@ -202,7 +220,7 @@ export function ProjectActionsMenu({
       >
         <div className="sess-project-form">
           <label>
-            项目名称
+            {interfaceCopy('项目名称')}
             <TextInput
               autoFocus
               maxLength={120}

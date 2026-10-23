@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import type { WordImage } from '@keeco/components/advanced/OfficeWordContent';
@@ -23,6 +24,8 @@ export function OfficeWordImage({
   selected?: boolean;
   onSelect?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -79,7 +82,7 @@ export function OfficeWordImage({
       {source ? (
         <span
           role={onSelect ? 'button' : undefined}
-          aria-label={onSelect ? `编辑图片：${image.alt}` : undefined}
+          aria-label={onSelect ? interfaceCopy('编辑图片：{{v0}}', { v0: image.alt }) : undefined}
           aria-pressed={onSelect ? Boolean(selected) : undefined}
           tabIndex={onSelect ? 0 : undefined}
           className={
@@ -125,18 +128,18 @@ export function OfficeWordImage({
         <span role="status">
           {!image.previewable
             ? image.reason === 'external'
-              ? '外链图片未加载，原件已保留。'
-              : '此对象暂不支持预览，原件已保留。'
-            : error || '正在读取原件图片…'}
+              ? interfaceCopy('外链图片未加载，原件已保留。')
+              : interfaceCopy('此对象暂不支持预览，原件已保留。')
+            : error || interfaceCopy('正在读取原件图片…')}
           {error ? (
             <TextButton type="text" onClick={() => setRetry((value) => value + 1)}>
-              重试图片
+              {interfaceCopy('重试图片')}
             </TextButton>
           ) : null}
         </span>
       )}
       {image.placement === 'floating' ? (
-        <small>浮动图片按正文顺序展示，原件布局保留。</small>
+        <small>{interfaceCopy('浮动图片按正文顺序展示，原件布局保留。')}</small>
       ) : null}
     </span>
   );

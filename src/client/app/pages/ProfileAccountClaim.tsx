@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Input, Modal } from '@keeco/components/basic';
@@ -7,6 +8,8 @@ import { claimRemoteAccount } from '../../shared/host/accountClaim';
 import type { AccountClaimPlanDto } from '@keeco/contracts';
 
 export function ProfileAccountClaim() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [scope, setScope] = useState('');
@@ -75,10 +78,10 @@ export function ProfileAccountClaim() {
   return (
     <>
       <Button type="text" icon={<Link2 size={16} />} onClick={() => setOpen(true)}>
-        账号认领
+        {interfaceCopy('账号认领')}
       </Button>
       <Modal
-        title="账号认领"
+        title={interfaceCopy('账号认领')}
         open={open}
         onCancel={() => {
           if (!busy) close();
@@ -89,25 +92,32 @@ export function ProfileAccountClaim() {
       >
         {error && <Alert type="error" title={error} />}
         {completed ? (
-          <Alert type="success" title="认领已完成，请刷新页面" />
+          <Alert type="success" title={interfaceCopy('认领已完成，请刷新页面')} />
         ) : (
           <>
-            {capabilities.isError && <Alert type="error" title="账号认领能力暂不可用" />}
+            {capabilities.isError && (
+              <Alert type="error" title={interfaceCopy('账号认领能力暂不可用')} />
+            )}
             {capabilities.data?.mode === 'cloud' && (
               <>
                 <Button type="text" loading={busy} onClick={() => void run('issue')}>
-                  生成当前云端账号的认领材料
+                  {interfaceCopy('生成当前云端账号的认领材料')}
                 </Button>
                 {issued && (
-                  <Input.TextArea aria-label="已签发认领材料" readOnly value={issued} autoSize />
+                  <Input.TextArea
+                    aria-label={interfaceCopy('已签发认领材料')}
+                    readOnly
+                    value={issued}
+                    autoSize
+                  />
                 )}
               </>
             )}
             {capabilities.data?.mode === 'local' && (
               <>
                 <Input
-                  aria-label="已登记云端范围"
-                  placeholder="cloud:租户 ID"
+                  aria-label={interfaceCopy('已登记云端范围')}
+                  placeholder={interfaceCopy('cloud:租户 ID')}
                   value={scope}
                   disabled={busy}
                   onChange={(e) => {
@@ -116,8 +126,8 @@ export function ProfileAccountClaim() {
                   }}
                 />
                 <Input.TextArea
-                  aria-label="云端认领材料"
-                  placeholder="云端认领材料"
+                  aria-label={interfaceCopy('云端认领材料')}
+                  placeholder={interfaceCopy('云端认领材料')}
                   value={text}
                   disabled={busy}
                   onChange={(e) => {
@@ -130,11 +140,11 @@ export function ProfileAccountClaim() {
                   <>
                     <Alert
                       type="warning"
-                      title={`保留云端账号 ${plan.to.accountId}`}
+                      title={interfaceCopy('保留云端账号 {{v0}}', { v0: plan.to.accountId })}
                       description={`本机账号将退役，本机数据不上传。待处理引用共 ${plan.steps.length} 项。此操作需要你明确确认。`}
                     />
                     <Button type="text" loading={busy} onClick={() => void run('execute')}>
-                      确认保留此云端账号
+                      {interfaceCopy('确认保留此云端账号')}
                     </Button>
                   </>
                 ) : (
@@ -144,7 +154,7 @@ export function ProfileAccountClaim() {
                     disabled={!scope || !text}
                     onClick={() => void run('plan')}
                   >
-                    核验并预览
+                    {interfaceCopy('核验并预览')}
                   </Button>
                 )}
               </>

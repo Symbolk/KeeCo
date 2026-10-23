@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Dropdown, type MenuProps } from '@keeco/components/basic';
 import { Plus } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
@@ -41,7 +42,7 @@ function actionAllowed(action: CreateAction, roles: RoleCode[] | undefined): boo
  */
 export function CreateActionsDropdown({
   actions,
-  label = '创建',
+  label = interfaceCopy('创建'),
   buttonClassName,
   placement = 'bottomRight'
 }: {
@@ -50,6 +51,7 @@ export function CreateActionsDropdown({
   buttonClassName?: string;
   placement?: 'bottomLeft' | 'bottomRight';
 }) {
+  useInterfaceLanguage();
   const user = useCurrentUser();
   const allowed = useMemo(
     () => actions.filter((action) => actionAllowed(action, user?.roles)),

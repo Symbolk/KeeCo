@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionItemView } from './types';
@@ -22,6 +23,8 @@ export default function SkillUpgradeItem({
   requestId: string;
   onChanged: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const scopeKey = `${item.sessionId}:${requestId}`;
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -107,8 +110,11 @@ export default function SkillUpgradeItem({
     }
   };
   return (
-    <section className="sess-activity" aria-label="技能升级确认">
-      <strong>技能升级 · {view ? labels[view.upgrade.status] : '读取中…'}</strong>
+    <section className="sess-activity" aria-label={interfaceCopy('技能升级确认')}>
+      <strong>
+        {interfaceCopy('技能升级 · ')}
+        {view ? labels[view.upgrade.status] : interfaceCopy('读取中…')}
+      </strong>
       {view?.canApprove && view.upgrade.status === 'pending' && pendingDecision === undefined ? (
         <>
           <ControlButton
@@ -117,7 +123,7 @@ export default function SkillUpgradeItem({
             disabled={busy}
             onClick={() => void decide(true)}
           >
-            确认发布
+            {interfaceCopy('确认发布')}
           </ControlButton>
           <ControlButton
             htmlType="button"
@@ -125,7 +131,7 @@ export default function SkillUpgradeItem({
             disabled={busy}
             onClick={() => void decide(false)}
           >
-            拒绝
+            {interfaceCopy('拒绝')}
           </ControlButton>
         </>
       ) : null}
@@ -136,7 +142,8 @@ export default function SkillUpgradeItem({
           disabled={busy}
           onClick={() => void decide(pendingDecision)}
         >
-          重试{pendingDecision ? '确认发布' : '拒绝'}
+          {interfaceCopy('重试')}
+          {pendingDecision ? interfaceCopy('确认发布') : interfaceCopy('拒绝')}
         </ControlButton>
       ) : null}
       {view?.canApprove && ['approved', 'publishing'].includes(view.upgrade.status) ? (
@@ -146,7 +153,7 @@ export default function SkillUpgradeItem({
           disabled={busy}
           onClick={() => void decide(true)}
         >
-          继续发布
+          {interfaceCopy('继续发布')}
         </ControlButton>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
@@ -156,7 +163,7 @@ export default function SkillUpgradeItem({
         disabled={busy}
         onClick={() => void refresh()}
       >
-        刷新状态
+        {interfaceCopy('刷新状态')}
       </ControlButton>
     </section>
   );

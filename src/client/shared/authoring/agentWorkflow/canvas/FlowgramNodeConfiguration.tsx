@@ -1,4 +1,9 @@
-import { JsonCodeEditor, PromptEditor, VariableSelector } from '@keeco/components/advanced/WorkflowFields';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import {
+  JsonCodeEditor,
+  PromptEditor,
+  VariableSelector
+} from '@keeco/components/advanced/WorkflowFields';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
 import { type IJsonSchema } from '@flowgram.ai/json-schema';
 import Editor from '@keeco/components/advanced/CodeEditor';
@@ -105,11 +110,36 @@ const STRUCTURED_SOURCE_LABELS: Partial<Record<WorkflowNativeNodeKind, string>> 
 };
 
 const LOOP_AGGREGATION_MODE_OPTIONS: Array<{ label: string; value: LoopAggregation['mode'] }> = [
-  { label: '收集为数组', value: 'collect' },
-  { label: '拼接为文本', value: 'join' },
-  { label: '求和', value: 'sum' },
-  { label: '取末次值', value: 'last' },
-  { label: '合并数组', value: 'concat' }
+  {
+    get label() {
+      return interfaceCopy('收集为数组');
+    },
+    value: 'collect'
+  },
+  {
+    get label() {
+      return interfaceCopy('拼接为文本');
+    },
+    value: 'join'
+  },
+  {
+    get label() {
+      return interfaceCopy('求和');
+    },
+    value: 'sum'
+  },
+  {
+    get label() {
+      return interfaceCopy('取末次值');
+    },
+    value: 'last'
+  },
+  {
+    get label() {
+      return interfaceCopy('合并数组');
+    },
+    value: 'concat'
+  }
 ];
 
 const LOOP_AGGREGATION_MODE_LABELS: Record<LoopAggregation['mode'], string> = {
@@ -124,6 +154,8 @@ type JsonShape = 'array' | 'object';
 type FieldChange<T> = (next: T) => void;
 
 export function PromptEditorInteractionBoundary({ children }: { children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const focusEditor = (target: EventTarget | null) => {
     const targetElement = target instanceof HTMLElement ? target : null;
     const editor = targetElement
@@ -591,6 +623,8 @@ export function NodeConfiguration({
   advanced?: ReactNode;
   validationReasons?: ReadonlySet<WorkflowValidationReason>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <FlowgramNodeValidationContext.Provider value={validationReasons}>
       <NodeAdvancedContext.Provider value={advanced}>
@@ -607,6 +641,8 @@ function NodeConfigurationContent({
   kind: WorkflowNativeNodeKind;
   nodeId: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   switch (kind) {
     case 'Prompt':
       return <PromptConfiguration />;
@@ -681,18 +717,35 @@ const AUTHORIZATION_PROBE_SCENARIOS: Array<{
   value: AuthorizationProbeScenario;
   label: string;
 }> = [
-  { value: 'allow', label: '自动允许（只读能力）' },
-  { value: 'ask', label: '用户确认（写入能力）' },
-  { value: 'deny', label: '强制拒绝（删除能力）' }
+  {
+    value: 'allow',
+    get label() {
+      return interfaceCopy('自动允许（只读能力）');
+    }
+  },
+  {
+    value: 'ask',
+    get label() {
+      return interfaceCopy('用户确认（写入能力）');
+    }
+  },
+  {
+    value: 'deny',
+    get label() {
+      return interfaceCopy('强制拒绝（删除能力）');
+    }
+  }
 ];
 
 function AuthorizationProbeConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<AuthorizationProbeConfig>
       name="config.authorizationProbe"
       signature="authorization-probe-scenario"
       render={(value, onChange) => (
-        <FormControl label="授权场景">
+        <FormControl label={interfaceCopy('授权场景')}>
           <Select<AuthorizationProbeScenario>
             value={value.scenario}
             options={AUTHORIZATION_PROBE_SCENARIOS}
@@ -705,6 +758,8 @@ function AuthorizationProbeConfiguration() {
 }
 
 function PromptConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const advanced = useContext(NodeAdvancedContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const promptRequired = validationReasons.has('prompt_template_required');
@@ -715,7 +770,7 @@ function PromptConfiguration() {
           promptRequired ? ' has-validation-error' : ''
         }`}
         role="group"
-        aria-label="提示词模板"
+        aria-label={interfaceCopy('提示词模板')}
         aria-invalid={promptRequired}
         data-flowgram-material="PromptEditor"
         data-workflow-validation-reason={promptRequired ? 'prompt_template_required' : undefined}
@@ -733,7 +788,7 @@ function PromptConfiguration() {
         />
         {promptRequired ? (
           <span className="agent-flow-node-field-error" role="alert">
-            写下要交给后续步骤的内容。
+            {interfaceCopy('写下要交给后续步骤的内容。')}
           </span>
         ) : null}
       </div>
@@ -756,6 +811,8 @@ function PromptTemplateEditorField({
   fieldState: FieldRenderProps<string>['fieldState'];
   promptRequired: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const externalDraft = promptEditorDraft(field.value);
   const [draft, setDraft] = useState(externalDraft);
   const [largeEditorOpen, setLargeEditorOpen] = useState(false);
@@ -809,15 +866,15 @@ function PromptTemplateEditorField({
   return (
     <>
       <div className="agent-flow-node-prompt-editor-toolbar">
-        <span>提示词内容</span>
+        <span>{interfaceCopy('提示词内容')}</span>
         <Button
           type="text"
           size="small"
           icon={<Maximize2 size={13} />}
-          aria-label="大屏编辑提示词模板"
+          aria-label={interfaceCopy('大屏编辑提示词模板')}
           onClick={openLargeEditor}
         >
-          大屏编辑
+          {interfaceCopy('大屏编辑')}
         </Button>
       </div>
       <PromptEditorInteractionBoundary>
@@ -825,7 +882,7 @@ function PromptTemplateEditorField({
           value={{ type: 'template', content: draft }}
           onChange={handleChange}
           hasError={fieldState.invalid || promptRequired}
-          placeholder="输入提示词，可引用上游变量"
+          placeholder={interfaceCopy('输入提示词，可引用上游变量')}
         >
           <PromptVariableTree
             onInserted={(content) => {
@@ -836,11 +893,11 @@ function PromptTemplateEditorField({
       </PromptEditorInteractionBoundary>
       <Modal
         open={largeEditorOpen}
-        title="编辑提示词模板"
+        title={interfaceCopy('编辑提示词模板')}
         overlaySize="wide"
         className="agent-prompt-template-large-editor-modal"
         bodyLayout="canvas"
-        okText="完成"
+        okText={interfaceCopy('完成')}
         okButtonProps={{ 'aria-label': '完成' }}
         cancelButtonProps={{ style: { display: 'none' } }}
         destroyOnHidden
@@ -852,13 +909,13 @@ function PromptTemplateEditorField({
           <div
             className="agent-prompt-template-large-editor"
             role="group"
-            aria-label="提示词模板大屏编辑器"
+            aria-label={interfaceCopy('提示词模板大屏编辑器')}
           >
             <PromptEditor
               value={{ type: 'template', content: largeEditorDraft }}
               onChange={updateLargeEditorDraft}
               hasError={fieldState.invalid || promptRequired}
-              placeholder="输入提示词，可引用上游变量"
+              placeholder={interfaceCopy('输入提示词，可引用上游变量')}
               expanded
             >
               <PromptVariableTree
@@ -875,6 +932,8 @@ function PromptTemplateEditorField({
 }
 
 function ModelCallConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const advanced = useContext(NodeAdvancedContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
@@ -895,7 +954,7 @@ function ModelCallConfiguration({ nodeId }: { nodeId: string }) {
         render={({ field }: FieldRenderProps<string>) => (
           <ModelResourceControl
             nodeId={nodeId}
-            label="使用哪个模型"
+            label={interfaceCopy('使用哪个模型')}
             validationReason="model_required"
             value={field.value ?? ''}
             resources={resources}
@@ -905,8 +964,8 @@ function ModelCallConfiguration({ nodeId }: { nodeId: string }) {
       <Field<ModelParameters | undefined>
         name="config.modelCall.parameters"
         render={({ field }: FieldRenderProps<ModelParameters | undefined>) => (
-          <MoreSettings label="采样与格式">
-            <ConfigAdvancedGroup title="模型采样参数">
+          <MoreSettings label={interfaceCopy('采样与格式')}>
+            <ConfigAdvancedGroup title={interfaceCopy('模型采样参数')}>
               <ModelParametersControl value={field.value} onChange={field.onChange} />
             </ConfigAdvancedGroup>
           </MoreSettings>
@@ -930,6 +989,8 @@ function ModelInstructionsControl({
   value: string;
   onChange: FieldChange<string>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [draft, setDraft] = useState(value);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const focusedRef = useRef(false);
@@ -964,24 +1025,24 @@ function ModelInstructionsControl({
   return (
     <>
       <FormControl
-        label="这一步要做什么"
+        label={interfaceCopy('这一步要做什么')}
         extra={
           <Button
             type="text"
             size="small"
             icon={<Maximize2 size={13} />}
-            aria-label="大屏编辑系统提示词"
+            aria-label={interfaceCopy('大屏编辑系统提示词')}
             onClick={() => setFullscreenOpen(true)}
           >
-            大屏编辑
+            {interfaceCopy('大屏编辑')}
           </Button>
         }
       >
         <Input.TextArea
           value={draft}
           autoSize={{ minRows: 4, maxRows: 10 }}
-          aria-label="这一步要做什么"
-          placeholder="输入任务要求"
+          aria-label={interfaceCopy('这一步要做什么')}
+          placeholder={interfaceCopy('输入任务要求')}
           onFocus={() => {
             focusedRef.current = true;
           }}
@@ -1008,11 +1069,11 @@ function ModelInstructionsControl({
       </FormControl>
       <Modal
         open={fullscreenOpen}
-        title="编辑系统提示词"
+        title={interfaceCopy('编辑系统提示词')}
         overlaySize="wide"
         className="agent-model-instructions-modal"
         bodyLayout="canvas"
-        okText="完成"
+        okText={interfaceCopy('完成')}
         okButtonProps={{ 'aria-label': '完成' }}
         cancelButtonProps={{ style: { display: 'none' } }}
         destroyOnHidden
@@ -1078,13 +1139,15 @@ export function ModelParametersControl({
   value?: ModelParameters;
   onChange: FieldChange<ModelParameters | undefined>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const patch = (change: Partial<ModelParameters>) => {
     onChange(patchModelParameters({ modelDependencyId: '', parameters: value }, change).parameters);
   };
   return (
     <>
       <NumberControl
-        label="温度 temperature"
+        label={interfaceCopy('温度 temperature')}
         hint="0–2000，相当于 0–2.0；越高回答越发散"
         min={0}
         max={2000}
@@ -1093,7 +1156,7 @@ export function ModelParametersControl({
         onChange={(temperatureMilli) => patch({ temperatureMilli })}
       />
       <NumberControl
-        label="核采样 top_p"
+        label={interfaceCopy('核采样 top_p')}
         hint="0–1000，相当于 0–1.0"
         min={0}
         max={1000}
@@ -1102,7 +1165,7 @@ export function ModelParametersControl({
         onChange={(topPMilli) => patch({ topPMilli })}
       />
       <NumberControl
-        label="频率惩罚 frequency_penalty"
+        label={interfaceCopy('频率惩罚 frequency_penalty')}
         hint="-2000–2000，相当于 -2.0–2.0；负值更容易重复用词"
         min={-2000}
         max={2000}
@@ -1111,7 +1174,7 @@ export function ModelParametersControl({
         onChange={(frequencyPenaltyMilli) => patch({ frequencyPenaltyMilli })}
       />
       <NumberControl
-        label="话题惩罚 presence_penalty"
+        label={interfaceCopy('话题惩罚 presence_penalty')}
         hint="-2000–2000，相当于 -2.0–2.0；正值更容易切换话题"
         min={-2000}
         max={2000}
@@ -1120,7 +1183,7 @@ export function ModelParametersControl({
         onChange={(presencePenaltyMilli) => patch({ presencePenaltyMilli })}
       />
       <NumberControl
-        label="候选 token 数 top_k"
+        label={interfaceCopy('候选 token 数 top_k')}
         hint="留空跟随模型默认"
         min={0}
         max={1000}
@@ -1128,12 +1191,12 @@ export function ModelParametersControl({
         onChange={(topK) => patch({ topK })}
       />
       <ChoiceControl
-        label="输出格式"
+        label={interfaceCopy('输出格式')}
         value={value?.responseFormat ?? ''}
         options={[
-          { label: '跟随服务默认', value: '' },
-          { label: '纯文本', value: 'text' },
-          { label: 'JSON 对象', value: 'json_object' }
+          { label: interfaceCopy('跟随服务默认'), value: '' },
+          { label: interfaceCopy('纯文本'), value: 'text' },
+          { label: interfaceCopy('JSON 对象'), value: 'json_object' }
         ]}
         onChange={(responseFormat) =>
           patch({ responseFormat: responseFormat === '' ? undefined : responseFormat })
@@ -1146,6 +1209,8 @@ export function ModelParametersControl({
 // Mirrors Coze's per-node SettingOnError block: one bounded policy editor that
 // applies to every executable node kind flagged in NODE_FORM_PROFILES.
 export function FailurePolicyControl() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   // The outputs subscription wraps the policy field so the mode switch can
   // seed one default per declared output without an effect-driven form write.
   return (
@@ -1178,17 +1243,17 @@ export function FailurePolicyControl() {
               return (
                 <>
                   <ChoiceControl
-                    label="失败时如何处理"
+                    label={interfaceCopy('失败时如何处理')}
                     value={policy.mode ?? 'fail'}
                     options={[
-                      { label: '终止流程', value: 'fail' },
-                      { label: '转到错误出口', value: 'errorPort' },
-                      { label: '用默认值继续', value: 'defaultValue' }
+                      { label: interfaceCopy('终止流程'), value: 'fail' },
+                      { label: interfaceCopy('转到错误出口'), value: 'errorPort' },
+                      { label: interfaceCopy('用默认值继续'), value: 'defaultValue' }
                     ]}
                     onChange={(mode) => patch({ mode })}
                   />
                   <NumberControl
-                    label="最多尝试次数"
+                    label={interfaceCopy('最多尝试次数')}
                     hint="包含首次执行；留空只执行 1 次，上限 100"
                     min={1}
                     max={100}
@@ -1196,7 +1261,7 @@ export function FailurePolicyControl() {
                     onChange={(maxAttempts) => patch({ maxAttempts })}
                   />
                   <DurationControl
-                    label="节点超时时间"
+                    label={interfaceCopy('节点超时时间')}
                     hint="0 表示不限制"
                     min={0}
                     max={86_400}
@@ -1231,8 +1296,10 @@ function FailureDefaultsControl({
   defaults: FailureDefault[] | undefined;
   onDefaults: (defaults: FailureDefault[]) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (outputs.length === 0) {
-    return <Text type="secondary">该节点没有声明输出，无法用默认值继续。</Text>;
+    return <Text type="secondary">{interfaceCopy('该节点没有声明输出，无法用默认值继续。')}</Text>;
   }
   const byOutput = new Map((defaults ?? []).map((entry) => [entry.output, entry.value]));
   const update = (output: string, value: ScalarValue) => {
@@ -1248,26 +1315,32 @@ function FailureDefaultsControl({
       {outputs.flatMap((output) => {
         const value = byOutput.get(output) ?? { kind: 'null' as const };
         return [
-          <FormControl key={`${output}-kind`} label={`默认值类型 · ${output}`}>
+          <FormControl
+            key={`${output}-kind`}
+            label={interfaceCopy('默认值类型 · {{v0}}', { v0: output })}
+          >
             <Select<ScalarValue['kind']>
               size="small"
               value={value.kind}
-              aria-label={`${output} 默认值类型`}
+              aria-label={interfaceCopy('{{v0}} 默认值类型', { v0: output })}
               options={[
-                { label: '文本', value: 'string' },
-                { label: '整数', value: 'integer' },
-                { label: '小数', value: 'number' },
-                { label: '是 / 否', value: 'boolean' },
-                { label: '空值', value: 'null' }
+                { label: interfaceCopy('文本'), value: 'string' },
+                { label: interfaceCopy('整数'), value: 'integer' },
+                { label: interfaceCopy('小数'), value: 'number' },
+                { label: interfaceCopy('是 / 否'), value: 'boolean' },
+                { label: interfaceCopy('空值'), value: 'null' }
               ]}
               onChange={(kind) => update(output, defaultScalarValue(kind))}
             />
           </FormControl>,
-          <FormControl key={`${output}-value`} label={`默认值 · ${output}`}>
+          <FormControl
+            key={`${output}-value`}
+            label={interfaceCopy('默认值 · {{v0}}', { v0: output })}
+          >
             {value.kind === 'string' ? (
               <Input
                 value={value.string ?? ''}
-                aria-label={`${output} 默认值`}
+                aria-label={interfaceCopy('{{v0}} 默认值', { v0: output })}
                 onChange={(event) => update(output, { kind: 'string', string: event.target.value })}
               />
             ) : null}
@@ -1275,7 +1348,7 @@ function FailureDefaultsControl({
               <InputNumber
                 value={value.integer}
                 precision={0}
-                aria-label={`${output} 默认值`}
+                aria-label={interfaceCopy('{{v0}} 默认值', { v0: output })}
                 onChange={(integer) =>
                   update(output, { kind: 'integer', integer: integer ?? undefined })
                 }
@@ -1285,7 +1358,7 @@ function FailureDefaultsControl({
               <Input
                 value={value.number}
                 inputMode="decimal"
-                aria-label={`${output} 默认值`}
+                aria-label={interfaceCopy('{{v0}} 默认值', { v0: output })}
                 placeholder="0.0"
                 onChange={(event) => update(output, { kind: 'number', number: event.target.value })}
               />
@@ -1295,15 +1368,15 @@ function FailureDefaultsControl({
                 block
                 size="small"
                 value={value.boolean === false ? 'false' : 'true'}
-                aria-label={`${output} 默认值`}
+                aria-label={interfaceCopy('{{v0}} 默认值', { v0: output })}
                 options={[
-                  { label: '是', value: 'true' },
-                  { label: '否', value: 'false' }
+                  { label: interfaceCopy('是'), value: 'true' },
+                  { label: interfaceCopy('否'), value: 'false' }
                 ]}
                 onChange={(next) => update(output, { kind: 'boolean', boolean: next === 'true' })}
               />
             ) : null}
-            {value.kind === 'null' ? <Text type="secondary">空值</Text> : null}
+            {value.kind === 'null' ? <Text type="secondary">{interfaceCopy('空值')}</Text> : null}
           </FormControl>
         ];
       })}
@@ -1326,6 +1399,8 @@ function ModelResourceControl({
   value: string;
   resources: FlowgramNodeResources;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const normalizedValue = value.trim().toLowerCase();
   const resolvedValue =
@@ -1348,7 +1423,7 @@ function ModelResourceControl({
   if (resolvedValue && !currentAvailable) {
     options.unshift({
       value: resolvedValue,
-      label: `已不可用 · ${resolvedValue}`
+      label: interfaceCopy('已不可用 · {{v0}}', { v0: resolvedValue })
     });
   }
   const pending = resources.modelBindingNodeIds?.has(nodeId) ?? false;
@@ -1366,7 +1441,7 @@ function ModelResourceControl({
       <Select
         showSearch={{ optionFilterProp: 'label' }}
         value={resolvedValue}
-        placeholder="选择已授权模型"
+        placeholder={interfaceCopy('选择已授权模型')}
         aria-label={label}
         options={options}
         loading={Boolean(resources.modelsLoading) || pending}
@@ -1401,7 +1476,9 @@ function ModelResourceControl({
           {error}
         </span>
       ) : missing && !resources.modelsLoading && !validationActive ? (
-        <span className="agent-flow-node-field-guidance">先选择模型，这一步才能运行。</span>
+        <span className="agent-flow-node-field-guidance">
+          {interfaceCopy('先选择模型，这一步才能运行。')}
+        </span>
       ) : null}
       {!resources.modelsLoading &&
       !resources.modelsError &&
@@ -1409,7 +1486,7 @@ function ModelResourceControl({
       resources.managementUrls?.models ? (
         <span className="agent-flow-node-resource-action">
           <ResourceManagementLink href={resources.managementUrls.models}>
-            去授权模型
+            {interfaceCopy('去授权模型')}
           </ResourceManagementLink>
         </span>
       ) : null}
@@ -1418,6 +1495,8 @@ function ModelResourceControl({
 }
 
 function TransformConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const transformReason = (
     ['transform_expression_required', 'transform_output_invalid'] as const
@@ -1428,7 +1507,7 @@ function TransformConfiguration() {
       signature="data-expression"
       render={(value, onChange) => (
         <ExpressionControl
-          label="结果表达式"
+          label={interfaceCopy('结果表达式')}
           value={value.expression}
           onChange={(expression) => onChange({ ...value, expression })}
           validationReason={transformReason}
@@ -1446,18 +1525,63 @@ function TransformConfiguration() {
 }
 
 const TEXT_OPERATION_OPTIONS: Array<{ label: string; value: TextOperation }> = [
-  { label: '拆分（文本 → 数组）', value: 'split' },
-  { label: '合并（数组 → 文本）', value: 'join' },
-  { label: '替换内容', value: 'replace' },
-  { label: '正则提取', value: 'regexExtract' },
-  { label: '去除首尾空白', value: 'trim' },
-  { label: '转大写', value: 'upper' },
-  { label: '转小写', value: 'lower' }
+  {
+    get label() {
+      return interfaceCopy('拆分（文本 → 数组）');
+    },
+    value: 'split'
+  },
+  {
+    get label() {
+      return interfaceCopy('合并（数组 → 文本）');
+    },
+    value: 'join'
+  },
+  {
+    get label() {
+      return interfaceCopy('替换内容');
+    },
+    value: 'replace'
+  },
+  {
+    get label() {
+      return interfaceCopy('正则提取');
+    },
+    value: 'regexExtract'
+  },
+  {
+    get label() {
+      return interfaceCopy('去除首尾空白');
+    },
+    value: 'trim'
+  },
+  {
+    get label() {
+      return interfaceCopy('转大写');
+    },
+    value: 'upper'
+  },
+  {
+    get label() {
+      return interfaceCopy('转小写');
+    },
+    value: 'lower'
+  }
 ];
 
 const TEXT_REGEX_FLAG_OPTIONS = [
-  { label: '区分大小写', value: '' },
-  { label: '忽略大小写', value: 'i' }
+  {
+    get label() {
+      return interfaceCopy('区分大小写');
+    },
+    value: ''
+  },
+  {
+    get label() {
+      return interfaceCopy('忽略大小写');
+    },
+    value: 'i'
+  }
 ];
 
 // Switching operations reclaims the argument block: only the owning operation
@@ -1480,6 +1604,8 @@ function changeTextOperation(value: TextOperationConfig, op: TextOperation): Tex
 }
 
 function TextOperationConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const inputReason = (['text_input_required', 'text_input_invalid'] as const).find((reason) =>
     validationReasons.has(reason)
@@ -1494,7 +1620,7 @@ function TextOperationConfiguration() {
       render={(value, onChange) => (
         <>
           <ExpressionControl
-            label="要处理的文本"
+            label={interfaceCopy('要处理的文本')}
             value={value.input}
             onChange={(input) => onChange({ ...value, input })}
             validationReason={inputReason}
@@ -1507,7 +1633,7 @@ function TextOperationConfiguration() {
             }
           />
           <FormControl
-            label="处理方式"
+            label={interfaceCopy('处理方式')}
             validationReason={operationErrorReason}
             error={
               operationErrorReason === 'text_args_invalid'
@@ -1525,7 +1651,7 @@ function TextOperationConfiguration() {
           </FormControl>
           {(value.op === 'split' || value.op === 'join') && (
             <TextControl
-              label="分隔符"
+              label={interfaceCopy('分隔符')}
               hint={value.op === 'split' ? '留空则逐字拆分' : '留空则直接拼接'}
               value={value.separator ?? ''}
               onChange={(separator) => onChange({ ...value, separator })}
@@ -1534,12 +1660,12 @@ function TextOperationConfiguration() {
           {value.op === 'replace' && (
             <>
               <TextControl
-                label="查找内容"
+                label={interfaceCopy('查找内容')}
                 value={value.oldValue ?? ''}
                 onChange={(oldValue) => onChange({ ...value, oldValue })}
               />
               <TextControl
-                label="替换为"
+                label={interfaceCopy('替换为')}
                 hint="留空即删除查找内容"
                 value={value.newValue ?? ''}
                 onChange={(newValue) => onChange({ ...value, newValue })}
@@ -1549,14 +1675,14 @@ function TextOperationConfiguration() {
           {value.op === 'regexExtract' && (
             <>
               <TextControl
-                label="正则表达式"
+                label={interfaceCopy('正则表达式')}
                 hint="支持 Go 与 JavaScript 的公共子集"
                 value={value.pattern ?? ''}
-                placeholder="例如 ([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)"
+                placeholder={interfaceCopy('例如 ([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)')}
                 mono
                 onChange={(pattern) => onChange({ ...value, pattern })}
               />
-              <FormControl label="匹配选项">
+              <FormControl label={interfaceCopy('匹配选项')}>
                 <Select
                   value={value.flags ?? ''}
                   options={TEXT_REGEX_FLAG_OPTIONS}
@@ -1572,11 +1698,23 @@ function TextOperationConfiguration() {
 }
 
 const JSON_OPERATION_OPTIONS: Array<{ label: string; value: JsonOperation }> = [
-  { label: '解析（文本 → 数据）', value: 'parse' },
-  { label: '序列化（数据 → 文本）', value: 'stringify' }
+  {
+    get label() {
+      return interfaceCopy('解析（文本 → 数据）');
+    },
+    value: 'parse'
+  },
+  {
+    get label() {
+      return interfaceCopy('序列化（数据 → 文本）');
+    },
+    value: 'stringify'
+  }
 ];
 
 function JsonOperationConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const inputReason = (['json_input_required', 'json_input_invalid'] as const).find((reason) =>
     validationReasons.has(reason)
@@ -1589,7 +1727,11 @@ function JsonOperationConfiguration() {
       render={(value, onChange) => (
         <>
           <ExpressionControl
-            label={value.op === 'parse' ? '要解析的 JSON 文本' : '要序列化的数据'}
+            label={
+              value.op === 'parse'
+                ? interfaceCopy('要解析的 JSON 文本')
+                : interfaceCopy('要序列化的数据')
+            }
             value={value.input}
             onChange={(input) => onChange({ ...value, input })}
             validationReason={inputReason}
@@ -1602,7 +1744,7 @@ function JsonOperationConfiguration() {
             }
           />
           <FormControl
-            label="处理方式"
+            label={interfaceCopy('处理方式')}
             validationReason={
               validationReasons.has('json_output_invalid') ? 'json_output_invalid' : undefined
             }
@@ -1668,6 +1810,8 @@ function SchemaJsonControl({
   label?: string;
   hint?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [draft, setDraft] = useState(() => JSON.stringify(value, null, 2));
   const [parseError, setParseError] = useState<string>();
   const error = validationError ?? parseError;
@@ -1709,6 +1853,8 @@ function SchemaJsonControl({
 }
 
 function ConditionConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <ConfigObject<ConditionConfig>
@@ -1717,7 +1863,7 @@ function ConditionConfiguration({ nodeId }: { nodeId: string }) {
       render={(value, onChange) => (
         <div className="agent-flow-node-decision">
           <PredicateList
-            label="条件分支"
+            label={interfaceCopy('条件分支')}
             addLabel="添加条件分支"
             items={value.branches}
             onChange={(branches) => {
@@ -1733,6 +1879,8 @@ function ConditionConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function RouterConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <ConfigObject<RouterConfig>
@@ -1741,7 +1889,7 @@ function RouterConfiguration({ nodeId }: { nodeId: string }) {
       render={(value, onChange) => (
         <div className="agent-flow-node-decision">
           <PredicateList
-            label="路由规则"
+            label={interfaceCopy('路由规则')}
             addLabel="添加路由规则"
             items={value.routes}
             onChange={(routes) => {
@@ -1757,6 +1905,8 @@ function RouterConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function LoopConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const collectionReason = (['loop_collection_required', 'loop_collection_invalid'] as const).find(
     (reason) => validationReasons.has(reason)
@@ -1768,7 +1918,7 @@ function LoopConfiguration() {
       render={(value, onChange) => (
         <>
           <ExpressionControl
-            label="要逐项处理的数据"
+            label={interfaceCopy('要逐项处理的数据')}
             value={value.collection}
             onChange={(collection) => onChange({ ...value, collection })}
             validationReason={collectionReason}
@@ -1786,13 +1936,13 @@ function LoopConfiguration() {
       renderAdvanced={(value, onChange) => (
         <>
           <TextControl
-            label="当前项变量名"
+            label={interfaceCopy('当前项变量名')}
             value={value.itemName}
             placeholder="item"
             onChange={(itemName) => onChange({ ...value, itemName })}
           />
           <IterativeAggregationList
-            label="循环聚合"
+            label={interfaceCopy('循环聚合')}
             empty="暂无聚合；循环体内的输出仅在单轮内可用。"
             hint="聚合名需与「数据输出」一一对应；每一轮结束时按所选模式归并来源值"
             sourceHint="循环体内节点的输出，格式：节点ID.输出名，例如 model-call.response"
@@ -1823,6 +1973,8 @@ function IterativeAggregationList({
   aggregations: LoopAggregation[];
   onChange: (aggregations: LoopAggregation[]) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ListControl
       label={label}
@@ -1845,25 +1997,26 @@ function IterativeAggregationList({
         <div className="agent-flow-node-list-item" key={`${aggregation.outputName}-${index}`}>
           <div className="agent-flow-node-list-item-heading">
             <span>
-              聚合 #{index + 1} · {LOOP_AGGREGATION_MODE_LABELS[aggregation.mode]}
+              {interfaceCopy('聚合 #')}
+              {index + 1} · {LOOP_AGGREGATION_MODE_LABELS[aggregation.mode]}
             </span>
             <ConfirmActionButton
               type="text"
               size="small"
               icon={<Trash2 size={13} />}
-              aria-label={`删除聚合${index + 1}`}
+              aria-label={interfaceCopy('删除聚合{{v0}}', { v0: index + 1 })}
               onConfirm={() => onChange(aggregations.filter((_, candidate) => candidate !== index))}
             />
           </div>
           <TextControl
-            label="聚合输出名"
+            label={interfaceCopy('聚合输出名')}
             value={aggregation.outputName}
             onChange={(outputName) =>
               onChange(replaceAt(aggregations, index, { ...aggregation, outputName }))
             }
           />
           <ChoiceControl
-            label="聚合方式"
+            label={interfaceCopy('聚合方式')}
             value={aggregation.mode}
             options={LOOP_AGGREGATION_MODE_OPTIONS}
             onChange={(mode) => {
@@ -1880,7 +2033,7 @@ function IterativeAggregationList({
           />
           {aggregation.mode === 'join' ? (
             <TextControl
-              label="拼接分隔符"
+              label={interfaceCopy('拼接分隔符')}
               hint="留空直接拼接；常用换行或逗号"
               value={aggregation.separator ?? ''}
               onChange={(separator) =>
@@ -1889,7 +2042,7 @@ function IterativeAggregationList({
             />
           ) : null}
           <TextControl
-            label="来源引用"
+            label={interfaceCopy('来源引用')}
             hint={sourceHint}
             value={aggregation.sourceReference}
             onChange={(sourceReference) =>
@@ -1903,6 +2056,8 @@ function IterativeAggregationList({
 }
 
 function BatchConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const collectionReason = (
     ['batch_collection_required', 'batch_collection_invalid'] as const
@@ -1914,7 +2069,7 @@ function BatchConfiguration() {
       render={(value, onChange) => (
         <>
           <ExpressionControl
-            label="要分批处理的数据"
+            label={interfaceCopy('要分批处理的数据')}
             value={value.collection}
             onChange={(collection) => onChange({ ...value, collection })}
             validationReason={collectionReason}
@@ -1927,7 +2082,7 @@ function BatchConfiguration() {
             }
           />
           <NumberControl
-            label="每批处理多少项"
+            label={interfaceCopy('每批处理多少项')}
             min={1}
             max={64}
             value={value.batchSize}
@@ -1939,13 +2094,13 @@ function BatchConfiguration() {
       renderAdvanced={(value, onChange) => (
         <>
           <TextControl
-            label="当前批变量名"
+            label={interfaceCopy('当前批变量名')}
             value={value.itemName}
             placeholder="items"
             onChange={(itemName) => onChange({ ...value, itemName })}
           />
           <IterativeAggregationList
-            label="批量聚合"
+            label={interfaceCopy('批量聚合')}
             empty="暂无聚合；批量体内的输出仅在单批内可用。"
             hint="聚合名需与「数据输出」一一对应；每批结束时按所选模式归并来源值"
             sourceHint="批量体内节点的输出，格式：节点ID.输出名，例如 model-call.response"
@@ -1959,6 +2114,8 @@ function BatchConfiguration() {
 }
 
 function ToolLoopConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const toolCallsReason = (['tool_loop_calls_required', 'tool_loop_calls_invalid'] as const).find(
     (reason) => validationReasons.has(reason)
@@ -1970,7 +2127,7 @@ function ToolLoopConfiguration() {
       render={(value, onChange) => (
         <>
           <ExpressionControl
-            label="工具调用表达式"
+            label={interfaceCopy('工具调用表达式')}
             value={value.toolCalls}
             onChange={(toolCalls) => onChange({ ...value, toolCalls })}
             expectedSchemaRef="#/schemas/ModelToolCalls"
@@ -1990,13 +2147,15 @@ function ToolLoopConfiguration() {
 }
 
 function VariableAggregatorConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<VariableAggregatorConfig>
       name="config.variableAggregator"
       signature="variable-aggregation"
       render={(value, onChange) => (
         <ListControl
-          label="聚合分组"
+          label={interfaceCopy('聚合分组')}
           count={value.groups.length}
           empty="暂无聚合分组；每个分组按来源顺序取第一个有值的上游输出。"
           hint="聚合名需与「数据输出」一一对应；来源按从上到下的顺序命中"
@@ -2014,12 +2173,16 @@ function VariableAggregatorConfiguration() {
           {value.groups.map((group, index) => (
             <div className="agent-flow-node-list-item" key={`${group.outputName}-${index}`}>
               <div className="agent-flow-node-list-item-heading">
-                <span>分组 #{index + 1} · 取首个有值的来源</span>
+                <span>
+                  {interfaceCopy('分组 #')}
+                  {index + 1}
+                  {interfaceCopy(' · 取首个有值的来源')}
+                </span>
                 <ConfirmActionButton
                   type="text"
                   size="small"
                   icon={<Trash2 size={13} />}
-                  aria-label={`删除分组${index + 1}`}
+                  aria-label={interfaceCopy('删除分组{{v0}}', { v0: index + 1 })}
                   onConfirm={() =>
                     onChange({
                       ...value,
@@ -2029,7 +2192,7 @@ function VariableAggregatorConfiguration() {
                 />
               </div>
               <TextControl
-                label="聚合输出名"
+                label={interfaceCopy('聚合输出名')}
                 value={group.outputName}
                 onChange={(outputName) =>
                   onChange({
@@ -2039,9 +2202,9 @@ function VariableAggregatorConfiguration() {
                 }
               />
               <StringListControl
-                label="来源引用"
+                label={interfaceCopy('来源引用')}
                 value={group.sources}
-                placeholder="例如：model-call.response"
+                placeholder={interfaceCopy('例如：model-call.response')}
                 onChange={(sources) =>
                   onChange({
                     ...value,
@@ -2058,6 +2221,8 @@ function VariableAggregatorConfiguration() {
 }
 
 function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <ConfigObject<IntentDetectorConfig>
@@ -2067,14 +2232,14 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
         <>
           <ModelResourceControl
             nodeId={nodeId}
-            label="使用哪个模型识别意图"
+            label={interfaceCopy('使用哪个模型识别意图')}
             hint="模型把输入归类到下方声明的意图"
             validationReason="model_required"
             value={value.modelDependencyId}
             resources={resources}
           />
           <ListControl
-            label="识别意图"
+            label={interfaceCopy('识别意图')}
             count={value.intents.length}
             empty="暂无意图；每个意图对应一个输出分支，识别失败会走未识别分支。"
             hint="意图名称会生成同名分支；说明与示例语句帮助模型理解每种意图"
@@ -2093,13 +2258,16 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
               <div className="agent-flow-node-list-item" key={`${intent.name}-${index}`}>
                 <div className="agent-flow-node-list-item-heading">
                   <span>
-                    意图 #{index + 1} · 生成分支「{intent.name}」
+                    {interfaceCopy('意图 #')}
+                    {index + 1}
+                    {interfaceCopy(' · 生成分支「')}
+                    {intent.name}」
                   </span>
                   <ConfirmActionButton
                     type="text"
                     size="small"
                     icon={<Trash2 size={13} />}
-                    aria-label={`删除意图${index + 1}`}
+                    aria-label={interfaceCopy('删除意图{{v0}}', { v0: index + 1 })}
                     onConfirm={() =>
                       onChange({
                         ...value,
@@ -2109,7 +2277,7 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
                   />
                 </div>
                 <TextControl
-                  label="意图名称"
+                  label={interfaceCopy('意图名称')}
                   hint="小写字母、数字、- 或 _；修改后需重新连接同名分支"
                   mono
                   value={intent.name}
@@ -2121,10 +2289,10 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
                   }
                 />
                 <TextControl
-                  label="意图说明"
+                  label={interfaceCopy('意图说明')}
                   hint="描述什么样的话属于这个意图"
                   value={intent.description ?? ''}
-                  placeholder="例如：客户要求退回款项"
+                  placeholder={interfaceCopy('例如：客户要求退回款项')}
                   onChange={(description) =>
                     onChange({
                       ...value,
@@ -2136,9 +2304,9 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
                   }
                 />
                 <StringListControl
-                  label="示例语句"
+                  label={interfaceCopy('示例语句')}
                   value={intent.examples ?? []}
-                  placeholder="例如：我要退款"
+                  placeholder={interfaceCopy('例如：我要退款')}
                   onChange={(examples) =>
                     onChange({
                       ...value,
@@ -2151,10 +2319,10 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
           </ListControl>
           <section
             className="agent-flow-node-decision-fallback"
-            aria-label="未识别分支"
-            title={`控制出口：${value.defaultPort}`}
+            aria-label={interfaceCopy('未识别分支')}
+            title={interfaceCopy('控制出口：{{v0}}', { v0: value.defaultPort })}
           >
-            <span>未识别时进入</span>
+            <span>{interfaceCopy('未识别时进入')}</span>
             <div>
               <strong>{workflowControlPortLabel(value.defaultPort)}</strong>
             </div>
@@ -2166,11 +2334,13 @@ function IntentDetectorConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function ParallelConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const nodeDisplayLabels = buildWorkflowNodeDisplayLabels(resources.nodes ?? []);
   const joinOptions = (resources.nodes ?? []).flatMap((node) =>
     node.id !== nodeId && node.kind === 'Join'
-      ? [{ value: node.id, label: nodeDisplayLabels.get(node.id) ?? '汇聚' }]
+      ? [{ value: node.id, label: nodeDisplayLabels.get(node.id) ?? interfaceCopy('汇聚') }]
       : []
   );
   return (
@@ -2180,18 +2350,18 @@ function ParallelConfiguration({ nodeId }: { nodeId: string }) {
       render={(value, onChange) => (
         <>
           <StringListControl
-            label="独立路径"
+            label={interfaceCopy('独立路径')}
             value={value.branches}
-            placeholder="例如：research"
+            placeholder={interfaceCopy('例如：research')}
             onChange={(branches) => {
               onChange({ ...value, branches });
               resources.onChangeParallelBranches?.(nodeId, branches);
             }}
           />
           <ResourceSelectControl
-            label="结果汇聚到"
+            label={interfaceCopy('结果汇聚到')}
             value={value.joinNodeId}
-            placeholder="选择汇聚节点"
+            placeholder={interfaceCopy('选择汇聚节点')}
             emptyText="先添加一个汇聚节点"
             unresolvedValues={['join-unresolved']}
             unavailableLabel="原汇聚节点已不可用"
@@ -2208,6 +2378,8 @@ function ParallelConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function JoinConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const nodeDisplayLabels = buildWorkflowNodeDisplayLabels(resources.nodes ?? []);
   const sourceOptions = (resources.nodes ?? []).flatMap((node) => {
@@ -2216,7 +2388,10 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
     return [
       {
         value: node.id,
-        label: nodeDisplayLabels.get(node.id) ?? STRUCTURED_SOURCE_LABELS[node.kind] ?? '分支节点'
+        label:
+          nodeDisplayLabels.get(node.id) ??
+          STRUCTURED_SOURCE_LABELS[node.kind] ??
+          interfaceCopy('分支节点')
       }
     ];
   });
@@ -2233,9 +2408,9 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
         return (
           <>
             <ResourceSelectControl
-              label="分支来源"
+              label={interfaceCopy('分支来源')}
               value={value.sourceNodeId}
-              placeholder="选择有分支出口的节点"
+              placeholder={interfaceCopy('选择有分支出口的节点')}
               emptyText="先添加一个分支节点"
               unresolvedValues={['parallel-unresolved']}
               unavailableLabel="原分支来源已不可用"
@@ -2255,14 +2430,14 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
               }}
             />
             <ChoiceControl
-              label="完成条件"
+              label={interfaceCopy('完成条件')}
               value={value.mode}
               options={
                 exclusiveSource
-                  ? [{ label: '任一分支完成', value: 'any' }]
+                  ? [{ label: interfaceCopy('任一分支完成'), value: 'any' }]
                   : [
-                      { label: '等待全部', value: 'all' },
-                      { label: '任一完成', value: 'any' }
+                      { label: interfaceCopy('等待全部'), value: 'all' },
+                      { label: interfaceCopy('任一完成'), value: 'any' }
                     ]
               }
               onChange={(mode) => onChange({ ...value, mode: mode as JoinConfig['mode'] })}
@@ -2277,7 +2452,7 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
       advancedTitle="分支结果合并"
       renderAdvanced={(value, onChange) => (
         <ListControl
-          label="合并规则"
+          label={interfaceCopy('合并规则')}
           count={value.merges.length}
           empty="暂无合并；分支结果不会写入节点输出。"
           hint="合并名需与「数据输出」一一对应"
@@ -2302,12 +2477,15 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
             return (
               <div className="agent-flow-node-list-item" key={`${merge.outputName}-${index}`}>
                 <div className="agent-flow-node-list-item-heading">
-                  <span>合并 #{index + 1}</span>
+                  <span>
+                    {interfaceCopy('合并 #')}
+                    {index + 1}
+                  </span>
                   <ConfirmActionButton
                     type="text"
                     size="small"
                     icon={<Trash2 size={13} />}
-                    aria-label={`删除合并${index + 1}`}
+                    aria-label={interfaceCopy('删除合并{{v0}}', { v0: index + 1 })}
                     onConfirm={() =>
                       onChange({
                         ...value,
@@ -2317,22 +2495,22 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
                   />
                 </div>
                 <TextControl
-                  label="合并输出名"
+                  label={interfaceCopy('合并输出名')}
                   value={merge.outputName}
                   onChange={(outputName) => patchMerge({ ...merge, outputName })}
                 />
                 <ChoiceControl
-                  label="合并策略"
+                  label={interfaceCopy('合并策略')}
                   value={merge.strategy}
                   options={
                     value.mode === 'any'
-                      ? [{ label: '取首先完成的分支', value: 'select' }]
-                      : [{ label: '组合全部分支结果', value: 'object' }]
+                      ? [{ label: interfaceCopy('取首先完成的分支'), value: 'select' }]
+                      : [{ label: interfaceCopy('组合全部分支结果'), value: 'object' }]
                   }
                   onChange={(strategy) => patchMerge({ ...merge, strategy })}
                 />
                 <ListControl
-                  label="分支来源"
+                  label={interfaceCopy('分支来源')}
                   count={merge.sources.length}
                   empty="尚未选择分支来源。"
                   hint={value.branches.length === 0 ? '请先配置至少一条分支。' : undefined}
@@ -2357,12 +2535,18 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
                       key={`${source.branch}-${sourceIndex}`}
                     >
                       <div className="agent-flow-node-list-item-heading">
-                        <span>来源 #{sourceIndex + 1}</span>
+                        <span>
+                          {interfaceCopy('来源 #')}
+                          {sourceIndex + 1}
+                        </span>
                         <ConfirmActionButton
                           type="text"
                           size="small"
                           icon={<Trash2 size={13} />}
-                          aria-label={`删除合并${index + 1}的来源${sourceIndex + 1}`}
+                          aria-label={interfaceCopy('删除合并{{v0}}的来源{{v1}}', {
+                            v0: index + 1,
+                            v1: sourceIndex + 1
+                          })}
                           onConfirm={() =>
                             patchMerge({
                               ...merge,
@@ -2373,11 +2557,14 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
                           }
                         />
                       </div>
-                      <FormControl label="分支">
+                      <FormControl label={interfaceCopy('分支')}>
                         <Select
                           value={source.branch || undefined}
-                          placeholder="选择分支"
-                          aria-label={`合并${index + 1}来源${sourceIndex + 1}的分支`}
+                          placeholder={interfaceCopy('选择分支')}
+                          aria-label={interfaceCopy('合并{{v0}}来源{{v1}}的分支', {
+                            v0: index + 1,
+                            v1: sourceIndex + 1
+                          })}
                           options={value.branches.map((branch) => ({
                             value: branch,
                             label: branch
@@ -2394,7 +2581,7 @@ function JoinConfiguration({ nodeId }: { nodeId: string }) {
                         />
                       </FormControl>
                       <TextControl
-                        label="来源引用"
+                        label={interfaceCopy('来源引用')}
                         hint="分支内节点的输出，格式：节点ID.输出名，例如 model-call.response"
                         value={
                           source.sourceReference === JOIN_SOURCE_UNRESOLVED_REFERENCE
@@ -2433,13 +2620,17 @@ function BranchSummary({
   branches: readonly string[];
   sourceSelected: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <FormControl label="参与分支">
+    <FormControl label={interfaceCopy('参与分支')}>
       <div className="agent-flow-node-branch-summary">
         {branches.length > 0 ? (
           branches.map((branch, index) => <span key={`${branch}:${index}`}>{branch}</span>)
         ) : (
-          <small>{sourceSelected ? '未添加分支' : '未选择来源'}</small>
+          <small>
+            {sourceSelected ? interfaceCopy('未添加分支') : interfaceCopy('未选择来源')}
+          </small>
         )}
       </div>
     </FormControl>
@@ -2460,6 +2651,8 @@ function pluginResourceOptions(
 }
 
 function PluginConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const pluginRequired = validationReasons.has('plugin_required');
@@ -2481,9 +2674,9 @@ function PluginConfiguration({ nodeId }: { nodeId: string }) {
         return (
           <>
             <ResourceSelectControl
-              label="插件"
+              label={interfaceCopy('插件')}
               value={value.pluginBindingId}
-              placeholder="选择插件或技能"
+              placeholder={interfaceCopy('选择插件或技能')}
               emptyText="当前没有可运行的插件或技能"
               loading={resources.pluginsLoading}
               loadError={resources.pluginsError}
@@ -2512,14 +2705,14 @@ function PluginConfiguration({ nodeId }: { nodeId: string }) {
               }
             />
             <FormControl
-              label="执行操作"
+              label={interfaceCopy('执行操作')}
               validationReason={operationUnavailable ? 'plugin_operation_unavailable' : undefined}
               error={operationUnavailable ? '这个操作已不可用，请重新选择。' : undefined}
             >
               <Select
                 value={selectedResource ? value.operation : undefined}
-                aria-label="执行操作"
-                placeholder="选择操作"
+                aria-label={interfaceCopy('执行操作')}
+                placeholder={interfaceCopy('选择操作')}
                 disabled={!selectedResource}
                 options={operationOptions}
                 status={operationUnavailable ? 'error' : undefined}
@@ -2542,18 +2735,69 @@ const ENTERPRISE_OPERATION_OPTIONS: Record<
   'WebhookCall' | 'SendEmail' | 'SendMessage' | 'DocumentOperation' | 'SpreadsheetOperation',
   { label: string; value: string }[]
 > = {
-  WebhookCall: [{ label: '发送请求', value: 'request' }],
-  SendEmail: [{ label: '发送邮件', value: 'send-email' }],
-  SendMessage: [{ label: '发送消息', value: 'send-message' }],
+  WebhookCall: [
+    {
+      get label() {
+        return interfaceCopy('发送请求');
+      },
+      value: 'request'
+    }
+  ],
+  SendEmail: [
+    {
+      get label() {
+        return interfaceCopy('发送邮件');
+      },
+      value: 'send-email'
+    }
+  ],
+  SendMessage: [
+    {
+      get label() {
+        return interfaceCopy('发送消息');
+      },
+      value: 'send-message'
+    }
+  ],
   DocumentOperation: [
-    { label: '创建文档', value: 'create-document' },
-    { label: '读取文档', value: 'read-document' },
-    { label: '更新文档', value: 'update-document' }
+    {
+      get label() {
+        return interfaceCopy('创建文档');
+      },
+      value: 'create-document'
+    },
+    {
+      get label() {
+        return interfaceCopy('读取文档');
+      },
+      value: 'read-document'
+    },
+    {
+      get label() {
+        return interfaceCopy('更新文档');
+      },
+      value: 'update-document'
+    }
   ],
   SpreadsheetOperation: [
-    { label: '读取数据', value: 'read-rows' },
-    { label: '追加数据', value: 'append-rows' },
-    { label: '更新数据', value: 'update-rows' }
+    {
+      get label() {
+        return interfaceCopy('读取数据');
+      },
+      value: 'read-rows'
+    },
+    {
+      get label() {
+        return interfaceCopy('追加数据');
+      },
+      value: 'append-rows'
+    },
+    {
+      get label() {
+        return interfaceCopy('更新数据');
+      },
+      value: 'update-rows'
+    }
   ]
 };
 
@@ -2564,6 +2808,8 @@ function EnterpriseActionConfiguration({
   kind: keyof typeof ENTERPRISE_OPERATION_OPTIONS;
   nodeId: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const configurationRequired = validationReasons.has('enterprise_configuration_required');
@@ -2579,12 +2825,14 @@ function EnterpriseActionConfiguration({
         return (
           <>
             <ChoiceControl
-              label="配置方式"
+              label={interfaceCopy('配置方式')}
               value={value.setupMode}
               options={[
-                { label: '企业连接', value: 'connection' },
-                ...(kind === 'WebhookCall' ? [{ label: '直接配置', value: 'direct' }] : []),
-                { label: '可选扩展', value: 'extension' }
+                { label: interfaceCopy('企业连接'), value: 'connection' },
+                ...(kind === 'WebhookCall'
+                  ? [{ label: interfaceCopy('直接配置'), value: 'direct' }]
+                  : []),
+                { label: interfaceCopy('可选扩展'), value: 'extension' }
               ]}
               onChange={(setupMode) => {
                 const nextMode = setupMode as EnterpriseActionConfig['setupMode'];
@@ -2608,9 +2856,9 @@ function EnterpriseActionConfiguration({
             />
             {value.setupMode === 'connection' ? (
               <TextControl
-                label="企业连接"
+                label={interfaceCopy('企业连接')}
                 value={value.connectionId ?? ''}
-                placeholder="例如：feishu-office"
+                placeholder={interfaceCopy('例如：feishu-office')}
                 validationReason={
                   configurationRequired ? 'enterprise_configuration_required' : undefined
                 }
@@ -2621,7 +2869,7 @@ function EnterpriseActionConfiguration({
             {value.setupMode === 'direct' ? (
               <>
                 <TextControl
-                  label="Webhook 地址"
+                  label={interfaceCopy('Webhook 地址')}
                   hint="仅支持 HTTPS"
                   value={value.endpoint ?? ''}
                   placeholder="https://example.com/webhooks/..."
@@ -2632,7 +2880,7 @@ function EnterpriseActionConfiguration({
                   onChange={(endpoint) => onChange({ ...value, endpoint })}
                 />
                 <ChoiceControl
-                  label="请求方法"
+                  label={interfaceCopy('请求方法')}
                   value={value.method ?? 'POST'}
                   options={[
                     { label: 'POST', value: 'POST' },
@@ -2647,9 +2895,9 @@ function EnterpriseActionConfiguration({
             ) : null}
             {value.setupMode === 'extension' ? (
               <ResourceSelectControl
-                label="扩展插件"
+                label={interfaceCopy('扩展插件')}
                 value={value.pluginBindingId ?? ''}
-                placeholder="选择可选扩展"
+                placeholder={interfaceCopy('选择可选扩展')}
                 emptyText="当前没有可用扩展"
                 loading={resources.pluginsLoading}
                 loadError={resources.pluginsError}
@@ -2676,7 +2924,7 @@ function EnterpriseActionConfiguration({
               />
             ) : null}
             <FormControl
-              label="业务操作"
+              label={interfaceCopy('业务操作')}
               validationReason={operationUnavailable ? 'plugin_operation_unavailable' : undefined}
               error={operationUnavailable ? '这个操作已不可用，请重新选择。' : undefined}
             >
@@ -2707,6 +2955,8 @@ function EnterpriseActionConfiguration({
 }
 
 function KnowledgeConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const knowledgeRequired = validationReasons.has('knowledge_source_required');
@@ -2718,9 +2968,9 @@ function KnowledgeConfiguration({ nodeId }: { nodeId: string }) {
       sharedAdvancedPlacement="inline"
       render={(value, onChange) => (
         <ResourceSelectControl
-          label="知识插件"
+          label={interfaceCopy('知识插件')}
           value={value.pluginBindingId}
-          placeholder="选择插件或技能"
+          placeholder={interfaceCopy('选择插件或技能')}
           emptyText="当前没有支持知识检索的插件或技能"
           loading={resources.pluginsLoading}
           loadError={resources.pluginsError}
@@ -2767,26 +3017,32 @@ function pluginOperationLabel(operation: string) {
 }
 
 function MemoryReadConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const advanced = useContext(NodeAdvancedContext);
   return (
     <div className="agent-flow-node-semantic-form" data-node-form-signature="session-memory-recall">
-      <MemoryContractSummary label="记忆来源" value="当前运行会话" />
+      <MemoryContractSummary label={interfaceCopy('记忆来源')} value="当前运行会话" />
       {advanced}
     </div>
   );
 }
 
 function MemoryWriteConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const advanced = useContext(NodeAdvancedContext);
   return (
     <div className="agent-flow-node-semantic-form" data-node-form-signature="session-memory-append">
-      <MemoryContractSummary label="写入位置" value="当前运行会话" />
+      <MemoryContractSummary label={interfaceCopy('写入位置')} value="当前运行会话" />
       {advanced}
     </div>
   );
 }
 
 function MemoryContractSummary({ label, value }: { label: string; value: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <FormControl label={label}>
       <div className="agent-flow-node-contract-summary">
@@ -2797,6 +3053,8 @@ function MemoryContractSummary({ label, value }: { label: string; value: string 
 }
 
 function AgentCallConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const channelLabels: Record<WorkflowAgentRevisionResource['releaseChannel'], string> = {
     stable: '正式',
@@ -2813,9 +3071,9 @@ function AgentCallConfiguration({ nodeId }: { nodeId: string }) {
       signature="agent-delegation"
       render={(value, onChange) => (
         <ResourceSelectControl
-          label="智能体"
+          label={interfaceCopy('智能体')}
           value={value.agentDependencyId}
-          placeholder="选择已发布智能体"
+          placeholder={interfaceCopy('选择已发布智能体')}
           emptyText="当前没有可调用的已发布智能体"
           loading={resources.agentRevisionsLoading}
           loadError={resources.agentRevisionsError}
@@ -2833,7 +3091,7 @@ function AgentCallConfiguration({ nodeId }: { nodeId: string }) {
             options.length === 0 &&
             resources.managementUrls?.agents ? (
               <ResourceManagementLink href={resources.managementUrls.agents}>
-                去发布智能体
+                {interfaceCopy('去发布智能体')}
               </ResourceManagementLink>
             ) : undefined
           }
@@ -2842,11 +3100,11 @@ function AgentCallConfiguration({ nodeId }: { nodeId: string }) {
       advancedTitle="调用方式"
       renderAdvanced={(value, onChange) => (
         <ChoiceControl
-          label="执行方式"
+          label={interfaceCopy('执行方式')}
           value={value.mode}
           options={[
-            { label: '同步等待', value: 'synchronous' },
-            { label: '异步触发', value: 'asynchronous' }
+            { label: interfaceCopy('同步等待'), value: 'synchronous' },
+            { label: interfaceCopy('异步触发'), value: 'asynchronous' }
           ]}
           onChange={(mode) => onChange({ ...value, mode: mode as AgentCallConfig['mode'] })}
         />
@@ -2856,6 +3114,8 @@ function AgentCallConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function SubWorkflowConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const options = (resources.workflowRevisions ?? []).map((revision) => ({
     value: revision.revisionId,
@@ -2867,9 +3127,9 @@ function SubWorkflowConfiguration({ nodeId }: { nodeId: string }) {
       signature="workflow-delegation"
       render={(value, onChange) => (
         <ResourceSelectControl
-          label="工作流"
+          label={interfaceCopy('工作流')}
           value={value.workflowDependencyId}
-          placeholder="选择已发布工作流"
+          placeholder={interfaceCopy('选择已发布工作流')}
           emptyText="当前没有可调用的已发布工作流"
           loading={resources.workflowRevisionsLoading}
           loadError={resources.workflowRevisionsError}
@@ -2887,7 +3147,7 @@ function SubWorkflowConfiguration({ nodeId }: { nodeId: string }) {
             options.length === 0 &&
             resources.managementUrls?.workflows ? (
               <ResourceManagementLink href={resources.managementUrls.workflows}>
-                去发布工作流
+                {interfaceCopy('去发布工作流')}
               </ResourceManagementLink>
             ) : undefined
           }
@@ -2897,11 +3157,11 @@ function SubWorkflowConfiguration({ nodeId }: { nodeId: string }) {
       renderAdvanced={(value, onChange) => (
         <>
           <ChoiceControl
-            label="执行方式"
+            label={interfaceCopy('执行方式')}
             value={value.mode ?? 'synchronous'}
             options={[
-              { label: '同步等待', value: 'synchronous' },
-              { label: '异步触发', value: 'asynchronous' }
+              { label: interfaceCopy('同步等待'), value: 'synchronous' },
+              { label: interfaceCopy('异步触发'), value: 'asynchronous' }
             ]}
             onChange={(mode) =>
               onChange({
@@ -2911,13 +3171,15 @@ function SubWorkflowConfiguration({ nodeId }: { nodeId: string }) {
             }
           />
           <Text type="secondary">
-            同步等待：父流程等子流程结束后用其输出端口继续。异步触发：节点立即完成，输出为子流程执行标识。
+            {interfaceCopy(
+              '同步等待：父流程等子流程结束后用其输出端口继续。异步触发：节点立即完成，输出为子流程执行标识。'
+            )}
           </Text>
           <ResourceSelectControl
-            label="补偿工作流"
+            label={interfaceCopy('补偿工作流')}
             hint="父流程回滚本节点时，取消子流程并派发该补偿流程"
             value={value.compensation?.workflowDependencyId ?? ''}
-            placeholder="选择补偿工作流（可选）"
+            placeholder={interfaceCopy('选择补偿工作流（可选）')}
             emptyText="当前没有可调用的已发布工作流"
             loading={resources.workflowRevisionsLoading}
             loadError={resources.workflowRevisionsError}
@@ -2936,6 +3198,8 @@ function SubWorkflowConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function HumanApprovalConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<HumanApprovalConfig>
       name="config.humanApproval"
@@ -2944,7 +3208,7 @@ function HumanApprovalConfiguration() {
       advancedTitle="等待时限"
       renderAdvanced={(value, onChange) => (
         <DurationControl
-          label="最长等待"
+          label={interfaceCopy('最长等待')}
           hint="超过后进入超时分支"
           min={1}
           max={2_592_000}
@@ -2963,6 +3227,8 @@ function ApprovalPolicySummary({
   value: HumanApprovalConfig;
   onChange: FieldChange<HumanApprovalConfig>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const approverRequired = validationReasons.has('approval_approver_required');
@@ -2978,7 +3244,9 @@ function ApprovalPolicySummary({
     if (!approverOptions.some((option) => option.value === id)) {
       approverOptions.push({
         value: id,
-        label: resources.membersLoading ? '正在读取审批人…' : '审批人信息不可用',
+        label: resources.membersLoading
+          ? interfaceCopy('正在读取审批人…')
+          : interfaceCopy('审批人信息不可用'),
         disabled: true
       });
     }
@@ -2992,7 +3260,7 @@ function ApprovalPolicySummary({
   return (
     <>
       <FormControl
-        label="审批人"
+        label={interfaceCopy('审批人')}
         validationReason={approverRequired ? 'approval_approver_required' : undefined}
         error={approverRequired ? '至少选择一位审批人。' : undefined}
       >
@@ -3000,27 +3268,31 @@ function ApprovalPolicySummary({
           mode="multiple"
           showSearch={{ optionFilterProp: 'label' }}
           allowClear
-          aria-label="审批人"
+          aria-label={interfaceCopy('审批人')}
           value={value.approverUserIds ?? []}
           loading={resources.membersLoading}
           status={resources.membersError || approverRequired ? 'error' : undefined}
-          placeholder={resources.membersLoading ? '正在加载通讯录…' : '@ 选择审批人'}
+          placeholder={
+            resources.membersLoading
+              ? interfaceCopy('正在加载通讯录…')
+              : interfaceCopy('@ 选择审批人')
+          }
           options={approverOptions}
           onChange={(approverUserIds) => onChange({ ...value, approverUserIds })}
         />
         {resources.membersError ? (
           <Button type="link" size="small" onClick={resources.onRetryMembers}>
-            通讯录加载失败，点击重试
+            {interfaceCopy('通讯录加载失败，点击重试')}
           </Button>
         ) : null}
       </FormControl>
-      <FormControl label="签署方式" hint="或签：任一决定；会签：全部同意">
+      <FormControl label={interfaceCopy('签署方式')} hint="或签：任一决定；会签：全部同意">
         <Segmented
           block
           value={value.approvalMode ?? 'any'}
           options={[
-            { label: '或签', value: 'any' },
-            { label: '会签', value: 'all' }
+            { label: interfaceCopy('或签'), value: 'any' },
+            { label: interfaceCopy('会签'), value: 'all' }
           ]}
           onChange={(approvalMode) =>
             onChange({
@@ -3030,9 +3302,11 @@ function ApprovalPolicySummary({
           }
         />
       </FormControl>
-      <FormControl label="治理策略">
+      <FormControl label={interfaceCopy('治理策略')}>
         <div className="agent-flow-node-policy-summary">
-          <strong>{unresolved ? '正在应用租户审批策略' : '租户默认审批策略'}</strong>
+          <strong>
+            {unresolved ? interfaceCopy('正在应用租户审批策略') : interfaceCopy('租户默认审批策略')}
+          </strong>
         </div>
       </FormControl>
     </>
@@ -3040,13 +3314,15 @@ function ApprovalPolicySummary({
 }
 
 function WaitConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<WaitConfig>
       name="config.wait"
       signature="durable-wait"
       render={(value, onChange) => (
         <DurationControl
-          label="等待时长"
+          label={interfaceCopy('等待时长')}
           min={0}
           max={31_536_000}
           value={value.durationSeconds}
@@ -3062,7 +3338,7 @@ function WaitConfiguration() {
       advancedTitle="超时分支"
       renderAdvanced={(value, onChange) => (
         <DurationControl
-          label="最长等待"
+          label={interfaceCopy('最长等待')}
           hint="超过后进入超时分支"
           min={1}
           max={31_536_000}
@@ -3075,13 +3351,15 @@ function WaitConfiguration() {
 }
 
 function ScheduleConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<ScheduleConfig>
       name="config.schedule"
       signature="cron-schedule"
       render={(value, onChange) => (
         <TextControl
-          label="执行周期"
+          label={interfaceCopy('执行周期')}
           hint="Cron：分 时 日 月 周"
           value={value.cron}
           placeholder="0 * * * *"
@@ -3092,7 +3370,7 @@ function ScheduleConfiguration() {
       advancedTitle="时区"
       renderAdvanced={(value, onChange) => (
         <TextControl
-          label="执行时区"
+          label={interfaceCopy('执行时区')}
           value={value.timezone}
           placeholder="Asia/Shanghai"
           onChange={(timezone) => onChange({ ...value, timezone })}
@@ -3103,23 +3381,25 @@ function ScheduleConfiguration() {
 }
 
 function EventReceiveConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<EventReceiveConfig>
       name="config.eventReceive"
       signature="event-subscription"
       render={(value, onChange) => (
         <TextControl
-          label="事件类型"
+          label={interfaceCopy('事件类型')}
           hint="使用小写字母、数字、- 或 _"
           value={value.eventType}
-          placeholder="例如 order-paid"
+          placeholder={interfaceCopy('例如 order-paid')}
           onChange={(eventType) => onChange({ ...value, eventType })}
         />
       )}
       advancedTitle="等待时限"
       renderAdvanced={(value, onChange) => (
         <DurationControl
-          label="最长等待"
+          label={interfaceCopy('最长等待')}
           hint="超过后进入超时分支"
           min={1}
           max={31_536_000}
@@ -3132,16 +3412,18 @@ function EventReceiveConfiguration() {
 }
 
 function CheckpointConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ConfigObject<CheckpointConfig>
       name="config.checkpoint"
       signature="state-checkpoint"
       render={(value, onChange) => (
         <TextControl
-          label="检查点名称"
+          label={interfaceCopy('检查点名称')}
           hint="小写字母、数字、- 或 _，用于恢复与审计"
           value={value.name}
-          placeholder="例如 before-publish"
+          placeholder={interfaceCopy('例如 before-publish')}
           onChange={(name) => onChange({ ...value, name })}
         />
       )}
@@ -3154,6 +3436,8 @@ function CheckpointConfiguration() {
 // the timeout branch. Answers arrive through the question-answer endpoint and
 // publish the answer envelope as the resumed node's output.
 function QuestionConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const questionRequired = validationReasons.has('question_text_required');
   return (
@@ -3166,7 +3450,7 @@ function QuestionConfiguration() {
       advancedTitle="等待时限"
       renderAdvanced={(value, onChange) => (
         <DurationControl
-          label="最长等待"
+          label={interfaceCopy('最长等待')}
           hint="超过后进入超时分支"
           min={1}
           max={86_400}
@@ -3189,26 +3473,28 @@ function QuestionSummary({
   onChange: FieldChange<QuestionConfig>;
   questionRequired: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const options = value.options ?? [];
   return (
     <>
       <ExpressionControl
-        label="要提出的问题"
+        label={interfaceCopy('要提出的问题')}
         expectedSchemaRef="#/schemas/Text"
         value={value.question}
         validationReason={questionRequired ? 'question_text_required' : undefined}
         validationError={questionRequired ? '请填写要向执行发起人提出的问题。' : undefined}
         onChange={(question) => onChange({ ...value, question })}
       />
-      <FormControl label="选项列表" hint="最多 10 个；留空表示自由作答">
+      <FormControl label={interfaceCopy('选项列表')} hint="最多 10 个；留空表示自由作答">
         <Select
           mode="tags"
           allowClear
-          aria-label="问题选项"
+          aria-label={interfaceCopy('问题选项')}
           value={options}
           maxCount={10}
           tokenSeparators={['\n']}
-          placeholder="输入选项后回车，例如 继续"
+          placeholder={interfaceCopy('输入选项后回车，例如 继续')}
           onChange={(options) => onChange({ ...value, options })}
         />
       </FormControl>
@@ -3217,6 +3503,8 @@ function QuestionSummary({
 }
 
 function CompensateConfiguration({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const nodeDisplayLabels = buildWorkflowNodeDisplayLabels(resources.nodes ?? []);
   const options = (resources.nodes ?? []).flatMap((node) => {
@@ -3228,7 +3516,7 @@ function CompensateConfiguration({ nodeId }: { nodeId: string }) {
         value: node.id,
         label:
           nodeDisplayLabels.get(node.id) ??
-          (node.kind === 'AgentCall' ? '智能体调用' : '自定义执行')
+          (node.kind === 'AgentCall' ? interfaceCopy('智能体调用') : interfaceCopy('自定义执行'))
       }
     ];
   });
@@ -3238,9 +3526,9 @@ function CompensateConfiguration({ nodeId }: { nodeId: string }) {
       signature="side-effect-compensation"
       render={(value, onChange) => (
         <ResourceSelectControl
-          label="需要撤销的步骤"
+          label={interfaceCopy('需要撤销的步骤')}
           value={value.targetNodeId}
-          placeholder="选择节点"
+          placeholder={interfaceCopy('选择节点')}
           emptyText="当前没有可撤销的步骤"
           unresolvedValues={['node-unresolved']}
           options={options}
@@ -3252,6 +3540,8 @@ function CompensateConfiguration({ nodeId }: { nodeId: string }) {
 }
 
 function ArtifactExecutionConfiguration() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <ConfigObject<ArtifactExecutionConfig>
@@ -3259,9 +3549,9 @@ function ArtifactExecutionConfiguration() {
       signature="artifact-service"
       render={(value, onChange) => (
         <ResourceSelectControl
-          label="执行服务"
+          label={interfaceCopy('执行服务')}
           value={value.artifactDependencyId}
-          placeholder="选择已验证的执行服务"
+          placeholder={interfaceCopy('选择已验证的执行服务')}
           emptyText="当前没有可用的执行服务"
           unresolvedValues={['artifact-unresolved']}
           options={(resources.artifacts ?? []).map((artifact) => ({
@@ -3275,9 +3565,9 @@ function ArtifactExecutionConfiguration() {
       renderAdvanced={(value, onChange) => (
         <>
           <TextControl
-            label="服务名称"
+            label={interfaceCopy('服务名称')}
             value={value.serviceName}
-            placeholder="例如 api"
+            placeholder={interfaceCopy('例如 api')}
             onChange={(serviceName) => onChange({ ...value, serviceName })}
           />
           <ArtifactConfigurationList
@@ -3305,6 +3595,8 @@ function ConfigObject<T>({
   renderAdvanced?: (value: T, onChange: FieldChange<T>) => ReactNode;
   sharedAdvancedPlacement?: 'inline' | 'more';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const sharedAdvanced = useContext(NodeAdvancedContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const revealAdvancedForValidation = validationReasons.has('model_input_required');
@@ -3318,7 +3610,7 @@ function ConfigObject<T>({
           {renderAdvanced || (sharedAdvancedPlacement === 'more' && sharedAdvanced) ? (
             <MoreSettings revealForValidation={revealAdvancedForValidation}>
               {renderAdvanced ? (
-                <ConfigAdvancedGroup title={advancedTitle ?? '节点参数'}>
+                <ConfigAdvancedGroup title={advancedTitle ?? interfaceCopy('节点参数')}>
                   {renderAdvanced(field.value, field.onChange)}
                 </ConfigAdvancedGroup>
               ) : null}
@@ -3340,6 +3632,8 @@ function MoreSettings({
   label?: string;
   revealForValidation?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(revealForValidation);
   useEffect(() => {
     if (revealForValidation) setOpen(true);
@@ -3355,7 +3649,7 @@ function MoreSettings({
         aria-label={`${open ? '收起' : '展开'}${label}`}
         onClick={() => setOpen((current) => !current)}
       >
-        {open ? `收起${label}` : label}
+        {open ? interfaceCopy('收起{{v0}}', { v0: label }) : label}
       </Button>
       {open ? <div className="agent-flow-node-more-content">{children}</div> : null}
     </div>
@@ -3363,6 +3657,8 @@ function MoreSettings({
 }
 
 function ConfigAdvancedGroup({ title, children }: { title: string; children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section className="agent-flow-node-settings-group">
       <div className="agent-flow-node-settings-group-heading">
@@ -3392,6 +3688,8 @@ function TextControl({
   error?: string;
   onChange: (value: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <FormControl label={label} hint={hint} validationReason={validationReason} error={error}>
       <Input
@@ -3443,6 +3741,8 @@ function ResourceSelectControl({
   onChange: (value: string) => void;
   action?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const normalizedValue = value?.trim();
   const resolvedValue =
     normalizedValue && !unresolvedValues.includes(normalizedValue) ? normalizedValue : undefined;
@@ -3453,7 +3753,7 @@ function ResourceSelectControl({
   if (resolvedValue && !currentAvailable) {
     resolvedOptions.unshift({
       value: resolvedValue,
-      label: unavailableLabel ?? `已不可用 · ${resolvedValue}`
+      label: unavailableLabel ?? interfaceCopy('已不可用 · {{v0}}', { v0: resolvedValue })
     });
   }
   return (
@@ -3501,13 +3801,20 @@ function ResourceLoadWarning({
   retryLabel: string;
   onRetry?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!message) return null;
   return (
     <span className="agent-flow-node-resource-warning" role="alert">
       <span>{message}</span>
       {onRetry ? (
-        <Button type="link" size="small" aria-label={`重新加载${retryLabel}`} onClick={onRetry}>
-          重新加载
+        <Button
+          type="link"
+          size="small"
+          aria-label={interfaceCopy('重新加载{{v0}}', { v0: retryLabel })}
+          onClick={onRetry}
+        >
+          {interfaceCopy('重新加载')}
         </Button>
       ) : null}
     </span>
@@ -3515,17 +3822,19 @@ function ResourceLoadWarning({
 }
 
 function ResourceManagementLinks({ resources }: { resources: FlowgramNodeResources }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!resources.managementUrls?.plugins && !resources.managementUrls?.skills) return null;
   return (
     <>
       {resources.managementUrls.plugins ? (
         <ResourceManagementLink href={resources.managementUrls.plugins}>
-          管理插件
+          {interfaceCopy('管理插件')}
         </ResourceManagementLink>
       ) : null}
       {resources.managementUrls.skills ? (
         <ResourceManagementLink href={resources.managementUrls.skills}>
-          管理技能
+          {interfaceCopy('管理技能')}
         </ResourceManagementLink>
       ) : null}
     </>
@@ -3533,6 +3842,8 @@ function ResourceManagementLinks({ resources }: { resources: FlowgramNodeResourc
 }
 
 function ResourceManagementLink({ href, children }: { href: string; children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Button type="link" size="small" href={href} target="_blank" rel="noreferrer">
       {children}
@@ -3563,6 +3874,8 @@ function NumberControl({
   error?: string;
   onChange: (value: number | undefined) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <FormControl label={label} hint={hint} validationReason={validationReason} error={error}>
       <InputNumber
@@ -3583,10 +3896,34 @@ function NumberControl({
 type DurationUnit = 'second' | 'minute' | 'hour' | 'day';
 
 const DURATION_UNITS: Array<{ value: DurationUnit; label: string; seconds: number }> = [
-  { value: 'second', label: '秒', seconds: 1 },
-  { value: 'minute', label: '分钟', seconds: 60 },
-  { value: 'hour', label: '小时', seconds: 3_600 },
-  { value: 'day', label: '天', seconds: 86_400 }
+  {
+    value: 'second',
+    get label() {
+      return interfaceCopy('秒');
+    },
+    seconds: 1
+  },
+  {
+    value: 'minute',
+    get label() {
+      return interfaceCopy('分钟');
+    },
+    seconds: 60
+  },
+  {
+    value: 'hour',
+    get label() {
+      return interfaceCopy('小时');
+    },
+    seconds: 3_600
+  },
+  {
+    value: 'day',
+    get label() {
+      return interfaceCopy('天');
+    },
+    seconds: 86_400
+  }
 ];
 
 function DurationControl({
@@ -3604,6 +3941,8 @@ function DurationControl({
   max: number;
   onChange: (value: number) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [unit, setUnit] = useState<DurationUnit>(() => preferredDurationUnit(value));
   const unitSeconds = DURATION_UNITS.find((candidate) => candidate.value === unit)?.seconds ?? 1;
   const displayValue = Math.round(((value ?? 0) / unitSeconds) * 100) / 100;
@@ -3620,7 +3959,7 @@ function DurationControl({
         />
         <Select
           value={unit}
-          aria-label={`${label}单位`}
+          aria-label={interfaceCopy('{{v0}}单位', { v0: label })}
           options={DURATION_UNITS.map(({ value: optionValue, label: optionLabel }) => ({
             value: optionValue,
             label: optionLabel
@@ -3651,6 +3990,8 @@ function ChoiceControl<T extends string>({
   options: { label: string; value: T }[];
   onChange: (value: T) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <FormControl label={label}>
       <Segmented
@@ -3677,6 +4018,8 @@ function StringListControl({
   placeholder?: string;
   onChange: (value: string[]) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <FormControl label={label} hint={hint}>
       <Select
@@ -3707,6 +4050,8 @@ function FormControl({
   error?: string;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div
       className={`agent-flow-node-field${error ? ' has-validation-error' : ''}`}
@@ -3748,6 +4093,8 @@ function ExpressionControl({
   variableIncludeSchema?: IJsonSchema | IJsonSchema[];
   onReferenceChange?: (path: string[], expression: Expression) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const [advancedOpen, setAdvancedOpen] = useState(defaultOpen);
   const [forceAdvanced, setForceAdvanced] = useState(false);
@@ -3814,21 +4161,21 @@ function ExpressionControl({
           <Select<ExpressionEditorMode>
             size="small"
             value={mode}
-            aria-label={`${label}类型`}
+            aria-label={interfaceCopy('{{v0}}类型', { v0: label })}
             options={[
-              { label: '引用变量', value: 'ref' },
-              { label: '固定值', value: 'literal' },
-              { label: '高级表达式', value: 'advanced' }
+              { label: interfaceCopy('引用变量'), value: 'ref' },
+              { label: interfaceCopy('固定值'), value: 'literal' },
+              { label: interfaceCopy('高级表达式'), value: 'advanced' }
             ]}
             onChange={changeMode}
           />
         </FormControl>
         {mode === 'ref' ? (
-          <FormControl label="上游变量" hint={variableHint}>
+          <FormControl label={interfaceCopy('上游变量')} hint={variableHint}>
             <div
               className="agent-flow-node-variable-selector"
               role="group"
-              aria-label="上游变量"
+              aria-label={interfaceCopy('上游变量')}
               data-flowgram-material="VariableSelector"
             >
               <VariableSelector
@@ -3840,7 +4187,7 @@ function ExpressionControl({
                     : (draftReferencePath ?? undefined)
                 }
                 config={{
-                  placeholder: '选择上游变量',
+                  placeholder: interfaceCopy('选择上游变量'),
                   notFoundContent: '变量已不存在'
                 }}
                 includeSchema={variableIncludeSchema ?? expectedSchema}
@@ -3886,16 +4233,19 @@ function ExpressionControl({
             className="agent-flow-node-disclosure"
             icon={advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             aria-expanded={advancedOpen}
-            aria-label={`${advancedOpen ? '收起' : '编辑'}${label}高级表达式`}
+            aria-label={interfaceCopy('{{v0}}{{v1}}高级表达式', {
+              v0: advancedOpen ? interfaceCopy('收起') : interfaceCopy('编辑'),
+              v1: label
+            })}
             onClick={() => setAdvancedOpen((current) => !current)}
           >
-            <span>{advancedOpen ? '收起表达式' : '编辑表达式'}</span>
+            <span>{advancedOpen ? interfaceCopy('收起表达式') : interfaceCopy('编辑表达式')}</span>
             <small>{summarizeExpression(value)}</small>
           </Button>
           {advancedOpen ? (
             <JsonValueEditor
               value={value}
-              label={`${label}高级表达式`}
+              label={interfaceCopy('{{v0}}高级表达式', { v0: label })}
               shape="object"
               minHeight={112}
               validate={validateExpression}
@@ -3943,28 +4293,30 @@ function LiteralValueControl({
   value: ScalarValue;
   onChange: FieldChange<ScalarValue>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="agent-flow-node-field-grid">
-      <FormControl label="值类型">
+      <FormControl label={interfaceCopy('值类型')}>
         <Select<ScalarValue['kind']>
           size="small"
           value={value.kind}
-          aria-label="固定值类型"
+          aria-label={interfaceCopy('固定值类型')}
           options={[
-            { label: '文本', value: 'string' },
-            { label: '整数', value: 'integer' },
-            { label: '小数', value: 'number' },
-            { label: '是 / 否', value: 'boolean' },
-            { label: '空值', value: 'null' }
+            { label: interfaceCopy('文本'), value: 'string' },
+            { label: interfaceCopy('整数'), value: 'integer' },
+            { label: interfaceCopy('小数'), value: 'number' },
+            { label: interfaceCopy('是 / 否'), value: 'boolean' },
+            { label: interfaceCopy('空值'), value: 'null' }
           ]}
           onChange={(kind) => onChange(defaultScalarValue(kind))}
         />
       </FormControl>
-      <FormControl label="固定值">
+      <FormControl label={interfaceCopy('固定值')}>
         {value.kind === 'string' ? (
           <Input
             value={value.string ?? ''}
-            aria-label="固定值"
+            aria-label={interfaceCopy('固定值')}
             onChange={(event) => onChange({ kind: 'string', string: event.target.value })}
           />
         ) : null}
@@ -3972,7 +4324,7 @@ function LiteralValueControl({
           <InputNumber
             value={value.integer}
             precision={0}
-            aria-label="固定值"
+            aria-label={interfaceCopy('固定值')}
             onChange={(integer) => onChange({ kind: 'integer', integer: integer ?? undefined })}
           />
         ) : null}
@@ -3980,7 +4332,7 @@ function LiteralValueControl({
           <Input
             value={value.number}
             inputMode="decimal"
-            aria-label="固定值"
+            aria-label={interfaceCopy('固定值')}
             placeholder="0.0"
             onChange={(event) => onChange({ kind: 'number', number: event.target.value })}
           />
@@ -3990,15 +4342,15 @@ function LiteralValueControl({
             block
             size="small"
             value={value.boolean === false ? 'false' : 'true'}
-            aria-label="固定值"
+            aria-label={interfaceCopy('固定值')}
             options={[
-              { label: '是', value: 'true' },
-              { label: '否', value: 'false' }
+              { label: interfaceCopy('是'), value: 'true' },
+              { label: interfaceCopy('否'), value: 'false' }
             ]}
             onChange={(next) => onChange({ kind: 'boolean', boolean: next === 'true' })}
           />
         ) : null}
-        {value.kind === 'null' ? <Text type="secondary">空值</Text> : null}
+        {value.kind === 'null' ? <Text type="secondary">{interfaceCopy('空值')}</Text> : null}
       </FormControl>
     </div>
   );
@@ -4028,12 +4380,42 @@ interface VisualPredicate {
 }
 
 const COMPARISON_OPTIONS: Array<{ label: string; value: ComparisonOperator }> = [
-  { label: '等于', value: 'eq' },
-  { label: '不等于', value: 'ne' },
-  { label: '大于', value: 'gt' },
-  { label: '大于或等于', value: 'gte' },
-  { label: '小于', value: 'lt' },
-  { label: '小于或等于', value: 'lte' }
+  {
+    get label() {
+      return interfaceCopy('等于');
+    },
+    value: 'eq'
+  },
+  {
+    get label() {
+      return interfaceCopy('不等于');
+    },
+    value: 'ne'
+  },
+  {
+    get label() {
+      return interfaceCopy('大于');
+    },
+    value: 'gt'
+  },
+  {
+    get label() {
+      return interfaceCopy('大于或等于');
+    },
+    value: 'gte'
+  },
+  {
+    get label() {
+      return interfaceCopy('小于');
+    },
+    value: 'lt'
+  },
+  {
+    get label() {
+      return interfaceCopy('小于或等于');
+    },
+    value: 'lte'
+  }
 ];
 
 function createVisualPredicate(): VisualPredicate {
@@ -4075,6 +4457,8 @@ export function WorkflowPredicateControl({
   value: Expression;
   onChange: FieldChange<Expression>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const canonicalVisual = visualPredicate(value);
@@ -4115,17 +4499,17 @@ export function WorkflowPredicateControl({
     >
       {visual ? (
         <div className="agent-flow-node-expression-primary">
-          <FormControl label="判断变量">
+          <FormControl label={interfaceCopy('判断变量')}>
             <div
               className="agent-flow-node-variable-selector"
               role="group"
-              aria-label="判断变量"
+              aria-label={interfaceCopy('判断变量')}
               data-flowgram-material="VariableSelector"
             >
               <VariableSelector
                 value={referencePath(visual.reference)}
                 config={{
-                  placeholder: '选择判断变量',
+                  placeholder: interfaceCopy('选择判断变量'),
                   notFoundContent: '变量已不存在'
                 }}
                 onChange={(path) => {
@@ -4149,11 +4533,11 @@ export function WorkflowPredicateControl({
               />
             </div>
           </FormControl>
-          <FormControl label="判断关系">
+          <FormControl label={interfaceCopy('判断关系')}>
             <Select<ComparisonOperator>
               size="small"
               value={visual.operator}
-              aria-label="判断关系"
+              aria-label={interfaceCopy('判断关系')}
               options={COMPARISON_OPTIONS}
               onChange={(operator) => changeVisual({ ...visual, operator })}
             />
@@ -4166,7 +4550,9 @@ export function WorkflowPredicateControl({
       ) : (
         <div className="agent-flow-node-predicate-summary">
           <div>
-            <strong>{empty ? '尚未设置判断条件' : '正在使用高级条件'}</strong>
+            <strong>
+              {empty ? interfaceCopy('尚未设置判断条件') : interfaceCopy('正在使用高级条件')}
+            </strong>
           </div>
           <Button
             type={empty ? 'primary' : 'default'}
@@ -4178,7 +4564,9 @@ export function WorkflowPredicateControl({
               })
             }
           >
-            {empty ? `设置第 ${index + 1} 条判断条件` : '改为可视化条件'}
+            {empty
+              ? interfaceCopy('设置第 {{v0}} 条判断条件', { v0: index + 1 })
+              : interfaceCopy('改为可视化条件')}
           </Button>
         </div>
       )}
@@ -4188,16 +4576,19 @@ export function WorkflowPredicateControl({
         className="agent-flow-node-disclosure"
         icon={advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         aria-expanded={advancedOpen}
-        aria-label={`${advancedOpen ? '收起' : '编辑'}第 ${index + 1} 条高级条件`}
+        aria-label={interfaceCopy('{{v0}}第 {{v1}} 条高级条件', {
+          v0: advancedOpen ? interfaceCopy('收起') : interfaceCopy('编辑'),
+          v1: index + 1
+        })}
         onClick={() => setAdvancedOpen((current) => !current)}
       >
-        <span>{advancedOpen ? '收起高级条件' : '高级条件'}</span>
+        <span>{advancedOpen ? interfaceCopy('收起高级条件') : interfaceCopy('高级条件')}</span>
         <small>{summarizeExpression(value)}</small>
       </Button>
       {advancedOpen ? (
         <JsonValueEditor
           value={value}
-          label={`第 ${index + 1} 条判断条件高级表达式`}
+          label={interfaceCopy('第 {{v0}} 条判断条件高级表达式', { v0: index + 1 })}
           shape="object"
           minHeight={112}
           validate={validateExpression}
@@ -4206,7 +4597,7 @@ export function WorkflowPredicateControl({
       ) : null}
       {predicateRequired ? (
         <span className="agent-flow-node-inline-error" role="alert">
-          请选择上游变量并设置判断关系和值。
+          {interfaceCopy('请选择上游变量并设置判断关系和值。')}
         </span>
       ) : null}
     </div>
@@ -4214,13 +4605,15 @@ export function WorkflowPredicateControl({
 }
 
 function DecisionFallback({ port }: { port: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section
       className="agent-flow-node-decision-fallback"
-      aria-label="默认分支"
-      title={`控制出口：${port}`}
+      aria-label={interfaceCopy('默认分支')}
+      title={interfaceCopy('控制出口：{{v0}}', { v0: port })}
     >
-      <span>默认</span>
+      <span>{interfaceCopy('默认')}</span>
       <div>
         <strong>{workflowControlPortLabel(port)}</strong>
       </div>
@@ -4239,6 +4632,8 @@ function PredicateList({
   items: ConditionBranch[];
   onChange: FieldChange<ConditionBranch[]>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ListControl
       label={label}
@@ -4259,18 +4654,23 @@ function PredicateList({
       {items.map((item, index) => (
         <div className="agent-flow-node-list-item" key={`${item.name}-${index}`}>
           <div className="agent-flow-node-list-item-heading">
-            <span>分支 {index + 1}</span>
+            <span>
+              {interfaceCopy('分支 ')}
+              {index + 1}
+            </span>
             <ConfirmActionButton
               type="text"
               size="small"
               className="agent-flow-node-list-delete"
               icon={<Trash2 size={13} />}
-              aria-label={`删除${item.name || `分支${index + 1}`}`}
+              aria-label={interfaceCopy('删除{{v0}}', {
+                v0: item.name || interfaceCopy('分支{{v0}}', { v0: index + 1 })
+              })}
               onConfirm={() => onChange(items.filter((_, candidate) => candidate !== index))}
             />
           </div>
           <TextControl
-            label="分支名称"
+            label={interfaceCopy('分支名称')}
             value={item.name}
             placeholder={`branch-${index + 1}`}
             onChange={(name) =>
@@ -4297,9 +4697,11 @@ function ArtifactConfigurationList({
   items: ArtifactConfigurationBinding[];
   onChange: FieldChange<ArtifactConfigurationBinding[]>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ListControl
-      label="配置注入"
+      label={interfaceCopy('配置注入')}
       count={items.length}
       empty="未注入环境配置或密钥。"
       addLabel="添加配置"
@@ -4318,27 +4720,30 @@ function ArtifactConfigurationList({
         return (
           <div className="agent-flow-node-list-item" key={`${item.name}-${index}`}>
             <div className="agent-flow-node-list-item-heading">
-              <span>配置 #{index + 1}</span>
+              <span>
+                {interfaceCopy('配置 #')}
+                {index + 1}
+              </span>
               <ConfirmActionButton
                 type="text"
                 size="small"
                 icon={<Trash2 size={13} />}
-                aria-label={`删除配置${index + 1}`}
+                aria-label={interfaceCopy('删除配置{{v0}}', { v0: index + 1 })}
                 onConfirm={() => onChange(items.filter((_, candidate) => candidate !== index))}
               />
             </div>
             <TextControl
-              label="名称"
+              label={interfaceCopy('名称')}
               hint="大写字母、数字或 _"
               value={item.name}
               onChange={(name) => onChange(replaceAt(items, index, { ...item, name }))}
             />
             <ChoiceControl
-              label="注入方式"
+              label={interfaceCopy('注入方式')}
               value={secretMode ? 'secret' : 'value'}
               options={[
-                { label: '表达式', value: 'value' },
-                { label: '密钥引用', value: 'secret' }
+                { label: interfaceCopy('表达式'), value: 'value' },
+                { label: interfaceCopy('密钥引用'), value: 'secret' }
               ]}
               onChange={(mode) =>
                 onChange(
@@ -4354,17 +4759,17 @@ function ArtifactConfigurationList({
             />
             {secretMode ? (
               <TextControl
-                label="密钥引用"
+                label={interfaceCopy('密钥引用')}
                 hint="使用密钥管理中的受治理引用"
                 value={item.secretRef}
-                placeholder="例如 secret://agent/api-token"
+                placeholder={interfaceCopy('例如 secret://agent/api-token')}
                 onChange={(secretRef) =>
                   onChange(replaceAt(items, index, { name: item.name, secretRef }))
                 }
               />
             ) : (
               <ExpressionControl
-                label="配置值"
+                label={interfaceCopy('配置值')}
                 value={item.value ?? EMPTY_EXPRESSION}
                 onChange={(value) => onChange(replaceAt(items, index, { name: item.name, value }))}
               />
@@ -4395,6 +4800,8 @@ function ListControl({
   onAdd: () => void;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="agent-flow-node-list">
       <div className="agent-flow-node-list-heading">
@@ -4445,6 +4852,8 @@ export function InputBindingsField({
   nameLabel?: string;
   nameHint?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <Field<InputBinding[]>
@@ -4473,7 +4882,7 @@ export function InputBindingsField({
                   type="text"
                   size="small"
                   icon={<Trash2 size={13} />}
-                  aria-label={`删除输入${index + 1}`}
+                  aria-label={interfaceCopy('删除输入{{v0}}', { v0: index + 1 })}
                   onConfirm={() =>
                     field.onChange(field.value.filter((_, candidate) => candidate !== index))
                   }
@@ -4488,17 +4897,17 @@ export function InputBindingsField({
                 }
               />
               <ExpressionControl
-                label="取值方式"
+                label={interfaceCopy('取值方式')}
                 value={item.expression}
                 expectedSchemaRef={item.schemaRef}
                 onChange={(expression) =>
                   field.onChange(replaceAt(field.value, index, { ...item, expression }))
                 }
               />
-              <MoreSettings label="数据设置">
-                <ConfigAdvancedGroup title="数据结构">
+              <MoreSettings label={interfaceCopy('数据设置')}>
+                <ConfigAdvancedGroup title={interfaceCopy('数据结构')}>
                   <SchemaReferenceControl
-                    label="输入数据类型"
+                    label={interfaceCopy('输入数据类型')}
                     value={item.schemaRef}
                     onChange={(schemaRef) =>
                       field.onChange(replaceAt(field.value, index, { ...item, schemaRef }))
@@ -4515,6 +4924,8 @@ export function InputBindingsField({
 }
 
 export function MessageReplyContentField() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const contentRequired = validationReasons.has('message_reply_content_required');
   return (
@@ -4538,7 +4949,7 @@ export function MessageReplyContentField() {
             data-node-form-signature="message-reply-content"
           >
             <ExpressionControl
-              label="要回复的内容"
+              label={interfaceCopy('要回复的内容')}
               value={current.expression}
               expectedSchemaRef="#/schemas/Text"
               validationReason={contentRequired ? 'message_reply_content_required' : undefined}
@@ -4563,6 +4974,8 @@ export function MessageReplyContentField() {
 }
 
 export function KnowledgeRetrieveQueryField() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const queryRequired = validationReasons.has('knowledge_query_required');
   return (
@@ -4586,7 +4999,7 @@ export function KnowledgeRetrieveQueryField() {
             data-node-form-signature="knowledge-retrieve-query"
           >
             <ExpressionControl
-              label="要检索的内容"
+              label={interfaceCopy('要检索的内容')}
               value={current.expression}
               expectedSchemaRef="#/schemas/Text"
               validationReason={queryRequired ? 'knowledge_query_required' : undefined}
@@ -4619,32 +5032,44 @@ const ENTERPRISE_REQUEST_CONTRACTS: Record<
 > = {
   WebhookCall: {
     schemaRef: WEBHOOK_REQUEST_SCHEMA_REF,
-    label: '请求数据',
+    get label() {
+      return interfaceCopy('请求数据');
+    },
     hint: '可填写固定 JSON，也可选择上游对象'
   },
   SendEmail: {
     schemaRef: EMAIL_REQUEST_SCHEMA_REF,
-    label: '邮件数据',
+    get label() {
+      return interfaceCopy('邮件数据');
+    },
     hint: '包括收件人、主题和正文'
   },
   SendMessage: {
     schemaRef: MESSAGE_REQUEST_SCHEMA_REF,
-    label: '消息数据',
+    get label() {
+      return interfaceCopy('消息数据');
+    },
     hint: '包括接收人和消息内容'
   },
   DocumentOperation: {
     schemaRef: DOCUMENT_REQUEST_SCHEMA_REF,
-    label: '文档数据',
+    get label() {
+      return interfaceCopy('文档数据');
+    },
     hint: '按操作填写文档标识、标题或正文'
   },
   SpreadsheetOperation: {
     schemaRef: SPREADSHEET_REQUEST_SCHEMA_REF,
-    label: '表格数据',
+    get label() {
+      return interfaceCopy('表格数据');
+    },
     hint: '按操作填写表格标识、范围和行数据'
   }
 };
 
 export function ExtensionRequestInputField({ nodeId }: { nodeId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <Field<InputBinding[]>
@@ -4658,16 +5083,16 @@ export function ExtensionRequestInputField({ nodeId }: { nodeId: string }) {
         return (
           <div className="agent-flow-node-fixed-contract">
             <ExpressionControl
-              label="插件请求"
+              label={interfaceCopy('插件请求')}
               value={current.expression}
               expectedSchemaRef={current.schemaRef}
               onChange={(expression) => field.onChange([{ ...current, expression }])}
             />
             {schema && resources.onChangeExtensionInputSchema ? (
-              <MoreSettings label="请求数据结构">
+              <MoreSettings label={interfaceCopy('请求数据结构')}>
                 <SchemaJsonControl
                   value={schema}
-                  label="插件请求数据结构"
+                  label={interfaceCopy('插件请求数据结构')}
                   hint="按插件真实参数声明字段与类型；这里只保存输入结构，不授予工具权限。"
                   onChange={(value) => {
                     const schemaRef = resources.onChangeExtensionInputSchema?.(nodeId, value);
@@ -4684,6 +5109,8 @@ export function ExtensionRequestInputField({ nodeId }: { nodeId: string }) {
 }
 
 export function EnterpriseRequestInputField({ kind }: { kind: EnterpriseNodeKind }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const inputRequired = validationReasons.has('enterprise_input_required');
   const contract = ENTERPRISE_REQUEST_CONTRACTS[kind];
@@ -4713,7 +5140,7 @@ export function EnterpriseRequestInputField({ kind }: { kind: EnterpriseNodeKind
                 ])
               }
             />
-            <FormControl label="数据结构">
+            <FormControl label={interfaceCopy('数据结构')}>
               <div className="agent-flow-node-contract-summary">
                 <strong>{schemaName(contract.schemaRef)}</strong>
               </div>
@@ -4726,6 +5153,8 @@ export function EnterpriseRequestInputField({ kind }: { kind: EnterpriseNodeKind
 }
 
 export function MemoryReadInputField() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const queryRequired = validationReasons.has('memory_query_required');
   const recallLimitInvalid = validationReasons.has('memory_recall_limit_invalid');
@@ -4760,10 +5189,10 @@ export function MemoryReadInputField() {
               data-node-form-signature="memory-recall-request-advanced"
             >
               <Text type="secondary">
-                当前使用完整请求变量或高级表达式；运行时需要 query 和 top_k。
+                {interfaceCopy('当前使用完整请求变量或高级表达式；运行时需要 query 和 top_k。')}
               </Text>
               <ExpressionControl
-                label="召回请求"
+                label={interfaceCopy('召回请求')}
                 value={current.expression}
                 expectedSchemaRef={MEMORY_RECALL_REQUEST_SCHEMA_REF}
                 defaultOpen
@@ -4783,7 +5212,7 @@ export function MemoryReadInputField() {
             data-node-form-signature="memory-recall-request"
           >
             <ExpressionControl
-              label="查询内容"
+              label={interfaceCopy('查询内容')}
               value={parts.query}
               expectedSchemaRef="#/schemas/Text"
               validationReason={queryRequired ? 'memory_query_required' : undefined}
@@ -4795,7 +5224,7 @@ export function MemoryReadInputField() {
               }
             />
             <FormControl
-              label="召回数量"
+              label={interfaceCopy('召回数量')}
               hint="返回最相关的记忆，1–100 条"
               validationReason={recallLimitInvalid ? 'memory_recall_limit_invalid' : undefined}
               error={recallLimitInvalid ? '请输入 1–100。' : undefined}
@@ -4805,7 +5234,7 @@ export function MemoryReadInputField() {
                 max={100}
                 precision={0}
                 value={parts.topK}
-                aria-label="召回数量"
+                aria-label={interfaceCopy('召回数量')}
                 aria-invalid={recallLimitInvalid}
                 status={recallLimitInvalid ? 'error' : undefined}
                 onChange={(topK) =>
@@ -4823,9 +5252,9 @@ export function MemoryReadInputField() {
                 }
               />
             </FormControl>
-            <MoreSettings label="高级请求">
+            <MoreSettings label={interfaceCopy('高级请求')}>
               <ExpressionControl
-                label="完整召回请求"
+                label={interfaceCopy('完整召回请求')}
                 value={current.expression}
                 expectedSchemaRef={MEMORY_RECALL_REQUEST_SCHEMA_REF}
                 defaultOpen
@@ -4842,13 +5271,35 @@ export function MemoryReadInputField() {
 type MemoryMessageRole = 'user' | 'assistant' | 'system' | 'tool';
 
 const MEMORY_MESSAGE_ROLE_OPTIONS: Array<{ label: string; value: MemoryMessageRole }> = [
-  { label: '用户', value: 'user' },
-  { label: '智能体', value: 'assistant' },
-  { label: '系统', value: 'system' },
-  { label: '工具', value: 'tool' }
+  {
+    get label() {
+      return interfaceCopy('用户');
+    },
+    value: 'user'
+  },
+  {
+    get label() {
+      return interfaceCopy('智能体');
+    },
+    value: 'assistant'
+  },
+  {
+    get label() {
+      return interfaceCopy('系统');
+    },
+    value: 'system'
+  },
+  {
+    get label() {
+      return interfaceCopy('工具');
+    },
+    value: 'tool'
+  }
 ];
 
 export function MemoryWriteInputField() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const roleInvalid = validationReasons.has('memory_message_role_invalid');
   const contentRequired = validationReasons.has('memory_content_required');
@@ -4883,10 +5334,10 @@ export function MemoryWriteInputField() {
               data-node-form-signature="memory-append-request-advanced"
             >
               <Text type="secondary">
-                当前使用完整消息变量或高级表达式；运行时需要 role 和 content。
+                {interfaceCopy('当前使用完整消息变量或高级表达式；运行时需要 role 和 content。')}
               </Text>
               <ExpressionControl
-                label="写入消息"
+                label={interfaceCopy('写入消息')}
                 value={current.expression}
                 expectedSchemaRef={MEMORY_APPEND_REQUEST_SCHEMA_REF}
                 defaultOpen
@@ -4906,13 +5357,13 @@ export function MemoryWriteInputField() {
             data-node-form-signature="memory-append-request"
           >
             <FormControl
-              label="消息角色"
+              label={interfaceCopy('消息角色')}
               validationReason={roleInvalid ? 'memory_message_role_invalid' : undefined}
               error={roleInvalid ? '请选择用户、智能体、系统或工具。' : undefined}
             >
               <Select<MemoryMessageRole>
                 value={parts.role}
-                aria-label="消息角色"
+                aria-label={interfaceCopy('消息角色')}
                 aria-invalid={roleInvalid}
                 status={roleInvalid ? 'error' : undefined}
                 options={MEMORY_MESSAGE_ROLE_OPTIONS}
@@ -4927,7 +5378,7 @@ export function MemoryWriteInputField() {
               />
             </FormControl>
             <ExpressionControl
-              label="记忆内容"
+              label={interfaceCopy('记忆内容')}
               value={parts.content}
               expectedSchemaRef="#/schemas/Text"
               validationReason={contentRequired ? 'memory_content_required' : undefined}
@@ -4938,9 +5389,9 @@ export function MemoryWriteInputField() {
                 commit(replaceObjectExpressionField(current.expression, 'content', content))
               }
             />
-            <MoreSettings label="高级请求">
+            <MoreSettings label={interfaceCopy('高级请求')}>
               <ExpressionControl
-                label="完整写入消息"
+                label={interfaceCopy('完整写入消息')}
                 value={current.expression}
                 expectedSchemaRef={MEMORY_APPEND_REQUEST_SCHEMA_REF}
                 defaultOpen
@@ -5018,6 +5469,8 @@ function replaceObjectExpressionField(
 }
 
 export function SingleInputBindingField({ title }: { title: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const validationReason = validationReasons.has('model_input_required')
     ? 'model_input_required'
@@ -5050,7 +5503,7 @@ export function SingleInputBindingField({ title }: { title: string }) {
               }
               onChange={(expression) => field.onChange([{ ...current, expression }])}
             />
-            <FormControl label="数据结构">
+            <FormControl label={interfaceCopy('数据结构')}>
               <div className="agent-flow-node-contract-summary">
                 <strong>{schemaName(current.schemaRef)}</strong>
               </div>
@@ -5064,6 +5517,8 @@ export function SingleInputBindingField({ title }: { title: string }) {
 
 /** End is a workflow boundary, so its data contract is always the interface output. */
 export function WorkflowEndInputBindingField() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const outputSchemaRef = resources.workflowOutputSchemaRef ?? '#/schemas/Response';
   const outputSchema = resources.schemas?.find(
@@ -5100,7 +5555,7 @@ export function WorkflowEndInputBindingField() {
         return (
           <div className="agent-flow-node-fixed-contract">
             <ExpressionControl
-              label="返回结果"
+              label={interfaceCopy('返回结果')}
               value={expression}
               expectedSchemaRef={outputSchemaRef}
               variableIncludeSchema={endVariableSchemas}
@@ -5141,7 +5596,7 @@ export function WorkflowEndInputBindingField() {
                 ]);
               }}
             />
-            <FormControl label="数据结构">
+            <FormControl label={interfaceCopy('数据结构')}>
               <div className="agent-flow-node-contract-summary">
                 <strong>{schemaName(outputSchemaRef)}</strong>
               </div>
@@ -5160,6 +5615,8 @@ export function FixedOutputPortField({
   title: string;
   editable?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   return (
     <Field<OutputPort[]>
@@ -5183,14 +5640,14 @@ export function FixedOutputPortField({
         return editable ? (
           <div className="agent-flow-node-fixed-contract">
             <TextControl
-              label="输出名称"
+              label={interfaceCopy('输出名称')}
               value={current.name}
               onChange={(name) => field.onChange([{ ...current, name }])}
             />
-            <FormControl label="数据结构">
+            <FormControl label={interfaceCopy('数据结构')}>
               <Select
                 value={current.schemaRef}
-                aria-label="输出数据结构"
+                aria-label={interfaceCopy('输出数据结构')}
                 options={options}
                 onChange={(schemaRef) => field.onChange([{ ...current, schemaRef }])}
               />
@@ -5210,6 +5667,8 @@ export function FixedOutputPortField({
 }
 
 export function OutputPortsField({ title }: { title: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Field<OutputPort[]>
       name="outputs"
@@ -5232,28 +5691,31 @@ export function OutputPortsField({ title }: { title: string }) {
           {(field.value ?? []).map((item, index) => (
             <div className="agent-flow-node-list-item" key={`${item.name}-${index}`}>
               <div className="agent-flow-node-list-item-heading">
-                <span>输出 #{index + 1}</span>
+                <span>
+                  {interfaceCopy('输出 #')}
+                  {index + 1}
+                </span>
                 <ConfirmActionButton
                   type="text"
                   size="small"
                   icon={<Trash2 size={13} />}
-                  aria-label={`删除输出${index + 1}`}
+                  aria-label={interfaceCopy('删除输出{{v0}}', { v0: index + 1 })}
                   onConfirm={() =>
                     field.onChange(field.value.filter((_, candidate) => candidate !== index))
                   }
                 />
               </div>
               <TextControl
-                label="参数名"
+                label={interfaceCopy('参数名')}
                 value={item.name}
                 onChange={(name) =>
                   field.onChange(replaceAt(field.value, index, { ...item, name }))
                 }
               />
-              <MoreSettings label="数据设置">
-                <ConfigAdvancedGroup title="数据结构">
+              <MoreSettings label={interfaceCopy('数据设置')}>
+                <ConfigAdvancedGroup title={interfaceCopy('数据结构')}>
                   <SchemaReferenceControl
-                    label="输出数据类型"
+                    label={interfaceCopy('输出数据类型')}
                     value={item.schemaRef}
                     onChange={(schemaRef) =>
                       field.onChange(replaceAt(field.value, index, { ...item, schemaRef }))
@@ -5282,6 +5744,8 @@ function SchemaReferenceControl({
   value: string;
   onChange: FieldChange<string>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const resources = useContext(FlowgramNodeResourcesContext);
   const options = (resources.schemas ?? []).map(({ name, schema }) => ({
     value: `#/schemas/${name}`,
@@ -5290,7 +5754,7 @@ function SchemaReferenceControl({
   if (value && !options.some((option) => option.value === value)) {
     options.unshift({
       value,
-      label: `已不可用 · ${schemaName(value)}`
+      label: interfaceCopy('已不可用 · {{v0}}', { v0: schemaName(value) })
     });
   }
   return (
@@ -5370,6 +5834,8 @@ function JsonValueEditor<T>({
   validate?: (value: unknown) => void;
   onCommit: (value: T) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const initialSource = prettyJson(value, shape);
   const [source, setSource] = useState(initialSource);
   const [error, setError] = useState<string>();

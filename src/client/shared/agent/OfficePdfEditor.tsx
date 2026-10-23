@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as TextButton } from '@keeco/components/basic';
@@ -55,6 +56,8 @@ export default function OfficePdfEditor({
   onReferenceSelection,
   focusRequest
 }: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const active = useContext(OfficeViewActive);
   const document = session.document;
   const { store: readingStore } = useEditorDraft<{ page: number }>();
@@ -143,12 +146,23 @@ export default function OfficePdfEditor({
           ? { annotationId: selected.annotationId }
           : {}),
     label: selectedText
-      ? `PDF · 第 ${currentPage} 页文字 · ${[...(textIndex?.text ?? '')].slice(selectedText.startCharacter, Math.min(selectedText.endCharacter, selectedText.startCharacter + 32)).join('')}`
+      ? interfaceCopy('PDF · 第 {{v0}} 页文字 · {{v1}}', {
+          v0: currentPage,
+          v1: [...(textIndex?.text ?? '')]
+            .slice(
+              selectedText.startCharacter,
+              Math.min(selectedText.endCharacter, selectedText.startCharacter + 32)
+            )
+            .join('')
+        })
       : selectedRegion
-        ? `PDF · 第 ${currentPage} 页区域`
+        ? interfaceCopy('PDF · 第 {{v0}} 页区域', { v0: currentPage })
         : selected?.annotationId
-          ? `第 ${currentPage} 页原件批注 · ${selected.text.slice(0, 32)}`
-          : `PDF · 第 ${currentPage} 页`
+          ? interfaceCopy('第 {{v0}} 页原件批注 · {{v1}}', {
+              v0: currentPage,
+              v1: selected.text.slice(0, 32)
+            })
+          : interfaceCopy('PDF · 第 {{v0}} 页', { v0: currentPage })
   });
   const clearRegion = () => {
     const selection = window.getSelection();
@@ -158,7 +172,10 @@ export default function OfficePdfEditor({
     setRegionDrag(undefined);
     setSelectedRegion(undefined);
     setSelectedText(undefined);
-    onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+    onSelection({
+      page: currentPage,
+      label: interfaceCopy('PDF · 第 {{v0}} 页', { v0: currentPage })
+    });
   };
   const collaboration = {
     annotations: collaborationAnnotations,
@@ -255,7 +272,10 @@ export default function OfficePdfEditor({
     setSelectedRegion(undefined);
     setSelectedText(undefined);
     setRegionDrag(undefined);
-    onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+    onSelection({
+      page: currentPage,
+      label: interfaceCopy('PDF · 第 {{v0}} 页', { v0: currentPage })
+    });
   }, [currentPage]);
   useEffect(() => {
     setPlacing(false);
@@ -380,7 +400,10 @@ export default function OfficePdfEditor({
           (focused === frame.current || (focused && textIndex.root.contains(focused)))
         ) {
           setSelectedText(undefined);
-          onSelectionRef.current({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+          onSelectionRef.current({
+            page: currentPage,
+            label: interfaceCopy('PDF · 第 {{v0}} 页', { v0: currentPage })
+          });
         }
         return;
       }
@@ -390,14 +413,22 @@ export default function OfficePdfEditor({
       onSelectionRef.current({
         ...target,
         page: currentPage,
-        label: `PDF · 第 ${currentPage} 页文字 · ${[...textIndex.text].slice(target.startCharacter, Math.min(target.endCharacter, target.startCharacter + 32)).join('')}`
+        label: interfaceCopy('PDF · 第 {{v0}} 页文字 · {{v1}}', {
+          v0: currentPage,
+          v1: [...textIndex.text]
+            .slice(target.startCharacter, Math.min(target.endCharacter, target.startCharacter + 32))
+            .join('')
+        })
       });
     };
     const down = () => {
       dragging = true;
       setSelectedText(undefined);
       setSelectedRegion(undefined);
-      onSelectionRef.current({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
+      onSelectionRef.current({
+        page: currentPage,
+        label: interfaceCopy('PDF · 第 {{v0}} 页', { v0: currentPage })
+      });
     };
     const up = () => {
       dragging = false;
@@ -481,16 +512,20 @@ export default function OfficePdfEditor({
     >
       <div
         className="office-edit-toolbar office-context-actions office-hover-actions"
-        aria-label={inspect?.editable === false ? 'PDF 阅读工具' : 'PDF 批注工具'}
+        aria-label={
+          inspect?.editable === false
+            ? interfaceCopy('PDF 阅读工具')
+            : interfaceCopy('PDF 批注工具')
+        }
         role="toolbar"
       >
         {inspect?.editable ? (
           <>
             <TextButton
               type="text"
-              aria-label="撤销"
+              aria-label={interfaceCopy('撤销')}
               size="small"
-              title="撤销 · Ctrl/⌘ Z"
+              title={interfaceCopy('撤销 · Ctrl/⌘ Z')}
               disabled={locked || !session.canUndo}
               onClick={() => void session.undo()}
             >
@@ -498,9 +533,9 @@ export default function OfficePdfEditor({
             </TextButton>
             <TextButton
               type="text"
-              aria-label="重做"
+              aria-label={interfaceCopy('重做')}
               size="small"
-              title="重做 · Ctrl/⌘ Shift Z"
+              title={interfaceCopy('重做 · Ctrl/⌘ Shift Z')}
               disabled={locked || !session.canRedo}
               onClick={() => void session.redo()}
             >
@@ -515,13 +550,15 @@ export default function OfficePdfEditor({
             disabled={
               referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection
             }
-            aria-label={selected?.annotationId ? '引用此批注' : '引用本页'}
+            aria-label={
+              selected?.annotationId ? interfaceCopy('引用此批注') : interfaceCopy('引用本页')
+            }
             title={
               session.dirty
-                ? '先保存或撤销当前修改再引用'
+                ? interfaceCopy('先保存或撤销当前修改再引用')
                 : selected?.annotationId
-                  ? '引用此批注到对话'
-                  : '引用本页到对话'
+                  ? interfaceCopy('引用此批注到对话')
+                  : interfaceCopy('引用本页到对话')
             }
             onClick={() => {
               if (referenceTarget) onReferenceSelection?.(referenceTarget);
@@ -530,7 +567,7 @@ export default function OfficePdfEditor({
           >
             <Quote size={14} />
             <span className="office-pdf-command-label">
-              {selected?.annotationId ? '引用此批注' : '引用本页'}
+              {selected?.annotationId ? interfaceCopy('引用此批注') : interfaceCopy('引用本页')}
             </span>
           </TextButton>
         ) : null}
@@ -540,9 +577,11 @@ export default function OfficePdfEditor({
             htmlType="button"
             disabled={referenceBlocked || !viewport || rendering}
             aria-pressed={selectingRegion}
-            aria-label="框选引用区域"
+            aria-label={interfaceCopy('框选引用区域')}
             size="small"
-            title={selectingRegion ? '取消框选 · Esc' : '框选引用区域'}
+            title={
+              selectingRegion ? interfaceCopy('取消框选 · Esc') : interfaceCopy('框选引用区域')
+            }
             onClick={() => {
               clearRegion();
               setSelectingRegion(!selectingRegion);
@@ -552,7 +591,7 @@ export default function OfficePdfEditor({
             type="text"
           >
             <ScanSearch size={14} />
-            <span className="office-pdf-command-label">框选引用</span>
+            <span className="office-pdf-command-label">{interfaceCopy('框选引用')}</span>
           </TextButton>
         ) : null}
         {inspect?.editable !== false && inspect?.annotationEditable !== false ? (
@@ -561,9 +600,13 @@ export default function OfficePdfEditor({
             htmlType="button"
             disabled={locked || !viewport || rendering}
             aria-pressed={placing}
-            aria-label="添加原件批注"
+            aria-label={interfaceCopy('添加原件批注')}
             size="small"
-            title={placing ? '点击 PDF 页面添加原件批注 · Esc 取消' : '添加原件批注 · 随 PDF 保存'}
+            title={
+              placing
+                ? interfaceCopy('点击 PDF 页面添加原件批注 · Esc 取消')
+                : interfaceCopy('添加原件批注 · 随 PDF 保存')
+            }
             onClick={() => {
               clearRegion();
               setPlacing(!placing);
@@ -572,7 +615,7 @@ export default function OfficePdfEditor({
             type="text"
           >
             <MessageSquarePlus size={14} />
-            <span className="office-pdf-command-label">原件批注</span>
+            <span className="office-pdf-command-label">{interfaceCopy('原件批注')}</span>
           </TextButton>
         ) : null}
         {inspect?.editable !== false && inspect?.pageRotationEditable ? (
@@ -580,9 +623,9 @@ export default function OfficePdfEditor({
             autoInsertSpace={false}
             htmlType="button"
             disabled={locked || session.dirty}
-            aria-label="旋转页面"
+            aria-label={interfaceCopy('旋转页面')}
             size="small"
-            title="顺时针旋转页面 90°"
+            title={interfaceCopy('顺时针旋转页面 90°')}
             onClick={() =>
               void session.run('transact', {
                 commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
@@ -591,14 +634,14 @@ export default function OfficePdfEditor({
             type="text"
           >
             <RotateCw size={14} />
-            <span className="office-pdf-command-label">旋转</span>
+            <span className="office-pdf-command-label">{interfaceCopy('旋转')}</span>
           </TextButton>
         ) : null}
         {inspect?.editable !== false && count > 1 && inspect?.pageStructureEditable ? (
           <ConfirmActionButton
             htmlType="button"
-            aria-label="删除页面"
-            title="删除当前 PDF 页面"
+            aria-label={interfaceCopy('删除页面')}
+            title={interfaceCopy('删除当前 PDF 页面')}
             disabled={locked || session.dirty || count <= 1}
             onConfirm={async () => {
               const completed = await session.run('transact', {
@@ -609,13 +652,15 @@ export default function OfficePdfEditor({
             type="text"
           >
             <Trash2 size={14} />
-            <span className="office-pdf-command-label">删除页面</span>
+            <span className="office-pdf-command-label">{interfaceCopy('删除页面')}</span>
           </ConfirmActionButton>
         ) : null}
       </div>
       {placing || selectingRegion ? (
         <p className="office-editor-note" role="status">
-          {placing ? '点击页面定位原件批注 · Esc 取消' : '在页面上拖拽框选来源区域 · Esc 取消'}
+          {placing
+            ? interfaceCopy('点击页面定位原件批注 · Esc 取消')
+            : interfaceCopy('在页面上拖拽框选来源区域 · Esc 取消')}
         </p>
       ) : null}
       {readOnlyReason ? <p className="office-editor-note">{readOnlyReason}</p> : null}
@@ -628,7 +673,7 @@ export default function OfficePdfEditor({
             onClick={() => setRetry((value) => value + 1)}
             type="text"
           >
-            重试 PDF 预览
+            {interfaceCopy('重试 PDF 预览')}
           </TextButton>
         </div>
       ) : null}
@@ -641,9 +686,9 @@ export default function OfficePdfEditor({
         className="office-pdf-page-frame"
         ref={frame}
         tabIndex={-1}
-        aria-label={`PDF 第 ${currentPage} 页阅读区`}
+        aria-label={interfaceCopy('PDF 第 {{v0}} 页阅读区', { v0: currentPage })}
       >
-        {!pdf && !error ? <p role="status">正在载入 PDF 页面…</p> : null}
+        {!pdf && !error ? <p role="status">{interfaceCopy('正在载入 PDF 页面…')}</p> : null}
         <div
           className={`office-pdf-page${placing ? ' is-placing' : ''}${
             selectingRegion ? ' is-selecting-region' : ''
@@ -708,7 +753,11 @@ export default function OfficePdfEditor({
             if (region.xMaxPt <= region.xMinPt || region.yMaxPt <= region.yMinPt) return;
             setSelectedRegion(region);
             setSelectingRegion(false);
-            onSelection({ page: currentPage, region, label: `PDF · 第 ${currentPage} 页区域` });
+            onSelection({
+              page: currentPage,
+              region,
+              label: interfaceCopy('PDF · 第 {{v0}} 页区域', { v0: currentPage })
+            });
           }}
           onPointerCancel={() => setRegionDrag(undefined)}
           onLostPointerCapture={() => setRegionDrag(undefined)}
@@ -716,14 +765,14 @@ export default function OfficePdfEditor({
           <canvas
             ref={canvas}
             role="img"
-            aria-label={`PDF 第 ${currentPage} 页`}
+            aria-label={interfaceCopy('PDF 第 {{v0}} 页', { v0: currentPage })}
             aria-busy={rendering}
           />
           <div
             ref={textLayer}
             className="office-pdf-text-layer"
             role="region"
-            aria-label={`PDF 第 ${currentPage} 页文字，可选择复制`}
+            aria-label={interfaceCopy('PDF 第 {{v0}} 页文字，可选择复制', { v0: currentPage })}
             aria-busy={rendering}
           />
           {regionRect ? (
@@ -732,7 +781,7 @@ export default function OfficePdfEditor({
           <div
             className="office-pdf-selection-actions"
             role="toolbar"
-            aria-label="PDF 选区操作"
+            aria-label={interfaceCopy('PDF 选区操作')}
             hidden={
               !active || !hasLocalSelection || rendering || (Boolean(selectedText) && !textIndex)
             }
@@ -753,13 +802,13 @@ export default function OfficePdfEditor({
               disabled={
                 referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection
               }
-              title={session.dirty ? '先保存或撤销当前修改再引用' : undefined}
+              title={session.dirty ? interfaceCopy('先保存或撤销当前修改再引用') : undefined}
               onClick={() => {
                 if (referenceTarget) onReferenceSelection?.(referenceTarget);
               }}
             >
               <Quote size={14} aria-hidden />
-              {selectedText ? '引用选中文字' : '引用选中区域'}
+              {selectedText ? interfaceCopy('引用选中文字') : interfaceCopy('引用选中区域')}
             </TextButton>
             <OfficeAnnotationChrome
               {...collaboration}
@@ -783,8 +832,12 @@ export default function OfficePdfEditor({
             />
             <TextButton
               type="text"
-              aria-label={selectedText ? '取消 PDF 文字选择' : '取消 PDF 区域选择'}
-              title="取消选择 · Esc"
+              aria-label={
+                selectedText
+                  ? interfaceCopy('取消 PDF 文字选择')
+                  : interfaceCopy('取消 PDF 区域选择')
+              }
+              title={interfaceCopy('取消选择 · Esc')}
               onClick={() => {
                 clearRegion();
                 frame.current?.focus({ preventScroll: true });
@@ -804,7 +857,7 @@ export default function OfficePdfEditor({
                 key={item.annotationId || `${item.objectNumber}:${index}`}
                 style={markerStyle(item.rect)}
                 title={item.text}
-                aria-label={`批注：${item.text.slice(0, 40)}`}
+                aria-label={interfaceCopy('批注：{{v0}}', { v0: item.text.slice(0, 40) })}
                 aria-pressed={(item.annotationId || String(item.objectNumber)) === selectedNote}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -816,7 +869,10 @@ export default function OfficePdfEditor({
                   onSelection({
                     page: currentPage,
                     annotationId: item.annotationId || undefined,
-                    label: `第 ${currentPage} 页批注 · ${item.text.slice(0, 32)}`
+                    label: interfaceCopy('第 {{v0}} 页批注 · {{v1}}', {
+                      v0: currentPage,
+                      v1: item.text.slice(0, 32)
+                    })
                   });
                 }}
                 type="text"
@@ -831,7 +887,9 @@ export default function OfficePdfEditor({
               className="office-pdf-note-marker is-draft"
               key={String(item.clientRef)}
               title={String(item.text)}
-              aria-label={`编辑草稿批注：${String(item.text).slice(0, 40)}`}
+              aria-label={interfaceCopy('编辑草稿批注：{{v0}}', {
+                v0: String(item.text).slice(0, 40)
+              })}
               disabled={locked}
               style={markerStyle([
                 Number(item.xPt),
@@ -869,11 +927,11 @@ export default function OfficePdfEditor({
             }
           }}
         >
-          <p>原件批注 · 随 PDF 保存</p>
+          <p>{interfaceCopy('原件批注 · 随 PDF 保存')}</p>
           <MultilineInput
             autoFocus
-            aria-label="PDF 批注内容"
-            placeholder="写下批注，不会覆盖原文…"
+            aria-label={interfaceCopy('PDF 批注内容')}
+            placeholder={interfaceCopy('写下批注，不会覆盖原文…')}
             value={note.text}
             maxLength={8000}
             disabled={locked}
@@ -893,7 +951,7 @@ export default function OfficePdfEditor({
               disabled={locked || !note.text.trim()}
               type="text"
             >
-              完成批注
+              {interfaceCopy('完成批注')}
             </TextButton>
             <TextButton
               autoInsertSpace={false}
@@ -904,13 +962,13 @@ export default function OfficePdfEditor({
               }}
               type="text"
             >
-              取消
+              {interfaceCopy('取消')}
             </TextButton>
           </div>
         </form>
       ) : selected ? (
         <aside className="office-pdf-note-editor">
-          <small>原件批注</small>
+          <small>{interfaceCopy('原件批注')}</small>
           <p>{selected.text}</p>
           {!locked && selected.editable ? (
             <TextButton
@@ -927,7 +985,7 @@ export default function OfficePdfEditor({
                 setSelectedNote(undefined);
               }}
             >
-              编辑批注
+              {interfaceCopy('编辑批注')}
             </TextButton>
           ) : null}
           {!locked && selected.editable ? (
@@ -941,7 +999,7 @@ export default function OfficePdfEditor({
               }}
               type="text"
             >
-              删除此批注
+              {interfaceCopy('删除此批注')}
             </ConfirmActionButton>
           ) : null}
         </aside>

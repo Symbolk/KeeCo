@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { assetSearchText, localizedAsset } from '@keeco/contracts';
 import { i18n } from '../i18n';
 import { useTranslation } from 'react-i18next';
@@ -64,6 +65,7 @@ export interface PluginCatalogSurfaceProps {
 }
 
 export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCatalogSurfaceProps) {
+  const interfaceLanguage = useInterfaceLanguage();
   useTranslation();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -170,19 +172,19 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
     }
     if (selectedCategory) present.add(selectedCategory);
     return [
-      { value: 'all' as const, label: '全部' },
+      { value: 'all' as const, label: interfaceCopy('全部') },
       ...[...present]
         .sort((left, right) => left.localeCompare(right))
         .map((category) => ({ value: category, label: categoryLabel(category) }))
     ];
-  }, [catalogQuery.data?.items, selectedCategory]);
+  }, [catalogQuery.data?.items, selectedCategory, interfaceLanguage]);
   const searchParam =
     params.get(searchKey) ?? params.get(searchKey === 'keyword' ? 'q' : 'keyword') ?? '';
 
   return (
     <section
       className={`plugin-catalog-surface is-${mode}`}
-      aria-label={isLibrary ? '插件目录' : '插件治理目录'}
+      aria-label={isLibrary ? interfaceCopy('插件目录') : interfaceCopy('插件治理目录')}
     >
       <div className="plugin-catalog-toolbar">
         <UnifiedSearchInput
@@ -190,15 +192,19 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
           allowClear
 
           value={searchParam}
-          placeholder="搜索名称、用途、提供方或合同"
-          aria-label="搜索插件"
+          placeholder={interfaceCopy('搜索名称、用途、提供方或合同')}
+          aria-label={interfaceCopy('搜索插件')}
           onChange={(value) => updateFilter(searchKey, value)}
         />
-        <div className="plugin-catalog-layout tm-option-switch" role="group" aria-label="插件布局">
+        <div
+          className="plugin-catalog-layout tm-option-switch"
+          role="group"
+          aria-label={interfaceCopy('插件布局')}
+        >
           <ControlButton
             htmlType="button"
-            aria-label="列表视图"
-            title="列表视图"
+            aria-label={interfaceCopy('列表视图')}
+            title={interfaceCopy('列表视图')}
             aria-pressed={layout === 'list'}
             onClick={() => setLayout('list')}
           >
@@ -206,8 +212,8 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
           </ControlButton>
           <ControlButton
             htmlType="button"
-            aria-label="网格视图"
-            title="网格视图"
+            aria-label={interfaceCopy('网格视图')}
+            title={interfaceCopy('网格视图')}
             aria-pressed={layout === 'grid'}
             onClick={() => setLayout('grid')}
           >
@@ -224,7 +230,7 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
           onChange={(contract) => updateFilter('contract', contract || undefined)}
         />
         <div className="plugin-catalog-category-filter">
-          <span>用途</span>
+          <span>{interfaceCopy('用途')}</span>
           <CategoryTagFilter
             options={categoryOptions}
             value={selectedCategory || 'all'}
@@ -235,11 +241,13 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       {!catalogQuery.isLoading && !failure ? (
         <div className="plugin-catalog-result-heading">
           <span>
-            {filteredEmpty ? '筛选结果' : '所有插件'} <strong>{visibleItems.length}</strong>
-            {hasPaging ? <small>本页</small> : null}
+            {filteredEmpty ? interfaceCopy('筛选结果') : interfaceCopy('所有插件')}{' '}
+            <strong>{visibleItems.length}</strong>
+            {hasPaging ? <small>{interfaceCopy('本页')}</small> : null}
           </span>
           <span>
-            名称与用途<span className="plugin-catalog-result-hint"> · 点击查看详情</span>
+            {interfaceCopy('名称与用途')}
+            <span className="plugin-catalog-result-hint"> {interfaceCopy(' · 点击查看详情')}</span>
           </span>
         </div>
       ) : null}
@@ -258,12 +266,18 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
         <Alert
           type="error"
           showIcon
-          title="插件目录加载失败"
+          title={interfaceCopy('插件目录加载失败')}
           description={failure.message}
-          action={<Button onClick={() => void catalogQuery.refetch()}>重试</Button>}
+          action={
+            <Button onClick={() => void catalogQuery.refetch()}>{interfaceCopy('重试')}</Button>
+          }
         />
       ) : visibleItems.length === 0 ? (
-        <Empty description={filteredEmpty ? '没有匹配的插件' : '暂无可用插件'} />
+        <Empty
+          description={
+            filteredEmpty ? interfaceCopy('没有匹配的插件') : interfaceCopy('暂无可用插件')
+          }
+        />
       ) : (
         <CatalogLayout layout={layout} surface="outlined" density="comfortable">
           <div className={`plugin-catalog-grid is-${layout}`}>
@@ -285,21 +299,23 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       )}
 
       {hasPaging ? (
-        <div className="plugin-catalog-pagination" aria-label="插件目录分页">
+        <div className="plugin-catalog-pagination" aria-label={interfaceCopy('插件目录分页')}>
           <Button
             disabled={cursorHistory.length === 0 || catalogQuery.isFetching}
             onClick={previousPage}
           >
-            上一页
+            {interfaceCopy('上一页')}
           </Button>
           <Text type="secondary">
-            第 {cursorHistory.length + 1} 页 · {visibleItems.length} 项
+            {interfaceCopy('第 ')}
+            {cursorHistory.length + 1} {interfaceCopy(' 页 · ')}
+            {visibleItems.length} {interfaceCopy(' 项')}
           </Text>
           <Button
             disabled={!catalogQuery.data?.nextCursor || catalogQuery.isFetching}
             onClick={nextPage}
           >
-            下一页
+            {interfaceCopy('下一页')}
           </Button>
         </div>
       ) : null}
@@ -324,11 +340,12 @@ function CategoryTagFilter({
   value: string;
   onChange: (value: string) => void;
 }) {
+  useInterfaceLanguage();
   return (
     <div
       className="plugin-catalog-tags tm-option-switch"
       role="listbox"
-      aria-label="插件分类"
+      aria-label={interfaceCopy('插件分类')}
       aria-orientation="horizontal"
     >
       {options.map((option) => {
@@ -354,6 +371,7 @@ function CategoryTagFilter({
 }
 
 function PluginCard({ item, onDetail }: { item: PluginCatalogItem; onDetail: () => void }) {
+  useInterfaceLanguage();
   return (
     <CatalogItem
       className={`plugin-catalog-card source-${item.source}`}
@@ -366,9 +384,9 @@ function PluginCard({ item, onDetail }: { item: PluginCatalogItem; onDetail: () 
         tags: item.display.abilities ?? [],
         status:
           item.availability?.status === 'available'
-            ? '可用'
+            ? interfaceCopy('可用')
             : item.availability?.status === 'degraded'
-              ? '受限'
+              ? interfaceCopy('受限')
               : undefined,
         meta: item.display.labels?.['plugin.release'] ?? undefined
       }}
@@ -381,8 +399,8 @@ function PluginCard({ item, onDetail }: { item: PluginCatalogItem; onDetail: () 
           />
           <Button
             type="text"
-            aria-label="查看详情"
-            title={`查看 ${friendlyName(item)}`}
+            aria-label={interfaceCopy('查看详情')}
+            title={interfaceCopy('查看 {{v0}}', { v0: friendlyName(item) })}
             onClick={onDetail}
           >
             <ArrowRight size={16} aria-hidden />
@@ -406,6 +424,7 @@ function PluginDetailDrawer({
   error: Error | null;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const offer = detail?.offer;
   return (
     <Drawer
@@ -430,34 +449,39 @@ function PluginDetailDrawer({
             <Paragraph>{friendlySummary(offer)}</Paragraph>
           </div>
           <Descriptions bordered size="small" column={1}>
-            <Descriptions.Item label="装配时机">
+            <Descriptions.Item label={interfaceCopy('装配时机')}>
               {assemblyClassLabel(offer.assemblyClass)}
             </Descriptions.Item>
-            <Descriptions.Item label="分类">
+            <Descriptions.Item label={interfaceCopy('分类')}>
               {categoryLabel(offerCategory(offer))}
             </Descriptions.Item>
-            <Descriptions.Item label="合同">{offerContract(offer) || '暂未声明'}</Descriptions.Item>
-            <Descriptions.Item label="配置">
-              {offer.display.labels.configuration === 'required' ? '需要配置' : '无需配置'}
+            <Descriptions.Item label={interfaceCopy('合同')}>
+              {offerContract(offer) || interfaceCopy('暂未声明')}
             </Descriptions.Item>
-            <Descriptions.Item label="提供方">
+            <Descriptions.Item label={interfaceCopy('配置')}>
+              {offer.display.labels.configuration === 'required'
+                ? interfaceCopy('需要配置')
+                : interfaceCopy('无需配置')}
+            </Descriptions.Item>
+            <Descriptions.Item label={interfaceCopy('提供方')}>
               {offer.display.providerName || sourceLabel(offer.source)}
             </Descriptions.Item>
-            <Descriptions.Item label="可执行操作">
-              {offer.interface.allowedOperations.map(abilityLabel).join('、') || '暂未说明'}
+            <Descriptions.Item label={interfaceCopy('可执行操作')}>
+              {offer.interface.allowedOperations.map(abilityLabel).join('、') ||
+                interfaceCopy('暂未说明')}
             </Descriptions.Item>
           </Descriptions>
           <section>
-            <Text strong>依赖的其他插件</Text>
+            <Text strong>{interfaceCopy('依赖的其他插件')}</Text>
             {offer.dependencies.length ? (
               offer.dependencies.map((dependency) => (
                 <div className="plugin-detail-dependency" key={exactKey(dependency)}>
                   <strong>{dependency.offerId}</strong>
-                  <Text type="secondary">组合时一并检查</Text>
+                  <Text type="secondary">{interfaceCopy('组合时一并检查')}</Text>
                 </div>
               ))
             ) : (
-              <Text type="secondary">不依赖其他插件</Text>
+              <Text type="secondary">{interfaceCopy('不依赖其他插件')}</Text>
             )}
           </section>
         </Space>
@@ -473,6 +497,7 @@ function AvailabilityStatus({
   status?: PluginAvailability;
   reasonCode?: string;
 }) {
+  useInterfaceLanguage();
   const unconfigured = reasonCode.includes('unconfigured');
   const Icon =
     status === 'available'
@@ -496,9 +521,9 @@ function AvailabilityStatus({
     >
       <Icon size={14} aria-hidden />
       {unconfigured
-        ? '未配置'
+        ? interfaceCopy('未配置')
         : reasonCode === 'deployment_registered'
-          ? '已部署 · 状态待确认'
+          ? interfaceCopy('已部署 · 状态待确认')
           : availabilityLabel(status)}
     </PluginStatus>
   );
@@ -506,44 +531,49 @@ function AvailabilityStatus({
 
 export function sourceLabel(source: PluginOfferSource) {
   return {
-    system: '平台内置',
-    plugin: '插件提供',
-    managed: '租户管理',
-    remote: '外部服务'
+    system: interfaceCopy('平台内置'),
+    plugin: interfaceCopy('插件提供'),
+    managed: interfaceCopy('租户管理'),
+    remote: interfaceCopy('外部服务')
   }[source];
 }
 
 export function availabilityLabel(status: PluginAvailability) {
-  return { available: '可用', degraded: '状态异常', unavailable: '不可用', unknown: '待确认' }[
-    status
-  ];
+  return {
+    available: interfaceCopy('可用'),
+    degraded: interfaceCopy('状态异常'),
+    unavailable: interfaceCopy('不可用'),
+    unknown: interfaceCopy('待确认')
+  }[status];
 }
 
 export function assemblyClassLabel(assemblyClass: PluginAssemblyClass) {
-  return assemblyClass === 'structural' ? '开始前装配' : '运行时可调整';
+  return assemblyClass === 'structural'
+    ? interfaceCopy('开始前装配')
+    : interfaceCopy('运行时可调整');
 }
 
 export function abilityLabel(value: string) {
   return (
     {
-      decide: '作出决策',
-      append: '写入记忆',
-      commit: '保存记忆',
-      recall: '读取记忆',
-      generate: '生成内容',
-      advance: '推进任务',
-      plan: '规划步骤',
-      replan: '重新规划',
-      cancel: '取消',
-      inspect: '检查状态',
-      resume: '继续运行',
-      start: '开始运行',
-      forecast: '查询预报',
-      loop: '循环执行',
-      describe: '查看说明',
-      read: '读取内容',
-      observe: '观察状态',
-      signal: '发送信号'
+      decide: interfaceCopy('作出决策'),
+      append: interfaceCopy('写入记忆'),
+      commit: interfaceCopy('保存记忆'),
+      recall: interfaceCopy('读取记忆'),
+      generate: interfaceCopy('生成内容'),
+      advance: interfaceCopy('推进任务'),
+      plan: interfaceCopy('规划步骤'),
+      replan: interfaceCopy('重新规划'),
+      cancel: interfaceCopy('取消'),
+      inspect: interfaceCopy('检查状态'),
+      resume: interfaceCopy('继续运行'),
+      start: interfaceCopy('开始运行'),
+      forecast: interfaceCopy('查询预报'),
+      loop: interfaceCopy('循环执行'),
+      describe: interfaceCopy('查看说明'),
+      read: interfaceCopy('读取内容'),
+      observe: interfaceCopy('观察状态'),
+      signal: interfaceCopy('发送信号')
     }[value.toLocaleLowerCase()] ?? value
   );
 }
@@ -566,11 +596,14 @@ export function offerContract(
 
 export function friendlyName(item: Pick<PluginCatalogItem, 'display'>) {
   const original = localizedAsset(item.display, i18n.language || 'zh-CN').name.trim();
-  return original || '未命名插件';
+  return original || interfaceCopy('未命名插件');
 }
 
 export function friendlySummary(item: Pick<PluginCatalogItem, 'display'>) {
-  return localizedAsset(item.display, i18n.language || 'zh-CN').description.trim() || '暂无说明';
+  return (
+    localizedAsset(item.display, i18n.language || 'zh-CN').description.trim() ||
+    interfaceCopy('暂无说明')
+  );
 }
 
 function catalogSearchValue(params: URLSearchParams, searchKey: string) {

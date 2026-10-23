@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
@@ -21,9 +22,10 @@ import { useSharedSessionLayout } from './SessionLayout';
 import './projects.css';
 
 export const projectMessage = (error: unknown) =>
-  error instanceof Error ? error.message : '操作失败，请重试。';
+  error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
 
 export function useProjectsCatalog() {
+  useInterfaceLanguage();
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [available, setAvailable] = useState(false);
   const [unavailableReason, setUnavailableReason] =
@@ -86,6 +88,7 @@ export function CreateProjectDialog({
   useImmediately?: boolean;
   initialName?: string;
 }) {
+  useInterfaceLanguage();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
@@ -156,15 +159,15 @@ export function CreateProjectDialog({
   }
   return (
     <Modal
-      title="新建项目"
+      title={interfaceCopy('新建项目')}
       overlaySize="compact"
       open={open}
       onCancel={() => {
         if (!busy) onClose();
       }}
       onOk={() => void save()}
-      okText={useImmediately ? '创建并使用' : '创建项目'}
-      cancelText="取消"
+      okText={useImmediately ? interfaceCopy('创建并使用') : interfaceCopy('创建项目')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={busy}
       okButtonProps={{ disabled: !name.trim(), type: 'text', className: 'sess-project-submit' }}
     >
@@ -178,7 +181,7 @@ export function CreateProjectDialog({
               onClick={() => void chooseFolder()}
             >
               <FolderOpen size={16} />
-              {folder ? '更换文件夹' : '从本地文件夹创建'}
+              {folder ? interfaceCopy('更换文件夹') : interfaceCopy('从本地文件夹创建')}
             </ControlButton>
             {folder ? (
               <>
@@ -193,17 +196,19 @@ export function CreateProjectDialog({
                     commandKey.current = createClientIdempotencyKey('create-project');
                   }}
                 >
-                  取消关联文件夹
+                  {interfaceCopy('取消关联文件夹')}
                 </ControlButton>
                 <p className="sess-muted">
-                  关联原文件夹，可读取、修改代码并查看差异。测试在断网快照中执行，生成文件不会回写原目录。
+                  {interfaceCopy(
+                    '关联原文件夹，可读取、修改代码并查看差异。测试在断网快照中执行，生成文件不会回写原目录。'
+                  )}
                 </p>
               </>
             ) : null}
           </div>
         ) : null}
         <label>
-          项目名称
+          {interfaceCopy('项目名称')}
           <TextInput
             autoFocus
             maxLength={120}
@@ -213,20 +218,20 @@ export function CreateProjectDialog({
           />
         </label>
         <label>
-          项目说明（可选）
+          {interfaceCopy('项目说明（可选）')}
           <MultilineInput
             rows={4}
             maxLength={12000}
             value={description}
             disabled={busy}
-            placeholder="记录项目目标、背景和需要遵循的要求"
+            placeholder={interfaceCopy('记录项目目标、背景和需要遵循的要求')}
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
         <p className="sess-muted">
           {useImmediately
-            ? '创建后将选中此项目，保留当前草稿与附件。'
-            : '整理相关会话与资料，不需要先关联代码仓库。'}
+            ? interfaceCopy('创建后将选中此项目，保留当前草稿与附件。')
+            : interfaceCopy('整理相关会话与资料，不需要先关联代码仓库。')}
         </p>
         {error ? <p role="alert">{error}</p> : null}
       </div>
@@ -239,7 +244,7 @@ export function ProjectPicker({
   disabled,
   disabledReason,
   onSelect,
-  label = '选择项目',
+  label = interfaceCopy('选择项目'),
   triggerLabel,
   allowCreate = true
 }: {
@@ -251,6 +256,7 @@ export function ProjectPicker({
   triggerLabel?: string;
   allowCreate?: boolean;
 }) {
+  useInterfaceLanguage();
   const catalog = useProjectsCatalog();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -299,23 +305,27 @@ export function ProjectPicker({
               <UnifiedSearchInput
                 variant="borderless"
                 autoFocus
-                aria-label="搜索项目"
-                placeholder="搜索项目"
+                aria-label={interfaceCopy('搜索项目')}
+                placeholder={interfaceCopy('搜索项目')}
                 value={search}
                 onChange={(value) => setSearch(value)}
               />
             </label>
-            <div className="sess-project-picker-list" role="group" aria-label="可用项目">
+            <div
+              className="sess-project-picker-list"
+              role="group"
+              aria-label={interfaceCopy('可用项目')}
+            >
               {catalog.loading ? (
                 <p role="status" className="sess-muted">
-                  读取项目…
+                  {interfaceCopy('读取项目…')}
                 </p>
               ) : null}
               {catalog.error ? (
                 <p role="alert">
                   {catalog.error}
                   <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                    重试
+                    {interfaceCopy('重试')}
                   </ControlButton>
                 </p>
               ) : null}
@@ -334,10 +344,10 @@ export function ProjectPicker({
               ))}
               {!catalog.loading && !catalog.error && !catalog.available ? (
                 <p role="status" className="sess-muted">
-                  项目暂不可用，请稍后重试。
+                  {interfaceCopy('项目暂不可用，请稍后重试。')}
                 </p>
               ) : !catalog.loading && !catalog.error && !candidates.length ? (
-                <p className="sess-muted">没有找到项目</p>
+                <p className="sess-muted">{interfaceCopy('没有找到项目')}</p>
               ) : null}
             </div>
             <div className="sess-project-picker-footer">
@@ -354,7 +364,7 @@ export function ProjectPicker({
                   }}
                 >
                   <Plus size={16} />
-                  新建项目
+                  {interfaceCopy('新建项目')}
                 </ControlButton>
               ) : null}
               {projectId ? (
@@ -364,7 +374,7 @@ export function ProjectPicker({
                   onClick={() => choose(null)}
                 >
                   <X size={16} />
-                  <span>清除项目选择</span>
+                  <span>{interfaceCopy('清除项目选择')}</span>
                 </ControlButton>
               ) : null}
             </div>
@@ -380,7 +390,12 @@ export function ProjectPicker({
           title={disabledReason}
         >
           <Folder size={16} />
-          <span>{triggerLabel ?? (projectId ? (selected?.name ?? '项目不可用') : '选择项目')}</span>
+          <span>
+            {triggerLabel ??
+              (projectId
+                ? (selected?.name ?? interfaceCopy('项目不可用'))
+                : interfaceCopy('选择项目'))}
+          </span>
           <ChevronDown size={13} />
         </ControlButton>
       </PickerPopover>
@@ -397,12 +412,12 @@ export function ProjectPicker({
           >
             <Monitor size={14} />
             {catalog.loading
-              ? '读取环境…'
+              ? interfaceCopy('读取环境…')
               : catalog.error
-                ? '环境未知'
+                ? interfaceCopy('环境未知')
                 : catalog.localFoldersAvailable
-                  ? '当前设备'
-                  : '远程环境'}
+                  ? interfaceCopy('当前设备')
+                  : interfaceCopy('远程环境')}
           </span>
         )
       ) : null}
@@ -421,6 +436,7 @@ export function ProjectPicker({
 }
 
 function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: () => void }) {
+  useInterfaceLanguage();
   const layout = useSharedSessionLayout();
   return layout?.openProjectFiles ? (
     <ControlButton
@@ -431,12 +447,13 @@ function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: (
       }}
     >
       <FolderOpen size={15} />
-      浏览项目文件
+      {interfaceCopy('浏览项目文件')}
     </ControlButton>
   ) : null;
 }
 
 function LocalProjectContext({ project }: { project: ProjectView }) {
+  useInterfaceLanguage();
   const [branches, setBranches] = useState<ProjectGitBranchesReview>();
   const [branchOpen, setBranchOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -469,20 +486,24 @@ function LocalProjectContext({ project }: { project: ProjectView }) {
     <div className="sess-project-local-context">
       <span>
         <Monitor size={14} />
-        当前设备
+        {interfaceCopy('当前设备')}
       </span>
       {branches?.branches.length ? (
         <ControlButton
           htmlType="button"
           className="sess-text-button"
-          aria-label={`当前分支：${branches.current ?? '游离 HEAD'}，切换分支`}
+          aria-label={interfaceCopy('当前分支：{{v0}}，切换分支', {
+            v0: branches.current ?? interfaceCopy('游离 HEAD')
+          })}
           aria-haspopup="dialog"
           aria-expanded={branchOpen}
           onClick={() => setBranchOpen(true)}
-          title={branches.current ?? '游离 HEAD'}
+          title={branches.current ?? interfaceCopy('游离 HEAD')}
         >
           <GitBranch size={14} />
-          <span className="sess-project-git-summary">{branches.current ?? '游离 HEAD'}</span>
+          <span className="sess-project-git-summary">
+            {branches.current ?? interfaceCopy('游离 HEAD')}
+          </span>
           <ChevronDown size={13} />
         </ControlButton>
       ) : null}

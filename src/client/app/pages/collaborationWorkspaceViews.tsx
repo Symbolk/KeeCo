@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Empty } from '@keeco/components/basic';
 import type { CollaborationRunView } from '@keeco/shared/api';
@@ -14,6 +15,8 @@ export function CollaborationCitationProcess({
   runs: Array<Pick<CollaborationRunView, 'runId' | 'steps' | 'message'>>;
   onPreview?: (item: CollaborationReferenceItem) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const citations = items.filter((item) => item.kind === 'citation');
   const stages = runs.flatMap((run) =>
     (run.steps ?? []).map((step) => ({
@@ -29,13 +32,13 @@ export function CollaborationCitationProcess({
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="执行开始后，这里会对照输出过程和引用材料。"
+        description={interfaceCopy('执行开始后，这里会对照输出过程和引用材料。')}
       />
     );
   }
 
   return (
-    <section className="agent-home-citation-process" aria-label="引用与输出过程">
+    <section className="agent-home-citation-process" aria-label={interfaceCopy('引用与输出过程')}>
       {items
         .filter((item) => item.kind === 'upload')
         .map((item) => (
@@ -49,8 +52,8 @@ export function CollaborationCitationProcess({
           </ControlButton>
         ))}
       <header>
-        <h2>引用与输出过程</h2>
-        <small>把本轮步骤和用到的引用材料对齐，方便核对结论从哪来。</small>
+        <h2>{interfaceCopy('引用与输出过程')}</h2>
+        <small>{interfaceCopy('把本轮步骤和用到的引用材料对齐，方便核对结论从哪来。')}</small>
       </header>
       <ol>
         {stages.map((stage) => (
@@ -68,12 +71,12 @@ export function CollaborationCitationProcess({
                     >
                       {item.title}
                     </ControlButton>
-                    <em>{item.detail ?? '引用消息'}</em>
+                    <em>{item.detail ?? interfaceCopy('引用消息')}</em>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p>这一步还没有对应的引用材料。</p>
+              <p>{interfaceCopy('这一步还没有对应的引用材料。')}</p>
             )}
           </li>
         ))}
@@ -87,7 +90,7 @@ export function CollaborationCitationProcess({
                 >
                   {item.title}
                 </ControlButton>
-                <small>{item.detail ?? '引用消息'}</small>
+                <small>{item.detail ?? interfaceCopy('引用消息')}</small>
               </li>
             ))
           : null}

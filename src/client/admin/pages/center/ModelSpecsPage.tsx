@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ModelSource, ModelSpecView, UpsertModelSpecRequest } from '@keeco/shared/api';
 import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -81,7 +82,7 @@ export function filterModelSpecs(
 }
 
 export function formatOfficialTokenLimit(value: number): string {
-  return value > 0 ? value.toLocaleString('zh-CN') : '未公布';
+  return value > 0 ? value.toLocaleString(interfaceLocale()) : '未公布';
 }
 
 export default function ModelSpecsPage() {

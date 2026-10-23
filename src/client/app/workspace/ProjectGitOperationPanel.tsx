@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Checkbox, Input, Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
@@ -8,11 +9,21 @@ import { useProjectOpen } from './FileOpenContext';
 import './ProjectGitOperationPanel.css';
 
 const labels = {
-  merge: '合并',
-  rebase: '变基',
-  'cherry-pick': '拣选提交',
-  revert: '还原提交',
-  sequencer: '批量操作'
+  get merge() {
+    return interfaceCopy('合并');
+  },
+  get rebase() {
+    return interfaceCopy('变基');
+  },
+  get 'cherry-pick'() {
+    return interfaceCopy('拣选提交');
+  },
+  get revert() {
+    return interfaceCopy('还原提交');
+  },
+  get sequencer() {
+    return interfaceCopy('批量操作');
+  }
 };
 export function ProjectGitOperationPanel({
   projectId,
@@ -25,6 +36,7 @@ export function ProjectGitOperationPanel({
   disabled: boolean;
   onChanged(): void;
 }) {
+  useInterfaceLanguage();
   const host = useProjectOpen();
   const [review, setReview] = useState<ProjectGitOperationReview>();
   const [reload, setReload] = useState(0);
@@ -59,7 +71,8 @@ export function ProjectGitOperationPanel({
         setEmail((current) => current || value.author.email);
       })
       .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'Git 操作状态读取失败');
+        if (active)
+          setError(cause instanceof Error ? cause.message : interfaceCopy('Git 操作状态读取失败'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -83,7 +96,7 @@ export function ProjectGitOperationPanel({
     let requested = false;
     try {
       if (host?.beforeFileChange && !(await host.beforeFileChange(projectId, ''))) {
-        setError('请先保存编辑器草稿或完成正在进行的文件操作。');
+        setError(interfaceCopy('请先保存编辑器草稿或完成正在进行的文件操作。'));
         return;
       }
       requested = true;
@@ -97,14 +110,17 @@ export function ProjectGitOperationPanel({
           sync.skippedOversized.length ||
           sync.scanTruncated);
       setNotice(
-        result.notice + (incomplete ? ' 部分文件未同步到项目，请检查同步状态后再编辑。' : '')
+        result.notice +
+          (incomplete ? interfaceCopy(' 部分文件未同步到项目，请检查同步状态后再编辑。') : '')
       );
       setAction(undefined);
       setConfirmed(false);
       setReview(result.review);
     } catch (cause) {
       manualReview.current = true;
-      setError(cause instanceof Error ? cause.message : '操作结果尚未确认，请重新读取。');
+      setError(
+        cause instanceof Error ? cause.message : interfaceCopy('操作结果尚未确认，请重新读取。')
+      );
       setReview(undefined);
       setConfirmed(false);
     } finally {
@@ -113,7 +129,7 @@ export function ProjectGitOperationPanel({
       if (requested) onChanged();
     }
   };
-  const label = review?.kind ? labels[review.kind] : 'Git 操作';
+  const label = review?.kind ? labels[review.kind] : interfaceCopy('Git 操作');
   return (
     <>
       {notice && (
@@ -125,21 +141,27 @@ export function ProjectGitOperationPanel({
         <p role="alert" className="workspace-file-error">
           {error}{' '}
           <Button disabled={busy || loading} onClick={refresh}>
-            重新读取 Git 操作
+            {interfaceCopy('重新读取 Git 操作')}
           </Button>
         </p>
       )}
       {review?.kind && (
-        <section className="project-git-operation" aria-label="进行中的 Git 操作" aria-busy={busy}>
+        <section
+          className="project-git-operation"
+          aria-label={interfaceCopy('进行中的 Git 操作')}
+          aria-busy={busy}
+        >
           <GitMerge size={16} aria-hidden="true" />
           <div className="project-git-operation-summary">
             <strong>
-              {label}进行中{review.step && review.total ? ` · ${review.step}/${review.total}` : ''}
+              {label}
+              {interfaceCopy('进行中')}
+              {review.step && review.total ? ` · ${review.step}/${review.total}` : ''}
             </strong>
             <span>
               {review.conflicts.length
-                ? `${review.conflicts.length} 个文件待解决`
-                : (review.continueUnavailable ?? '冲突已处理，可核对并继续操作。')}
+                ? interfaceCopy('{{v0}} 个文件待解决', { v0: review.conflicts.length })
+                : (review.continueUnavailable ?? interfaceCopy('冲突已处理，可核对并继续操作。'))}
             </span>
           </div>
           <Button
@@ -149,7 +171,8 @@ export function ProjectGitOperationPanel({
               refresh();
             }}
           >
-            继续{label}
+            {interfaceCopy('继续')}
+            {label}
           </Button>
           <Button
             disabled={disabled || busy || loading}
@@ -158,21 +181,23 @@ export function ProjectGitOperationPanel({
               refresh();
             }}
           >
-            取消{label}…
+            {interfaceCopy('取消')}
+            {label}…
           </Button>
         </section>
       )}
       <Modal
         open={!!action}
         overlaySize="standard"
-        title={`${action === 'abort' ? '取消' : '继续'}${label}`}
-        okText={action === 'abort' ? '确认取消操作' : '确认继续操作'}
-        cancelText="返回"
+        title={`${action === 'abort' ? interfaceCopy('取消') : interfaceCopy('继续')}${label}`}
+        okText={action === 'abort' ? interfaceCopy('确认取消操作') : interfaceCopy('确认继续操作')}
+        cancelText={interfaceCopy('返回')}
         confirmLoading={busy}
         okButtonProps={{
           disabled: !ready,
           danger: action === 'abort',
-          'aria-label': action === 'abort' ? '确认取消操作' : '确认继续操作'
+          'aria-label':
+            action === 'abort' ? interfaceCopy('确认取消操作') : interfaceCopy('确认继续操作')
         }}
         onOk={() => void submit()}
         onCancel={() => {
@@ -182,13 +207,18 @@ export function ProjectGitOperationPanel({
           }
         }}
       >
-        {loading && <p role="status">正在重新核对操作与文件…</p>}
+        {loading && <p role="status">{interfaceCopy('正在重新核对操作与文件…')}</p>}
         {review?.kind && (
           <>
             <p>
               {action === 'abort'
-                ? 'Git 将尝试恢复操作开始前的状态。下列文件可能被恢复或移除，当前已保存的冲突解决结果及其他修改可能丢失。'
-                : `Git 将继续${label}。暂存内容会用于当前步骤；后续步骤可能再次产生冲突。`}
+                ? interfaceCopy(
+                    'Git 将尝试恢复操作开始前的状态。下列文件可能被恢复或移除，当前已保存的冲突解决结果及其他修改可能丢失。'
+                  )
+                : interfaceCopy(
+                    'Git 将继续{{v0}}。暂存内容会用于当前步骤；后续步骤可能再次产生冲突。',
+                    { v0: label }
+                  )}
             </p>
             <ul className="workspace-git-commit-files">
               {review.affectedPaths.map((path) => (
@@ -201,25 +231,25 @@ export function ProjectGitOperationPanel({
                   <pre className="project-git-operation-message">{review.message}</pre>
                 )}
                 <label className="workspace-git-commit-field">
-                  <span>提交者姓名</span>
+                  <span>{interfaceCopy('提交者姓名')}</span>
                   <Input
-                    aria-label="提交者姓名"
+                    aria-label={interfaceCopy('提交者姓名')}
                     value={name}
                     disabled={busy}
                     onChange={(e) => setName(e.target.value)}
                   />
                 </label>
                 <label className="workspace-git-commit-field">
-                  <span>提交者邮箱</span>
+                  <span>{interfaceCopy('提交者邮箱')}</span>
                   <Input
-                    aria-label="提交者邮箱"
+                    aria-label={interfaceCopy('提交者邮箱')}
                     value={email}
                     disabled={busy}
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </label>
                 <p className="workspace-file-notice">
-                  提交者身份会写入 Git 历史；重放提交时保留原作者。
+                  {interfaceCopy('提交者身份会写入 Git 历史；重放提交时保留原作者。')}
                 </p>
               </>
             )}
@@ -229,16 +259,16 @@ export function ProjectGitOperationPanel({
                 disabled={busy || !!reason}
                 onChange={(e) => setConfirmed(e.target.checked)}
               >
-                我确认取消当前操作，并接受上述文件修改可能丢失
+                {interfaceCopy('我确认取消当前操作，并接受上述文件修改可能丢失')}
               </Checkbox>
             )}
             {reason && <p role="alert">{reason}</p>}
           </>
         )}
-        {review && !review.kind && <p>当前没有进行中的 Git 操作。</p>}
+        {review && !review.kind && <p>{interfaceCopy('当前没有进行中的 Git 操作。')}</p>}
         {error && <p role="alert">{error}</p>}
         <Button icon={<RefreshCw size={14} />} disabled={busy || loading} onClick={refresh}>
-          重新核对
+          {interfaceCopy('重新核对')}
         </Button>
       </Modal>
     </>

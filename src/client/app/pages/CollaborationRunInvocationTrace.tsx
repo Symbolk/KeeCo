@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -83,6 +84,8 @@ export function CollaborationRunInvocationTrace({
   running: boolean;
   items?: CollaborationRunInvocationItem[];
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const collected = useMemo(
     () => items ?? collectCollaborationRunInvocationItems(run, stepId, turn),
     [items, run, stepId, turn]
@@ -98,7 +101,12 @@ export function CollaborationRunInvocationTrace({
   );
   if (!collected.length) return null;
   return (
-    <div className="agent-invocation-trace" role="group" aria-label="调用过程" data-surface="trace">
+    <div
+      className="agent-invocation-trace"
+      role="group"
+      aria-label={interfaceCopy('调用过程')}
+      data-surface="trace"
+    >
       <ol className="collaboration-call-sequence">
         {entries.map((entry) => {
           if (entry.kind === 'reasoning' || entry.kind === 'message') return null;
@@ -148,6 +156,8 @@ export function CallRow({
   running: boolean;
   as?: 'li' | 'div';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const live = running && item.status === 'running';
   const action = invocationAction(item, known);
   const documentRevision = nativeOfficeDocumentRevision(item);
@@ -183,7 +193,7 @@ export function CallRow({
       ) : null}
       {live ? (
         <CollaborationActivityProgress
-          label={`${action.label}执行进度`}
+          label={interfaceCopy('{{v0}}执行进度', { v0: action.label })}
           completed={item.activity.process?.progress?.completed}
           total={item.activity.process?.progress?.total}
         />
@@ -232,6 +242,8 @@ export function PluginSpan({
   generationActivities?: Map<string, GenerationActivity>;
   as?: 'li' | 'div';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const live = running && calls.some((call) => call.status === 'running');
   const lastStatus = calls.at(-1)?.status ?? 'pending';
   const status = live ? 'running' : lastStatus === 'running' ? 'waiting' : lastStatus;
@@ -240,7 +252,10 @@ export function PluginSpan({
     ...(generationActivities ?? officeGenerationActivities(calls)).values()
   ].filter((activity) => calls.some((call) => call.id === activity.call.id));
   const callList = (
-    <ol className="collaboration-plugin-calls" aria-label={`${name} 内的调用`}>
+    <ol
+      className="collaboration-plugin-calls"
+      aria-label={interfaceCopy('{{v0}} 内的调用', { v0: name })}
+    >
       {calls.map((call) => (
         <CallRow key={call.id} item={call} known={known} running={running} showGeneration={false} />
       ))}
@@ -268,8 +283,8 @@ export function PluginSpan({
           </span>
           <span className="collaboration-event-copy">
             <span className="collaboration-event-title">
-              <span className="collaboration-event-kind">插件调用</span>
-              <span className="collaboration-plugin-verb">使用</span>
+              <span className="collaboration-event-kind">{interfaceCopy('插件调用')}</span>
+              <span className="collaboration-plugin-verb">{interfaceCopy('使用')}</span>
               <span className="collaboration-plugin-name">{name}</span>
             </span>
             {summary ? <span className="collaboration-event-summary">{summary}</span> : null}
@@ -278,9 +293,9 @@ export function PluginSpan({
             status={status}
             label={
               status === 'pending' && calls.at(-1)?.executionEnded
-                ? '未执行'
+                ? interfaceCopy('未执行')
                 : status === 'succeeded' && hasFailure
-                  ? '含异常记录'
+                  ? interfaceCopy('含异常记录')
                   : undefined
             }
           />
@@ -298,7 +313,7 @@ export function PluginSpan({
         {generationOutputs.length ? (
           <Disclosure className="collaboration-operation-records">
             <Disclosure.Summary>
-              <span>操作记录</span>
+              <span>{interfaceCopy('操作记录')}</span>
               <ChevronRight size={16} aria-hidden />
             </Disclosure.Summary>
             {callList}
@@ -318,6 +333,8 @@ function WorkflowRow({
   item: CollaborationRunInvocationItem;
   run?: CollaborationRunView;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const activity = item.activity;
   const executionId = activity.workflowExecutionId?.trim();
   const title = activity.subject?.trim() || activity.operation?.trim() || activity.kind;
@@ -337,7 +354,9 @@ function WorkflowRow({
         </span>
         <span className="collaboration-event-copy">
           <span className="collaboration-event-title">
-            <span className="collaboration-plugin-verb collaboration-event-kind">工作流调用</span>
+            <span className="collaboration-plugin-verb collaboration-event-kind">
+              {interfaceCopy('工作流调用')}
+            </span>
             <span className="collaboration-workflow-name" title={title}>
               {title}
             </span>
@@ -348,7 +367,9 @@ function WorkflowRow({
         </span>
         <CollaborationProcessStatus status={state} />
       </p>
-      {live ? <CollaborationActivityProgress label={`${title}执行进度`} /> : null}
+      {live ? (
+        <CollaborationActivityProgress label={interfaceCopy('{{v0}}执行进度', { v0: title })} />
+      ) : null}
     </li>
   );
 }
@@ -362,6 +383,8 @@ export function ActionLine({
   action: InvocationActionView;
   running: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { openOfficePreview } = useOfficePreview();
   const evidence = invocationEvidence(item.activity);
   const details = item.activity.details ?? [];
@@ -381,10 +404,10 @@ export function ActionLine({
         <span className="collaboration-event-title">
           <span className="collaboration-event-kind">
             {process?.copyKey.contractId === 'harness.model.v1'
-              ? '模型调用'
+              ? interfaceCopy('模型调用')
               : action.family === 'skill'
-                ? '技能调用'
-                : '工具调用'}
+                ? interfaceCopy('技能调用')
+                : interfaceCopy('工具调用')}
           </span>
           <span className="collaboration-call-verb">{action.verb}</span>
           {file ? (
@@ -427,14 +450,16 @@ export function ActionLine({
         <span className="collaboration-call-work">
           {item.activity.process.progress.total > 0
             ? `${item.activity.process.progress.completed} / ${item.activity.process.progress.total}`
-            : `已处理 ${item.activity.process.progress.completed}`}
+            : interfaceCopy('已处理 {{v0}}', { v0: item.activity.process.progress.completed })}
         </span>
       ) : null}
       <span className="collaboration-call-meta">
         {duration ? <span className="collaboration-call-duration">{duration}</span> : null}
         <CollaborationProcessStatus
           status={item.status === 'running' && !running ? 'waiting' : item.status}
-          label={item.status === 'pending' && item.executionEnded ? '未执行' : undefined}
+          label={
+            item.status === 'pending' && item.executionEnded ? interfaceCopy('未执行') : undefined
+          }
         />
       </span>
       {evidence || details.length ? (
@@ -453,7 +478,10 @@ export function ActionLine({
     <Disclosure className={`is-${item.status} is-expandable`} data-activity-id={item.id}>
       <Disclosure.Summary>{line}</Disclosure.Summary>
       {details.length ? (
-        <div className="collaboration-call-details" aria-label={action.label + ' 执行详情'}>
+        <div
+          className="collaboration-call-details"
+          aria-label={action.label + interfaceCopy(' 执行详情')}
+        >
           {details.map((section, index) => (
             <section key={index}>
               <h4>{section.label}</h4>
@@ -493,6 +521,8 @@ export function ActionLine({
 }
 
 export function CollaborationProcessStatus({ status, label }: { status: string; label?: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const states: Record<string, { text: string; tone: string }> = {
     pending: { text: '待执行', tone: 'idle' },
     queued: { text: '排队中', tone: 'idle' },
@@ -534,6 +564,8 @@ type InvocationEvidenceValue =
   | { kind: 'sources'; sources: Array<{ title: string; url: string }> };
 
 function CallGlyph({ family }: { family: InvocationFamily }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const icons: Record<InvocationFamily, ReactNode> = {
     read: <Eye size={14} strokeWidth={1.75} />,
     write: <RefreshCw size={14} strokeWidth={1.75} />,
@@ -559,9 +591,14 @@ function InvocationEvidence({
   evidence: InvocationEvidenceValue;
   title: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (evidence.kind === 'sources') {
     return (
-      <ul className="collaboration-call-evidence" aria-label={`${title} 返回来源`}>
+      <ul
+        className="collaboration-call-evidence"
+        aria-label={interfaceCopy('{{v0}} 返回来源', { v0: title })}
+      >
         {evidence.sources.map((source) => (
           <li key={source.url}>
             <a href={source.url} target="_blank" rel="noreferrer">
@@ -573,7 +610,11 @@ function InvocationEvidence({
     );
   }
   return (
-    <pre className="collaboration-call-evidence" tabIndex={0} aria-label={`${title} 返回内容`}>
+    <pre
+      className="collaboration-call-evidence"
+      tabIndex={0}
+      aria-label={interfaceCopy('{{v0}} 返回内容', { v0: title })}
+    >
       {evidence.text}
     </pre>
   );

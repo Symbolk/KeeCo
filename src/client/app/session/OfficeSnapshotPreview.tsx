@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -27,6 +28,8 @@ function WordParagraph({
   block: DocxBlock;
   renderImage?: (image: WordImage) => ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const format = block.format ?? {};
   return (
     <p
@@ -43,12 +46,16 @@ function WordParagraph({
         <span className="office-snapshot-list-label">{block.list.label}</span>
       ) : null}
       <OfficeWordContent block={block} renderImage={renderImage} />
-      {block.truncated ? <small>（此段显示不完整，请下载查看原件）</small> : null}
+      {block.truncated ? (
+        <small>{interfaceCopy('（此段显示不完整，请下载查看原件）')}</small>
+      ) : null}
     </p>
   );
 }
 
 function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const inspect = view.result?.inspect ?? {};
   const blocks = inspect.blocks ?? [];
   const tables = new Set<string>();
@@ -71,7 +78,7 @@ function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot
       {officeWordPages(blocks).map((page, index) => (
         <article
           key={index}
-          aria-label={`快照第 ${index + 1} 页`}
+          aria-label={interfaceCopy('快照第 {{v0}} 页', { v0: index + 1 })}
           style={{
             maxWidth: layout ? `${layout.widthPt}pt` : undefined,
             fontFamily: wordFontFamily({})
@@ -95,12 +102,16 @@ function WordSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot
           })}
         </article>
       ))}
-      {inspect.partial ? <p>这里只显示部分内容，可下载这份快照查看完整原件。</p> : null}
+      {inspect.partial ? (
+        <p>{interfaceCopy('这里只显示部分内容，可下载这份快照查看完整原件。')}</p>
+      ) : null}
     </div>
   );
 }
 
 function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const slides = view.result?.inspect?.slides ?? [];
   const [index, setIndex] = useState(0);
   const slide = slides[index];
@@ -123,9 +134,9 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   const current = rendered?.id === slide?.slideId ? rendered : undefined;
   return (
     <div className="office-snapshot-slides">
-      <nav aria-label="快照幻灯片">
+      <nav aria-label={interfaceCopy('快照幻灯片')}>
         <TextButton type="text" disabled={index === 0} onClick={() => setIndex(index - 1)}>
-          上一页
+          {interfaceCopy('上一页')}
         </TextButton>
         <span>
           {index + 1} / {slides.length}
@@ -135,7 +146,7 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           disabled={index >= slides.length - 1}
           onClick={() => setIndex(index + 1)}
         >
-          下一页
+          {interfaceCopy('下一页')}
         </TextButton>
       </nav>
       {current?.error ? (
@@ -148,7 +159,7 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
               setRetry((value) => value + 1);
             }}
           >
-            重试此页
+            {interfaceCopy('重试此页')}
           </TextButton>
         </div>
       ) : current?.svg ? (
@@ -157,13 +168,15 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(current.svg)}`}
         />
       ) : (
-        <p role="status">正在读取这一页…</p>
+        <p role="status">{interfaceCopy('正在读取这一页…')}</p>
       )}
     </div>
   );
 }
 
 function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const sheets = view.result?.inspect?.sheets ?? [];
   const [position, setPosition] = useState({
     sheetId: sheets[0]?.sheetId ?? '',
@@ -211,7 +224,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   const cells = new Map(current?.sheet?.cells.map((cell) => [cell.cell, cell]));
   return (
     <div className="office-snapshot-sheet">
-      <nav className="tm-option-switch" aria-label="快照工作表">
+      <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
         {sheets.map((item) => (
           <TextButton
             type="text"
@@ -243,15 +256,16 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
         }}
       >
         <TextInput
-          aria-label="快照单元格地址"
+          aria-label={interfaceCopy('快照单元格地址')}
           value={address}
           onChange={(event) => setAddress(event.target.value)}
         />
         <TextButton type="text" htmlType="submit">
-          定位
+          {interfaceCopy('定位')}
         </TextButton>
         <span>
-          {position.rowStart}–{position.rowStart + rows - 1} 行
+          {position.rowStart}–{position.rowStart + rows - 1}
+          {interfaceCopy(' 行')}
         </span>
       </form>
       {addressError ? <p role="alert">{addressError}</p> : null}
@@ -259,11 +273,11 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
         <div role="alert">
           <p>{current.error}</p>
           <TextButton type="text" onClick={() => setRetry((value) => value + 1)}>
-            重试此区域
+            {interfaceCopy('重试此区域')}
           </TextButton>
         </div>
       ) : !current?.sheet ? (
-        <p role="status">正在读取此区域…</p>
+        <p role="status">{interfaceCopy('正在读取此区域…')}</p>
       ) : (
         <div className="office-snapshot-grid">
           <table>
@@ -298,7 +312,7 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                         }}
                       >
                         {value?.calculation === 'deferred'
-                          ? '待重算'
+                          ? interfaceCopy('待重算')
                           : (value?.displayValue ?? value?.value ?? '')}
                       </td>
                     );
@@ -314,11 +328,19 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
 }
 
 /** Shared read-only renderers; callers supply an authorized, version-checked reader. */
-export function OfficeSnapshotContent({ view, read }: { view: OfficeDocument; read: ReadSnapshot }) {
+export function OfficeSnapshotContent({
+  view,
+  read
+}: {
+  view: OfficeDocument;
+  read: ReadSnapshot;
+}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (view.format === 'docx') return <WordSnapshot view={view} read={read} />;
   if (view.format === 'pptx') return <SlideSnapshot view={view} read={read} />;
   if (view.format === 'xlsx') return <SheetSnapshot view={view} read={read} />;
-  return <p>这份快照请下载查看。</p>;
+  return <p>{interfaceCopy('这份快照请下载查看。')}</p>;
 }
 
 /** A pinned read model; no editable session, import, save, or mutation callback. */
@@ -335,6 +357,8 @@ export function OfficeSnapshotPreview({
   description: SessionResourceDescription;
   pdf?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
   const [state, setState] = useState<{ key: string; view?: OfficeDocument; error?: string }>();
   const [openError, setOpenError] = useState('');
@@ -383,9 +407,16 @@ export function OfficeSnapshotPreview({
   const current = state?.key === key ? state : undefined;
   const view = current?.view;
   return (
-    <section className="office-snapshot" aria-label={`文档快照 ${versionRef}`}>
+    <section
+      className="office-snapshot"
+      aria-label={interfaceCopy('文档快照 {{v0}}', { v0: versionRef })}
+    >
       <header>
-        <span>文档快照 · v{description.documentVersion} · 只读</span>
+        <span>
+          {interfaceCopy('文档快照 · v')}
+          {description.documentVersion}
+          {interfaceCopy(' · 只读')}
+        </span>
         {officeWorkspaceAvailable && description.documentId ? (
           <TextButton
             type="text"
@@ -400,7 +431,7 @@ export function OfficeSnapshotPreview({
                 setOpenError('当前文档暂时无法打开。');
             }}
           >
-            打开当前文档
+            {interfaceCopy('打开当前文档')}
           </TextButton>
         ) : null}
       </header>
@@ -410,11 +441,11 @@ export function OfficeSnapshotPreview({
           <div role="alert">
             <p>{current.error}</p>
             <TextButton type="text" onClick={() => setRetry((value) => value + 1)}>
-              重试读取快照
+              {interfaceCopy('重试读取快照')}
             </TextButton>
           </div>
         ) : !view ? (
-          <p role="status">正在读取这份快照…</p>
+          <p role="status">{interfaceCopy('正在读取这份快照…')}</p>
         ) : (
           <OfficeSnapshotContent view={view} read={read} />
         ))}

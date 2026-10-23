@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { ButtonProps } from '@keeco/components/basic';
 import {
@@ -1271,7 +1272,7 @@ function filterRisks(items: RiskTodoItem[], filters: RiskFilterForm) {
 
 function buildOwnerOptions(items: RiskTodoItem[]) {
   const owners = Array.from(new Set(items.map((item) => item.owner).filter(Boolean))).sort(
-    (left, right) => left.localeCompare(right, 'zh-CN')
+    (left, right) => left.localeCompare(right, interfaceLocale())
   );
   return [
     { label: '全部负责人', value: 'all' },

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AlertCircle, Ban, LoaderCircle } from 'lucide-react';
 import type { CollaborationRunView } from '@keeco/shared/api';
@@ -41,6 +42,8 @@ export function CollaborationExecutionFeedback({
 
   onOpenPlugins?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!run || run.status === 'succeeded') return null;
   const failures = run.steps.filter((step) => step.status === 'failed' && step.failure?.message);
   const latestFailures = failures.filter(
@@ -79,9 +82,12 @@ export function CollaborationExecutionFeedback({
       (run.status === 'running' && run.steps.some((step) => step.status === 'running')));
   if (continuing) {
     return (
-      <aside className="collaboration-execution-feedback is-running" aria-label="执行进展">
+      <aside
+        className="collaboration-execution-feedback is-running"
+        aria-label={interfaceCopy('执行进展')}
+      >
         <LoaderCircle size={16} aria-hidden />
-        <span>任务仍在继续，完成后会统一交付结果。</span>
+        <span>{interfaceCopy('任务仍在继续，完成后会统一交付结果。')}</span>
       </aside>
     );
   }
@@ -92,13 +98,13 @@ export function CollaborationExecutionFeedback({
         className={
           'collaboration-execution-feedback ' + (rejectedOnly ? 'is-declined' : 'is-failed')
         }
-        aria-label={rejectedOnly ? '授权决定' : '执行遇到问题'}
+        aria-label={rejectedOnly ? interfaceCopy('授权决定') : interfaceCopy('执行遇到问题')}
       >
         {rejectedOnly ? <Ban size={17} aria-hidden /> : null}
         <div>
           {rejectedOnly ? (
             <div className="collaboration-execution-feedback-heading">
-              <strong>已拒绝本次操作</strong>
+              <strong>{interfaceCopy('已拒绝本次操作')}</strong>
               <CollaborationMessageTime value={run.failure?.occurredAt || run.updatedAt} />
             </div>
           ) : null}
@@ -108,7 +114,9 @@ export function CollaborationExecutionFeedback({
                 <li key={step.id}>
                   <span>
                     {collaborationStepApprovalRejected(run, step.id)
-                      ? `${step.agentName || '智能体'}：你已拒绝授权，待批准操作未执行。`
+                      ? interfaceCopy('{{v0}}：你已拒绝授权，待批准操作未执行。', {
+                          v0: step.agentName || interfaceCopy('智能体')
+                        })
                       : step.failure!.message}
                   </span>
                 </li>
@@ -119,7 +127,7 @@ export function CollaborationExecutionFeedback({
               <p>{runFailure}</p>
               {run.failure?.code === 'collaboration_plugins_unavailable' && onOpenPlugins ? (
                 <ControlButton htmlType="button" onClick={onOpenPlugins}>
-                  调整插件
+                  {interfaceCopy('调整插件')}
                 </ControlButton>
               ) : null}
             </>
@@ -139,7 +147,10 @@ export function CollaborationExecutionFeedback({
     const unresolved = [...latest.values()].filter((call) => call.status === 'failed').slice(-3);
     if (unresolved.length) {
       return (
-        <aside className="collaboration-execution-feedback is-failed" aria-label="执行遇到问题">
+        <aside
+          className="collaboration-execution-feedback is-failed"
+          aria-label={interfaceCopy('执行遇到问题')}
+        >
           <div>
             <ul>
               {unresolved.map((call) => {
@@ -147,7 +158,8 @@ export function CollaborationExecutionFeedback({
                 return (
                   <li key={call.id}>
                     <span>
-                      {invocationPluginName(call) || '工具'}：{action.label}，{action.outcome}
+                      {invocationPluginName(call) || interfaceCopy('工具')}：{action.label}，
+                      {action.outcome}
                     </span>
                   </li>
                 );
@@ -163,14 +175,17 @@ export function CollaborationExecutionFeedback({
     if (run.status === 'partial' || run.status === 'failed') {
       if (hasConditionNotice) return null;
       return (
-        <aside className="collaboration-execution-feedback is-incomplete" aria-label="任务未完成">
+        <aside
+          className="collaboration-execution-feedback is-incomplete"
+          aria-label={interfaceCopy('任务未完成')}
+        >
           <AlertCircle size={17} aria-hidden />
           <div>
             <div className="collaboration-execution-feedback-heading">
-              <strong>本轮尚未完成</strong>
+              <strong>{interfaceCopy('本轮尚未完成')}</strong>
               <CollaborationMessageTime value={run.updatedAt} />
             </div>
-            <p>本轮已停止。你可以继续对话，接着处理剩余部分。</p>
+            <p>{interfaceCopy('本轮已停止。你可以继续对话，接着处理剩余部分。')}</p>
           </div>
         </aside>
       );
@@ -190,9 +205,15 @@ export function CollaborationExecutionFeedback({
       : [];
   if (!starting.length) return null;
   return (
-    <aside className="collaboration-execution-feedback is-running" aria-label="执行进展">
+    <aside
+      className="collaboration-execution-feedback is-running"
+      aria-label={interfaceCopy('执行进展')}
+    >
       <LoaderCircle size={16} aria-hidden />
-      <span>正在启动 {starting.map((step) => step.agentName || '智能体').join('、')}</span>
+      <span>
+        {interfaceCopy('正在启动 ')}
+        {starting.map((step) => step.agentName || '智能体').join('、')}
+      </span>
     </aside>
   );
 }

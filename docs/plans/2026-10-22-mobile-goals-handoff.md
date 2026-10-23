@@ -4,7 +4,11 @@
 
 2026-10-23 导航补充：用户允许 Android／iOS 调整左侧菜单形态，不要求固定左栏。两任务将[移动导航设计](2026-10-23-mobile-navigation-design.md)纳入现有 Goal 和 Claude 上下文；Android 维护共享 UI，iOS 适配系统交互并验证，业务及安全边界不变。
 
+2026-10-23 iPad 范围补充：苹果端明确交付 iPhone／iPad 通用应用，iPad 独立列入产品及验收矩阵，由现有 iOS Goal 负责；Android 任务提供共用紧凑／双栏／宽屏布局。配置支持 iPad、iPhone 构建或手机验收均不能替代 iPad 验收。详见 [iPhone／iPad Goal](2026-10-22-ios-app-goal.md)。
+
 ## 用户目标与基线
+
+2026-10-23 其他平板补充：Android Goal 明确覆盖 Android 手机／平板（包含具体小米等型号验证）；原生鸿蒙列为独立宿主待实施范围，由共享所有者先评估。品牌、系统与窗口尺寸分开建模，不按品牌复制业务。详见[平板平台覆盖](2026-10-23-tablet-platform-coverage.md)。
 
 用户要求拉取最新代码，以两个独立 Goal 任务分别指导 Claude Code 调用 `zai/glm-5.3` 编写 Android 和 iOS 应用。两个 Codex 任务负责目标管理、代码审阅、协调和验证；应用实现由 Claude Code 使用指定模型完成，不能默默改成其他模型或仅生成计划。
 

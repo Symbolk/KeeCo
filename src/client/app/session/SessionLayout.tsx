@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   SidebarLink,
   SidebarIconButton,
@@ -49,6 +50,7 @@ export interface SessionLayoutContext {
 
 const SharedSessionLayout = createContext<SessionLayoutContext | undefined>(undefined);
 export function useSharedSessionLayout() {
+  useInterfaceLanguage();
   return useContext(SharedSessionLayout);
 }
 
@@ -61,12 +63,14 @@ interface SessionLayoutProps {
 
 /** Nested session routes reuse the host's history rather than mount a second sidebar. */
 export default function SessionLayout(props: SessionLayoutProps) {
+  useInterfaceLanguage();
   const shared = useSharedSessionLayout();
   if (shared) return <Outlet context={shared} />;
   return <SessionLayoutHost {...props} />;
 }
 
 function SessionLayoutHost({ children, navigation, historyAvailable = true }: SessionLayoutProps) {
+  const interfaceLanguage = useInterfaceLanguage();
   const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
   const setProjectFilesOpener = useCallback(
     (open: ((id: string, name: string) => void) | undefined) => {
@@ -157,7 +161,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
           setLoadedIdentity(identity);
         }
       } catch {
-        if (!cancelled) setError('历史记录读取失败');
+        if (!cancelled) setError(interfaceCopy('历史记录读取失败'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -204,7 +208,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
       ]);
       setCursor(page.nextCursor);
     } catch {
-      setError('历史记录读取失败');
+      setError(interfaceCopy('历史记录读取失败'));
     } finally {
       setLoading(false);
     }
@@ -229,11 +233,17 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
     for (const entry of visible) {
       const time = new Date(entry.updatedAt);
       const label =
-        time >= today ? '今天' : time >= yesterday ? '昨天' : time >= week ? '近 7 天' : '更早';
+        time >= today
+          ? interfaceCopy('今天')
+          : time >= yesterday
+            ? interfaceCopy('昨天')
+            : time >= week
+              ? interfaceCopy('近 7 天')
+              : interfaceCopy('更早');
       values.set(label, [...(values.get(label) ?? []), entry]);
     }
     return [...values.entries()];
-  }, [visible]);
+  }, [visible, interfaceLanguage]);
 
   const context = useMemo<SessionLayoutContext>(
     () => ({
@@ -278,11 +288,15 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
         {mobile && historyVisible && (
           <ControlButton
             className="sess-history-dismiss"
-            aria-label="关闭会话历史"
+            aria-label={interfaceCopy('关闭会话历史')}
             onClick={() => setHistoryOpen(false)}
           />
         )}
-        <nav className="sess-history" aria-label="会话历史" hidden={!historyVisible}>
+        <nav
+          className="sess-history"
+          aria-label={interfaceCopy('会话历史')}
+          hidden={!historyVisible}
+        >
           <div className="sess-history-content">
             <div className="sess-history-tools">
               <SidebarLink
@@ -295,13 +309,13 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                 }}
               >
                 <Plus size={15} />
-                新会话
+                {interfaceCopy('新会话')}
               </SidebarLink>
               {!navigation && (
                 <SidebarIconButton
                   htmlType="button"
                   className="sess-icon-button"
-                  aria-label="搜索会话"
+                  aria-label={interfaceCopy('搜索会话')}
                   aria-haspopup="dialog"
                   aria-expanded={searchOpen}
                   onClick={() => setSearchOpen(true)}
@@ -312,7 +326,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
               <SidebarIconButton
                 htmlType="button"
                 className="sess-icon-button"
-                aria-label="收起会话历史"
+                aria-label={interfaceCopy('收起会话历史')}
                 onClick={() => setHistoryOpen(false)}
               >
                 <PanelLeft size={16} />
@@ -333,7 +347,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
               }}
             >
               <Heart size={15} aria-hidden />
-              交心
+              {interfaceCopy('交心')}
             </SidebarLink>
             <MeetingAgendaNavigation />
             <div className="sess-history-scroll">
@@ -369,7 +383,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
               ) : null}
               {loading && !sessions.length ? (
                 <p className="sess-muted" role="status">
-                  读取中…
+                  {interfaceCopy('读取中…')}
                 </p>
               ) : null}
               {error ? (
@@ -380,7 +394,7 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                     className="sess-text-button"
                     onClick={() => setReload((value) => value + 1)}
                   >
-                    重试
+                    {interfaceCopy('重试')}
                   </ControlButton>
                 </p>
               ) : null}
@@ -394,7 +408,9 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                       aria-controls="session-history-list"
                       onClick={() => setHistoryCollapsed((value) => !value)}
                     >
-                      {displayMode === 'recent' ? '最近会话' : '未归入项目'}
+                      {displayMode === 'recent'
+                        ? interfaceCopy('最近会话')
+                        : interfaceCopy('未归入项目')}
                       {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                     </SidebarSectionButton>
                   </h2>
@@ -413,14 +429,16 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                               to={`/session/${encodeURIComponent(entry.id)}`}
                               className="sess-history-entry"
                               aria-current={entry.id === activeId ? 'page' : undefined}
-                              title={entry.title || '未命名会话'}
+                              title={entry.title || interfaceCopy('未命名会话')}
                               onClick={() => {
                                 if (mobile) setHistoryOpen(false);
                               }}
                             >
                               <NativeAgentBadge iconOnly source={entry.externalAgent} />
-                              <span>{entry.title || '未命名会话'}</span>
-                              {entry.lifecycle === 'archived' ? <small>归档</small> : null}
+                              <span>{entry.title || interfaceCopy('未命名会话')}</span>
+                              {entry.lifecycle === 'archived' ? (
+                                <small>{interfaceCopy('归档')}</small>
+                              ) : null}
                             </SidebarLink>
                           </SessionProjectMenu>
                         </li>
@@ -435,12 +453,14 @@ function SessionLayoutHost({ children, navigation, historyAvailable = true }: Se
                     disabled={loading}
                     onClick={() => void loadMore()}
                   >
-                    {loading ? '读取中…' : '显示更多会话'}
+                    {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
                   </ControlButton>
                 ) : null}
                 {!navigation && !loading && !error && !visible.length ? (
                   <p className="sess-muted">
-                    {displayMode === 'recent' ? '暂无会话' : '暂无未归入项目的会话'}
+                    {displayMode === 'recent'
+                      ? interfaceCopy('暂无会话')
+                      : interfaceCopy('暂无未归入项目的会话')}
                   </p>
                 ) : null}
               </div>

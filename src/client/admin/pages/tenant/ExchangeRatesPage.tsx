@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { App, Button, Card, Space, Typography } from '@keeco/components/basic';
 import { RefreshCcw } from 'lucide-react';
 import { DataTable } from '@keeco/components';
@@ -77,9 +78,12 @@ export default function ExchangeRatesPage() {
 }
 
 function formatDateTime(value: string) {
-  return new Date(value).toLocaleString('zh-CN', { hour12: false });
+  return new Date(value).toLocaleString(interfaceLocale(), { hour12: false });
 }
 
 function shortDate(value: string) {
-  return new Date(value).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+  return new Date(value).toLocaleDateString(interfaceLocale(), {
+    month: '2-digit',
+    day: '2-digit'
+  });
 }

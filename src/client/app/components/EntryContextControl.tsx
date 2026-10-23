@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Select, Tag } from '@keeco/components/basic';
@@ -27,6 +28,8 @@ export function EntryContextControl({
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [items, setItems] = useState<EntryContextOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -68,7 +71,7 @@ export function EntryContextControl({
         disabled={disabled}
       >
         <Layers size={15} aria-hidden />
-        选择上下文
+        {interfaceCopy('选择上下文')}
         {value.length + knowledgeIds.length ? ` · ${value.length + knowledgeIds.length}` : ''}
       </ControlButton>
       {value.map((ref) => (
@@ -81,16 +84,18 @@ export function EntryContextControl({
         </Tag>
       ))}
       <Modal
-        title="选择上下文"
+        title={interfaceCopy('选择上下文')}
         open={open}
         onCancel={() => onOpenChange(false)}
         onOk={() => onOpenChange(false)}
-        okText="完成"
+        okText={interfaceCopy('完成')}
         cancelButtonProps={{ style: { display: 'none' } }}
         overlaySize="standard"
       >
         <p className="entry-context-help">
-          选择事项、会话或知识库作为参考。资料中的内容只用于本次需求；也可以在输入框添加文件。
+          {interfaceCopy(
+            '选择事项、会话或知识库作为参考。资料中的内容只用于本次需求；也可以在输入框添加文件。'
+          )}
         </p>
         {error ? (
           <Alert
@@ -99,27 +104,27 @@ export function EntryContextControl({
             title={error}
             action={
               <Button size="small" onClick={() => setReload((count) => count + 1)}>
-                重试
+                {interfaceCopy('重试')}
               </Button>
             }
           />
         ) : null}
         <label className="entry-context-label" htmlFor="entry-reference-select">
-          事项与会话
+          {interfaceCopy('事项与会话')}
         </label>
         <Select
           id="entry-reference-select"
-          aria-label="事项与会话上下文"
+          aria-label={interfaceCopy('事项与会话上下文')}
           style={{ width: '100%' }}
           mode="multiple"
           value={value.map(key)}
           maxCount={8}
           loading={loading}
           disabled={disabled || loading}
-          placeholder="搜索并选择参考内容"
+          placeholder={interfaceCopy('搜索并选择参考内容')}
           optionFilterProp="label"
           options={(['matter', 'collaboration'] as const).map((kind) => ({
-            label: kind === 'matter' ? '事项' : '会话',
+            label: kind === 'matter' ? interfaceCopy('事项') : interfaceCopy('会话'),
             options: options
               .filter((item) => item.kind === kind)
               .map((item) => ({ value: key(item), label: item.title || item.id }))
@@ -136,16 +141,16 @@ export function EntryContextControl({
         />
         {truncated ? (
           <p className="entry-context-help">
-            显示最近可访问的事项与会话；更早的内容可从对应页面打开后继续。
+            {interfaceCopy('显示最近可访问的事项与会话；更早的内容可从对应页面打开后继续。')}
           </p>
         ) : null}
         <label className="entry-context-label" htmlFor="entry-knowledge-select">
           <BookOpen size={14} aria-hidden />
-          知识库
+          {interfaceCopy('知识库')}
         </label>
         <Select
           id="entry-knowledge-select"
-          aria-label="知识库上下文"
+          aria-label={interfaceCopy('知识库上下文')}
           style={{ width: '100%' }}
           mode="multiple"
           maxCount={8}
@@ -154,7 +159,7 @@ export function EntryContextControl({
           disabled={disabled}
           loading={tenant.isLoading || self.isLoading}
           optionFilterProp="label"
-          placeholder="选择需要参考的知识库"
+          placeholder={interfaceCopy('选择需要参考的知识库')}
           options={bases.map((base) => ({
             value: base.id,
             label: base.name,
@@ -164,7 +169,7 @@ export function EntryContextControl({
         {tenant.error || self.error ? (
           <Alert
             type="error"
-            title="知识库加载失败"
+            title={interfaceCopy('知识库加载失败')}
             action={
               <Button
                 size="small"
@@ -173,7 +178,7 @@ export function EntryContextControl({
                   void self.refetch();
                 }}
               >
-                重试
+                {interfaceCopy('重试')}
               </Button>
             }
           />

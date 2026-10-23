@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
 import type { OfficeInspectResult } from '../api/office';
@@ -33,6 +34,7 @@ export function OfficeWordPageSettings({
   layout?: Layout;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const [tab, setTab] = useState('页边距');
   const [values, setValues] = useState<Record<Measure, number>>({
     top: ptToCm(layout?.marginTopPt, 2.54),
@@ -63,7 +65,7 @@ export function OfficeWordPageSettings({
         aria-label={label}
         size="small"
         value={value}
-        options={options.map((item) => ({ value: item, label: item }))}
+        options={options.map((item) => ({ value: item, label: interfaceCopy(item) }))}
         onChange={onChange}
       />
     </label>
@@ -90,9 +92,12 @@ export function OfficeWordPageSettings({
         </label>
         <Select
           size="small"
-          aria-label={`${label}单位`}
+          aria-label={interfaceCopy('{{v0}}单位', { v0: label })}
           value={unit}
-          options={Object.keys(centimeters).map((value) => ({ value, label: value }))}
+          options={Object.keys(centimeters).map((value) => ({
+            value,
+            label: interfaceCopy(value)
+          }))}
           onChange={(value: Unit) => setUnits((previous) => ({ ...previous, [key]: value }))}
         />
       </div>
@@ -109,7 +114,7 @@ export function OfficeWordPageSettings({
     textHeight = Math.max(0, previewHeight - top - bottom);
   return (
     <Modal
-      title="页面设置"
+      title={interfaceCopy('页面设置')}
       open
       centered
       overlaySize="compact"
@@ -118,10 +123,10 @@ export function OfficeWordPageSettings({
       footer={
         <>
           <Button type="text" onClick={onClose}>
-            取消
+            {interfaceCopy('取消')}
           </Button>
-          <Button type="text" disabled title="页面设置暂未接入文档应用">
-            确定
+          <Button type="text" disabled title={interfaceCopy('页面设置暂未接入文档应用')}>
+            {interfaceCopy('确定')}
           </Button>
         </>
       }
@@ -129,29 +134,36 @@ export function OfficeWordPageSettings({
       <div className="office-page-settings">
         <div className="office-page-settings-tabs">
           <Segmented
-            aria-label="页面设置分类"
+            aria-label={interfaceCopy('页面设置分类')}
             size="small"
             value={tab}
-            options={['页边距', '纸张', '布局']}
+            options={['页边距', '纸张', '布局'].map((value) => ({
+              value,
+              label: interfaceCopy(value)
+            }))}
             onChange={setTab}
           />
         </div>
         <div className="office-page-settings-body">
-          <div className="office-page-settings-controls" role="region" aria-label={tab}>
+          <div
+            className="office-page-settings-controls"
+            role="region"
+            aria-label={interfaceCopy(tab)}
+          >
             {tab === '页边距' ? (
               <>
-                {measure('top', '上')}
-                {measure('bottom', '下')}
-                {measure('left', '左')}
-                {measure('right', '右')}
+                {measure('top', interfaceCopy('上'))}
+                {measure('bottom', interfaceCopy('下'))}
+                {measure('left', interfaceCopy('左'))}
+                {measure('right', interfaceCopy('右'))}
               </>
             ) : null}
             {tab === '纸张' ? (
               <>
                 <fieldset>
-                  <legend>纸张设置</legend>
+                  <legend>{interfaceCopy('纸张设置')}</legend>
                   {select(
-                    '纸张大小',
+                    interfaceCopy('纸张大小'),
                     paper,
                     [...new Set([...papers.map(([label]) => label), paper, '自定义'])],
                     (value) => {
@@ -165,21 +177,23 @@ export function OfficeWordPageSettings({
                         }));
                     }
                   )}
-                  {measure('width', '宽度')}
-                  {measure('height', '高度')}
+                  {measure('width', interfaceCopy('宽度'))}
+                  {measure('height', interfaceCopy('高度'))}
                 </fieldset>
                 <fieldset>
-                  <legend>纸张方向</legend>
+                  <legend>{interfaceCopy('纸张方向')}</legend>
                   <div
                     className="office-page-settings-orientations"
                     role="group"
-                    aria-label="纸张方向"
+                    aria-label={interfaceCopy('纸张方向')}
                   >
                     {(['portrait', 'landscape'] as const).map((value) => (
                       <Button
                         key={value}
                         type="text"
-                        aria-label={value === 'portrait' ? '纵向' : '横向'}
+                        aria-label={
+                          value === 'portrait' ? interfaceCopy('纵向') : interfaceCopy('横向')
+                        }
                         aria-pressed={orientation === value}
                         onClick={() => {
                           if (value !== orientation)
@@ -210,7 +224,9 @@ export function OfficeWordPageSettings({
                             />
                           ))}
                         </svg>
-                        <span>{value === 'portrait' ? '纵向' : '横向'}</span>
+                        <span>
+                          {value === 'portrait' ? interfaceCopy('纵向') : interfaceCopy('横向')}
+                        </span>
                       </Button>
                     ))}
                   </div>
@@ -220,36 +236,40 @@ export function OfficeWordPageSettings({
             {tab === '布局' ? (
               <>
                 <fieldset>
-                  <legend>节</legend>
+                  <legend>{interfaceCopy('节')}</legend>
                   {select(
-                    '节的起始位置',
+                    interfaceCopy('节的起始位置'),
                     section,
                     ['接续本页', '新建页', '新建栏', '偶数页', '奇数页'],
                     setSection
                   )}
                 </fieldset>
                 <fieldset>
-                  <legend>页眉和页脚</legend>
+                  <legend>{interfaceCopy('页眉和页脚')}</legend>
                   <Checkbox
                     checked={differentOddEven}
                     onChange={(event) => setDifferentOddEven(event.target.checked)}
                   >
-                    奇偶页不同
+                    {interfaceCopy('奇偶页不同')}
                   </Checkbox>
                   <Checkbox
                     checked={differentFirst}
                     onChange={(event) => setDifferentFirst(event.target.checked)}
                   >
-                    首页不同
+                    {interfaceCopy('首页不同')}
                   </Checkbox>
-                  <div className="office-page-settings-edge-label">距边缘</div>
-                  {measure('header', '页眉')}
-                  {measure('footer', '页脚')}
+                  <div className="office-page-settings-edge-label">{interfaceCopy('距边缘')}</div>
+                  {measure('header', interfaceCopy('页眉'))}
+                  {measure('footer', interfaceCopy('页脚'))}
                 </fieldset>
               </>
             ) : null}
           </div>
-          <div className="office-page-settings-preview" role="img" aria-label="页面示意预览">
+          <div
+            className="office-page-settings-preview"
+            role="img"
+            aria-label={interfaceCopy('页面示意预览')}
+          >
             <svg
               viewBox={`0 0 ${previewWidth} ${previewHeight}`}
               style={{ aspectRatio: `${previewWidth} / ${previewHeight}` }}
@@ -279,9 +299,9 @@ export function OfficeWordPageSettings({
           </div>
         </div>
         <div className="office-page-settings-scope">
-          {select('应用于', scope, ['整篇文档', '插入点之后'], setScope)}
+          {select(interfaceCopy('应用于'), scope, ['整篇文档', '插入点之后'], setScope)}
         </div>
-        <p className="office-page-settings-notice">仅预览设置，暂不应用到文档</p>
+        <p className="office-page-settings-notice">{interfaceCopy('仅预览设置，暂不应用到文档')}</p>
       </div>
     </Modal>
   );

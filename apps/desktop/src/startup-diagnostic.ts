@@ -1,3 +1,4 @@
+import { desktopText, type DesktopLanguage } from './localization.js';
 export interface StartupDiagnostic {
   code: string;
   message: string;
@@ -5,7 +6,10 @@ export interface StartupDiagnostic {
 }
 
 /** Only fixed codes cross into the failure surface; exception payloads may contain secrets. */
-export function startupDiagnostic(code: string): StartupDiagnostic {
+export function startupDiagnostic(
+  code: string,
+  language: DesktopLanguage = 'zh-CN'
+): StartupDiagnostic {
   const known: Record<string, [string, string]> = {
     desktop_data_root_unwritable: [
       '无法写入数据目录',
@@ -53,5 +57,9 @@ export function startupDiagnostic(code: string): StartupDiagnostic {
     'KeeCo 启动失败',
     '请记录下方错误代码并检查本地日志后重试，保留现有数据和密钥库。'
   ];
-  return { code: safeCode, message, action };
+  return {
+    code: safeCode,
+    message: desktopText(message, language),
+    action: desktopText(action, language)
+  };
 }

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { App, Button, Form, Input, Modal, QRCode, Select } from '@keeco/components/basic';
 import { QrCode } from 'lucide-react';
 import { useState } from 'react';
@@ -25,10 +26,30 @@ const platformFeedbackTypeOptions: Array<{
   label: string;
   value: PlatformFeedbackForm['feedbackType'];
 }> = [
-  { label: '平台体验建议', value: 'experience' },
-  { label: '功能异常反馈', value: 'bug' },
-  { label: '流程效率建议', value: 'workflow' },
-  { label: '其他反馈', value: 'other' }
+  {
+    get label() {
+      return interfaceCopy('平台体验建议');
+    },
+    value: 'experience'
+  },
+  {
+    get label() {
+      return interfaceCopy('功能异常反馈');
+    },
+    value: 'bug'
+  },
+  {
+    get label() {
+      return interfaceCopy('流程效率建议');
+    },
+    value: 'workflow'
+  },
+  {
+    get label() {
+      return interfaceCopy('其他反馈');
+    },
+    value: 'other'
+  }
 ];
 
 function getPlatformExperienceUrl(pathname: string, search: string) {
@@ -47,6 +68,8 @@ export default function PlatformFeedback({
   open,
   onOpenChange
 }: PlatformFeedbackProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const location = useLocation();
   const { message } = App.useApp();
   const [form] = Form.useForm<PlatformFeedbackForm>();
@@ -99,10 +122,10 @@ export default function PlatformFeedback({
 
   const modal = (
     <Modal
-      title="平台功能反馈"
+      title={interfaceCopy('平台功能反馈')}
       open={modalOpen}
-      okText="提交"
-      cancelText="取消"
+      okText={interfaceCopy('提交')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={createFeedback.isPending}
       onCancel={closeModal}
       onOk={() => {
@@ -111,7 +134,7 @@ export default function PlatformFeedback({
     >
       <div className="app-platform-qr">
         <QRCode value={platformExperienceUrl} size={132} />
-        <span>扫码打开当前平台入口</span>
+        <span>{interfaceCopy('扫码打开当前平台入口')}</span>
       </div>
       <Form
         form={form}
@@ -121,20 +144,24 @@ export default function PlatformFeedback({
       >
         <Form.Item
           name="title"
-          label="反馈主题"
+          label={interfaceCopy('反馈主题')}
           rules={[
             { required: true, message: '请输入反馈主题' },
             { max: 80, message: '反馈主题不能超过 80 个字符' }
           ]}
         >
-          <Input placeholder="例如：希望首页支持常用能力置顶" />
+          <Input placeholder={interfaceCopy('例如：希望首页支持常用能力置顶')} />
         </Form.Item>
-        <Form.Item name="feedbackType" label="反馈类型" rules={[{ required: true }]}>
+        <Form.Item
+          name="feedbackType"
+          label={interfaceCopy('反馈类型')}
+          rules={[{ required: true }]}
+        >
           <Select options={platformFeedbackTypeOptions} />
         </Form.Item>
         <Form.Item
           name="description"
-          label="反馈说明"
+          label={interfaceCopy('反馈说明')}
           rules={[
             { required: true, message: '请说明反馈内容' },
             { min: 8, message: '反馈说明至少 8 个字符' },
@@ -143,15 +170,15 @@ export default function PlatformFeedback({
         >
           <Input.TextArea
             autoSize={{ minRows: 4, maxRows: 8 }}
-            placeholder="描述遇到的问题、期望的体验或可改进的流程"
+            placeholder={interfaceCopy('描述遇到的问题、期望的体验或可改进的流程')}
           />
         </Form.Item>
         <Form.Item
           name="contactEmail"
-          label="联系邮箱"
+          label={interfaceCopy('联系邮箱')}
           rules={[{ type: 'email', message: '请输入有效邮箱地址' }]}
         >
-          <Input placeholder="可选，用于后续沟通反馈细节" />
+          <Input placeholder={interfaceCopy('可选，用于后续沟通反馈细节')} />
         </Form.Item>
       </Form>
     </Modal>
@@ -164,14 +191,14 @@ export default function PlatformFeedback({
   return (
     <>
       <section className={`app-feedback-card app-platform-feedback-card ${className ?? ''}`}>
-        <strong>平台功能反馈</strong>
-        <span>扫码体验平台并反馈产品建议。</span>
+        <strong>{interfaceCopy('平台功能反馈')}</strong>
+        <span>{interfaceCopy('扫码体验平台并反馈产品建议。')}</span>
         <Button
           className="app-soft-button app-feedback-button"
           icon={<QrCode size={15} />}
           onClick={openModal}
         >
-          提交反馈
+          {interfaceCopy('提交反馈')}
         </Button>
       </section>
       {modal}

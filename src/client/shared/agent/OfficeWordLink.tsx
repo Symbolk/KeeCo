@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -74,6 +75,8 @@ export function OfficeWordLinkDialog({
   selection: WordLinkSelection;
   onClose: (range?: WordTextRange) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [text, setText] = useState(selection.text);
   const [url, setUrl] = useState(selection.url);
   const [error, setError] = useState('');
@@ -132,15 +135,15 @@ export function OfficeWordLinkDialog({
   return (
     <Modal
       open
-      title={selection.url ? '编辑链接' : '插入链接'}
+      title={selection.url ? interfaceCopy('编辑链接') : interfaceCopy('插入链接')}
       overlaySize="compact"
       afterOpenChange={(open) => {
         if (open) addressInput.current?.focus();
       }}
       onCancel={() => onClose()}
       onOk={() => void save()}
-      okText="应用"
-      cancelText="取消"
+      okText={interfaceCopy('应用')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={saving}
       okButtonProps={{ disabled: locked }}
       cancelButtonProps={{ disabled: saving }}
@@ -150,9 +153,9 @@ export function OfficeWordLinkDialog({
     >
       <div className="office-word-link-fields">
         <label>
-          显示文字
+          {interfaceCopy('显示文字')}
           <TextInput
-            aria-label="链接显示文字"
+            aria-label={interfaceCopy('链接显示文字')}
             value={text}
             maxLength={65536}
             disabled={locked}
@@ -160,10 +163,10 @@ export function OfficeWordLinkDialog({
           />
         </label>
         <label>
-          链接地址
+          {interfaceCopy('链接地址')}
           <TextInput
             ref={addressInput}
-            aria-label="链接地址"
+            aria-label={interfaceCopy('链接地址')}
             placeholder="https://example.com"
             value={url}
             maxLength={2048}
@@ -175,12 +178,12 @@ export function OfficeWordLinkDialog({
         <div className="office-word-link-actions">
           {validOfficeWordLink(url.trim()) && !url.trim().startsWith('#') ? (
             <a href={url.trim()} target="_blank" rel="noopener noreferrer">
-              打开链接
+              {interfaceCopy('打开链接')}
             </a>
           ) : null}
           {selection.url ? (
             <Button type="text" disabled={locked} onClick={() => void save(true)}>
-              移除链接
+              {interfaceCopy('移除链接')}
             </Button>
           ) : null}
         </div>

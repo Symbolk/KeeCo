@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { AgentPluginView } from '@keeco/shared/api';
 import { parseValueSchema } from '@keeco/shared/agent-lifecycle';
@@ -180,7 +181,7 @@ export function buildWorkflowPluginResources(
   // A Skill publication is an instruction dependency, not a callable Plugin
   // definition. GraphPlan requires every PluginCall binding to pin a plugin.
   return packagePluginResources(plugins).sort((left, right) =>
-    left.name.localeCompare(right.name, 'zh-CN')
+    left.name.localeCompare(right.name, interfaceLocale())
   );
 }
 

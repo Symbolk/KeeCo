@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CopyButton as SharedCopyButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -111,6 +112,8 @@ function displayLanguage(language: string) {
 }
 
 function CopyButton({ label, value }: { label: string; value: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <SharedCopyButton
       className="agent-message-copy"
@@ -122,6 +125,8 @@ function CopyButton({ label, value }: { label: string; value: string }) {
 }
 
 function useMessageAppearance() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [appearance, setAppearance] = useState(messageAppearance);
   useEffect(() => subscribeMessageAppearance(() => setAppearance(messageAppearance())), []);
   return appearance;
@@ -135,6 +140,8 @@ function nodeText(value: ReactNode): string {
 }
 
 function CodeSourceLines({ code, language }: { code: string; language: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const lines = code.split('\n');
   const prismLanguage = prismLanguageAliases[language.toLowerCase()] ?? language.toLowerCase();
   const grammar = Prism.languages[prismLanguage];
@@ -160,15 +167,20 @@ function CodeSourceLines({ code, language }: { code: string; language: string })
 }
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const normalized = code.replace(/\n$/, '');
   if (isDiagramFenceLanguage(language)) {
     return <DiagramBlock code={normalized} language={language} />;
   }
   return (
-    <section className="agent-message-code" aria-label={`${displayLanguage(language)} 代码片段`}>
+    <section
+      className="agent-message-code"
+      aria-label={interfaceCopy('{{v0}} 代码片段', { v0: displayLanguage(language) })}
+    >
       <header>
         <span>{displayLanguage(language)}</span>
-        <CopyButton label="复制代码" value={normalized} />
+        <CopyButton label={interfaceCopy('复制代码')} value={normalized} />
       </header>
       <CodeSourceLines code={normalized} language={language} />
     </section>
@@ -176,6 +188,8 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 }
 
 function DiagramBlock({ code, language }: { code: string; language: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const frameRef = useRef<HTMLElement>(null);
   const themeRevision = useThemeRevision();
   const appearance = useMessageAppearance();
@@ -245,7 +259,7 @@ function DiagramBlock({ code, language }: { code: string; language: string }) {
     <section
       ref={frameRef}
       className={`agent-message-code agent-message-diagram${fullscreen ? ' is-fullscreen' : ''}`}
-      aria-label={`${label} 图表`}
+      aria-label={interfaceCopy('{{v0}} 图表', { v0: label })}
     >
       <header>
         <span>{label}</span>
@@ -253,59 +267,66 @@ function DiagramBlock({ code, language }: { code: string; language: string }) {
           className="agent-message-copy"
           htmlType="button"
           aria-pressed={fullscreen}
-          aria-label={fullscreen ? '退出全屏' : '全屏'}
-          title={fullscreen ? '退出全屏' : '全屏'}
+          aria-label={fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏')}
+          title={fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏')}
           onClick={() => void toggleFullscreen()}
         >
           {fullscreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
-          <span>{fullscreen ? '退出全屏' : '全屏'}</span>
+          <span>{fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏')}</span>
         </ControlButton>
-        <CopyButton label="复制代码" value={code} />
+        <CopyButton label={interfaceCopy('复制代码')} value={code} />
         <ControlButton
           className="agent-message-copy"
           htmlType="button"
           aria-pressed={showSource}
-          aria-label={showSource ? '查看图表' : '查看源码'}
-          title={showSource ? '查看图表' : '查看源码'}
+          aria-label={showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}
+          title={showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}
           onClick={() => setShowSource((current) => !current)}
         >
           {showSource ? <Workflow size={14} aria-hidden /> : <Code2 size={14} aria-hidden />}
-          <span>{showSource ? '查看图表' : '查看源码'}</span>
+          <span>{showSource ? interfaceCopy('查看图表') : interfaceCopy('查看源码')}</span>
         </ControlButton>
       </header>
       {showSource ? (
         <CodeSourceLines code={code} language={language} />
       ) : error ? (
         <p className="agent-message-diagram-error" role="alert">
-          无法渲染图表：{error}
+          {interfaceCopy('无法渲染图表：')}
+          {error}
         </p>
       ) : svg ? (
         <div
           className="agent-message-diagram-preview"
           role="img"
-          aria-label={`${label} 图表`}
+          aria-label={interfaceCopy('{{v0}} 图表', { v0: label })}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : (
-        <p className="agent-message-diagram-pending">正在渲染图表…</p>
+        <p className="agent-message-diagram-pending">{interfaceCopy('正在渲染图表…')}</p>
       )}
     </section>
   );
 }
 
 function MessageImage({ alt, src, title }: { alt?: string; src: string; title?: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
-      <span className="agent-message-image-error" role="img" aria-label={alt || '图片加载失败'}>
+      <span
+        className="agent-message-image-error"
+        role="img"
+        aria-label={alt || interfaceCopy('图片加载失败')}
+      >
         <ImageOff size={18} aria-hidden />
-        <span>{alt || '图片加载失败'}</span>
+        <span>{alt || interfaceCopy('图片加载失败')}</span>
       </span>
     );
   }
   return (
     <figure className="agent-message-image">
-      <a href={src} target="_blank" rel="noreferrer noopener" title="查看原图">
+      <a href={src} target="_blank" rel="noreferrer noopener" title={interfaceCopy('查看原图')}>
         <img
           src={src}
           alt={alt || '消息图片'}
@@ -435,9 +456,16 @@ const markdownComponents: Components = {
 };
 
 function MarkdownTable({ children, ...props }: TableHTMLAttributes<HTMLTableElement>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="agent-message-table-block">
-      <div className="agent-message-table" role="region" aria-label="表格" tabIndex={0}>
+      <div
+        className="agent-message-table"
+        role="region"
+        aria-label={interfaceCopy('表格')}
+        tabIndex={0}
+      >
         <table {...props}>{children}</table>
       </div>
     </div>
@@ -445,6 +473,8 @@ function MarkdownTable({ children, ...props }: TableHTMLAttributes<HTMLTableElem
 }
 
 function MarkdownMessage({ content }: { content: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="agent-message-markdown">
       <ReactMarkdown
@@ -698,6 +728,8 @@ function canvasPreviewDoc(code: string, appearance: MessageAppearance) {
 }
 
 function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | 'canvas' }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const appearance = useMessageAppearance();
   const [open, setOpen] = useState(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -717,11 +749,11 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
         ref={launcherRef}
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        aria-label="打开 Canvas 画布预览"
+        aria-label={interfaceCopy('打开 Canvas 画布预览')}
       >
         <Code2 size={20} aria-hidden />
         <span>{label}</span>
-        <small>点击预览</small>
+        <small>{interfaceCopy('点击预览')}</small>
         <Maximize2 size={16} aria-hidden />
       </ControlButton>
       {open ? (
@@ -742,7 +774,7 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
             data-appearance={appearance}
           >
             <div className="agent-message-canvas-toolbar">
-              <CopyButton label={`复制${label}源码`} value={content} />
+              <CopyButton label={interfaceCopy('复制{{v0}}源码', { v0: label })} value={content} />
             </div>
             <iframe
               sandbox="allow-scripts"
@@ -752,7 +784,7 @@ function RichPreviewFrame({ content, kind }: { content: string; kind: 'html' | '
                   ? canvasPreviewDoc(content, appearance)
                   : htmlPreviewDoc(content, appearance)
               }
-              title="Canvas 画布预览"
+              title={interfaceCopy('Canvas 画布预览')}
             />
           </div>
         </Modal>
@@ -771,6 +803,8 @@ export function AgentMessageContent({
   onSuggestionSelect,
   hideSuggestions
 }: AgentMessageContentProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const appearance = useMessageAppearance();
   const blocks = splitAgentMessageContent(content);
   return (

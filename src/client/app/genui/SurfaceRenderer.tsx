@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { localizedText } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -48,10 +49,13 @@ function formatValue(value: unknown): string {
 
 /** Readable degradation for shapes outside this build's whitelist. */
 function UnknownComponent({ raw }: { raw: Record<string, unknown> }): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const entries = Object.entries(raw);
-  if (entries.length === 0) return <p className="sess-surface-unknown">（无内容）</p>;
+  if (entries.length === 0)
+    return <p className="sess-surface-unknown">{interfaceCopy('（无内容）')}</p>;
   return (
-    <table className="sess-surface-table" aria-label="未识别组件的降级展示">
+    <table className="sess-surface-table" aria-label={interfaceCopy('未识别组件的降级展示')}>
       <tbody>
         {entries.map(([key, value]) => (
           <tr key={key}>
@@ -98,6 +102,8 @@ function clearDraft(key: string): void {
 }
 
 export default function SurfaceRenderer({ surface, onApplied }: SurfaceRendererProps): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const storageKey = `keeco.session.surface.${user?.tenantId}:${user?.id}:${surface.surfaceId}`;
   // A different viewer or surface owns a different draft and in-flight state.
@@ -134,6 +140,8 @@ function SurfaceContents({
   onApplied,
   storageKey
 }: SurfaceRendererProps & { storageKey: string }): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   // Form drafts are UI state — sent only with an admitted action, preserved
   // verbatim across a 409 conflict, and restored read-only after a refresh.
   const [draftParams, setDraftParams] = useState<Record<string, unknown>>({});
@@ -301,18 +309,26 @@ function SurfaceContents({
     })[0];
     const answered = view.actions.some((action) => action.state === 'accepted');
     return (
-      <section className="sess-question-receipt" aria-label="历史提问">
-        <span>{answered ? '已回应' : '历史提问'}</span>
+      <section className="sess-question-receipt" aria-label={interfaceCopy('历史提问')}>
+        <span>{answered ? interfaceCopy('已回应') : interfaceCopy('历史提问')}</span>
         {question && <p>{question}</p>}
         {!answered && (
-          <p>{hasPending ? '此前提交的回答正在确认。' : '这次提问已结束，可以在输入框继续聊。'}</p>
+          <p>
+            {hasPending
+              ? interfaceCopy('此前提交的回答正在确认。')
+              : interfaceCopy('这次提问已结束，可以在输入框继续聊。')}
+          </p>
         )}
       </section>
     );
   }
 
   return (
-    <section className="sess-surface" data-renderer={view.rendererKey} aria-label="动态界面">
+    <section
+      className="sess-surface"
+      data-renderer={view.rendererKey}
+      aria-label={interfaceCopy('动态界面')}
+    >
       {view.components.map((component, index) => {
         switch (component.component) {
           case 'intent_suggestion':
@@ -421,7 +437,7 @@ function SurfaceContents({
                       <label htmlFor={fieldId}>
                         {field.label}
                         {field.required ? (
-                          <span className="sess-surface-required">必填</span>
+                          <span className="sess-surface-required">{interfaceCopy('必填')}</span>
                         ) : null}
                       </label>
                       {field.input === 'select' || field.input === 'multiselect' ? (
@@ -434,7 +450,7 @@ function SurfaceContents({
                             field.help || fieldErrors[field.key] ? `${fieldId}-help` : undefined
                           }
                           mode={field.input === 'multiselect' ? 'multiple' : undefined}
-                          placeholder={field.placeholder ?? '请选择'}
+                          placeholder={field.placeholder ?? interfaceCopy('请选择')}
                           disabled={disabled}
                           value={
                             field.input === 'multiselect'
@@ -498,7 +514,8 @@ function SurfaceContents({
           case 'version_compare':
             return (
               <p key={index} className="sess-surface-compare">
-                版本对比：{component.baseVersionRef} → {component.headVersionRef}
+                {interfaceCopy('版本对比：')}
+                {component.baseVersionRef} → {component.headVersionRef}
               </p>
             );
           default:
@@ -521,7 +538,7 @@ function SurfaceContents({
       ) : null}
       {view.actions.length > 0 &&
       !view.components.some((component) => component.component === 'a2ui') ? (
-        <div className="sess-surface-actions" role="group" aria-label="界面动作">
+        <div className="sess-surface-actions" role="group" aria-label={interfaceCopy('界面动作')}>
           {view.actions.map((action) => {
             const stale = expired(action.expiresAt);
             const pending = action.state === 'pending';
@@ -535,9 +552,9 @@ function SurfaceContents({
                 disabled={Boolean(applying) || settled || (stale && !pending)}
                 title={
                   pending
-                    ? '正在核对原操作，可刷新查看结果'
+                    ? interfaceCopy('正在核对原操作，可刷新查看结果')
                     : stale
-                      ? '该动作授权已过期'
+                      ? interfaceCopy('该动作授权已过期')
                       : undefined
                 }
                 onClick={() => {
@@ -549,11 +566,11 @@ function SurfaceContents({
                   <Loader2 size={12} className="sess-spinner" aria-hidden />
                 ) : null}
                 {action.state === 'accepted'
-                  ? `${action.label} · 已受理`
+                  ? interfaceCopy('{{v0}} · 已受理', { v0: action.label })
                   : action.state === 'rejected'
-                    ? `${action.label} · 未受理`
+                    ? interfaceCopy('{{v0}} · 未受理', { v0: action.label })
                     : pending
-                      ? '核对操作结果'
+                      ? interfaceCopy('核对操作结果')
                       : action.label}
               </ControlButton>
             );

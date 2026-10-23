@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import Editor, { type OnMount } from '@keeco/components/advanced/CodeEditor';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -72,6 +73,8 @@ export function OfficeCodeEditor({
   onSelection,
   onMount
 }: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const editorInstance = useId();
   const [editor, setEditor] = useState<MonacoEditor | null>(null);
   const listener = useRef<MonacoDisposable | null>(null);
@@ -114,7 +117,7 @@ export function OfficeCodeEditor({
   };
 
   return (
-    <div className="office-code-editor" aria-label="文件编辑器">
+    <div className="office-code-editor" aria-label={interfaceCopy('文件编辑器')}>
       <div className="office-code-editor-viewport">
         <Editor
           onMount={mount}
@@ -122,7 +125,11 @@ export function OfficeCodeEditor({
           language={officeCodeLanguage(name)}
           value={value}
           keepCurrentModel={false}
-          loading={<span className="office-code-editor-loading">正在载入文件编辑器…</span>}
+          loading={
+            <span className="office-code-editor-loading">
+              {interfaceCopy('正在载入文件编辑器…')}
+            </span>
+          }
           options={{
             ariaLabel: '编辑文档原文',
             automaticLayout: true,

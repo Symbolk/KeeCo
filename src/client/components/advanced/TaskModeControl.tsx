@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, ListTodo, MessageCircle, Play, Target } from 'lucide-react';
 import type { SessionTaskMode } from '@keeco/contracts';
@@ -5,9 +6,36 @@ import { Popover } from '@keeco/components/basic';
 import './TaskModeControl.css';
 
 const modes = [
-  { id: 'ask', name: '问答', description: '读取资料、理解代码，不修改项目', Icon: MessageCircle },
-  { id: 'plan', name: '计划', description: '调查并整理实施方案，等待你审阅', Icon: ListTodo },
-  { id: 'execute', name: '执行', description: '按当前权限实施并验证结果', Icon: Play }
+  {
+    id: 'ask',
+    get name() {
+      return interfaceCopy('问答');
+    },
+    get description() {
+      return interfaceCopy('读取资料、理解代码，不修改项目');
+    },
+    Icon: MessageCircle
+  },
+  {
+    id: 'plan',
+    get name() {
+      return interfaceCopy('计划');
+    },
+    get description() {
+      return interfaceCopy('调查并整理实施方案，等待你审阅');
+    },
+    Icon: ListTodo
+  },
+  {
+    id: 'execute',
+    get name() {
+      return interfaceCopy('执行');
+    },
+    get description() {
+      return interfaceCopy('按当前权限实施并验证结果');
+    },
+    Icon: Play
+  }
 ] as const;
 
 export interface TaskModeSelection {
@@ -27,6 +55,7 @@ export function TaskModeMenu({
   onClose: () => void;
   autoFocus?: boolean;
 }) {
+  useInterfaceLanguage();
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (autoFocus)
@@ -59,7 +88,7 @@ export function TaskModeMenu({
   return (
     <div className="task-mode-menu" ref={menu} onKeyDown={keyDown}>
       {control.disabledReason ? <p role="status">{control.disabledReason}</p> : null}
-      <div role="menu" aria-label="任务方式">
+      <div role="menu" aria-label={interfaceCopy('任务方式')}>
         {modes.map(({ id, name, description, Icon }) => (
           <button
             key={id}
@@ -95,8 +124,10 @@ export function TaskModeMenu({
           >
             <Target size={16} aria-hidden />
             <span>
-              <b>目标</b>
-              <small>{control.goal.disabledReason ?? '设置预算，持续实施并验证结果'}</small>
+              <b>{interfaceCopy('目标')}</b>
+              <small>
+                {control.goal.disabledReason ?? interfaceCopy('设置预算，持续实施并验证结果')}
+              </small>
             </span>
             {control.goal.active ? <Check size={16} aria-hidden /> : null}
           </button>
@@ -107,10 +138,11 @@ export function TaskModeMenu({
 }
 
 export function TaskModeControl({ control }: { control: TaskModeSelection }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const selected = modes.find((mode) => mode.id === control.value) ?? modes[2];
-  const label = control.goal?.active ? '目标' : selected.name;
+  const label = control.goal?.active ? interfaceCopy('目标') : selected.name;
   const Icon = control.goal?.active ? Target : selected.Icon;
   function close() {
     setOpen(false);
@@ -130,12 +162,14 @@ export function TaskModeControl({ control }: { control: TaskModeSelection }) {
         ref={trigger}
         type="button"
         className="task-mode-trigger"
-        aria-label={`任务方式：${label}`}
+        aria-label={interfaceCopy('任务方式：{{v0}}', { v0: label })}
         aria-haspopup="menu"
         aria-expanded={open}
         title={
           control.disabledReason ??
-          (control.goal?.active ? '持续处理目标，可在任务方式中调整预算' : selected.description)
+          (control.goal?.active
+            ? interfaceCopy('持续处理目标，可在任务方式中调整预算')
+            : selected.description)
         }
         disabled={Boolean(control.disabledReason)}
       >

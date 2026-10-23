@@ -3,7 +3,7 @@ import { Context } from '@keeco/cordis';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { newEntityId } from '@keeco/ids';
 import {
-  createCodingSkillsPlugin,
+  createCodingPlugin,
   codingSkillDefinitions,
   CODING_SKILL_ACTOR
 } from '../packages/plugins/src/builtin/coding/index.js';
@@ -11,7 +11,7 @@ it('publishes the shipped skill bytes once and retains old revisions after an ap
   const service = new SkillService(new InMemorySkillStore()),
     tenantId = newEntityId();
   const ctx = new Context();
-  const first = ctx.plugin(createCodingSkillsPlugin(service));
+  const first = ctx.plugin(createCodingPlugin(service));
   const fibers = [first];
   await first;
   try {
@@ -26,7 +26,7 @@ it('publishes the shipped skill bytes once and retains old revisions after an ap
     await first.dispose();
     await expect(catalog.ensure(tenantId)).rejects.toThrow('停用');
     const updated = ctx.plugin(
-      createCodingSkillsPlugin(
+      createCodingPlugin(
         service,
         codingSkillDefinitions.map((skill, i) =>
           i
@@ -61,7 +61,7 @@ it('does not resurrect revoked or archived skills or overwrite a user-owned key'
     instruction: '用户内容'
   });
   const ctx = new Context();
-  const fiber = ctx.plugin(createCodingSkillsPlugin(service));
+  const fiber = ctx.plugin(createCodingPlugin(service));
   const fibers = [fiber];
   await fiber;
   try {
@@ -91,7 +91,7 @@ it('materializes only after read authorization and withholds results if access i
   const service = new SkillService(new InMemorySkillStore());
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const ctx = new Context();
-  const fiber = ctx.plugin(createCodingSkillsPlugin(service));
+  const fiber = ctx.plugin(createCodingPlugin(service));
   await fiber;
   let signedIn = false,
     allowed = true,

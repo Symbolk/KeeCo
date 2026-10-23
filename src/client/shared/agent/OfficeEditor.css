@@ -1248,7 +1248,7 @@
 .office-word-picture-tools label input {
   width: 66px;
 }
-.office-word-picture-tools input[aria-label='图片替代文字'] {
+.office-word-picture-tools input[data-control='image-alt'] {
   width: 150px;
 }
 .office-word-picture-tools small,

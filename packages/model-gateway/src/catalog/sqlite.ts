@@ -1,3 +1,4 @@
+import { decodePreferenceName, encodePreferenceName } from './preference-name.js';
 import { mergeAssetLocalization, migrateAssetRecord } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { gatewaySecurityPolicySchema } from '../security-policy.js';
@@ -880,7 +881,12 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
          default_model_id=excluded.default_model_id,
          default_model_name=excluded.default_model_name,
          updated_at=excluded.updated_at`,
-      [accountId, input.defaultModelId, input.defaultModelName, updatedAt.getTime()]
+      [
+        accountId,
+        input.defaultModelId,
+        encodePreferenceName(input.defaultModelName),
+        updatedAt.getTime()
+      ]
     );
     return { ...input, modelScope: 'personal', updatedAt };
   }
@@ -905,7 +911,7 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
       userId,
       modelScope: 'personal',
       defaultModelId: text(row['default_model_id']),
-      defaultModelName: nullableText(row['default_model_name']),
+      defaultModelName: decodePreferenceName(row['default_model_name']),
       updatedAt: new Date(numeric(row['updated_at']))
     };
   }

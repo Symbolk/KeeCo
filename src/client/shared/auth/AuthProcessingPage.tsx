@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, Button, Form, Input, Result } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
@@ -42,6 +43,8 @@ interface AuthProcessingStatusProps {
 }
 
 export function AuthProcessingPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { t } = useTranslation();
   const { activateLogin, completeExternalLogin } = useAuth();
   const navigate = useNavigate();
@@ -191,6 +194,8 @@ export function FeishuAccountChoice({
   onComplete: (result: import('../api').LoginResponse) => Promise<void>;
   onBack: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +218,7 @@ export function FeishuAccountChoice({
     <main className="tm-auth-processing-screen" aria-live="polite">
       <Result
         status="info"
-        title="关联你的 KeeCo 账号"
+        title={interfaceCopy('关联你的 KeeCo 账号')}
         subTitle="飞书未返回可自动使用的邮箱，或账号关联存在冲突。请验证已有账号，或完善飞书邮箱后重新登录。"
         extra={
           <Form
@@ -223,19 +228,23 @@ export function FeishuAccountChoice({
             {error && <Alert type="error" message={error} />}
             <Form.Item
               name="email"
-              label="已有账号邮箱"
+              label={interfaceCopy('已有账号邮箱')}
               rules={[{ required: true, type: 'email' }]}
             >
               <Input autoComplete="username" />
             </Form.Item>
-            <Form.Item name="password" label="账号密码" rules={[{ required: true }]}>
+            <Form.Item
+              name="password"
+              label={interfaceCopy('账号密码')}
+              rules={[{ required: true }]}
+            >
               <Input.Password autoComplete="current-password" />
             </Form.Item>
             <PrimaryActionButton htmlType="submit" loading={busy}>
-              验证并关联已有账号
+              {interfaceCopy('验证并关联已有账号')}
             </PrimaryActionButton>
             <Button type="text" disabled={busy} onClick={onBack}>
-              返回登录
+              {interfaceCopy('返回登录')}
             </Button>
           </Form>
         }
@@ -251,6 +260,8 @@ export function AuthProcessingStatus({
   backLabel,
   onBack
 }: AuthProcessingStatusProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!error) {
     return <BrandLoading tip={processingLabel} />;
   }

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Checkbox, Radio, ColorPicker, type CheckboxProps, type RadioProps } from 'antd';
 import { Check, Palette, Upload } from 'lucide-react';
 import { forwardRef, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
@@ -13,6 +14,7 @@ export function ChoiceInput({
   type?: 'checkbox' | 'radio';
   presentation?: 'plain' | 'card';
 }) {
+  useInterfaceLanguage();
   const classes = [presentation === 'card' && 'keeco-choice-input-card', className]
     .filter(Boolean)
     .join(' ');
@@ -35,11 +37,12 @@ export function ColorInput({
   value,
   onChange,
   disabled,
-  'aria-label': label = '选择颜色',
+  'aria-label': label = interfaceCopy('选择颜色'),
   title,
   children,
   placement = 'bottom'
 }: ColorInputProps) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   return (
@@ -57,7 +60,7 @@ export function ColorInput({
       panelRender={(panel) => (
         <section
           className="keeco-color-picker-panel"
-          aria-label={`${label}调色板`}
+          aria-label={interfaceCopy('{{v0}}调色板', { v0: label })}
           aria-hidden={!open}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -97,6 +100,7 @@ export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function
   { hidden, disabled, onChange, ...props },
   ref
 ) {
+  useInterfaceLanguage();
   const input = useRef<HTMLInputElement | null>(null);
   const [selection, setSelection] = useState('');
   const field = (
@@ -126,11 +130,13 @@ export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function
       {field}
       <Button
         disabled={disabled}
-        aria-label={props['aria-label'] ? `选择${props['aria-label']}` : undefined}
+        aria-label={
+          props['aria-label'] ? interfaceCopy('选择{{v0}}', { v0: props['aria-label'] }) : undefined
+        }
         icon={<Upload size={16} />}
         onClick={() => input.current?.click()}
       >
-        选择文件
+        {interfaceCopy('选择文件')}
       </Button>
       {selection && <span aria-live="polite">{selection}</span>}
     </span>
@@ -150,6 +156,7 @@ export function ColorSwatch({
   active?: boolean;
   onPick: () => void;
 }) {
+  useInterfaceLanguage();
   return (
     <Button
       htmlType="button"
@@ -176,5 +183,6 @@ export function ColorSwatch({
 }
 
 export function ColorSwatchRow({ children }: { children: import('react').ReactNode }) {
+  useInterfaceLanguage();
   return <div className="keeco-color-swatch-row">{children}</div>;
 }

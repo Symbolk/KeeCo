@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Alert,
   Button,
@@ -63,15 +64,27 @@ export interface UsageInsightExportButtonProps {
 
 /** Only mount under a data router — `useBlocker` throws inside MemoryRouter. */
 function ExportRouteLeaveGuard({ when }: { when: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const blocker = useBlocker(when);
 
-  return <Modal open={blocker.state === 'blocked'} title="导出尚未完成，确定离开？"
-    okText="放弃导出并离开" cancelText="继续导出" okButtonProps={{ danger: true }}
-    onOk={() => { if (blocker.state === 'blocked') blocker.proceed(); }}
-    onCancel={() => { if (blocker.state === 'blocked') blocker.reset(); }}>
-    离开后当前导出进度会丢失。
-  </Modal>;
-
+  return (
+    <Modal
+      open={blocker.state === 'blocked'}
+      title={interfaceCopy('导出尚未完成，确定离开？')}
+      okText={interfaceCopy('放弃导出并离开')}
+      cancelText={interfaceCopy('继续导出')}
+      okButtonProps={{ danger: true }}
+      onOk={() => {
+        if (blocker.state === 'blocked') blocker.proceed();
+      }}
+      onCancel={() => {
+        if (blocker.state === 'blocked') blocker.reset();
+      }}
+    >
+      {interfaceCopy('离开后当前导出进度会丢失。')}
+    </Modal>
+  );
 }
 
 export function UsageInsightExportButton({
@@ -91,6 +104,8 @@ export function UsageInsightExportButton({
   disabled = false,
   fetchInsight
 }: UsageInsightExportButtonProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { profile: branding } = useBranding();
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<UsageInsightExportFormat>('png');
@@ -298,12 +313,12 @@ export function UsageInsightExportButton({
   const menuItems = [
     {
       key: 'excel',
-      label: '导出 Excel',
+      label: interfaceCopy('导出 Excel'),
       onClick: () => openModal('excel')
     },
     {
       key: 'png',
-      label: '导出 PNG',
+      label: interfaceCopy('导出 PNG'),
       onClick: () => openModal('png')
     }
   ];
@@ -328,14 +343,14 @@ export function UsageInsightExportButton({
         trigger={['click']}
       >
         <Button
-          aria-label="导出用量洞察"
+          aria-label={interfaceCopy('导出用量洞察')}
           className="usage-insight-export-trigger"
           disabled={disabled || isBusy}
           icon={<Download size={14} aria-hidden />}
           loading={isBusy}
           type="text"
         >
-          导出
+          {interfaceCopy('导出')}
         </Button>
       </Dropdown>
 
@@ -348,7 +363,7 @@ export function UsageInsightExportButton({
         keyboard={!isBusy}
         mask={{ closable: !isBusy }}
         open={open}
-        title={format === 'excel' ? '导出 Excel' : '导出 PNG 长图'}
+        title={format === 'excel' ? interfaceCopy('导出 Excel') : interfaceCopy('导出 PNG 长图')}
         overlaySize={phase === 'preview' ? 'wide' : 'standard'}
         onCancel={closeModal}
       >
@@ -358,7 +373,9 @@ export function UsageInsightExportButton({
               <Alert
                 showIcon
                 type="warning"
-                title="导出进行中，请勿刷新或离开本页面，否则导出数据会丢失，需要重新开始。"
+                title={interfaceCopy(
+                  '导出进行中，请勿刷新或离开本页面，否则导出数据会丢失，需要重新开始。'
+                )}
               />
             ) : null}
 
@@ -381,17 +398,19 @@ export function UsageInsightExportButton({
                 <Alert
                   showIcon
                   type="info"
-                  title="请先预览长图。确认无误后再下载；不满意可返回重新选择范围或指标。"
+                  title={interfaceCopy(
+                    '请先预览长图。确认无误后再下载；不满意可返回重新选择范围或指标。'
+                  )}
                 />
                 <div className="usage-insight-export-preview-frame">
                   <img alt="用量洞察导出预览" src={previewUrl} />
                 </div>
                 <div className="usage-insight-export-progress-actions">
                   <Space wrap>
-                    <Button onClick={backToConfig}>重新选择</Button>
-                    <Button onClick={() => void runExport()}>重新生成</Button>
+                    <Button onClick={backToConfig}>{interfaceCopy('重新选择')}</Button>
+                    <Button onClick={() => void runExport()}>{interfaceCopy('重新生成')}</Button>
                     <Button type="primary" onClick={confirmDownloadPreview}>
-                      确认下载
+                      {interfaceCopy('确认下载')}
                     </Button>
                   </Space>
                 </div>
@@ -409,18 +428,22 @@ export function UsageInsightExportButton({
                     <strong>{phaseLabel}</strong>
                     {phase === 'fetching' ? (
                       <Text type="secondary" className="usage-insight-export-elapsed">
-                        {fetchElapsedSec > 0 ? `已用时 ${fetchElapsedSec} 秒` : '正在发起查询…'}
+                        {fetchElapsedSec > 0
+                          ? interfaceCopy('已用时 {{v0}} 秒', { v0: fetchElapsedSec })
+                          : interfaceCopy('正在发起查询…')}
                       </Text>
                     ) : null}
                     {phase === 'done' ? (
-                      <Text type="secondary">文件已开始下载。若浏览器拦截，请允许下载后重试。</Text>
+                      <Text type="secondary">
+                        {interfaceCopy('文件已开始下载。若浏览器拦截，请允许下载后重试。')}
+                      </Text>
                     ) : null}
                     {phase === 'error' ? (
                       <Alert
                         showIcon
                         type="error"
                         style={{ marginTop: 12 }}
-                        title="导出失败"
+                        title={interfaceCopy('导出失败')}
                         description={errorMessage || '请稍后重试。'}
                       />
                     ) : null}
@@ -430,18 +453,20 @@ export function UsageInsightExportButton({
                 <div className="usage-insight-export-progress-actions">
                   {phase === 'error' ? (
                     <Space>
-                      <Button onClick={closeModal}>关闭</Button>
-                      <Button onClick={backToConfig}>重新选择</Button>
+                      <Button onClick={closeModal}>{interfaceCopy('关闭')}</Button>
+                      <Button onClick={backToConfig}>{interfaceCopy('重新选择')}</Button>
                       <Button type="primary" onClick={() => void runExport()}>
-                        重试
+                        {interfaceCopy('重试')}
                       </Button>
                     </Space>
                   ) : null}
                   {phase === 'done' ? (
                     <Space>
-                      {format === 'png' ? <Button onClick={backToConfig}>继续导出</Button> : null}
+                      {format === 'png' ? (
+                        <Button onClick={backToConfig}>{interfaceCopy('继续导出')}</Button>
+                      ) : null}
                       <Button type="primary" onClick={closeModal}>
-                        完成
+                        {interfaceCopy('完成')}
                       </Button>
                     </Space>
                   ) : null}
@@ -455,22 +480,26 @@ export function UsageInsightExportButton({
               showIcon
               type={needsOnDemandFetch ? 'warning' : 'info'}
               title={
-                needsOnDemandFetch ? '将按所选时间范围按需查询后生成' : '将使用当前洞察数据生成'
+                needsOnDemandFetch
+                  ? interfaceCopy('将按所选时间范围按需查询后生成')
+                  : interfaceCopy('将使用当前洞察数据生成')
               }
               description={
                 <>
                   <div>{usageInsightExportOnDemandHint(needsOnDemandFetch)}</div>
                   <div style={{ marginTop: 6 }}>
                     {format === 'png'
-                      ? 'PNG 会先生成预览，确认后再下载；请勿在生成过程中刷新或离开本页面。'
-                      : '请勿在导出过程中刷新或离开本页面，否则导出数据会丢失。'}
+                      ? interfaceCopy(
+                          'PNG 会先生成预览，确认后再下载；请勿在生成过程中刷新或离开本页面。'
+                        )
+                      : interfaceCopy('请勿在导出过程中刷新或离开本页面，否则导出数据会丢失。')}
                   </div>
                 </>
               }
             />
 
-            <section className="usage-insight-export-field" aria-label="导出范围">
-              <h4>导出范围</h4>
+            <section className="usage-insight-export-field" aria-label={interfaceCopy('导出范围')}>
+              <h4>{interfaceCopy('导出范围')}</h4>
               <UsageNaturalPeriodControl
                 anchorDate={exportAnchorDate}
                 billingPeriod={billingPeriod}
@@ -481,18 +510,20 @@ export function UsageInsightExportButton({
                 onPeriodChange={setExportPeriod}
               />
               <Text type="secondary">
-                当前选择：
+                {interfaceCopy('当前选择：')}
                 {formatUsageInsightExportPeriodCaption(
                   exportPeriod,
                   exportAnchorDate,
                   billingPeriod
                 )}
-                {needsOnDemandFetch ? ' · 确认后将按需查询' : ' · 与当前洞察一致'}
+                {needsOnDemandFetch
+                  ? interfaceCopy(' · 确认后将按需查询')
+                  : interfaceCopy(' · 与当前洞察一致')}
               </Text>
             </section>
 
-            <section className="usage-insight-export-field" aria-label="导出指标">
-              <h4>导出指标</h4>
+            <section className="usage-insight-export-field" aria-label={interfaceCopy('导出指标')}>
+              <h4>{interfaceCopy('导出指标')}</h4>
               <Checkbox.Group
                 className="usage-insight-export-metrics"
                 options={USAGE_INSIGHT_METRICS.map((item) => ({
@@ -502,11 +533,13 @@ export function UsageInsightExportButton({
                 value={selectedMetrics}
                 onChange={(values) => setSelectedMetrics(values as UsageInsightMetric[])}
               />
-              {selectedMetrics.length === 0 ? <Text type="danger">请至少选择一个指标</Text> : null}
+              {selectedMetrics.length === 0 ? (
+                <Text type="danger">{interfaceCopy('请至少选择一个指标')}</Text>
+              ) : null}
             </section>
 
             <div className="usage-insight-export-form-actions">
-              <Button onClick={closeModal}>取消</Button>
+              <Button onClick={closeModal}>{interfaceCopy('取消')}</Button>
               <Button disabled={!canSubmit} type="primary" onClick={() => void runExport()}>
                 {submitLabel}
               </Button>

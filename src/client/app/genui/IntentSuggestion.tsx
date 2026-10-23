@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
@@ -24,6 +25,8 @@ const headings = {
 
 /** Navigation is exclusively inside the human click handler, never a read/refresh effect. */
 export default function IntentSuggestion({ suggestionId }: { suggestionId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const [view, setView] = useState<IntentSuggestionView>();
   const [summary, setSummary] = useState('');
@@ -91,20 +94,24 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
   };
   if (!view)
     return (
-      <section className="intent-suggestion" aria-label="去向建议">
-        <p role={error ? 'alert' : 'status'}>{error || '正在读取建议…'}</p>
-        {error && <ControlButton onClick={() => setReload((v) => v + 1)}>重新读取</ControlButton>}
+      <section className="intent-suggestion" aria-label={interfaceCopy('去向建议')}>
+        <p role={error ? 'alert' : 'status'}>{error || interfaceCopy('正在读取建议…')}</p>
+        {error && (
+          <ControlButton onClick={() => setReload((v) => v + 1)}>
+            {interfaceCopy('重新读取')}
+          </ControlButton>
+        )}
       </section>
     );
   const expired = view.status === 'suggested' && Date.parse(view.expiresAt) <= Date.now();
   const locked = busy || !!submitted.current || view.status !== 'suggested';
   return (
-    <section className="intent-suggestion" aria-label="去向建议">
+    <section className="intent-suggestion" aria-label={interfaceCopy('去向建议')}>
       <strong>{headings[view.kind]}</strong>
       {view.kind === 'new_project' && (
         <>
           <label>
-            项目名称
+            {interfaceCopy('项目名称')}
             <TextInput
               value={name}
               maxLength={120}
@@ -113,7 +120,7 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
             />
           </label>
           <label>
-            项目说明
+            {interfaceCopy('项目说明')}
             <MultilineInput
               value={description}
               maxLength={2000}
@@ -126,7 +133,7 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
       {(view.kind === 'new_session' || view.kind === 'open_session') &&
         view.candidates.some((c) => !c.shared) && (
           <label>
-            带入的摘要
+            {interfaceCopy('带入的摘要')}
             <MultilineInput
               value={summary}
               maxLength={2000}
@@ -137,12 +144,14 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
         )}
       <p>
         {view.kind === 'new_project'
-          ? '点击后创建并打开项目，不会启动任务。'
+          ? interfaceCopy('点击后创建并打开项目，不会启动任务。')
           : view.kind === 'open_project'
-            ? '点击后打开项目，不会创建或发送对话。'
-            : '点击后打开对话入口，摘要仍可编辑，不会自动发送。'}
+            ? interfaceCopy('点击后打开项目，不会创建或发送对话。')
+            : interfaceCopy('点击后打开对话入口，摘要仍可编辑，不会自动发送。')}
       </p>
-      {!view.candidates.length && <p>没有找到可访问的匹配项，请在对话中补充名称。</p>}
+      {!view.candidates.length && (
+        <p>{interfaceCopy('没有找到可访问的匹配项，请在对话中补充名称。')}</p>
+      )}
       <div className="intent-suggestion-actions">
         {view.candidates.map((candidate, index) => (
           <div key={candidate.id ?? candidate.projectId ?? index}>
@@ -156,19 +165,19 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
               onClick={() => void choose(index)}
             >
               {view.status === 'resolved'
-                ? '打开'
+                ? interfaceCopy('打开')
                 : view.kind === 'new_project'
-                  ? '创建并打开'
+                  ? interfaceCopy('创建并打开')
                   : view.kind === 'new_session'
-                    ? '打开新对话'
-                    : '打开'}{' '}
+                    ? interfaceCopy('打开新对话')
+                    : interfaceCopy('打开')}{' '}
               · {view.kind === 'new_project' ? name : candidate.title}
             </ControlButton>
-            {candidate.shared && <small>共享会话，不带入私人摘要</small>}
+            {candidate.shared && <small>{interfaceCopy('共享会话，不带入私人摘要')}</small>}
           </div>
         ))}
       </div>
-      {expired && <p>建议已过期，请在对话中重新生成。</p>}
+      {expired && <p>{interfaceCopy('建议已过期，请在对话中重新生成。')}</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   );

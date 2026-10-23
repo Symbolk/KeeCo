@@ -1,24 +1,67 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 /** One vocabulary for plugin cards and details on both application surfaces. */
 export const pluginStatusLabels: Record<string, string> = {
-  active: '已启用',
-  activating: '启用中',
-  available: '可用',
-  bound: '已连接',
-  degraded: '状态异常',
-  disabled: '已停用',
-  failed: '失败',
-  healthy: '正常',
-  inactive: '未启用',
-  installed: '已安装',
-  installed_disabled: '已安装 · 未启用',
-  installed_enabled: '已安装 · 已启用',
-  installing: '安装中',
-  'not-installed': '未安装',
-  pending: '等待中',
-  released: '已释放',
-  releasing: '释放中',
-  revoked: '已撤销',
-  unavailable: '不可用',
-  unhealthy: '异常',
-  unknown: '待确认'
+  get active() {
+    return interfaceCopy('已启用');
+  },
+  get activating() {
+    return interfaceCopy('启用中');
+  },
+  get available() {
+    return interfaceCopy('可用');
+  },
+  get bound() {
+    return interfaceCopy('已连接');
+  },
+  get degraded() {
+    return interfaceCopy('状态异常');
+  },
+  get disabled() {
+    return interfaceCopy('已停用');
+  },
+  get failed() {
+    return interfaceCopy('失败');
+  },
+  get healthy() {
+    return interfaceCopy('正常');
+  },
+  get inactive() {
+    return interfaceCopy('未启用');
+  },
+  get installed() {
+    return interfaceCopy('已安装');
+  },
+  get installed_disabled() {
+    return interfaceCopy('已安装 · 未启用');
+  },
+  get installed_enabled() {
+    return interfaceCopy('已安装 · 已启用');
+  },
+  get installing() {
+    return interfaceCopy('安装中');
+  },
+  get 'not-installed'() {
+    return interfaceCopy('未安装');
+  },
+  get pending() {
+    return interfaceCopy('等待中');
+  },
+  get released() {
+    return interfaceCopy('已释放');
+  },
+  get releasing() {
+    return interfaceCopy('释放中');
+  },
+  get revoked() {
+    return interfaceCopy('已撤销');
+  },
+  get unavailable() {
+    return interfaceCopy('不可用');
+  },
+  get unhealthy() {
+    return interfaceCopy('异常');
+  },
+  get unknown() {
+    return interfaceCopy('待确认');
+  }
 };

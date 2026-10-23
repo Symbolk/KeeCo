@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AlertCircle, Clock3 } from 'lucide-react';
@@ -22,6 +24,8 @@ export function CollaborationEventWaitNotice({
   stopping?: boolean;
   onStop?: (run: CollaborationRunView) => void | Promise<void>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const wait = run.eventWaits?.at(-1);
   const legacyWaiting = !run.eventWaits && collaborationRunIsWaitingForEvent(run);
   if (!wait && !legacyWaiting) return null;
@@ -60,7 +64,7 @@ export function CollaborationEventWaitNotice({
     <div
       className="collaboration-event-wait"
       role={history ? 'group' : 'status'}
-      aria-label="条件等待"
+      aria-label={interfaceCopy('条件等待')}
       data-wait-id={wait?.id}
       data-wait-state={stoppedState ?? wait?.state}
     >
@@ -75,7 +79,9 @@ export function CollaborationEventWaitNotice({
           <CollaborationMessageTime value={wait?.completedAt} />
         </div>
         <span>{detail}</span>
-        {conditionStoppedRun ? <p>后续任务已停止。你可以调整要求后继续对话。</p> : null}
+        {conditionStoppedRun ? (
+          <p>{interfaceCopy('后续任务已停止。你可以调整要求后继续对话。')}</p>
+        ) : null}
       </div>
       <div className="collaboration-event-wait-actions">
         {canStop ? (
@@ -85,7 +91,7 @@ export function CollaborationEventWaitNotice({
             aria-busy={pending}
             onClick={() => void onStop(run)}
           >
-            {pending ? '正在停止…' : '停止等待'}
+            {pending ? interfaceCopy('正在停止…') : interfaceCopy('停止等待')}
           </ControlButton>
         ) : null}
       </div>
@@ -94,7 +100,7 @@ export function CollaborationEventWaitNotice({
 }
 
 const formatTime = (value: string) =>
-  new Date(value).toLocaleString('zh-CN', {
+  new Date(value).toLocaleString(interfaceLocale(), {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -103,10 +109,12 @@ const formatTime = (value: string) =>
   });
 
 export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!run.eventWaits?.length) return null;
   return (
-    <section className="collaboration-wait-trace" aria-label="条件等待记录">
-      <h3>条件等待</h3>
+    <section className="collaboration-wait-trace" aria-label={interfaceCopy('条件等待记录')}>
+      <h3>{interfaceCopy('条件等待')}</h3>
       <ol>
         {run.eventWaits.map((wait) => (
           <li key={wait.id}>
@@ -117,9 +125,13 @@ export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView
               </Disclosure.Summary>
               <p>{wait.detail}</p>
               <dl>
-                <dt>{wait.objectType === 'document_version' ? '文档' : '测试对象'}</dt>
+                <dt>
+                  {wait.objectType === 'document_version'
+                    ? interfaceCopy('文档')
+                    : interfaceCopy('测试对象')}
+                </dt>
                 <dd>{wait.objectRef}</dd>
-                <dt>等待条件</dt>
+                <dt>{interfaceCopy('等待条件')}</dt>
                 <dd>
                   {(
                     {
@@ -132,7 +144,7 @@ export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView
                 </dd>
                 {wait.deadline ? (
                   <>
-                    <dt>截止时间</dt>
+                    <dt>{interfaceCopy('截止时间')}</dt>
                     <dd>
                       <time dateTime={wait.deadline}>{formatTime(wait.deadline)}</time>
                     </dd>
@@ -140,7 +152,7 @@ export function CollaborationEventWaitTrace({ run }: { run: CollaborationRunView
                 ) : null}
                 {wait.completedAt ? (
                   <>
-                    <dt>结束时间</dt>
+                    <dt>{interfaceCopy('结束时间')}</dt>
                     <dd>
                       <time dateTime={wait.completedAt}>{formatTime(wait.completedAt)}</time>
                     </dd>

@@ -3,7 +3,7 @@
   "productName": "KeeCo",
   "description": "KeeCo personal desktop assistant",
   "author": "KeeCo",
-  "version": "0.0.9-beta",
+  "version": "0.0.10-beta",
   "private": true,
   "type": "module",
   "main": "dist/main.js",

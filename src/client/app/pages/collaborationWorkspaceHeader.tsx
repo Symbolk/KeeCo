@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Dropdown, Popover } from '@keeco/components/basic';
@@ -89,6 +90,8 @@ export function CollaborationWorkspaceHeader({
   onRename?: () => void;
   onExport?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,7 +111,7 @@ export function CollaborationWorkspaceHeader({
   ].filter((key): key is string => Boolean(key));
 
   return (
-    <header className="agent-home-collaboration-header" aria-label="会话页眉">
+    <header className="agent-home-collaboration-header" aria-label={interfaceCopy('会话页眉')}>
       <div className="agent-home-collaboration-header-top">
         <div className="agent-home-collaboration-header-identity">
           <CollaborationAvatar
@@ -128,11 +131,11 @@ export function CollaborationWorkspaceHeader({
               <ControlButton
                 htmlType="button"
                 onClick={pendingApproval.onOpen}
-                aria-label={'查看待授权操作：' + pendingApproval.title}
+                aria-label={interfaceCopy('查看待授权操作：') + pendingApproval.title}
                 title={pendingApproval.title}
               >
                 <ShieldAlert size={15} aria-hidden />
-                待授权
+                {interfaceCopy('待授权')}
               </ControlButton>
             </span>
           ) : null}
@@ -151,15 +154,15 @@ export function CollaborationWorkspaceHeader({
               <div
                 className="agent-home-collaboration-search"
                 role="search"
-                aria-label="搜索当前会话"
+                aria-label={interfaceCopy('搜索当前会话')}
               >
                 <div className="agent-home-collaboration-search-bar">
                   <UnifiedSearchInput
                     allowClear
                     autoFocus
 
-                    placeholder="搜索当前会话…"
-                    aria-label="搜索关键词"
+                    placeholder={interfaceCopy('搜索当前会话…')}
+                    aria-label={interfaceCopy('搜索关键词')}
                     value={searchQuery}
                     onChange={(value) => setSearchQuery(value)}
                   />
@@ -203,8 +206,8 @@ export function CollaborationWorkspaceHeader({
                 ) : (
                   <p>
                     {searchQuery.trim()
-                      ? '当前会话中没有匹配的内容'
-                      : '当前会话中还没有可搜索的内容'}
+                      ? interfaceCopy('当前会话中没有匹配的内容')
+                      : interfaceCopy('当前会话中还没有可搜索的内容')}
                   </p>
                 )}
               </div>
@@ -213,7 +216,7 @@ export function CollaborationWorkspaceHeader({
             <ControlButton
               htmlType="button"
               className={`agent-home-collaboration-header-icon${searchOpen ? ' is-active' : ''}`}
-              aria-label="搜索"
+              aria-label={interfaceCopy('搜索')}
               aria-expanded={searchOpen}
             >
               <Search size={16} aria-hidden />
@@ -224,7 +227,7 @@ export function CollaborationWorkspaceHeader({
             className={`agent-home-collaboration-header-members${
               collaboratorsOpen ? ' is-active' : ''
             }`}
-            aria-label="会话成员"
+            aria-label={interfaceCopy('会话成员')}
             aria-pressed={collaboratorsOpen}
             onClick={onToggleCollaborators}
           >
@@ -242,17 +245,17 @@ export function CollaborationWorkspaceHeader({
                 {
                   key: 'members',
                   icon: <Users size={14} aria-hidden />,
-                  label: '会话成员'
+                  label: interfaceCopy('会话成员')
                 },
                 {
                   key: 'citations',
                   icon: <FolderOpen size={14} aria-hidden />,
-                  label: '资料'
+                  label: interfaceCopy('资料')
                 },
                 {
                   key: 'memory',
                   icon: <Brain size={14} aria-hidden />,
-                  label: '记忆'
+                  label: interfaceCopy('记忆')
                 },
                 { type: 'divider' },
                 ...(onToggleOverview
@@ -260,36 +263,48 @@ export function CollaborationWorkspaceHeader({
                       {
                         key: 'runs',
                         icon: <History size={14} aria-hidden />,
-                        label: '运行记录'
+                        label: interfaceCopy('运行记录')
                       }
                     ]
                   : []),
                 {
                   key: 'usage',
                   icon: <Gauge size={14} aria-hidden />,
-                  label: '用量与成本'
+                  label: interfaceCopy('用量与成本')
                 },
                 {
                   key: 'settings',
                   icon: <Settings size={14} aria-hidden />,
-                  label: '会话设置'
+                  label: interfaceCopy('会话设置')
                 },
                 // 复制 is a required action, so this separator always has a
                 // following item and never needs a guard.
                 { type: 'divider' as const },
                 ...(onShare
-                  ? [{ key: 'share', icon: <Share2 size={14} aria-hidden />, label: '分享会话' }]
+                  ? [
+                      {
+                        key: 'share',
+                        icon: <Share2 size={14} aria-hidden />,
+                        label: interfaceCopy('分享会话')
+                      }
+                    ]
                   : []),
-                { key: 'copy', icon: <Copy size={14} aria-hidden />, label: '复制' },
+                { key: 'copy', icon: <Copy size={14} aria-hidden />, label: interfaceCopy('复制') },
                 ...(onRename
-                  ? [{ key: 'rename', icon: <Pencil size={14} aria-hidden />, label: '重命名' }]
+                  ? [
+                      {
+                        key: 'rename',
+                        icon: <Pencil size={14} aria-hidden />,
+                        label: interfaceCopy('重命名')
+                      }
+                    ]
                   : []),
                 ...(onExport
                   ? [
                       {
                         key: 'export',
                         icon: <Download size={14} aria-hidden />,
-                        label: '导出会话记录'
+                        label: interfaceCopy('导出会话记录')
                       }
                     ]
                   : [])
@@ -312,17 +327,17 @@ export function CollaborationWorkspaceHeader({
             <ControlButton
               htmlType="button"
               className="agent-home-collaboration-header-icon"
-              aria-label="更多"
+              aria-label={interfaceCopy('更多')}
             >
               <MoreHorizontal size={16} aria-hidden />
             </ControlButton>
           </Dropdown>
         </div>
       </div>
-      <nav className="agent-home-collaboration-header-tabs" aria-label="会话视图">
+      <nav className="agent-home-collaboration-header-tabs" aria-label={interfaceCopy('会话视图')}>
         <WorkspaceTab
           active={workspace === 'messages' && conversationMode === 'chat'}
-          label="聊天"
+          label={interfaceCopy('聊天')}
           tone="message"
           onClick={() => {
             onWorkspaceChange('messages');
@@ -332,7 +347,7 @@ export function CollaborationWorkspaceHeader({
         {onConversationModeChange ? (
           <WorkspaceTab
             active={workspace === 'messages' && conversationMode === 'trajectory'}
-            label="过程"
+            label={interfaceCopy('过程')}
             tone="message"
             onClick={() => {
               onWorkspaceChange('messages');
@@ -342,14 +357,14 @@ export function CollaborationWorkspaceHeader({
         ) : null}
         <WorkspaceTab
           active={workspace === 'matters'}
-          label="事项"
+          label={interfaceCopy('事项')}
           count={mattersCount}
           tone="matter"
           onClick={() => onWorkspaceChange('matters')}
         />
         <WorkspaceTab
           active={workspace === 'artifacts'}
-          label="成果"
+          label={interfaceCopy('成果')}
           count={artifactsCount}
           tone="artifact"
           onClick={() => onWorkspaceChange('artifacts')}
@@ -387,6 +402,8 @@ function WorkspaceTab({
   tone: 'message' | 'matter' | 'artifact';
   onClick: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ControlButton
       htmlType="button"

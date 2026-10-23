@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   FloatingControls,
   FloatingControlGroup,
@@ -235,6 +236,8 @@ const WorkflowCanvasLegacyAuthorizationEntriesContext =
   createContext<ReadonlySet<string>>(EMPTY_NODE_ID_SET);
 
 function useWorkflowRuntimeNode(nodeId: string) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const store = useContext(WorkflowCanvasRuntimeNodeStoreContext);
   const subscribe = useCallback(
     (listener: () => void) => store.subscribe(nodeId, listener),
@@ -295,6 +298,8 @@ interface WorkflowCanvasProps {
 }
 
 function NodeCard(props: WorkflowNodeProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { node, form, id, data, selected, expanded, toggleExpand } = useNodeRender();
   const meta = node.getNodeMeta<FlowNodeMeta>();
   const schemaRegistry = useContext(WorkflowCanvasSchemaRegistryContext);
@@ -395,6 +400,8 @@ function FlowgramLineAddButton({
   hovered,
   nodeActions
 }: LineRenderProps & { nodeActions: WorkflowCanvasNodeActions }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const context = useClientContext();
   const runtimeNodes = useContext(WorkflowCanvasRuntimeContext);
   const runtimeEdges = useContext(WorkflowCanvasRuntimeEdgesContext);
@@ -443,7 +450,12 @@ function FlowgramLineAddButton({
       {showPortLabel ? (
         <span
           className="agent-workbench-line-port-label"
-          aria-label={`${sourceLabel}的${portLabel}分支连接到${targetLabel}${runtimeLabel ? `，${runtimeLabel}` : ''}`}
+          aria-label={interfaceCopy('{{v0}}的{{v1}}分支连接到{{v2}}{{v3}}', {
+            v0: sourceLabel,
+            v1: portLabel,
+            v2: targetLabel,
+            v3: runtimeLabel ? `，${runtimeLabel}` : ''
+          })}
           title={`${sourceLabel} · ${portLabel}`}
         >
           <span className="agent-workbench-line-port-dot" aria-hidden />
@@ -456,8 +468,11 @@ function FlowgramLineAddButton({
           className="agent-workbench-line-add-button"
           data-flowgram-line-add
           data-line-id={line.id}
-          aria-label={`在 ${sourceLabel} 到 ${targetLabel} 的连线中添加节点`}
-          title="在这条连线中插入节点"
+          aria-label={interfaceCopy('在 {{v0}} 到 {{v1}} 的连线中添加节点', {
+            v0: sourceLabel,
+            v1: targetLabel
+          })}
+          title={interfaceCopy('在这条连线中插入节点')}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.preventDefault();
@@ -480,8 +495,11 @@ function FlowgramLineAddButton({
         <ControlButton
           htmlType="button"
           className="agent-workbench-line-delete-button"
-          aria-label={`断开 ${sourceNodeId} 到 ${targetNodeId} 的连线`}
-          title="断开这条连线（可撤销）"
+          aria-label={interfaceCopy('断开 {{v0}} 到 {{v1}} 的连线', {
+            v0: sourceNodeId,
+            v1: targetNodeId
+          })}
+          title={interfaceCopy('断开这条连线（可撤销）')}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.preventDefault();
@@ -822,6 +840,8 @@ function CanvasControl({
   active?: boolean;
   onClick: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Tooltip title={label} placement="left">
       <span className="agent-workbench-tool-button">
@@ -855,6 +875,8 @@ function CanvasToolbar({
   onToolbarElement?: (element: HTMLElement | null) => void;
   onViewportChange: (viewport: EditorDocument['viewport']) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const context = useClientContext();
   const tools = usePlaygroundTools({ minZoom: 0.1, maxZoom: 2 });
@@ -898,10 +920,10 @@ function CanvasToolbar({
   }
 
   return (
-    <FloatingControls label="画布工具栏" ref={onToolbarElement}>
+    <FloatingControls label={interfaceCopy('画布工具栏')} ref={onToolbarElement}>
       <FloatingControlGroup>
         <CanvasControl
-          label="选择节点"
+          label={interfaceCopy('选择节点')}
           icon={<MousePointer2 size={16} />}
           active={interactiveType === InteractiveType.PAD}
           onClick={() => {
@@ -910,7 +932,7 @@ function CanvasToolbar({
           }}
         />
         <CanvasControl
-          label="拖拽画布"
+          label={interfaceCopy('拖拽画布')}
           icon={<Hand size={16} />}
           active={interactiveType === InteractiveType.MOUSE}
           onClick={() => {
@@ -922,22 +944,22 @@ function CanvasToolbar({
       <FloatingControlDivider />
       <FloatingControlGroup>
         <CanvasControl
-          label={`放大画布（当前 ${zoomPercent}%）`}
+          label={interfaceCopy('放大画布（当前 {{v0}}%）', { v0: zoomPercent })}
           icon={<ZoomIn size={16} />}
           onClick={() => runViewportCommand(() => tools.zoomin(false))}
         />
         <CanvasControl
-          label={`缩小画布（当前 ${zoomPercent}%）`}
+          label={interfaceCopy('缩小画布（当前 {{v0}}%）', { v0: zoomPercent })}
           icon={<ZoomOut size={16} />}
           onClick={() => runViewportCommand(() => tools.zoomout(false))}
         />
         <CanvasControl
-          label="适应画布内容"
+          label={interfaceCopy('适应画布内容')}
           icon={<Scan size={16} />}
           onClick={() => runViewportCommand(() => tools.fitView(false))}
         />
         <CanvasControl
-          label={fullscreen ? '退出全屏（Esc）' : '全屏编辑'}
+          label={fullscreen ? interfaceCopy('退出全屏（Esc）') : interfaceCopy('全屏编辑')}
           icon={fullscreen ? <X size={16} /> : <Maximize2 size={16} />}
           active={fullscreen}
           onClick={() => void toggleFullscreen()}
@@ -984,6 +1006,8 @@ export function WorkflowCanvas({
   onRedo,
   onSelect
 }: WorkflowCanvasProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const keyboardHintId = useId();
   const ref = useRef<FreeLayoutPluginContext | null>(null);
@@ -2350,7 +2374,7 @@ export function WorkflowCanvas({
   return (
     <div
       className="agent-workbench-canvas agent-workbench-design-canvas"
-      aria-label="工作流编辑画布"
+      aria-label={interfaceCopy('工作流编辑画布')}
     >
       <JsonSchemaTypePresetProvider types={[]}>
         <WorkflowCanvasIssueContext.Provider value={issuesByNodeId}>
@@ -2389,7 +2413,7 @@ export function WorkflowCanvas({
                                     .filter(Boolean)
                                     .join(' ')}
                                   tabIndex={0}
-                                  aria-label="工作流画布操作区"
+                                  aria-label={interfaceCopy('工作流画布操作区')}
                                   aria-describedby={keyboardHintId}
                                   onKeyDown={handleCanvasCommandShortcut}
                                   onPointerDownCapture={(event) => {
@@ -2421,7 +2445,9 @@ export function WorkflowCanvas({
                                   }}
                                 >
                                   <span id={keyboardHintId} className="agent-workbench-sr-only">
-                                    可使用节点定位选择步骤；选中后支持删除、复制、粘贴、创建副本、撤销和重做快捷键。
+                                    {interfaceCopy(
+                                      '可使用节点定位选择步骤；选中后支持删除、复制、粘贴、创建副本、撤销和重做快捷键。'
+                                    )}
                                   </span>
                                   {showCatalog ? (
                                     <FlowgramMaterialPanel
@@ -2470,16 +2496,19 @@ export function WorkflowCanvas({
                                   ) : null}
                                   {!showCatalog && onOpenCatalog ? (
                                     <FloatingControls
-                                      label="节点库入口"
+                                      label={interfaceCopy('节点库入口')}
                                       placement="start"
                                       surface={false}
                                     >
-                                      <Tooltip title="打开节点库" placement="right">
+                                      <Tooltip
+                                        title={interfaceCopy('打开节点库')}
+                                        placement="right"
+                                      >
                                         <Button
                                           type="default"
                                           size="small"
                                           icon={<PanelLeftOpen size={16} aria-hidden />}
-                                          aria-label="打开节点库"
+                                          aria-label={interfaceCopy('打开节点库')}
                                           onClick={onOpenCatalog}
                                         />
                                       </Tooltip>

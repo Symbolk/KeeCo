@@ -1,4 +1,4 @@
-import { localizedAsset } from '@keeco/contracts';
+import type { AssetText } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { QuotaGuard } from '@keeco/quota';
 import type { TraceSink, GatewayTraceRecord } from '@keeco/model-gateway';
@@ -15,8 +15,8 @@ import {
 export const REALTIME_ASR_PROTOCOL = 'dashscope.asr.realtime';
 export interface SpeechModelView {
   modelId: string;
-  name: string;
-  source: string;
+  name: AssetText;
+  source: AssetText;
   upstreamModelId?: string;
   providerId?: string;
 }
@@ -128,9 +128,9 @@ export class CatalogSpeechModels implements SpeechModelResources {
           if (/8k/i.test(binding.route.upstreamModelId)) continue;
           result.push({
             modelId: model.id,
-            name: localizedAsset(model, 'zh-CN').name,
+            name: model.name ?? {},
             source: (await this.deps.policy.isEnterpriseResource?.(model))
-              ? '企业授权'
+              ? { zh: '企业授权', en: 'Enterprise access' }
               : binding.provider.name
           });
         } catch {

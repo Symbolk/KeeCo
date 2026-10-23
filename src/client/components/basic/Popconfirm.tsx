@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Popconfirm as AntPopconfirm, type PopconfirmProps } from 'antd';
 import { useRef, useState } from 'react';
 import { Modal } from './Overlays';
@@ -20,6 +21,7 @@ export function Popconfirm({
   disabled,
   ...triggerProps
 }: PopconfirmProps) {
+  useInterfaceLanguage();
   const [localOpen, setLocalOpen] = useState(Boolean(defaultOpen));
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -52,8 +54,8 @@ export function Popconfirm({
       <Modal
         open={open ?? localOpen}
         title={heading}
-        okText={okText ?? '确认'}
-        cancelText={cancelText ?? '取消'}
+        okText={okText ?? interfaceCopy('确认')}
+        cancelText={cancelText ?? interfaceCopy('取消')}
         confirmLoading={pending}
         closable={!pending}
         keyboard={!pending}
@@ -87,7 +89,7 @@ export function Popconfirm({
         }}
       >
         {content}
-        {failed && <Alert type="error" title="操作未完成，请重试。" />}
+        {failed && <Alert type="error" title={interfaceCopy('操作未完成，请重试。')} />}
       </Modal>
     </>
   );

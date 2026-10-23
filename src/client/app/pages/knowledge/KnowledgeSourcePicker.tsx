@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Modal, Select, Tag, Typography } from '@keeco/components/basic';
 import { BookOpen } from 'lucide-react';
@@ -20,6 +21,8 @@ export function KnowledgeSourcePicker({
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const id = useId();
   const enabled = !disabled && (open || value.length > 0);
   const tenant = useKnowledgeBases('tenant', { enabled });
@@ -27,13 +30,15 @@ export function KnowledgeSourcePicker({
   const error = tenant.error || self.error;
   const bases = [...(tenant.data ?? []), ...(self.data ?? [])];
   const options = [
-    { label: '企业知识库', data: tenant.data ?? [] },
-    { label: '个人知识库', data: self.data ?? [] }
+    { label: interfaceCopy('企业知识库'), data: tenant.data ?? [] },
+    { label: interfaceCopy('个人知识库'), data: self.data ?? [] }
   ].map(({ label, data }) => ({
     label,
     options: data.map((base) => ({
       value: base.id,
-      label: knowledgeBaseCanRetrieve(base) ? base.name : `${base.name}（暂不可检索）`,
+      label: knowledgeBaseCanRetrieve(base)
+        ? base.name
+        : interfaceCopy('{{v0}}（暂不可检索）', { v0: base.name }),
       disabled: !knowledgeBaseCanRetrieve(base)
     }))
   }));
@@ -41,7 +46,7 @@ export function KnowledgeSourcePicker({
   return (
     <>
       {value.length ? (
-        <div className="knowledge-source-references" aria-label="已选知识库">
+        <div className="knowledge-source-references" aria-label={interfaceCopy('已选知识库')}>
           {value.map((baseId) => (
             <Tag
               key={baseId}
@@ -51,7 +56,9 @@ export function KnowledgeSourcePicker({
                   false
                 ) : (
                   <span
-                    aria-label={`移除知识库 ${bases.find((base) => base.id === baseId)?.name ?? baseId}`}
+                    aria-label={interfaceCopy('移除知识库 {{v0}}', {
+                      v0: bases.find((base) => base.id === baseId)?.name ?? baseId
+                    })}
                   >
                     ×
                   </span>
@@ -74,27 +81,29 @@ export function KnowledgeSourcePicker({
         </div>
       ) : null}
       <Modal
-        title="选择知识库"
+        title={interfaceCopy('选择知识库')}
         open={open}
         onCancel={() => onOpenChange(false)}
         onOk={() => onOpenChange(false)}
-        okText="完成"
+        okText={interfaceCopy('完成')}
         cancelButtonProps={{ style: { display: 'none' } }}
         overlaySize="compact"
       >
         <div className="knowledge-source-picker">
           <Typography.Paragraph type="secondary">
-            未选择时，AI 会根据任务决定是否检索可访问的知识库。选择后，仅使用所选知识库，最多 8 个。
+            {interfaceCopy(
+              '未选择时，AI 会根据任务决定是否检索可访问的知识库。选择后，仅使用所选知识库，最多 8 个。'
+            )}
           </Typography.Paragraph>
           <Select
             id={`knowledge-source-${id}`}
-            aria-label="本次对话使用的知识库"
+            aria-label={interfaceCopy('本次对话使用的知识库')}
             mode="multiple"
             allowClear
             maxCount={8}
             maxTagCount={2}
             maxTagTextLength={24}
-            placeholder="自动 · 由 AI 按需检索"
+            placeholder={interfaceCopy('自动 · 由 AI 按需检索')}
             value={value}
             options={options}
             optionFilterProp="label"
@@ -103,7 +112,7 @@ export function KnowledgeSourcePicker({
             onChange={onChange}
             notFoundContent={error ? '知识库加载失败' : '暂无可用知识库'}
           />
-          <Link to="/knowledge">管理知识库</Link>
+          <Link to="/knowledge">{interfaceCopy('管理知识库')}</Link>
           {error ? (
             <Typography.Link
               onClick={() => {
@@ -111,7 +120,7 @@ export function KnowledgeSourcePicker({
                 void self.refetch();
               }}
             >
-              重新加载
+              {interfaceCopy('重新加载')}
             </Typography.Link>
           ) : null}
         </div>

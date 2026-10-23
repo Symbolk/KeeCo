@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, type ButtonProps } from 'antd';
 import { Button } from './Controls';
 import { useRef, useState, type ReactNode } from 'react';
@@ -13,13 +14,14 @@ export interface ConfirmActionButtonProps extends Omit<ButtonProps, 'onClick' | 
 export function ConfirmActionButton({
   onConfirm,
   confirmTitle,
-  confirmContent = '请确认后继续。',
+  confirmContent = interfaceCopy('请确认后继续。'),
   children,
   type = 'text',
   disabled,
   loading,
   ...props
 }: ConfirmActionButtonProps) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -43,9 +45,16 @@ export function ConfirmActionButton({
       </Button>
       <Modal
         open={open}
-        title={confirmTitle ?? <>确认{props['aria-label'] ?? children ?? '删除'}？</>}
-        okText="确认"
-        cancelText="取消"
+        title={
+          confirmTitle ?? (
+            <>
+              {interfaceCopy('确认')}
+              {props['aria-label'] ?? children ?? interfaceCopy('删除')}？
+            </>
+          )
+        }
+        okText={interfaceCopy('确认')}
+        cancelText={interfaceCopy('取消')}
         okButtonProps={{ danger: true }}
         cancelButtonProps={{ type: 'text', disabled: pending }}
         confirmLoading={pending}
@@ -72,7 +81,9 @@ export function ConfirmActionButton({
         }}
       >
         {confirmContent}
-        {failed ? <Alert type="error" showIcon title="操作未完成，请重试。" /> : null}
+        {failed ? (
+          <Alert type="error" showIcon title={interfaceCopy('操作未完成，请重试。')} />
+        ) : null}
       </Modal>
     </>
   );

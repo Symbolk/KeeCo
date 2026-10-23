@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useId, useState } from 'react';
 
 export interface LightweightChartPoint {
@@ -322,9 +323,9 @@ function compactAxisValue(value: number) {
   const absolute = Math.abs(value);
   if (absolute >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (absolute >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return Math.round(value).toLocaleString('zh-CN');
+  return Math.round(value).toLocaleString(interfaceLocale());
 }
 
 function defaultValueFormatter(value: number) {
-  return value.toLocaleString('zh-CN');
+  return value.toLocaleString(interfaceLocale());
 }

@@ -30,8 +30,8 @@ export interface SessionCreationView {
     key: string;
     kind: 'agent' | 'skill';
     entityId: string;
-    name: string;
-    summary: string;
+    name: import('./asset-localization.js').AssetText;
+    summary: import('./asset-localization.js').AssetText;
     instruction: string;
     updatesExisting?: boolean;
     sandbox?: boolean;

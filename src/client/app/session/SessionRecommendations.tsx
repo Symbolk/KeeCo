@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
@@ -23,6 +24,7 @@ export function SessionRecommendations({
   projectId?: string | undefined;
   sessionId?: string | undefined;
 }) {
+  useInterfaceLanguage();
   const key = JSON.stringify([identityKey, projectId, sessionId]);
   const [result, setResult] = useState<{ key: string; cards: Recommendation[] }>({
     key,
@@ -55,7 +57,7 @@ export function SessionRecommendations({
   }, [disabled, projectId, sessionId, key]);
   if (!cards.length) return null;
   return (
-    <div className="session-recommendations" role="group" aria-label="为你推荐">
+    <div className="session-recommendations" role="group" aria-label={interfaceCopy('为你推荐')}>
       {cards.map((card) => (
         <ControlButton
           key={card.id}

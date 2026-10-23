@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import { ArrowLeft, ChevronRight, FileText, Folder } from 'lucide-react';
@@ -12,6 +13,7 @@ export function OpenDocumentDialog({
   onOpen: (entry: FileEntry) => boolean | Promise<boolean>;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const [folderId, setFolderId] = useState('');
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState('');
@@ -41,7 +43,7 @@ export function OpenDocumentDialog({
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : '文件暂时无法加载');
+          setError(cause instanceof Error ? cause.message : interfaceCopy('文件暂时无法加载'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -66,10 +68,10 @@ export function OpenDocumentDialog({
     try {
       if (await onOpen(entry)) {
         if (mounted.current) onClose();
-      } else if (mounted.current) setError('文档未打开，请重试或选择其他文档。');
+      } else if (mounted.current) setError(interfaceCopy('文档未打开，请重试或选择其他文档。'));
     } catch (cause) {
       if (mounted.current)
-        setError(cause instanceof Error ? cause.message : '文档未打开，请重试。');
+        setError(cause instanceof Error ? cause.message : interfaceCopy('文档未打开，请重试。'));
     } finally {
       openingRef.current = false;
       if (mounted.current) setOpening(false);
@@ -83,7 +85,7 @@ export function OpenDocumentDialog({
   return (
     <Modal
       open
-      title="打开文档"
+      title={interfaceCopy('打开文档')}
       overlaySize="standard"
       footer={null}
       onCancel={onClose}
@@ -93,11 +95,11 @@ export function OpenDocumentDialog({
       destroyOnHidden
     >
       <div className="open-document-picker" aria-busy={loading || opening}>
-        <nav className="open-document-path" aria-label="选择文档的位置">
+        <nav className="open-document-path" aria-label={interfaceCopy('选择文档的位置')}>
           {folderId ? (
             <Button
               type="text"
-              aria-label="返回上级文件夹"
+              aria-label={interfaceCopy('返回上级文件夹')}
               disabled={opening}
               onClick={() => navigate(ancestors.at(-2)?.id ?? '')}
             >
@@ -105,7 +107,7 @@ export function OpenDocumentDialog({
             </Button>
           ) : null}
           <Button type="text" disabled={opening} onClick={() => navigate('')}>
-            我的文件
+            {interfaceCopy('我的文件')}
           </Button>
           {ancestors.map((part, index) => (
             <span key={part.id}>
@@ -123,8 +125,8 @@ export function OpenDocumentDialog({
         </nav>
         <Input
           autoFocus
-          aria-label="筛选当前文件夹"
-          placeholder="按名称筛选当前文件夹"
+          aria-label={interfaceCopy('筛选当前文件夹')}
+          placeholder={interfaceCopy('按名称筛选当前文件夹')}
           value={query}
           disabled={opening}
           onChange={(event) => setQuery(event.target.value)}
@@ -135,12 +137,12 @@ export function OpenDocumentDialog({
             {error}
             {!opening ? (
               <Button type="text" onClick={() => setRetry((value) => value + 1)}>
-                重试
+                {interfaceCopy('重试')}
               </Button>
             ) : null}
           </div>
         ) : null}
-        <ul className="open-document-list" aria-label="可打开的文档">
+        <ul className="open-document-list" aria-label={interfaceCopy('可打开的文档')}>
           {items.map((entry) => (
             <li key={`${entry.kind}:${entry.id}`}>
               <Button
@@ -156,17 +158,23 @@ export function OpenDocumentDialog({
                 )}
                 <span className="open-document-name">{entry.name}</span>
                 <span className="open-document-kind">
-                  {entry.kind === 'folder' ? '文件夹' : entry.kind === 'document' ? '文档' : '附件'}
+                  {entry.kind === 'folder'
+                    ? interfaceCopy('文件夹')
+                    : entry.kind === 'document'
+                      ? interfaceCopy('文档')
+                      : interfaceCopy('附件')}
                 </span>
               </Button>
             </li>
           ))}
         </ul>
         {loading ? (
-          <p role="status">正在加载…</p>
+          <p role="status">{interfaceCopy('正在加载…')}</p>
         ) : !items.length && !error ? (
           <p className="open-document-notice">
-            {query ? '当前已加载的文件中没有匹配项' : '这里还没有文件'}
+            {query
+              ? interfaceCopy('当前已加载的文件中没有匹配项')
+              : interfaceCopy('这里还没有文件')}
           </p>
         ) : null}
         {directory?.hasMore ? (
@@ -175,10 +183,10 @@ export function OpenDocumentDialog({
             disabled={loading || opening}
             onClick={() => setOffset((value) => value + 100)}
           >
-            加载更多文件
+            {interfaceCopy('加载更多文件')}
           </Button>
         ) : null}
-        {opening ? <p role="status">正在打开文档…</p> : null}
+        {opening ? <p role="status">{interfaceCopy('正在打开文档…')}</p> : null}
       </div>
     </Modal>
   );

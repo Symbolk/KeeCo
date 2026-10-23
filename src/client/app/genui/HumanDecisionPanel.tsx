@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import { apiCommand, apiGet } from '@keeco/shared/api';
@@ -25,6 +27,8 @@ export default function HumanDecisionPanel({
   active?: boolean;
   onWaiting?: (waiting: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const [readError, setReadError] = useState('');
@@ -111,32 +115,37 @@ export default function HumanDecisionPanel({
   };
   if (unavailable || (!error && !readError && !pending.length)) return null;
   return (
-    <section className="human-decision-panel" aria-label="任务决策">
+    <section className="human-decision-panel" aria-label={interfaceCopy('任务决策')}>
       {(error || readError) && <p role="alert">{error || readError}</p>}
       {pending.map((item) => (
         <article
           key={item.id}
           aria-label={
-            item.point === 'agent.turn.complete' ? '确认任务是否完成' : '决定如何处理失败'
+            item.point === 'agent.turn.complete'
+              ? interfaceCopy('确认任务是否完成')
+              : interfaceCopy('决定如何处理失败')
           }
         >
           <strong>
             {item.point === 'agent.turn.complete'
-              ? '任务是否已经完成？'
-              : '执行遇到问题，接下来怎么处理？'}
+              ? interfaceCopy('任务是否已经完成？')
+              : interfaceCopy('执行遇到问题，接下来怎么处理？')}
           </strong>
           <p>
             {item.status === 'answered'
-              ? '你的选择已保存，正在恢复任务。关闭页面不会丢失答复。'
-              : '任务已暂停等待你的决定，关闭页面或重启后仍可继续处理。'}
+              ? interfaceCopy('你的选择已保存，正在恢复任务。关闭页面不会丢失答复。')
+              : interfaceCopy('任务已暂停等待你的决定，关闭页面或重启后仍可继续处理。')}
           </p>
           {item.context && (
             <details>
-              <summary>查看本次结果与失败信息</summary>
+              <summary>{interfaceCopy('查看本次结果与失败信息')}</summary>
               <pre>{item.context}</pre>
             </details>
           )}
-          <small>有效期至 {new Date(item.expiresAt).toLocaleString()}</small>
+          <small>
+            {interfaceCopy('有效期至 ')}
+            {new Date(item.expiresAt).toLocaleString(interfaceLocale())}
+          </small>
           {item.status === 'pending' ? (
             <div className="human-decision-actions">
               {item.candidates.map((choice) => (
@@ -153,12 +162,17 @@ export default function HumanDecisionPanel({
                     );
                   }}
                 >
-                  {busy === item.id ? '正在提交…' : (decisionChoiceLabels[choice] ?? choice)}
+                  {busy === item.id
+                    ? interfaceCopy('正在提交…')
+                    : (decisionChoiceLabels[choice] ?? choice)}
                 </Button>
               ))}
             </div>
           ) : (
-            <p>已选择：{decisionChoiceLabels[item.choice ?? ''] ?? item.choice}</p>
+            <p>
+              {interfaceCopy('已选择：')}
+              {decisionChoiceLabels[item.choice ?? ''] ?? item.choice}
+            </p>
           )}
         </article>
       ))}

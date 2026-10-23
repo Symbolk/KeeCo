@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +21,8 @@ export function SlideShow<S extends SlideShowSlide>({
   renderSlide: (slideId: string) => Promise<string>;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [index, setIndex] = useState(initialIndex);
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
@@ -57,7 +60,7 @@ export function SlideShow<S extends SlideShowSlide>({
       tabIndex={-1}
       role="dialog"
       aria-modal="true"
-      aria-label="幻灯片放映"
+      aria-label={interfaceCopy('幻灯片放映')}
       onKeyDown={(event) => {
         if (
           !['Escape', 'Tab'].includes(event.key) &&
@@ -107,7 +110,7 @@ export function SlideShow<S extends SlideShowSlide>({
         <span>
           {index + 1} / {slides.length}
         </span>
-        <ControlButton htmlType="button" aria-label="退出放映" onClick={onClose}>
+        <ControlButton htmlType="button" aria-label={interfaceCopy('退出放映')} onClick={onClose}>
           <X size={20} />
         </ControlButton>
       </header>
@@ -121,29 +124,35 @@ export function SlideShow<S extends SlideShowSlide>({
           <div role="alert">
             {error}
             <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
-              重试本页
+              {interfaceCopy('重试本页')}
             </ControlButton>
           </div>
         ) : (
-          <p role="status">正在加载第 {index + 1} 页…</p>
+          <p role="status">
+            {interfaceCopy('正在加载第 ')}
+            {index + 1}
+            {interfaceCopy(' 页…')}
+          </p>
         )}
       </main>
       {notes ? (
-        <aside aria-label="演讲者备注">{slide?.notes || '本页没有演讲者备注。'}</aside>
+        <aside aria-label={interfaceCopy('演讲者备注')}>
+          {slide?.notes || interfaceCopy('本页没有演讲者备注。')}
+        </aside>
       ) : null}
       <footer>
         <ControlButton
           htmlType="button"
-          aria-label="上一张幻灯片"
+          aria-label={interfaceCopy('上一张幻灯片')}
           disabled={index === 0}
           onClick={previous}
         >
           <ChevronLeft size={20} />
         </ControlButton>
-        <span>← → 切换 · Esc 退出</span>
+        <span>{interfaceCopy('← → 切换 · Esc 退出')}</span>
         <ControlButton
           htmlType="button"
-          aria-label="下一张幻灯片"
+          aria-label={interfaceCopy('下一张幻灯片')}
           disabled={index === slides.length - 1}
           onClick={next}
         >
@@ -151,7 +160,7 @@ export function SlideShow<S extends SlideShowSlide>({
         </ControlButton>
         <ControlButton
           htmlType="button"
-          aria-label="显示演讲者备注"
+          aria-label={interfaceCopy('显示演讲者备注')}
           aria-pressed={notes}
           onClick={() => setNotes(!notes)}
         >

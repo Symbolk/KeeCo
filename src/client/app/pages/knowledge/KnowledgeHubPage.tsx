@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { KnowledgeBase } from '@keeco/shared/api';
 import { useCan } from '@keeco/shared/auth';
 import {
@@ -22,6 +23,8 @@ import './KnowledgeHubPage.css';
 type Scope = 'self' | 'tenant';
 
 export default function KnowledgeHubPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message, modal } = AntdApp.useApp();
   const signedIn = useSignedIn();
   const canManageContent = useCan('workspace.content.manage');
@@ -78,11 +81,11 @@ export default function KnowledgeHubPage() {
 
   function confirmDelete(base: KnowledgeBase) {
     modal.confirm({
-      title: '删除知识库',
+      title: interfaceCopy('删除知识库'),
       content: `删除「${base.name}」后，其中的文档与切片一并移除，引用它的「知识检索」节点将无法再检索。此操作不可恢复。`,
-      okText: '删除',
+      okText: interfaceCopy('删除'),
       okButtonProps: { danger: true },
-      cancelText: '取消',
+      cancelText: interfaceCopy('取消'),
       onOk: async () => {
         try {
           await deleteMutation.mutateAsync({ id: base.id });
@@ -109,7 +112,7 @@ export default function KnowledgeHubPage() {
   );
   return (
     <ResourceExplorer
-      title="知识库"
+      title={interfaceCopy('知识库')}
       className="knowledge-explorer"
       section={scope}
       sections={knowledgeSections}
@@ -129,7 +132,7 @@ export default function KnowledgeHubPage() {
           )}
           {canManage && (
             <Button icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
-              新建知识库
+              {interfaceCopy('新建知识库')}
             </Button>
           )}
         </>
@@ -149,7 +152,7 @@ export default function KnowledgeHubPage() {
           />
         ) : (
           <>
-            <Button onClick={closeDetail}>返回知识库</Button>
+            <Button onClick={closeDetail}>{interfaceCopy('返回知识库')}</Button>
             <QueryState
               layout="fill"
               isLoading={detailQuery.isLoading}
@@ -168,8 +171,8 @@ export default function KnowledgeHubPage() {
           <UnifiedSearchInput
             className="resource-search"
 
-            aria-label="搜索知识库"
-            placeholder="搜索知识库"
+            aria-label={interfaceCopy('搜索知识库')}
+            placeholder={interfaceCopy('搜索知识库')}
             allowClear
             value={keyword}
             onChange={(value) => setKeyword(value)}
@@ -181,7 +184,11 @@ export default function KnowledgeHubPage() {
             data={signedIn ? items : []}
             isEmpty={(data) => data.length === 0}
             onRetry={() => knowledgeQuery.refetch()}
-            empty={signedIn ? undefined : <GuestAccessEmpty description="登录后查看知识库" />}
+            empty={
+              signedIn ? undefined : (
+                <GuestAccessEmpty description={interfaceCopy('登录后查看知识库')} />
+              )
+            }
             emptyDescription={keyword ? '没有匹配的知识库' : '把常用资料整理成知识库'}
           >
             {(data) => (
@@ -196,7 +203,7 @@ export default function KnowledgeHubPage() {
                           type="text"
                           size="small"
                           danger
-                          aria-label={'删除知识库：' + base.name}
+                          aria-label={interfaceCopy('删除知识库：') + base.name}
                           icon={<Trash2 size={14} />}
                           onClick={() => confirmDelete(base)}
                         />

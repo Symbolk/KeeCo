@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ApiError } from '@keeco/shared/api';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -12,6 +13,8 @@ import A2uiSurface from '@keeco/components/advanced/genui/A2uiSurface';
 import '../genui/genui.css';
 
 export default function GenuiCatalogPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const query = useQuery<Awaited<ReturnType<typeof getGenuiCatalog>>, ApiError>({
     queryKey: ['genui-catalog'],
     queryFn: getGenuiCatalog
@@ -43,22 +46,22 @@ export default function GenuiCatalogPage() {
                 })
               }
             >
-              在会话中使用
+              {interfaceCopy('在会话中使用')}
             </Button>
           ) : (
-            <span>由待授权操作触发</span>
+            <span>{interfaceCopy('由待授权操作触发')}</span>
           )
         }
         facts={[
-          { label: '提供方', value: protocol.source },
-          { label: '协议', value: protocol.protocol },
-          { label: '版本', value: protocol.version },
+          { label: interfaceCopy('提供方'), value: protocol.source },
+          { label: interfaceCopy('协议'), value: protocol.protocol },
+          { label: interfaceCopy('版本'), value: protocol.version },
           {
-            label: '生成方式',
+            label: interfaceCopy('生成方式'),
             value: protocol.generation === 'host-only' ? '受信执行请求' : '模型生成'
           },
           {
-            label: '交互方式',
+            label: interfaceCopy('交互方式'),
             value:
               protocol.interaction === 'external-navigation'
                 ? '用户提交后打开外部页面'
@@ -69,23 +72,27 @@ export default function GenuiCatalogPage() {
           items: [
             {
               key: 'overview',
-              label: '介绍',
+              label: interfaceCopy('介绍'),
               children: (
                 <div>
                   <p>{protocol.description}</p>
                   <p>
-                    模型根据协议生成内容，界面在会话消息中展示。社区来源的发布和安装能力将在后续开放。
+                    {interfaceCopy(
+                      '模型根据协议生成内容，界面在会话消息中展示。社区来源的发布和安装能力将在后续开放。'
+                    )}
                   </p>
                 </div>
               )
             },
             {
               key: 'preview',
-              label: '交互预览',
+              label: interfaceCopy('交互预览'),
               children:
                 protocol.generation === 'host-only' ? (
                   <p>
-                    执行中出现需要确认的操作时，会展示具体范围、原因及批准或拒绝按钮。此处不会创建授权请求。
+                    {interfaceCopy(
+                      '执行中出现需要确认的操作时，会展示具体范围、原因及批准或拒绝按钮。此处不会创建授权请求。'
+                    )}
                   </p>
                 ) : protocol.protocol === 'baidu.search' ? (
                   <BaiduSearchCard query="生成式 UI" />
@@ -95,19 +102,23 @@ export default function GenuiCatalogPage() {
                     onAction={async () => {}}
                   />
                 ) : (
-                  <p>选择、自由回答与跳过会在会话卡片中呈现；预览不会提交个人信息。</p>
+                  <p>
+                    {interfaceCopy(
+                      '选择、自由回答与跳过会在会话卡片中呈现；预览不会提交个人信息。'
+                    )}
+                  </p>
                 )
             },
             {
               key: 'contract',
-              label: '协议',
+              label: interfaceCopy('协议'),
               children: (
                 <>
-                  <p>生成参数</p>
+                  <p>{interfaceCopy('生成参数')}</p>
                   <pre className="genui-protocol-code">
                     {JSON.stringify(protocol.example, null, 2)}
                   </pre>
-                  <p>参数约束</p>
+                  <p>{interfaceCopy('参数约束')}</p>
                   <pre className="genui-protocol-code">
                     {JSON.stringify(protocol.inputSchema, null, 2)}
                   </pre>
@@ -119,19 +130,19 @@ export default function GenuiCatalogPage() {
       />
     );
   return (
-    <section className="genui-catalog" aria-label="GenUI 目录">
+    <section className="genui-catalog" aria-label={interfaceCopy('GenUI 目录')}>
       <CatalogBrowseControls
         searchLabel="搜索 GenUI"
-        searchPlaceholder="搜索交互界面、表单或协议"
+        searchPlaceholder={interfaceCopy('搜索交互界面、表单或协议')}
         searchValue={keyword}
         onSearchChange={setKeyword}
         filterLabel="来源"
-        options={[{ value: 'all', label: '全部' }]}
+        options={[{ value: 'all', label: interfaceCopy('全部') }]}
         value="all"
         onFilterChange={() => {}}
       />
       {selected && !query.isLoading && (
-        <p role="status">该协议当前不可用。请选择目录中的可用版本。</p>
+        <p role="status">{interfaceCopy('该协议当前不可用。请选择目录中的可用版本。')}</p>
       )}
       <QueryState
         isLoading={query.isLoading}

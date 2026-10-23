@@ -1,3 +1,6 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useTranslation } from 'react-i18next';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
@@ -39,7 +42,7 @@ type Device = {
 type Action = 'primary' | 'block' | 'allow';
 const queryKey = ['account', 'login-devices'];
 function date(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', {
+  return new Intl.DateTimeFormat(interfaceLocale(), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -48,6 +51,8 @@ function date(value: string) {
   }).format(new Date(value));
 }
 function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Icon =
     kind === 'phone'
       ? Smartphone
@@ -59,6 +64,9 @@ function DeviceIcon({ kind, size = 24 }: { kind: Device['kind']; size?: number }
   return <Icon size={size} strokeWidth={1.5} aria-hidden />;
 }
 export default function ProfileDevicesSection() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  useTranslation();
   const { message, modal } = App.useApp();
   const presenceAvailable = useHostFeature('loginPresence');
   const qc = useQueryClient();
@@ -106,23 +114,23 @@ export default function ProfileDevicesSection() {
     >
       <i />
       {device.blocked
-        ? '已禁止访问'
+        ? interfaceCopy('已禁止访问')
         : !presenceAvailable
-          ? '在线状态未知'
+          ? interfaceCopy('在线状态未知')
           : device.online
-            ? '在线'
-            : '离线'}
+            ? interfaceCopy('在线')
+            : interfaceCopy('离线')}
     </span>
   );
   const deviceCode = (device: Device) => (
     <div className="device-code">
-      <span>设备码</span>
+      <span>{interfaceCopy('设备码')}</span>
       <code title={device.id}>{device.id}</code>
       <Button
         type="text"
         size="small"
         icon={<Copy size={13} />}
-        aria-label={`复制 ${device.name} 设备码`}
+        aria-label={interfaceCopy('复制 {{v0}} 设备码', { v0: device.name })}
         onClick={() => {
           void copyTextToClipboard(device.id).then((copied) => {
             if (copied) void message.success('设备码已复制');
@@ -135,41 +143,41 @@ export default function ProfileDevicesSection() {
   const details = (device: Device) => (
     <dl className="device-details">
       <div>
-        <dt>最近访问 IP</dt>
-        <dd>{device.lastIp ?? '未能确认来源'}</dd>
+        <dt>{interfaceCopy('最近访问 IP')}</dt>
+        <dd>{device.lastIp ?? interfaceCopy('未能确认来源')}</dd>
       </div>
       <div>
-        <dt>最近登录</dt>
+        <dt>{interfaceCopy('最近登录')}</dt>
         <dd>{date(device.lastLoginAt)}</dd>
       </div>
       <div>
-        <dt>最近活动</dt>
+        <dt>{interfaceCopy('最近活动')}</dt>
         <dd>{date(device.lastSeenAt)}</dd>
       </div>
     </dl>
   );
   return (
-    <section className="login-devices" aria-label="登录设备管理">
+    <section className="login-devices" aria-label={interfaceCopy('登录设备管理')}>
       <header className="devices-heading">
-        <h1>登录设备</h1>
+        <h1>{interfaceCopy('登录设备')}</h1>
         <Button
           type="text"
           icon={<RefreshCw size={16} />}
           loading={query.isFetching}
           onClick={() => void query.refetch()}
         >
-          刷新
+          {interfaceCopy('刷新')}
         </Button>
       </header>
       {query.isError && (
         <Alert
           type="error"
           showIcon
-          title="设备信息暂时无法加载"
+          title={interfaceCopy('设备信息暂时无法加载')}
           description={query.error.message}
           action={
             <Button type="text" onClick={() => void query.refetch()}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />
@@ -184,14 +192,16 @@ export default function ProfileDevicesSection() {
                 <Wifi size={16} />
                 {presenceAvailable ? (
                   <>
-                    <b>{online}</b> 台设备在线
+                    <b>{online}</b>
+                    {interfaceCopy(' 台设备在线')}
                   </>
                 ) : (
-                  '在线状态暂不可用'
+                  interfaceCopy('在线状态暂不可用')
                 )}
               </span>
               <span>
-                <b>{allowed.length}</b> 台允许访问
+                <b>{allowed.length}</b>
+                {interfaceCopy(' 台允许访问')}
               </span>
             </div>
             {legacyCount > 0 && (
@@ -199,33 +209,36 @@ export default function ProfileDevicesSection() {
                 className="devices-legacy-notice"
                 type="info"
                 showIcon
-                title={`还有 ${legacyCount} 个旧登录尚未退出`}
+                title={interfaceCopy('还有 {{v0}} 个旧登录尚未退出', { v0: legacyCount })}
                 action={
                   <Button
                     type="text"
                     loading={revokeLegacy.isPending}
                     onClick={() =>
                       modal.confirm({
-                        title: '退出所有未识别的旧登录？',
+                        title: interfaceCopy('退出所有未识别的旧登录？'),
                         content: '这些登录需要重新验证身份。当前设备和已识别设备不会退出。',
-                        okText: '退出旧登录',
-                        cancelText: '取消',
+                        okText: interfaceCopy('退出旧登录'),
+                        cancelText: interfaceCopy('取消'),
                         okButtonProps: { danger: true },
                         onOk: () => revokeLegacy.mutateAsync()
                       })
                     }
                   >
-                    退出旧登录
+                    {interfaceCopy('退出旧登录')}
                   </Button>
                 }
               />
             )}
             {primary && (
-              <article className="device-primary" aria-label={`主设备 ${primary.name}`}>
+              <article
+                className="device-primary"
+                aria-label={interfaceCopy('主设备 {{v0}}', { v0: primary.name })}
+              >
                 <div className="device-primary-top">
                   <span className="device-primary-label">
                     <ShieldCheck size={16} />
-                    主设备
+                    {interfaceCopy('主设备')}
                   </span>
                   {status(primary)}
                 </div>
@@ -239,7 +252,9 @@ export default function ProfileDevicesSection() {
                   <div className="device-row-identity">
                     <div className="device-title">
                       <h2>{primary.name}</h2>
-                      {primary.current && <span className="device-current">当前设备</span>}
+                      {primary.current && (
+                        <span className="device-current">{interfaceCopy('当前设备')}</span>
+                      )}
                     </div>
                     {deviceCode(primary)}
                   </div>
@@ -247,22 +262,28 @@ export default function ProfileDevicesSection() {
                 {details(primary)}
               </article>
             )}
-            <section className="devices-list-section" aria-label="其他登录设备">
+            <section className="devices-list-section" aria-label={interfaceCopy('其他登录设备')}>
               <div className="devices-list-toolbar">
-                <div className="devices-tabs" role="tablist" aria-label="设备访问状态">
+                <div
+                  className="devices-tabs"
+                  role="tablist"
+                  aria-label={interfaceCopy('设备访问状态')}
+                >
                   <ControlButton
                     role="tab"
                     aria-selected={filter === 'allowed'}
                     onClick={() => setFilter('allowed')}
                   >
-                    其他设备 <span>{allowed.filter((d) => !d.primary).length}</span>
+                    {interfaceCopy('其他设备 ')}
+                    <span>{allowed.filter((d) => !d.primary).length}</span>
                   </ControlButton>
                   <ControlButton
                     role="tab"
                     aria-selected={filter === 'blocked'}
                     onClick={() => setFilter('blocked')}
                   >
-                    已禁止 <span>{blocked.length}</span>
+                    {interfaceCopy('已禁止 ')}
+                    <span>{blocked.length}</span>
                   </ControlButton>
                 </div>
               </div>
@@ -288,7 +309,9 @@ export default function ProfileDevicesSection() {
                         <div className="device-row-identity">
                           <div className="device-title">
                             <h3>{device.name}</h3>
-                            {device.current && <span className="device-current">当前设备</span>}
+                            {device.current && (
+                              <span className="device-current">{interfaceCopy('当前设备')}</span>
+                            )}
                           </div>
                           {deviceCode(device)}
                         </div>
@@ -303,7 +326,7 @@ export default function ProfileDevicesSection() {
                             disabled={mutation.isPending}
                             onClick={() => setPending({ device, action: 'allow' })}
                           >
-                            恢复访问
+                            {interfaceCopy('恢复访问')}
                           </Button>
                         ) : (
                           <>
@@ -313,7 +336,7 @@ export default function ProfileDevicesSection() {
                               disabled={mutation.isPending}
                               onClick={() => setPending({ device, action: 'primary' })}
                             >
-                              设为主设备
+                              {interfaceCopy('设为主设备')}
                             </Button>
                             <Button
                               type="text"
@@ -322,7 +345,7 @@ export default function ProfileDevicesSection() {
                               disabled={mutation.isPending}
                               onClick={() => setPending({ device, action: 'block' })}
                             >
-                              禁止访问
+                              {interfaceCopy('禁止访问')}
                             </Button>
                           </>
                         )}
@@ -339,19 +362,19 @@ export default function ProfileDevicesSection() {
         open={!!pending}
         title={
           pending?.action === 'primary'
-            ? '设为主设备'
+            ? interfaceCopy('设为主设备')
             : pending?.action === 'block'
-              ? '禁止此设备访问'
-              : '恢复设备访问'
+              ? interfaceCopy('禁止此设备访问')
+              : interfaceCopy('恢复设备访问')
         }
         okText={
           pending?.action === 'primary'
-            ? '设为主设备'
+            ? interfaceCopy('设为主设备')
             : pending?.action === 'block'
-              ? '禁止访问'
-              : '恢复访问'
+              ? interfaceCopy('禁止访问')
+              : interfaceCopy('恢复访问')
         }
-        cancelText="取消"
+        cancelText={interfaceCopy('取消')}
         confirmLoading={mutation.isPending}
         okButtonProps={{ danger: pending?.action === 'block' }}
         closable={!mutation.isPending}
@@ -363,12 +386,16 @@ export default function ProfileDevicesSection() {
         <p className="device-confirm-name">{pending?.device.name}</p>
         <p>
           {pending?.action === 'primary'
-            ? '原主设备将自动变为普通设备，所有允许访问的设备仍可同时使用。'
+            ? interfaceCopy('原主设备将自动变为普通设备，所有允许访问的设备仍可同时使用。')
             : pending?.action === 'block'
               ? pending.device.current
-                ? '这是你正在使用的设备。确认后你将立即退出，需要从其他允许访问的设备恢复权限。'
-                : '这台设备将立即退出登录并断开实时连接，恢复访问前无法在此浏览器重新登录。'
-              : '恢复后，这台设备可以重新登录。此前的登录状态不会恢复。'}
+                ? interfaceCopy(
+                    '这是你正在使用的设备。确认后你将立即退出，需要从其他允许访问的设备恢复权限。'
+                  )
+                : interfaceCopy(
+                    '这台设备将立即退出登录并断开实时连接，恢复访问前无法在此浏览器重新登录。'
+                  )
+              : interfaceCopy('恢复后，这台设备可以重新登录。此前的登录状态不会恢复。')}
         </p>
       </Modal>
     </section>

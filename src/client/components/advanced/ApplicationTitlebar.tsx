@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react';
 
 /** Common application chrome. Pages supply their title and actions through the toolbar slot. */
@@ -17,11 +18,9 @@ export function ApplicationTitlebar({
   controls?: ReactNode;
   toolbarRef?: Ref<HTMLDivElement>;
 }) {
+  useInterfaceLanguage();
   return (
-    <header
-      {...headerProps}
-      className={`desktop-window-titlebar ${headerProps.className ?? ''}`}
-    >
+    <header {...headerProps} className={`desktop-window-titlebar ${headerProps.className ?? ''}`}>
       {navigation}
       <div className="desktop-window-identity" data-window-slot="application">
         {logo}
@@ -32,7 +31,7 @@ export function ApplicationTitlebar({
           <nav
             className="desktop-window-navigation"
             data-window-slot="navigation"
-            aria-label="窗口页面导航"
+            aria-label={interfaceCopy('窗口页面导航')}
           >
             {toolbarNavigation}
           </nav>

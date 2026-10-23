@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ProTable } from '@ant-design/pro-components';
 import type { ProTableProps } from '@ant-design/pro-components';
 import { Alert, Button, Grid, Space, Typography } from '@keeco/components/basic';
@@ -66,6 +68,8 @@ export function DataProTable<
   form,
   ...rest
 }: DataProTableProps<DataType, Params, ValueType>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const formId = useId();
   const screens = Grid.useBreakpoint();
   const isNarrow = !screens.md;
@@ -85,7 +89,8 @@ export function DataProTable<
         <Space size={8}>
           <span>{listTitle}</span>
           <Text type="secondary">
-            共 {total.toLocaleString('zh-CN')} {totalUnit}
+            {interfaceCopy('共 ')}
+            {total.toLocaleString(interfaceLocale())} {totalUnit}
           </Text>
         </Space>
       );
@@ -153,7 +158,7 @@ export function DataProTable<
             action={
               loadError.onRetry ? (
                 <Button size="small" onClick={loadError.onRetry}>
-                  重试
+                  {interfaceCopy('重试')}
                 </Button>
               ) : undefined
             }

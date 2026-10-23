@@ -96,6 +96,8 @@ Session 表示交互，Run／Call／Attempt 与持久命令、回执表示执行
 
 2026-10-23 用户明确允许移动端调整左侧菜单形态，不要求固定左栏。手机采用底部一级导航与按需项目／会话面板，宽屏平板可保留侧栏；统一的是业务结构和状态，不是布局位置。具体执行依据见[移动导航与自适应应用形态](2026-10-23-mobile-navigation-design.md)，Web／桌面宽屏既有布局不因此改版。
 
+同日用户补充要求 iPad 版本：苹果端范围明确包括 iPhone（iOS）和 iPad（iPadOS），同一通用工程与共享业务，分别验收。iPad 的自适应工作区、窗口变化及键盘／指针操作由现有 iOS 任务负责，共享布局仍由移动共享层提供，不能以 iPhone 验收代替。
+
 布局、输入方式与功能可用性分开：窄屏不等于手机原生宿主，宽屏浏览器也没有桌面系统权限。浏览器、Electron、Android WebView、WKWebView 使用同一业务界面，平台入口通过适配贡献，不复制页面。
 
 ### 4.2 Web 特化
@@ -337,6 +339,8 @@ Capacitor Background Runner 面向有界工作，文档说明每次事件使用�
 本节依据：[Capacitor 配置](https://capacitorjs.com/docs/config)、[HTTP 与大文件限制](https://capacitorjs.com/docs/apis/http)、[Background Runner](https://capacitorjs.com/docs/apis/background-runner)、[Android MediaProjection](https://developer.android.com/media/grow/media-projection)、[Android 无障碍服务](https://developer.android.com/guide/topics/ui/accessibility/service)、[Apple 长任务延续](https://developer.apple.com/documentation/BackgroundTasks/performing-long-running-tasks-on-ios-and-ipados)、[Android 系统 tracing](https://developer.android.com/topic/performance/tracing)、[Apple 功耗分析](https://developer.apple.com/videos/play/wwdc2025/226/)。发行政策与沙箱依据见文末。
 
 ## 12. 决策记录与待验证项
+
+2026-10-23 平台范围补充：Android 明确包括手机与小米等厂商的 Android 平板，苹果端包括 iPhone／iPad；原生 HarmonyOS 列为额外宿主适配范围，现有 Android／iOS 端口不代表已覆盖。先由共享所有者验证 ArkWeb 共享呈现、受信执行域及平台设施的可行性，执行[平板平台覆盖与交付边界](2026-10-23-tablet-platform-coverage.md)。本文原有四宿主图表达已规划主线，鸿蒙尚属独立待验证扩展，不是已实现的第五宿主。
 
 ### 12.1 长期路线建议与取舍
 

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Form, Space, Table } from '@keeco/components/basic';
 import type { TableProps } from '@keeco/components/basic';
 import type { SorterResult, TablePaginationConfig } from 'antd/es/table/interface';
@@ -60,7 +61,7 @@ export function tablePageSizeChangerOptions(
 ): Array<{ value: number; label: string }> {
   return pageSizeOptions.map((value) => ({
     value,
-    label: `${value} 条/页`
+    label: interfaceCopy('{{v0}} 条/页', { v0: value })
   }));
 }
 
@@ -80,6 +81,8 @@ export function useRemoteTableState({
   defaultPageSize = 10,
   prefix = ''
 }: UseRemoteTableStateOptions = {}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [searchParams, setSearchParams] = useSearchParams();
   const key = (name: string) => (prefix ? `${prefix}_${name}` : name);
   const state = useMemo<RemoteTableState>(() => {
@@ -123,6 +126,8 @@ export function DataTable<T extends object>({
   sticky = true,
   ...props
 }: DataTableProps<T>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const shouldFillViewport = fillViewport ?? false;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const rowCount = Array.isArray(props.dataSource) ? props.dataSource.length : 0;
@@ -234,6 +239,8 @@ export function TableQueryForm<T extends object>({
   onFinish,
   onReset
 }: TableQueryFormProps<T>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const handleReset = () => {
     form.resetFields();
     onReset();
@@ -254,9 +261,9 @@ export function TableQueryForm<T extends object>({
         <Form.Item className="app-table-query-actions">
           <Space>
             <Button type="primary" htmlType="submit">
-              查询
+              {interfaceCopy('查询')}
             </Button>
-            <Button onClick={handleReset}>重置</Button>
+            <Button onClick={handleReset}>{interfaceCopy('重置')}</Button>
           </Space>
         </Form.Item>
       </div>
@@ -361,6 +368,8 @@ function useViewportTableBodyHeight<TElement extends HTMLElement>(
   enabled: boolean,
   rowCount: number
 ) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [height, setHeight] = useState<number>();
   const updateHeight = useCallback(() => {
     if (!enabled || typeof window === 'undefined') {

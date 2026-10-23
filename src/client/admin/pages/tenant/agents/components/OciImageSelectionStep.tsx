@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { AssetLocalization } from '@keeco/contracts';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
@@ -86,7 +87,7 @@ function formatByteSize(bytes: number) {
 function formatImageDate(value: string) {
   if (!value) return '';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN');
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(interfaceLocale());
 }
 
 function compactMediaType(value: string) {

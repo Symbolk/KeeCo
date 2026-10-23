@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   SidebarLink,
   SidebarIconButton,
@@ -88,6 +90,7 @@ export function ProjectNavigation({
   compactEmpty?: boolean;
   knownSessions?: SessionSummary[];
 }) {
+  useInterfaceLanguage();
   const catalog = useProjectsCatalog();
   const groupedProjects = useMemo(
     () => projectNavigationGroups(catalog.projects),
@@ -152,7 +155,7 @@ export function ProjectNavigation({
       if (delta) return delta;
     }
     return preferences.sort === 'name'
-      ? a.name.localeCompare(b.name, 'zh-CN')
+      ? a.name.localeCompare(b.name, interfaceLocale())
       : (
           knownSessions.find((session) =>
             b.members.some((member) => session.projectId === member.id)
@@ -171,20 +174,23 @@ export function ProjectNavigation({
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
       setPreferences(next);
-      setNotice({ error: false, text: '项目顺序已保存' });
+      setNotice({ error: false, text: interfaceCopy('项目顺序已保存') });
     } catch {
-      setNotice({ error: true, text: '无法保存项目顺序，请检查浏览器存储后重试。' });
+      setNotice({ error: true, text: interfaceCopy('无法保存项目顺序，请检查浏览器存储后重试。') });
     }
   }
   async function dropSession(sessionId: string, project: NavigationProject) {
     if (moving.current || project.lifecycle !== 'active') return;
     moving.current = true;
     setMovingSession(true);
-    setNotice({ error: false, text: `正在添加到「${project.name}」…` });
+    setNotice({ error: false, text: interfaceCopy('正在添加到「{{v0}}」…', { v0: project.name }) });
     try {
       await moveSessionToProject(sessionId, project.id, undefined, memberIds(project));
       change({ collapsed: preferences.collapsed.filter((id) => !memberIds(project).includes(id)) });
-      setNotice({ error: false, text: `会话已归入「${project.name}」` });
+      setNotice({
+        error: false,
+        text: interfaceCopy('会话已归入「{{v0}}」', { v0: project.name })
+      });
     } catch (cause) {
       setNotice({ error: true, text: projectMessage(cause) });
     } finally {
@@ -225,9 +231,9 @@ export function ProjectNavigation({
   return (
     <>
       {preferences.pinned.length ? (
-        <section className="sess-project-nav" aria-label="置顶项目">
+        <section className="sess-project-nav" aria-label={interfaceCopy('置顶项目')}>
           <div className="sess-project-heading">
-            <h2>置顶</h2>
+            <h2>{interfaceCopy('置顶')}</h2>
           </div>
           {orderedProjects
             .filter((project) => isPinned(project) && project.lifecycle === 'active')
@@ -264,11 +270,11 @@ export function ProjectNavigation({
             ))}
         </section>
       ) : null}
-      <section className="sess-project-nav" aria-label="项目">
+      <section className="sess-project-nav" aria-label={interfaceCopy('项目')}>
         {emptyCatalog ? (
           <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
             <Plus size={16} aria-hidden />
-            新建项目
+            {interfaceCopy('新建项目')}
           </ControlButton>
         ) : (
           <div className="sess-project-heading">
@@ -280,7 +286,7 @@ export function ProjectNavigation({
                 aria-controls="session-project-list"
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
-                项目
+                {interfaceCopy('项目')}
                 {preferences.sectionCollapsed && !search ? (
                   <ChevronRight size={13} />
                 ) : (
@@ -295,33 +301,38 @@ export function ProjectNavigation({
                   items: [
                     {
                       key: 'project',
-                      label: '分项目显示',
+                      label: interfaceCopy('分项目显示'),
                       icon: preferences.mode === 'project' ? <Checkmark /> : undefined
                     },
                     {
                       key: 'recent',
-                      label: '合并显示',
+                      label: interfaceCopy('合并显示'),
                       icon: preferences.mode === 'recent' ? <Checkmark /> : undefined
                     },
                     { type: 'divider' },
                     {
                       key: 'activity',
-                      label: '按最近活动排序',
+                      label: interfaceCopy('按最近活动排序'),
                       icon: preferences.sort === 'activity' ? <Checkmark /> : undefined
                     },
                     {
                       key: 'name',
-                      label: '按项目名称排序',
+                      label: interfaceCopy('按项目名称排序'),
                       icon: preferences.sort === 'name' ? <Checkmark /> : undefined
                     },
                     {
                       key: 'manual',
-                      label: '手动排序',
+                      label: interfaceCopy('手动排序'),
                       icon: preferences.sort === 'manual' ? <Checkmark /> : undefined
                     },
-                    { key: 'collapse', label: '全部折叠' },
+                    { key: 'collapse', label: interfaceCopy('全部折叠') },
                     { type: 'divider' },
-                    { key: 'archive', label: showArchived ? '隐藏归档项目' : '查看已归档项目' }
+                    {
+                      key: 'archive',
+                      label: showArchived
+                        ? interfaceCopy('隐藏归档项目')
+                        : interfaceCopy('查看已归档项目')
+                    }
                   ],
                   onClick: ({ key }) => {
                     if (key === 'project' || key === 'recent') change({ mode: key });
@@ -342,7 +353,7 @@ export function ProjectNavigation({
                 <SidebarIconButton
                   htmlType="button"
                   className="sess-icon-button"
-                  aria-label="整理项目侧栏"
+                  aria-label={interfaceCopy('整理项目侧栏')}
                 >
                   <MoreHorizontal size={16} />
                 </SidebarIconButton>
@@ -350,9 +361,13 @@ export function ProjectNavigation({
               <SidebarIconButton
                 htmlType="button"
                 className="sess-icon-button"
-                aria-label="新建项目"
+                aria-label={interfaceCopy('新建项目')}
                 disabled={catalog.loading || !catalog.available}
-                title={!catalog.loading && !catalog.available ? '项目暂不可用，请重试' : '新建项目'}
+                title={
+                  !catalog.loading && !catalog.available
+                    ? interfaceCopy('项目暂不可用，请重试')
+                    : interfaceCopy('新建项目')
+                }
                 onClick={() => setCreating(true)}
               >
                 <Plus size={16} />
@@ -368,16 +383,16 @@ export function ProjectNavigation({
         <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
           {catalog.loading ? (
             <p className="sess-muted sess-project-empty" role="status">
-              读取项目…
+              {interfaceCopy('读取项目…')}
             </p>
           ) : null}
           {!catalog.loading && !catalog.available && !catalog.error ? (
             <p className="sess-muted sess-project-empty" role="status">
               {catalog.unavailableReason === 'identity_unavailable'
-                ? '暂时无法验证项目权限，请检查登录状态。'
-                : '项目服务暂不可用，请重试。'}
+                ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
+                : interfaceCopy('项目服务暂不可用，请重试。')}
               <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                重试
+                {interfaceCopy('重试')}
               </ControlButton>
             </p>
           ) : null}
@@ -385,7 +400,7 @@ export function ProjectNavigation({
             <p role="alert" className="sess-muted">
               {catalog.error}
               <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                重试
+                {interfaceCopy('重试')}
               </ControlButton>
             </p>
           ) : null}
@@ -435,10 +450,12 @@ export function ProjectNavigation({
           !projects.length &&
           !catalog.error ? (
             <p className="sess-muted sess-project-empty">
-              {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
+              {search
+                ? interfaceCopy('没有匹配的项目')
+                : interfaceCopy('将相关会话与资料整理到项目中。')}
               {!search ? (
                 <ControlButton className="sess-text-button" onClick={() => setCreating(true)}>
-                  创建第一个项目
+                  {interfaceCopy('创建第一个项目')}
                 </ControlButton>
               ) : null}
             </p>
@@ -448,7 +465,7 @@ export function ProjectNavigation({
               className="sess-text-button"
               onClick={() => setLimit((value) => value + 8)}
             >
-              显示更多项目
+              {interfaceCopy('显示更多项目')}
             </ControlButton>
           ) : null}
         </div>
@@ -505,6 +522,7 @@ function ProjectTreeRow({
   reload: number;
   search: string;
 }) {
+  useInterfaceLanguage();
   const [sessions, setSessions] = useState<
     (Awaited<ReturnType<typeof listProjectSessions>>['sessions'][number] & { projectId: string })[]
   >([]);
@@ -646,7 +664,10 @@ function ProjectTreeRow({
             <SidebarIconButton
               htmlType="button"
               className="sess-icon-button sess-project-toggle"
-              aria-label={`${expanded ? '收起' : '展开'}项目 ${project.name}`}
+              aria-label={interfaceCopy('{{v0}}项目 {{v1}}', {
+                v0: expanded ? interfaceCopy('收起') : interfaceCopy('展开'),
+                v1: project.name
+              })}
               aria-expanded={expanded}
               onClick={onToggle}
             >
@@ -666,7 +687,7 @@ function ProjectTreeRow({
               <Folder size={15} />
               <ProjectSourceBadges project={project} />
               <span>{project.name}</span>
-              {project.lifecycle === 'archived' ? <small>已归档</small> : null}
+              {project.lifecycle === 'archived' ? <small>{interfaceCopy('已归档')}</small> : null}
             </SidebarLink>
             <div className="sess-project-hover-actions">
               {project.lifecycle === 'active' ? (
@@ -674,7 +695,7 @@ function ProjectTreeRow({
                   kind="icon"
                   className="sess-icon-button"
                   to={projectHref(project.id) + '&compose=1'}
-                  aria-label={`在 ${project.name} 中新建会话`}
+                  aria-label={interfaceCopy('在 {{v0}} 中新建会话', { v0: project.name })}
                   onClick={onOpen}
                 >
                   <SquarePen size={14} />
@@ -692,7 +713,7 @@ function ProjectTreeRow({
             className="sess-text-button"
             onClick={() => setRetry((value) => value + 1)}
           >
-            重试
+            {interfaceCopy('重试')}
           </ControlButton>
         </p>
       ) : null}
@@ -700,7 +721,7 @@ function ProjectTreeRow({
         <div className="sess-project-children">
           {loading && !sessions.length ? (
             <p className="sess-muted" role="status">
-              读取会话…
+              {interfaceCopy('读取会话…')}
             </p>
           ) : null}
           {visible.map((session) => (
@@ -711,22 +732,22 @@ function ProjectTreeRow({
                 to={'/session/' + encodeURIComponent(session.id)}
                 onClick={onOpen}
                 aria-current={session.id === activeId ? 'page' : undefined}
-                title={session.title || '未命名会话'}
+                title={session.title || interfaceCopy('未命名会话')}
               >
                 <NativeAgentBadge iconOnly source={session.externalAgent} />
-                <span>{session.title || '未命名会话'}</span>
+                <span>{session.title || interfaceCopy('未命名会话')}</span>
               </SidebarLink>
             </SessionProjectMenu>
           ))}
           {!loading && !error && !visible.length ? (
-            <span className="sess-muted sess-project-empty">暂无会话</span>
+            <span className="sess-muted sess-project-empty">{interfaceCopy('暂无会话')}</span>
           ) : null}
           {!search && matching.length > limit ? (
             <ControlButton
               className="sess-text-button"
               onClick={() => setLimit((value) => value + 10)}
             >
-              显示更多会话
+              {interfaceCopy('显示更多会话')}
             </ControlButton>
           ) : null}
         </div>
@@ -736,6 +757,7 @@ function ProjectTreeRow({
 }
 
 function ProjectSourceBadges({ project }: { project: NavigationProject }) {
+  useInterfaceLanguage();
   const sources = new Map(
     project.members.flatMap((member) =>
       member.externalAgent ? [[member.externalAgent.provider, member.externalAgent] as const] : []

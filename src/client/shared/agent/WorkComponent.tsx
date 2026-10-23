@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { createContext, useContext, useRef, useState } from 'react';
@@ -20,6 +21,8 @@ const labels: Record<WorkComponentAction, string> = {
 };
 
 export function WorkComponentView({ component }: { component: Component }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const bridge = useContext(WorkComponentBridgeContext);
   return (
     <ScopedWorkComponentView
@@ -37,6 +40,8 @@ function ScopedWorkComponentView({
   component: Component;
   bridge?: WorkComponentBridge;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -83,12 +88,23 @@ function ScopedWorkComponentView({
       <header>
         <h3>{component.title}</h3>
         <span>
-          {component.kind === 'chart' ? '图表' : component.kind === 'table' ? '数据表' : '事项'}
+          {component.kind === 'chart'
+            ? interfaceCopy('图表')
+            : component.kind === 'table'
+              ? interfaceCopy('数据表')
+              : interfaceCopy('事项')}
         </span>
       </header>
-      <p className="work-component-source">来源：{component.source.label}</p>
+      <p className="work-component-source">
+        {interfaceCopy('来源：')}
+        {component.source.label}
+      </p>
       {component.kind === 'chart' ? (
-        <div className="work-component-chart" role="group" aria-label="选择图表数据">
+        <div
+          className="work-component-chart"
+          role="group"
+          aria-label={interfaceCopy('选择图表数据')}
+        >
           {component.points.map((point) => (
             <ControlButton
               htmlType="button"
@@ -114,11 +130,16 @@ function ScopedWorkComponentView({
           ))}
         </div>
       ) : component.kind === 'table' ? (
-        <div className="work-component-table" role="region" aria-label="数据表" tabIndex={0}>
+        <div
+          className="work-component-table"
+          role="region"
+          aria-label={interfaceCopy('数据表')}
+          tabIndex={0}
+        >
           <table>
             <thead>
               <tr>
-                <th scope="col">选择</th>
+                <th scope="col">{interfaceCopy('选择')}</th>
                 {component.columns.map((column) => (
                   <th scope="col" key={column.id}>
                     {column.label}
@@ -132,7 +153,9 @@ function ScopedWorkComponentView({
                   <td>
                     <ChoiceInput
                       type="checkbox"
-                      aria-label={`选择 ${row.cells[0] ?? row.id}`}
+                      aria-label={interfaceCopy('选择 {{v0}}', {
+                        v0: String(row.cells[0] ?? row.id)
+                      })}
                       checked={selected.includes(row.id)}
                       disabled={pending}
                       onChange={() => choose(row.id)}
@@ -144,8 +167,8 @@ function ScopedWorkComponentView({
                         ? '—'
                         : typeof cell === 'boolean'
                           ? cell
-                            ? '是'
-                            : '否'
+                            ? interfaceCopy('是')
+                            : interfaceCopy('否')
                           : String(cell)}
                     </td>
                   ))}
@@ -160,7 +183,9 @@ function ScopedWorkComponentView({
       {actions.length > 0 ? (
         <footer>
           <span>
-            {component.kind !== 'matter' ? `已选 ${selected.length} 项` : '操作前将核对事项版本'}
+            {component.kind !== 'matter'
+              ? interfaceCopy('已选 {{v0}} 项', { v0: selected.length })
+              : interfaceCopy('操作前将核对事项版本')}
           </span>
           <div>
             {actions.map((action) => (
@@ -173,7 +198,7 @@ function ScopedWorkComponentView({
                 }
                 onClick={() => void dispatch(action)}
               >
-                {pending ? '正在处理…' : labels[action]}
+                {pending ? interfaceCopy('正在处理…') : labels[action]}
               </ControlButton>
             ))}
           </div>

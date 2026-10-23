@@ -1,3 +1,4 @@
+import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
 import { createSystemCalendar } from './system-calendar.js';
 import { createSystemProxyResolver } from './system-proxy.js';
 /**
@@ -156,6 +157,20 @@ class DesktopHost {
   private origin: string | null = null;
   private files = new FileSelections();
   private settingsPath = '';
+  private language: DesktopLanguage = 'zh-CN';
+  private settingsWrites: Promise<void> = Promise.resolve();
+  private saveSettings(
+    patch: Partial<import('./config-bootstrap.js').DesktopSettings>
+  ): Promise<void> {
+    const write = this.settingsWrites
+      .catch(() => {})
+      .then(async () => {
+        const previous = await readDesktopSettings(this.settingsPath);
+        await writeDesktopSettings(this.settingsPath, { ...previous, ...patch }, process.platform);
+      });
+    this.settingsWrites = write;
+    return write;
+  }
   private homeDir = '';
   private defaultRoot = '';
   private activeRoot = '';
@@ -189,7 +204,8 @@ class DesktopHost {
 
   async start(): Promise<void> {
     // Match electron-builder.yml so installed Windows shortcuts and native toasts share an identity.
-    if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.keeco.desktop' : process.execPath);
+    if (process.platform === 'win32')
+      app.setAppUserModelId(app.isPackaged ? 'com.keeco.desktop' : process.execPath);
     await app.whenReady();
     // Packaged apps use their bundle icon; the npm development host otherwise
     // keeps Electron's default Dock icon. Leave its keychain identity untouched.
@@ -213,11 +229,12 @@ class DesktopHost {
       session.defaultSession,
       () => this.window?.webContents,
       () => this.origin,
-      () => supportsSystemAudio(
-        process.platform,
-        process.platform === 'darwin' ? process.getSystemVersion() : '',
-        app.isPackaged
-      )
+      () =>
+        supportsSystemAudio(
+          process.platform,
+          process.platform === 'darwin' ? process.getSystemVersion() : '',
+          app.isPackaged
+        )
     );
     installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
     this.registerIpc();
@@ -279,6 +296,7 @@ class DesktopHost {
     }
     this.rendererRecovery = new RendererRecoveryPolicy(lastRestart);
     const settings = await readDesktopSettings(this.settingsPath);
+    this.language = settings.language ?? desktopLanguage(app.getLocale());
     this.defaultRoot = join(this.homeDir, '.keeco');
 
     let resolution = resolveDataRoot({
@@ -342,7 +360,10 @@ class DesktopHost {
     });
     const reminderLease = setInterval(() => agendaNotifications.expire(), 10_000);
     reminderLease.unref();
-    app.once('will-quit', () => { clearInterval(reminderLease); agendaNotifications.dispose(); });
+    app.once('will-quit', () => {
+      clearInterval(reminderLease);
+      agendaNotifications.dispose();
+    });
     const systemCalendar = createSystemCalendar(
       app.isPackaged
         ? join(process.resourcesPath, 'native', 'system-calendar')
@@ -355,20 +376,23 @@ class DesktopHost {
       noncePath: this.layout.noncePath,
       vault: this.vault,
       files: this.files,
-      resolveSystemProxy: createSystemProxyResolver((url) => session.defaultSession.resolveProxy(url)),
+      resolveSystemProxy: createSystemProxyResolver((url) =>
+        session.defaultSession.resolveProxy(url)
+      ),
       openMeeting: (url) => shell.openExternal(url),
       systemCalendar,
       syncAgendaReminders: async (batch) => agendaNotifications.sync(batch),
       chooseProject: async () => {
         if (!this.window) return null;
         const result = await dialog.showOpenDialog(this.window, {
-          title: '选择本地项目文件夹',
-          buttonLabel: '选择项目',
+          title: desktopText('选择本地项目文件夹', this.language),
+          buttonLabel: desktopText('选择项目', this.language),
           properties: ['openDirectory']
         });
-        return result.canceled ? null : result.filePaths[0] ?? null;
+        return result.canceled ? null : (result.filePaths[0] ?? null);
       },
       hostInfo: {
+        userTerminals: process.platform === 'darwin' || process.platform === 'win32',
         appVersion: app.getVersion(),
         platform,
         arch: process.arch,
@@ -539,7 +563,7 @@ class DesktopHost {
     window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || this.quitting || code === -3) return;
       this.log('renderer_load_failed', String(code));
-      void this.showRecoveryFailure(window, '界面加载失败');
+      void this.showRecoveryFailure(window, desktopText('界面加载失败', this.language));
       void description;
       void url;
     });
@@ -575,7 +599,7 @@ class DesktopHost {
         this.log('renderer_recovery_state_unavailable');
       }
     }
-    await this.showRecoveryFailure(window, '界面无法自动恢复');
+    await this.showRecoveryFailure(window, desktopText('界面无法自动恢复', this.language));
   }
 
   private async showRecoveryFailure(window: BrowserWindow, message: string): Promise<void> {
@@ -585,9 +609,15 @@ class DesktopHost {
       const choice = await dialog.showMessageBox(window, {
         type: 'error',
         message,
-        detail:
+        detail: desktopText(
           '自动恢复已停止。可以重启应用，或退出后检查安装和本地日志。已保存的数据和可恢复草稿会保留。',
-        buttons: ['暂不处理', '重新启动', '退出'],
+          this.language
+        ),
+        buttons: [
+          desktopText('暂不处理', this.language),
+          desktopText('重新启动', this.language),
+          desktopText('退出', this.language)
+        ],
         defaultId: 0,
         cancelId: 0
       });
@@ -614,9 +644,9 @@ class DesktopHost {
       });
       tray.setContextMenu(
         Menu.buildFromTemplate([
-          { label: '显示 KeeCo', click: () => this.show() },
+          { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
           { type: 'separator' },
-          { label: '退出', click: () => this.requestQuit('tray-quit') }
+          { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
         ])
       );
       this.tray = tray;
@@ -635,6 +665,7 @@ class DesktopHost {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         applicationMenu({
+          language: this.language,
           platform: process.platform,
           packaged: app.isPackaged,
           navigate: (path) => {
@@ -667,38 +698,50 @@ class DesktopHost {
             : null;
       const message =
         state?.phase === 'available'
-          ? `发现新版本 ${state.version}`
+          ? desktopText('发现新版本 {{v0}}', this.language, { v0: state.version })
           : state?.phase === 'downloaded'
-            ? `新版本 ${state.version} 已下载`
+            ? desktopText('新版本 {{v0}} 已下载', this.language, { v0: state.version })
             : state?.phase === 'idle'
-              ? '当前已是最新版本'
+              ? desktopText('当前已是最新版本', this.language)
               : state?.phase === 'disabled'
-                ? '开发环境使用工作区代码'
+                ? desktopText('开发环境使用工作区代码', this.language)
                 : state?.phase === 'downloading'
-                  ? `正在下载 ${Math.floor(state.percent)}%`
+                  ? desktopText('正在下载 {{v0}}%', this.language, {
+                      v0: Math.floor(state.percent)
+                    })
                   : state?.phase === 'checking'
-                    ? '正在检查更新，请稍后重试'
+                    ? desktopText('正在检查更新，请稍后重试', this.language)
                     : state?.phase === 'installing'
-                      ? '正在安装更新'
-                      : '检查更新失败，请稍后重试';
+                      ? desktopText('正在安装更新', this.language)
+                      : desktopText('检查更新失败，请稍后重试', this.language);
       const result = await dialog.showMessageBox({
         type: state?.phase === 'error' ? 'warning' : 'info',
-        title: 'KeeCo 更新',
+        title: desktopText('KeeCo 更新', this.language),
         message,
         detail:
           action === 'download' && state?.mode === 'manual'
-            ? '下载完成后，打开安装包完成更新。'
+            ? desktopText('下载完成后，打开安装包完成更新。', this.language)
             : action === 'install'
-              ? '请先保存当前工作。'
-              : `当前版本 ${app.getVersion()}`,
-        buttons: action ? [action === 'download' ? '下载更新' : '重启更新', '稍后'] : ['好'],
+              ? desktopText('请先保存当前工作。', this.language)
+              : desktopText('当前版本 {{v0}}', this.language, { v0: app.getVersion() }),
+        buttons: action
+          ? [
+              action === 'download'
+                ? desktopText('下载更新', this.language)
+                : desktopText('重启更新', this.language),
+              desktopText('稍后', this.language)
+            ]
+          : [desktopText('好', this.language)],
         defaultId: 0,
         cancelId: action ? 1 : 0
       });
       if (action && result.response === 0 && !this.quitting) {
         const next = await this.updates?.[action]();
         if (next?.phase === 'error')
-          await dialog.showMessageBox({ type: 'warning', message: '更新操作未完成，请重试。' });
+          await dialog.showMessageBox({
+            type: 'warning',
+            message: desktopText('更新操作未完成，请重试。', this.language)
+          });
       }
     } finally {
       this.checkingUpdateFromMenu = false;
@@ -707,10 +750,20 @@ class DesktopHost {
 
   private flushAgendaNavigation(): void {
     const window = this.window;
-    if (!this.navigationReady || !this.pendingAgendaEvent || !window || window.isDestroyed() || this.quitting) return;
+    if (
+      !this.navigationReady ||
+      !this.pendingAgendaEvent ||
+      !window ||
+      window.isDestroyed() ||
+      this.quitting
+    )
+      return;
     const eventId = this.pendingAgendaEvent;
     this.pendingAgendaEvent = null;
-    window.webContents.send(HOST_IPC.navigate, `/session/agenda?event=${encodeURIComponent(eventId)}`);
+    window.webContents.send(
+      HOST_IPC.navigate,
+      `/session/agenda?event=${encodeURIComponent(eventId)}`
+    );
   }
 
   private setMenuReady(ready: boolean): void {
@@ -764,8 +817,8 @@ class DesktopHost {
         : error instanceof Error && /^[a-z0-9_]+$/u.test(error.message)
           ? error.message
           : 'desktop_start_failed';
-    const diagnostic = startupDiagnostic(code);
-    const message = `${diagnostic.message}。${diagnostic.action}`;
+    const diagnostic = startupDiagnostic(code, this.language);
+    const message = `${diagnostic.message}${this.language === 'en-US' ? '. ' : '。'}${diagnostic.action}`;
     this.setMenuReady(false);
     this.fatalError = { code: diagnostic.code, message };
     this.log('host_fatal', diagnostic.code);
@@ -776,7 +829,7 @@ class DesktopHost {
   /** Bootstrap failure surface: opaque origin, no preload, no bridge. */
   private createFatalWindow(code: string, message: string): void {
     if (this.window !== null && !this.window.isDestroyed()) {
-      void this.window.loadURL(fatalPageUrl(code, message));
+      void this.window.loadURL(fatalPageUrl(code, message, this.language));
       this.window.show();
       return;
     }
@@ -785,7 +838,7 @@ class DesktopHost {
       height: 460,
       show: false,
       backgroundColor: '#0f1115',
-      title: `${APP_NAME} — 启动失败`,
+      title: desktopText('{{v0}} — 启动失败', this.language, { v0: APP_NAME }),
       webPreferences: {
         contextIsolation: true,
         sandbox: true,
@@ -797,7 +850,7 @@ class DesktopHost {
     window.on('closed', () => {
       this.window = null;
     });
-    void window.loadURL(fatalPageUrl(code, message)).then(() => window.show());
+    void window.loadURL(fatalPageUrl(code, message, this.language)).then(() => window.show());
   }
 
   /* ---------------------------------------------------------------------- */
@@ -822,6 +875,25 @@ class DesktopHost {
       });
     }
 
+    ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      return this.language;
+    });
+    ipcMain.handle(HOST_IPC.setLanguage, async (event: IpcMainInvokeEvent, language: unknown) => {
+      this.assertSender(guard(event));
+      if (language !== 'zh-CN' && language !== 'en-US') throw new Error('invalid_language');
+      await this.saveSettings({ language });
+      this.language = language;
+      this.installMenu();
+      this.setMenuReady(this.navigationReady);
+      this.tray?.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: desktopText('显示 KeeCo', language), click: () => this.show() },
+          { type: 'separator' },
+          { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
+        ])
+      );
+    });
     ipcMain.on(HOST_IPC.menuReady, (event, ready: unknown) => {
       if (!guard(event)) return;
       this.setMenuReady(ready === true);
@@ -883,7 +955,7 @@ class DesktopHost {
     const window = this.window;
     if (window === null) return { canceled: true, label: null, requiresRestart: false };
     const result = await dialog.showOpenDialog(window, {
-      title: '选择 KeeCo 数据目录',
+      title: desktopText('选择 KeeCo 数据目录', this.language),
       properties: ['openDirectory', 'createDirectory']
     });
     const chosen = result.filePaths[0];
@@ -899,16 +971,19 @@ class DesktopHost {
         requiresRestart: false
       };
     }
-    await writeDesktopSettings(this.settingsPath, { v: 1, dataRoot: chosen }, process.platform);
+    await this.saveSettings({ dataRoot: chosen });
     this.pendingDataRoot = chosen;
     this.publishStatus();
     const decision = await dialog.showMessageBox(window, {
       type: 'question',
-      buttons: ['稍后', '立即重启'],
+      buttons: [desktopText('稍后', this.language), desktopText('立即重启', this.language)],
       defaultId: 0,
       cancelId: 0,
-      message: '数据目录已更改',
-      detail: '新的数据目录将在 KeeCo 重启后生效；当前会话的数据不会被移动或删除。'
+      message: desktopText('数据目录已更改', this.language),
+      detail: desktopText(
+        '新的数据目录将在 KeeCo 重启后生效；当前会话的数据不会被移动或删除。',
+        this.language
+      )
     });
     if (decision.response === 1) {
       this.relaunchRequested = true;
@@ -926,7 +1001,7 @@ class DesktopHost {
     if (window === null) return [];
     const accept = normalizeAccept(options.accept);
     const dialogOptions = {
-      title: '选择要交给 KeeCo 的文件',
+      title: desktopText('选择要交给 KeeCo 的文件', this.language),
       properties: (options.multiple === true
         ? ['openFile', 'multiSelections']
         : ['openFile']) as Array<'openFile' | 'multiSelections'>,
@@ -1198,13 +1273,14 @@ function mediaTypeFor(path: string): string | null {
 }
 
 /** Opaque-origin failure page; values are fixed error codes and messages. */
-function fatalPageUrl(code: string, message: string): string {
+function fatalPageUrl(code: string, message: string, language: DesktopLanguage): string {
+  const text = (source: string) => escapeHtml(desktopText(source, language));
   const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="${language}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>KeeCo 启动失败</title>
+<title>${text('KeeCo 启动失败')}</title>
 <style>
   :root { color-scheme: dark }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e6e8eb;
@@ -1216,10 +1292,10 @@ function fatalPageUrl(code: string, message: string): string {
 </style>
 </head>
 <body><main>
-<h1>KeeCo 本地服务未能启动</h1>
+<h1>${text('KeeCo 本地服务未能启动')}</h1>
 <p>${escapeHtml(message)}</p>
-<p>错误代码：<code>${escapeHtml(code)}</code></p>
-<p>请退出后重试。若问题持续，请查看数据目录下的 <code>logs/backend.log</code>。</p>
+<p>${text('错误代码：')}<code>${escapeHtml(code)}</code></p>
+<p>${text('请退出后重试。若问题持续，请查看数据目录下的')} <code>logs/backend.log</code>.</p>
 </main></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }

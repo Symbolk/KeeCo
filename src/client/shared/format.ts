@@ -1,8 +1,9 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type { CostByCurrency, PriceCurrency } from './api';
 import { i18n } from './i18n';
 
 export function formatCost(cents: number): string {
-  return `￥${(cents / 100).toLocaleString('zh-CN', {
+  return `￥${(cents / 100).toLocaleString(interfaceLocale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`;
@@ -13,7 +14,7 @@ export function formatCurrencyCost(
   currency: PriceCurrency | string = 'CNY'
 ): string {
   const symbol = currency === 'USD' ? '$' : '￥';
-  return `${symbol}${(cents / 100).toLocaleString('zh-CN', {
+  return `${symbol}${(cents / 100).toLocaleString(interfaceLocale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`;
@@ -43,7 +44,7 @@ export function asYuan(value: number | string | null | undefined): number {
 }
 
 export function formatYuan(yuan: number): string {
-  return `￥${asYuan(yuan).toLocaleString('zh-CN', {
+  return `￥${asYuan(yuan).toLocaleString(interfaceLocale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`;
@@ -51,7 +52,7 @@ export function formatYuan(yuan: number): string {
 
 export function formatCurrencyYuan(yuan: number, currency: PriceCurrency | string = 'CNY'): string {
   const symbol = currency === 'USD' ? '$' : '￥';
-  return `${symbol}${asYuan(yuan).toLocaleString('zh-CN', {
+  return `${symbol}${asYuan(yuan).toLocaleString(interfaceLocale(), {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`;
@@ -116,7 +117,7 @@ function usesChineseTokenUnits(language?: string): boolean {
 
 export function formatMillisecondsAsSeconds(milliseconds: number): string {
   const seconds = milliseconds / 1000;
-  return `${seconds.toLocaleString('zh-CN', {
+  return `${seconds.toLocaleString(interfaceLocale(), {
     maximumFractionDigits: 3
   })} s`;
 }

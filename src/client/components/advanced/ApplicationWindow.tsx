@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import './DesktopWorkspace.css';
 
@@ -32,6 +33,7 @@ export function ApplicationWindow({
   style,
   ...props
 }: ApplicationWindowProps) {
+  useInterfaceLanguage();
   return (
     <section
       {...props}
@@ -45,7 +47,7 @@ export function ApplicationWindow({
       ]
         .filter(Boolean)
         .join(' ')}
-      aria-label={`${title}窗口`}
+      aria-label={interfaceCopy('{{v0}}窗口', { v0: title })}
       hidden={!visible}
       data-window-state={
         minimized ? 'minimized' : maximized ? 'maximized' : active ? 'active' : 'background'

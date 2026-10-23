@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
 import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
@@ -160,9 +162,24 @@ export const USAGE_INSIGHT_METRICS: Array<{
   value: UsageInsightMetric;
   label: string;
 }> = [
-  { value: 'tokens', label: 'Token 用量' },
-  { value: 'cost', label: '费用' },
-  { value: 'requests', label: '请求数' }
+  {
+    value: 'tokens',
+    get label() {
+      return interfaceCopy('Token 用量');
+    }
+  },
+  {
+    value: 'cost',
+    get label() {
+      return interfaceCopy('费用');
+    }
+  },
+  {
+    value: 'requests',
+    get label() {
+      return interfaceCopy('请求数');
+    }
+  }
 ];
 
 const EMPTY_USAGE_SUMMARY: UsageInsightSummary = {
@@ -233,6 +250,8 @@ export function UsageInsightBoard({
   className,
   height = 292
 }: UsageInsightBoardProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const themeRevision = useThemeRevision();
   const [internalMetric, setInternalMetric] = useState<UsageInsightMetric>('tokens');
   const [internalPeriod, setInternalPeriod] = useState<UsageCallVolumePeriod>('month');
@@ -518,7 +537,7 @@ export function UsageInsightBoard({
 
   return (
     <section
-      aria-label={`${subject.name}用量洞察`}
+      aria-label={interfaceCopy('{{v0}}用量洞察', { v0: subject.name })}
       className={`usage-insight-board usage-insight-metric-layout-${metricLayout}${
         className ? ` ${className}` : ''
       }`}
@@ -565,7 +584,7 @@ export function UsageInsightBoard({
         </div>
       ) : null}
 
-      <div className="usage-insight-metric-grid" aria-label="用量指标">
+      <div className="usage-insight-metric-grid" aria-label={interfaceCopy('用量指标')}>
         {metricCards.map((metric) => {
           const Icon = metric.icon;
           return (
@@ -622,10 +641,11 @@ export function UsageInsightBoard({
           }${!showTrend ? ' usage-insight-analysis-grid-breakdown-only' : ''}`}
         >
           {showTrend ? (
-            <section className="usage-insight-trend-panel" aria-label="用量趋势">
+            <section className="usage-insight-trend-panel" aria-label={interfaceCopy('用量趋势')}>
               <div className="usage-insight-trend-heading">
                 <h3>
-                  {activeMetricCard.label}趋势
+                  {activeMetricCard.label}
+                  {interfaceCopy('趋势')}
                   <span>
                     （
                     {formatInsightPeriodCaption(resolvedPeriod, resolvedAnchorDate, billingPeriod)}
@@ -639,26 +659,26 @@ export function UsageInsightBoard({
                   <Text type="secondary">{deferredDescription}</Text>
                   {onLoad ? (
                     <Button type="primary" size="small" onClick={onLoad}>
-                      查看趋势
+                      {interfaceCopy('查看趋势')}
                     </Button>
                   ) : null}
                 </div>
               ) : isLoading ? (
                 <div className="usage-insight-chart-state">
                   <Spin size="small" />
-                  <strong>正在加载用量趋势</strong>
+                  <strong>{interfaceCopy('正在加载用量趋势')}</strong>
                 </div>
               ) : error ? (
                 <div className="usage-insight-chart-state">
                   <Alert
                     showIcon
                     type="error"
-                    title="用量趋势加载失败"
+                    title={interfaceCopy('用量趋势加载失败')}
                     description={normalizeInsightError(error)}
                     action={
                       onRetry ? (
                         <Button size="small" onClick={onRetry}>
-                          重试
+                          {interfaceCopy('重试')}
                         </Button>
                       ) : undefined
                     }
@@ -669,7 +689,9 @@ export function UsageInsightBoard({
                   <Empty
                     description={
                       <Text type="secondary" className="usage-insight-empty-text">
-                        暂无{activeMetricCard.label}趋势
+                        {interfaceCopy('暂无')}
+                        {activeMetricCard.label}
+                        {interfaceCopy('趋势')}
                       </Text>
                     }
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -836,7 +858,7 @@ function buildMetricCards(
   return [
     {
       value: 'tokens',
-      label: 'Token 用量',
+      label: interfaceCopy('Token 用量'),
       valueText: formatTokens(summary.totalTokens),
       icon: Hexagon,
       breakdown: {
@@ -846,14 +868,14 @@ function buildMetricCards(
     },
     {
       value: 'cost',
-      label: '费用',
+      label: interfaceCopy('费用'),
       valueText: formatCostByCurrency(summary.costByCurrency, summary.costCents),
       icon: Coins,
       detail: `按${scopeLabel}调用估算`
     },
     {
       value: 'requests',
-      label: '请求数',
+      label: interfaceCopy('请求数'),
       valueText: formatRequestCount(summary.requestCount),
       icon: Activity,
       detail: hasRequestOutcome ? undefined : `按${scopeLabel}累计`,
@@ -862,12 +884,12 @@ function buildMetricCards(
             variant: 'split',
             items: [
               {
-                label: '成功',
+                label: interfaceCopy('成功'),
                 value: formatRequestCount(summary.successCount ?? 0),
                 tone: 'success'
               },
               {
-                label: '失败',
+                label: interfaceCopy('失败'),
                 value: formatRequestCount(summary.failureCount ?? 0),
                 tone: 'danger'
               }
@@ -884,26 +906,26 @@ function buildTokenBreakdownColumns(
   cache: ReturnType<typeof resolveCacheTokenBuckets>
 ): UsageInsightMetricBreakdownItem[] {
   const items: UsageInsightMetricBreakdownItem[] = [
-    { label: '输入', value: formatTokens(summary.promptTokens) }
+    { label: interfaceCopy('输入'), value: formatTokens(summary.promptTokens) }
   ];
   if (cache.explicitCacheReadTokens > 0) {
     items.push({
-      label: '显式缓存读取',
+      label: interfaceCopy('显式缓存读取'),
       value: formatTokens(cache.explicitCacheReadTokens),
       nestUnder: '输入'
     });
   }
-  items.push({ label: '输出', value: formatTokens(summary.completionTokens) });
+  items.push({ label: interfaceCopy('输出'), value: formatTokens(summary.completionTokens) });
   if (cache.explicitCacheCreateTokens > 0) {
     items.push({
-      label: '显式缓存创建',
+      label: interfaceCopy('显式缓存创建'),
       value: formatTokens(cache.explicitCacheCreateTokens),
       nestUnder: '输出'
     });
   }
   if (cache.implicitCacheHitTokens > 0) {
     items.push({
-      label: '隐式缓存命中',
+      label: interfaceCopy('隐式缓存命中'),
       value: formatTokens(cache.implicitCacheHitTokens)
     });
   }
@@ -911,6 +933,8 @@ function buildTokenBreakdownColumns(
 }
 
 function TokenMetricBreakdown({ items }: { items: UsageInsightMetricBreakdownItem[] }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const columns = groupTokenBreakdownColumns(items);
   return (
     <div
@@ -1040,6 +1064,8 @@ function UsageInsightEChart({
   onPointClick?: (point: UsageTrendPoint) => void;
   onDataIndexClick?: (index: number) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { token } = theme.useToken();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -1108,6 +1134,8 @@ function UsageInsightFallback({
   trend: UsageTrendPoint[];
   onPointClick?: (point: UsageTrendPoint) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const isInteractive = Boolean(onPointClick);
 
   return (
@@ -1123,13 +1151,16 @@ function UsageInsightFallback({
             <Text>{formatMetricValue(point, metric)}</Text>
             <Text type="secondary">
               {metric === 'tokens'
-                ? `输入 ${formatTokens(point.promptTokens)} / 输出 ${formatTokens(
-                    point.completionTokens
-                  )} / ${formatCacheTokenCaption(point, formatTokens)}`
+                ? interfaceCopy('输入 {{v0}} / 输出 {{v1}} / {{v2}}', {
+                    v0: formatTokens(point.promptTokens),
+                    v1: formatTokens(point.completionTokens),
+                    v2: formatCacheTokenCaption(point, formatTokens)
+                  })
                 : metric === 'requests'
-                  ? `成功 ${formatRequestCount(point.successCount)} / 失败 ${formatRequestCount(
-                      point.failureCount
-                    )}`
+                  ? interfaceCopy('成功 {{v0}} / 失败 {{v1}}', {
+                      v0: formatRequestCount(point.successCount),
+                      v1: formatRequestCount(point.failureCount)
+                    })
                   : formatCost(point.costCents)}
             </Text>
           </>
@@ -1179,6 +1210,8 @@ function UsageInsightBreakdown({
   onItemClick?: (item: UsageBreakdown) => void;
   onRetry?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const themeRevision = useThemeRevision();
   const metricLabel = usageInsightMetricLabel(metric);
   const safeItems = items ?? [];
@@ -1267,7 +1300,11 @@ function UsageInsightBreakdown({
     return (
       <div className="usage-insight-chart-state">
         <Spin size="small" />
-        <strong>正在加载{metricLabel}分布</strong>
+        <strong>
+          {interfaceCopy('正在加载')}
+          {metricLabel}
+          {interfaceCopy('分布')}
+        </strong>
       </div>
     );
   }
@@ -1278,12 +1315,12 @@ function UsageInsightBreakdown({
         <Alert
           showIcon
           type="error"
-          title="调用分布加载失败"
+          title={interfaceCopy('调用分布加载失败')}
           description={normalizeInsightError(error)}
           action={
             onRetry ? (
               <Button size="small" onClick={onRetry}>
-                重试
+                {interfaceCopy('重试')}
               </Button>
             ) : undefined
           }
@@ -1349,6 +1386,8 @@ function UsageInsightBreakdownFallback({
   metric: UsageInsightMetric;
   onItemClick?: (item: UsageBreakdown) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div
       aria-label={ariaLabel}
@@ -1374,7 +1413,7 @@ function UsageInsightBreakdownFallback({
             type="button"
             className="usage-insight-breakdown-fallback-row usage-insight-breakdown-fallback-row-clickable"
             key={item.id || item.label || String(index)}
-            aria-label={`查看 ${label} 的请求`}
+            aria-label={interfaceCopy('查看 {{v0}} 的请求', { v0: label })}
             onClick={() => onItemClick(item)}
           >
             <Text strong>{label}</Text>
@@ -1489,11 +1528,11 @@ function formatCompactNumber(value: number) {
 
 function formatCompactCost(cents: number) {
   if (cents >= 1000000) return `￥${(cents / 1000000).toFixed(2)}万`;
-  return `￥${Math.round(cents / 100).toLocaleString('zh-CN')}`;
+  return `￥${Math.round(cents / 100).toLocaleString(interfaceLocale())}`;
 }
 
 function formatRequestCount(value: number) {
-  return `${value.toLocaleString('zh-CN')} 次`;
+  return `${value.toLocaleString(interfaceLocale())} 次`;
 }
 
 function metricColor(palette: ReturnType<typeof insightChartPalette>, metric: UsageInsightMetric) {

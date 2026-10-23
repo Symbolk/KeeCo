@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -58,12 +59,34 @@ const domains = [
   ['计算机', Monitor, '连接并操作已配置的计算机。']
 ] as const;
 const domainSections = [
-  { title: '查找资料', domains: ['知识', '网页', '研究', '记忆'] },
-  { title: '沟通与办公', domains: ['通讯录', '办公文档', '项目', '会话管理', '会话与协作'] },
-  { title: '创建与自动化', domains: ['智能体', '技能', '工作流', '自动化'] },
-  { title: '文件与设备', domains: ['文件', '命令', '浏览器', '计算机'] }
+  {
+    get title() {
+      return interfaceCopy('查找资料');
+    },
+    domains: ['知识', '网页', '研究', '记忆']
+  },
+  {
+    get title() {
+      return interfaceCopy('沟通与办公');
+    },
+    domains: ['通讯录', '办公文档', '项目', '会话管理', '会话与协作']
+  },
+  {
+    get title() {
+      return interfaceCopy('创建与自动化');
+    },
+    domains: ['智能体', '技能', '工作流', '自动化']
+  },
+  {
+    get title() {
+      return interfaceCopy('文件与设备');
+    },
+    domains: ['文件', '命令', '浏览器', '计算机']
+  }
 ];
 export function CapabilityIcon({ domain, size = 19 }: { domain: string; size?: number }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Icon = domains.find((d) => d[0] === domain)?.[1] ?? ShieldCheck;
   return <Icon size={size} aria-hidden />;
 }
@@ -74,6 +97,8 @@ export function CapabilityStatus({
   children: ReactNode;
   tone?: 'neutral' | 'success' | 'muted' | 'warning';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className={`cap-status cap-status--${tone}`}>
       <span aria-hidden />
@@ -89,6 +114,8 @@ export function CapabilityDetails({
   capability: CapabilityItem;
   securityConfigured?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const text = localizedAsset(capability, i18n.language || 'zh-CN');
   const detail = capabilityDetails(capability);
@@ -106,36 +133,42 @@ export function CapabilityDetails({
           />
         </div>
         <dl className="cap-detail-code">
-          <dt>KeeCo 能力标识</dt>
+          <dt>{interfaceCopy('KeeCo 能力标识')}</dt>
           <dd>
             <code>{capability.id}</code>
           </dd>
         </dl>
         {capability.provider && (
           <p className="cap-provider">
-            由{capability.provider.kind === 'builtin' ? ' KeeCo 内置插件' : '插件'}「
-            {capability.provider.name}」提供
+            {interfaceCopy('由')}
+            {capability.provider.kind === 'builtin'
+              ? interfaceCopy(' KeeCo 内置插件')
+              : interfaceCopy('插件')}
+            「{capability.provider.name}
+            {interfaceCopy('」提供')}
           </p>
         )}
       </header>
       {capability.unavailableReason && (
         <section className="cap-detail-section" role="status">
-          <h3>当前不可用</h3>
+          <h3>{interfaceCopy('当前不可用')}</h3>
           <p>{capability.unavailableReason}</p>
         </section>
       )}
       <section className="cap-detail-section">
-        <h3>KeeCo 能力说明</h3>
+        <h3>{interfaceCopy('KeeCo 能力说明')}</h3>
         <p>{i18n.language?.startsWith('en') ? text.description : detail.description}</p>
       </section>
       <section className="cap-detail-section cap-detail-impact">
-        <h3>可能产生的影响</h3>
+        <h3>{interfaceCopy('可能产生的影响')}</h3>
         <p>{detail.impact}</p>
       </section>
     </>
   );
 }
 export function CapabilityEmpty({ title, children }: { title: string; children?: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="cap-empty">
       <Search size={25} aria-hidden />
@@ -163,6 +196,8 @@ export function CapabilityDirectory<T extends CapabilityItem>({
   /** Account-wide counts stay stable across search and the granted-only tab. */
   authorizationNavigation?: { capabilities: readonly T[]; isAllowed: (capability: T) => boolean };
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [localQuery, setLocalQuery] = useState('');
   const query = search?.query ?? localQuery;
   const setQuery = search?.onChange ?? setLocalQuery;
@@ -178,7 +213,7 @@ export function CapabilityDirectory<T extends CapabilityItem>({
   const extraDomains = [...new Set(navigationItems.map((c) => c.domain))].filter(
     (d) => !knownDomains.includes(d)
   );
-  const sections = [...domainSections, { title: '其他能力', domains: extraDomains }]
+  const sections = [...domainSections, { title: interfaceCopy('其他能力'), domains: extraDomains }]
     .map((section) => ({
       ...section,
       domains: section.domains.filter((d) => matchingNavigationItems.some((c) => c.domain === d))
@@ -198,17 +233,17 @@ export function CapabilityDirectory<T extends CapabilityItem>({
     <div className="cap-directory">
       <aside className="cap-directory-nav">
         <div className="cap-nav-caption">
-          <span className="cap-eyebrow">能力分类</span>
-          {authorizationNavigation && <small>已授权 / 全部</small>}
+          <span className="cap-eyebrow">{interfaceCopy('能力分类')}</span>
+          {authorizationNavigation && <small>{interfaceCopy('已授权 / 全部')}</small>}
         </div>
-        <nav aria-label="能力分类">
+        <nav aria-label={interfaceCopy('能力分类')}>
           <button
             type="button"
             aria-current={activeDomain === 'all' ? 'true' : undefined}
             onClick={() => setDomain('all')}
           >
             <LayoutGrid size={17} aria-hidden />
-            <span>全部能力</span>
+            <span>{interfaceCopy('全部能力')}</span>
             <small>{count(navigationItems)}</small>
           </button>
           {sections.map((section) => (
@@ -238,7 +273,8 @@ export function CapabilityDirectory<T extends CapabilityItem>({
       <div className="cap-directory-main">
         {search ? (
           <span className="cap-search-announcement" role="status">
-            {filtered.length} 项能力
+            {filtered.length}
+            {interfaceCopy(' 项能力')}
           </span>
         ) : (
           <div className="cap-directory-search">
@@ -246,18 +282,21 @@ export function CapabilityDirectory<T extends CapabilityItem>({
               allowClear
               prefix={<Search size={17} aria-hidden />}
               aria-label={searchLabel}
-              placeholder="搜索能力名称或用途，例如：查找同事、读取文档"
+              placeholder={interfaceCopy('搜索能力名称或用途，例如：查找同事、读取文档')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <span role="status">{filtered.length} 项能力</span>
+            <span role="status">
+              {filtered.length}
+              {interfaceCopy(' 项能力')}
+            </span>
           </div>
         )}
         <div
           className="cap-directory-list"
           ref={list}
           role="region"
-          aria-label="能力列表"
+          aria-label={interfaceCopy('能力列表')}
           tabIndex={0}
         >
           {groups.map((d) => (
@@ -273,7 +312,7 @@ export function CapabilityDirectory<T extends CapabilityItem>({
                   </h3>
                   <p>
                     {domains.find((entry) => entry[0] === d)?.[2] ??
-                      '使用已安装工具提供的扩展能力。'}
+                      interfaceCopy('使用已安装工具提供的扩展能力。')}
                   </p>
                 </div>
                 {renderGroupAction && (
@@ -292,8 +331,8 @@ export function CapabilityDirectory<T extends CapabilityItem>({
             </section>
           ))}
           {!filtered.length && (
-            <CapabilityEmpty title="没有找到匹配的能力">
-              试试其他关键词，或
+            <CapabilityEmpty title={interfaceCopy('没有找到匹配的能力')}>
+              {interfaceCopy('试试其他关键词，或')}
               <Button
                 type="text"
                 onClick={() => {
@@ -301,9 +340,9 @@ export function CapabilityDirectory<T extends CapabilityItem>({
                   setQuery('');
                 }}
               >
-                清除筛选
+                {interfaceCopy('清除筛选')}
               </Button>
-              查看全部能力。
+              {interfaceCopy('查看全部能力。')}
             </CapabilityEmpty>
           )}
         </div>
@@ -320,6 +359,8 @@ export function CapabilityRowInfo({
   securityConfigured?: boolean;
   onClick: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const text = localizedAsset(capability, i18n.language || 'zh-CN');
   return (
@@ -329,7 +370,7 @@ export function CapabilityRowInfo({
           type="button"
           className="cap-row-name"
           onClick={onClick}
-          aria-label={`查看${text.name}详情`}
+          aria-label={interfaceCopy('查看{{v0}}详情', { v0: text.name })}
         >
           {text.name}
         </button>
@@ -351,6 +392,8 @@ export function CapabilityDetailAction({
   onClick: () => void;
   children?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Button type="text" className="cap-detail-action" onClick={onClick}>
       {children}

@@ -1,10 +1,12 @@
-# Goal：实现 KeeCo Android 应用及移动共享基础
+# Goal：实现 KeeCo Android 手机／平板应用及移动共享基础
 
 ## 目标
 
 基于统一平台蓝图和最新代码，指导 Claude Code 使用 `zai/glm-5.3` 实现可构建、可安装、可验证的 KeeCo Android 应用：复用共享 React 会话和 KeeCo 业务核心，以 Capacitor 为首选容器，完成受信本地账号／存储／密钥／任务运行与 Android 系统能力适配，保持 Web／桌面兼容，为 iOS 提供同一套中立接口。完整验收及真实阻塞遵循共用交接，不能以空壳、远程页面或仅适配器源码宣称达成。
 
 先完整执行 `2026-10-22-mobile-goals-handoff.md`；在本任务创建上述 Goal，不设任意 token budget。
+
+2026-10-23 用户补充小米、鸿蒙及其他平板范围：本 Goal 明确包括 Android 手机和平板，小米／REDMI 等 Android 型号按具体系统和设备独立验收。实施[平板平台覆盖](2026-10-23-tablet-platform-coverage.md)中的 Android 平板要求，并完成原生鸿蒙可行性与共享端口缺口评估。原生鸿蒙是独立宿主，不能把 Android APK 或兼容容器运行作为原生鸿蒙完成证据；本轮不自动增设第三个任务。
 
 ## 实施里程碑
 

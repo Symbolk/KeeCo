@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import './CatalogItem.css';
@@ -28,6 +29,8 @@ export function CatalogLayout({
   children,
   ...presentation
 }: CatalogPresentation & { children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return <CatalogContext.Provider value={presentation}>{children}</CatalogContext.Provider>;
 }
 
@@ -64,6 +67,8 @@ export function CatalogItem({
   onOpen?: () => void;
   actions?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const tags = (item.tags ?? []).filter((tag) => tag.trim());
   const inherited = useContext(CatalogContext);
   const layout = explicitLayout ?? inherited.layout;
@@ -96,7 +101,9 @@ export function CatalogItem({
       tabIndex={onOpen ? 0 : undefined}
       onClick={onOpen}
       onKeyDown={openOnKey}
-      aria-label={onOpen ? (ariaLabel ?? `查看${item.title}`) : undefined}
+      aria-label={
+        onOpen ? (ariaLabel ?? interfaceCopy('查看{{v0}}', { v0: item.title })) : undefined
+      }
     >
       <span className="catalog-item__icon" aria-hidden="true">
         {item.icon}
@@ -126,7 +133,10 @@ export function CatalogItem({
         ) : null}
         {tags.length || item.meta ? (
           <div className={`catalog-item__footer ${footerClassName}`.trim()}>
-            <div className="catalog-item__tags" aria-label={`${item.title}的标签`}>
+            <div
+              className="catalog-item__tags"
+              aria-label={interfaceCopy('{{v0}}的标签', { v0: item.title })}
+            >
               {tags.slice(0, 4).map((tag) => (
                 <span key={tag} className="catalog-item__tag">
                   {tag}

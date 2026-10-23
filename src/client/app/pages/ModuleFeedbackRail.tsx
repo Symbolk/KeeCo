@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { App, Button, Form, Input, Modal, Select } from '@keeco/components/basic';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
@@ -39,6 +40,8 @@ interface ModuleDemandForm {
  * regardless of which module surface collected them.
  */
 export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const [requestForm] = Form.useForm<ModuleDemandForm>();
   const [requestOpen, setRequestOpen] = useState(false);
@@ -92,8 +95,8 @@ export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard 
       <Modal
         title={card.modalTitle}
         open={requestOpen}
-        okText="提交"
-        cancelText="取消"
+        okText={interfaceCopy('提交')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={createModuleRequest.isPending}
         onCancel={() => {
           if (createModuleRequest.isPending) return;
@@ -111,7 +114,7 @@ export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard 
         >
           <Form.Item
             name="title"
-            label="需求名称"
+            label={interfaceCopy('需求名称')}
             rules={[
               { required: true, message: '请输入需求名称' },
               { max: 80, message: '需求名称不能超过 80 个字符' }
@@ -145,10 +148,10 @@ export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard 
           </Form.Item>
           <Form.Item
             name="contactEmail"
-            label="联系邮箱"
+            label={interfaceCopy('联系邮箱')}
             rules={[{ type: 'email', message: '请输入有效邮箱地址' }]}
           >
-            <Input placeholder="可选，用于后续沟通需求细节" />
+            <Input placeholder={interfaceCopy('可选，用于后续沟通需求细节')} />
           </Form.Item>
         </Form>
       </Modal>

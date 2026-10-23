@@ -3,6 +3,7 @@ import { loadAuthoringSkill } from '@keeco/authoring-guidance';
 import { SkillError, upsertInstructionSkill, type SkillService } from '@keeco/skills';
 import type { Context, Plugin } from '@keeco/cordis';
 
+/** Retained publication identity; the plugin itself is keeco-coding. */
 export const CODING_SKILL_ACTOR = 'system:coding-skills';
 export interface CodingSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
@@ -71,12 +72,12 @@ declare module '@keeco/cordis' {
 }
 
 /** Catalog materialization only. The normal skill publication/binding owners resolve every run. */
-export function createCodingSkillsPlugin(
+export function createCodingPlugin(
   service: SkillService,
   skills = codingSkillDefinitions
 ): Plugin.Object {
   return {
-    name: 'keeco-coding-skills',
+    name: 'keeco-coding',
     provide: ['codingSkills'],
     apply(ctx: Context) {
       let active = true;

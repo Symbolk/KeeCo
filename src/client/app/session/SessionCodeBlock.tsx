@@ -1,8 +1,11 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CopyButton } from '@keeco/components/basic/Controls';
 import { Children, isValidElement, useState, type ReactNode } from 'react';
 
 /** Keep code literal and copy the exact source, with an honest clipboard failure. */
 export default function SessionCodeBlock({ children }: { children?: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [copyState, setCopyState] = useState('复制');
   const child = Children.toArray(children)[0];
   const props = isValidElement<{ className?: string; children?: ReactNode }>(child)
@@ -18,7 +21,7 @@ export default function SessionCodeBlock({ children }: { children?: ReactNode })
           <CopyButton
             value={text}
             htmlType="button"
-            aria-label="复制代码"
+            aria-label={interfaceCopy('复制代码')}
             onCopied={() => setCopyState('复制')}
             onCopyError={() => setCopyState('复制失败，请手动选择')}
           >

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { ChevronDown, Focus, ScanLine, Sparkles } from 'lucide-react';
@@ -15,15 +16,25 @@ export function readEntryMode(value: string | null): EntryMode {
 export const entryModeOptions = [
   {
     value: 'smart',
-    label: '智能模式',
+    get label() {
+      return interfaceCopy('智能模式');
+    },
     description: '按需求自动查找相关事项，能接着就接着，没有就新开。'
   },
   {
     value: 'explicit',
-    label: '指定模式',
+    get label() {
+      return interfaceCopy('指定模式');
+    },
     description: '先选择要参考的事项、会话或资料，再开始处理需求。'
   },
-  { value: 'new', label: '新建会话', description: '不引用已有事项或会话，直接开启新会话。' }
+  {
+    value: 'new',
+    get label() {
+      return interfaceCopy('新建会话');
+    },
+    description: '不引用已有事项或会话，直接开启新会话。'
+  }
 ] satisfies Array<{ value: EntryMode; label: string; description: string }>;
 
 const modeIcons = { smart: Sparkles, new: ScanLine, explicit: Focus };
@@ -37,6 +48,8 @@ export function EntryModeControl({
   onChange: (value: EntryMode) => void;
   disabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Icon = modeIcons[value];
   const selected = entryModeOptions.find((option) => option.value === value)!;
   return (
@@ -66,7 +79,7 @@ export function EntryModeControl({
       <ControlButton
         htmlType="button"
         className="entry-toolbar-action entry-mode-trigger"
-        aria-label={`超级入口模式：${selected.label}`}
+        aria-label={interfaceCopy('超级入口模式：{{v0}}', { v0: selected.label })}
         title={selected.description}
         aria-haspopup="menu"
         disabled={disabled}

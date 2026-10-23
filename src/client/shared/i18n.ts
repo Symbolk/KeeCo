@@ -1,3 +1,5 @@
+import interfaceZh from './locales/interface-zh-CN.json';
+import interfaceEn from './locales/interface-en-US.json';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import zhCNLocale from './locales/zh-CN.json';
@@ -1143,13 +1145,14 @@ const resources = Object.fromEntries(
   (Object.keys(localeOverrides) as LanguageCode[]).map((language) => [
     language,
     {
+      interface: language === 'en-US' ? interfaceEn : interfaceZh,
       translation: mergeTranslations(
         baseResources[localeBase[language]].translation as TranslationResource,
         localeOverrides[language]
       )
     }
   ])
-) as Record<LanguageCode, { translation: TranslationResource }>;
+) as Record<string, { translation: TranslationResource; interface: TranslationResource }>;
 
 function mergeTranslations(
   base: TranslationResource,
@@ -1200,11 +1203,55 @@ export function setupI18n(initialLanguage: LanguageCode = readStoredLanguage()) 
     window.addEventListener('storage', (event) => {
       if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
       const language = readStoredLanguage();
-      if (language !== i18n.language) void i18n.changeLanguage(language);
+      if (language !== i18n.language)
+        void changeInterfaceLanguage(language).catch(reportLanguageFailure);
     });
   }
 
+  const host = languageHost();
+  if (host) {
+    // The host survives API-origin changes and browser storage resets. Serialize bootstrap
+    // with explicit changes so a late read cannot overwrite the user's new choice.
+    languageWrite = languageWrite
+      .catch(() => {})
+      .then(async () => {
+        if (host.getLanguage) {
+          const language = await host.getLanguage();
+          if (!isLanguageCode(language)) throw new Error('invalid_host_language');
+          await i18n.changeLanguage(language);
+        } else {
+          await host.setLanguage?.(normalizeLanguage(i18n.language));
+        }
+      });
+    void languageWrite.catch(reportLanguageFailure);
+  }
   return i18n;
 }
 
+function reportLanguageFailure() {
+  window.dispatchEvent(new CustomEvent('keeco:language-save-failed'));
+}
+
+type LanguageHost = {
+  getLanguage?(): Promise<LanguageCode>;
+  setLanguage?(language: LanguageCode): Promise<void>;
+};
+function languageHost(): LanguageHost | undefined {
+  return typeof window === 'undefined'
+    ? undefined
+    : (window as Window & { keecoHost?: LanguageHost }).keecoHost;
+}
+let languageWrite: Promise<unknown> = Promise.resolve();
+export function changeInterfaceLanguage(value: LanguageCode): Promise<void> {
+  const change = languageWrite
+    .catch(() => {})
+    .then(async () => {
+      // Confirm persistence before updating the UI. Failure is shown by the caller.
+      await languageHost()?.setLanguage?.(value);
+      if (typeof window !== 'undefined') window.localStorage.setItem(LANGUAGE_STORAGE_KEY, value);
+      await i18n.changeLanguage(value);
+    });
+  languageWrite = change;
+  return change;
+}
 export { i18n };

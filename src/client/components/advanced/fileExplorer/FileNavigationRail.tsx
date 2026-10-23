@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { createContext, useRef, useState, type ReactNode } from 'react';
 import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
 import { Drawer, SplitHandle } from '@keeco/components/basic';
@@ -8,6 +9,7 @@ export const FileNavigationDismiss = createContext<(() => void) | null>(null);
 
 /** Navigation stays beside the editor and remains reachable on compact screens. */
 export function FileNavigationRail({ children }: { children: ReactNode }) {
+  useInterfaceLanguage();
   const [width, setWidth] = useState(260);
   const [dragging, setDragging] = useState(false);
   const [open, setOpen] = useState(false);
@@ -16,12 +18,16 @@ export function FileNavigationRail({ children }: { children: ReactNode }) {
   const clamp = (value: number) => Math.min(460, Math.max(200, value));
   return (
     <>
-      <aside className="file-navigation-rail" style={{ width }} aria-label="文件资源管理器">
+      <aside
+        className="file-navigation-rail"
+        style={{ width }}
+        aria-label={interfaceCopy('文件资源管理器')}
+      >
         {!compact && children}
         <SplitHandle
           edge="right"
           active={dragging}
-          aria-label="调整文件树宽度"
+          aria-label={interfaceCopy('调整文件树宽度')}
           aria-valuenow={width}
           aria-valuemin={200}
           aria-valuemax={460}
@@ -58,7 +64,7 @@ export function FileNavigationRail({ children }: { children: ReactNode }) {
       </aside>
       <div className="file-navigation-mobile">
         <IconButton
-          label="浏览文件"
+          label={interfaceCopy('浏览文件')}
           icon={<FolderTree size={18} />}
           onClick={() => setOpen(true)}
         />
@@ -67,7 +73,7 @@ export function FileNavigationRail({ children }: { children: ReactNode }) {
         <Drawer
           open={open}
           onClose={() => setOpen(false)}
-          title="文件"
+          title={interfaceCopy('文件')}
           overlaySize="compact"
           placement="left"
           forceRender

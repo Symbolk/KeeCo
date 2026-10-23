@@ -1,3 +1,4 @@
+import { ComposerCommandCatalog } from './ComposerCommandCatalog';
 import { App } from '@keeco/components/basic';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -12,7 +13,10 @@ afterEach(() => {
 const base: AgentInputComposerProps = { value: '', onValueChange: vi.fn(), onSubmit: vi.fn() };
 const view = (props: Partial<AgentInputComposerProps> = {}) => (
   <App>
-    <AgentInputComposer {...base} {...props} />
+    <ComposerCommandCatalog commands={[
+      { id:'plan',command:'/plan',name:'计划',description:'先制定方案',plugin:'test-plan',version:'1',action:{type:'task-mode',mode:'plan'} },
+      { id:'permission',command:'/permission',name:'权限',description:'调整批准方式',plugin:'test-permission',version:'1',action:{type:'permission'} }
+    ]}><AgentInputComposer {...base} {...props} /></ComposerCommandCatalog>
   </App>
 );
 
@@ -30,12 +34,12 @@ it('keeps task selection in the extension menu and preserves the mobile draft', 
   expect(screen.queryByRole('group', { name: '会话上下文' })).toBeNull();
   expect(screen.queryByRole('button', { name: '任务方式：执行' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('menuitemradio', { name: /计划/ }));
+  fireEvent.click(screen.getByRole('option', { name: /计划/ }));
   expect(changeMode).toHaveBeenCalledWith('plan');
   expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
     '保留这份草稿'
   );
-  expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+  expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
 });
 
 it('caps multiline mobile drafts to one visible line without losing content', () => {
@@ -132,7 +136,7 @@ it('opens the actual permission chooser from the mobile Add menu', async () => {
   const onPermissionChange = vi.fn();
   render(view({ onPermissionChange, value: '保留草稿' }));
   fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: '权限' }));
+  fireEvent.click(screen.getByRole('option', { name: /权限/ }));
   expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
   expect(onPermissionChange).not.toHaveBeenCalled();
   expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();

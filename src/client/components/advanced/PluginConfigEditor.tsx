@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Input, InputNumber, Select, Switch } from '@keeco/components/basic';
@@ -30,6 +31,8 @@ export function PluginConfigEditor({
   onChange: (value: Record<string, unknown>) => void;
   onValidityChange: (valid: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const id = useId();
   const [value, setValue] = useState<unknown>(initialValue ?? {});
   const [source, setSource] = useState(() => JSON.stringify(initialValue ?? {}, null, 2));
@@ -86,9 +89,9 @@ export function PluginConfigEditor({
   };
   const textEditor = (
     <label>
-      配置（JSON）
+      {interfaceCopy('配置（JSON）')}
       <Input.TextArea
-        aria-label={`${name} 会话配置`}
+        aria-label={interfaceCopy('{{v0}} 会话配置', { v0: name })}
         autoSize={{ minRows: 3, maxRows: 16 }}
         value={source}
         spellCheck={false}
@@ -110,7 +113,7 @@ export function PluginConfigEditor({
   return (
     <div className="keeco-plugin-config-editor">
       <p className="keeco-plugin-config-editor__hint">
-        仅配置当前会话的后续任务。保存组合时会再次检查插件配置与依赖。
+        {interfaceCopy('仅配置当前会话的后续任务。保存组合时会再次检查插件配置与依赖。')}
       </p>
       {typeof schema?.description === 'string' ? <p>{schema.description}</p> : null}
       {simple ? (
@@ -130,10 +133,10 @@ export function PluginConfigEditor({
             <div key={key} className="keeco-plugin-config-editor__field">
               <label htmlFor={fieldId}>
                 {field.title ?? key}
-                {required ? '（必填）' : ''}
+                {required ? interfaceCopy('（必填）') : ''}
               </label>
               {field.writeOnly ? (
-                <p>此字段应通过插件凭据配置管理，不能写入会话组合。</p>
+                <p>{interfaceCopy('此字段应通过插件凭据配置管理，不能写入会话组合。')}</p>
               ) : field.enum ? (
                 <Select
                   id={fieldId}
@@ -176,20 +179,32 @@ export function PluginConfigEditor({
               {field.description ? <p>{field.description}</p> : null}
               <small>
                 {key}
-                {field.default !== undefined ? ` · 默认 ${String(field.default)}` : ''}
-                {field.minimum !== undefined ? ` · 最小 ${field.minimum}` : ''}
-                {field.maximum !== undefined ? ` · 最大 ${field.maximum}` : ''}
+                {field.default !== undefined
+                  ? interfaceCopy(' · 默认 {{v0}}', { v0: String(field.default) })
+                  : ''}
+                {field.minimum !== undefined
+                  ? interfaceCopy(' · 最小 {{v0}}', { v0: field.minimum })
+                  : ''}
+                {field.maximum !== undefined
+                  ? interfaceCopy(' · 最大 {{v0}}', { v0: field.maximum })
+                  : ''}
               </small>
             </div>
           );
         })
       ) : (
-        <p>该插件未提供可直接呈现的字段表单，请按插件配置说明填写 JSON；后端仍会验证实际配置。</p>
+        <p>
+          {interfaceCopy(
+            '该插件未提供可直接呈现的字段表单，请按插件配置说明填写 JSON；后端仍会验证实际配置。'
+          )}
+        </p>
       )}
-      {unavailable ? <p role="alert">插件配置声明暂时无法解析，请检查插件版本与说明。</p> : null}
+      {unavailable ? (
+        <p role="alert">{interfaceCopy('插件配置声明暂时无法解析，请检查插件版本与说明。')}</p>
+      ) : null}
       {simple ? (
         <Disclosure>
-          <Disclosure.Summary>高级配置（JSON）</Disclosure.Summary>
+          <Disclosure.Summary>{interfaceCopy('高级配置（JSON）')}</Disclosure.Summary>
           {textEditor}
         </Disclosure>
       ) : (

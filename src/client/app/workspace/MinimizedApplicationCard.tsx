@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import type { Location } from 'react-router-dom';
@@ -9,13 +10,27 @@ import { ApplicationGlyph, type DesktopApplication } from './applications';
 import './MinimizedApplicationCard.css';
 
 const settingsPages: Record<string, string> = {
-  appearance: '外观',
-  collaboration: '任务偏好',
-  preferences: '任务偏好',
-  voice: '语音输入',
-  advanced: '高级设置',
-  account: '账号与安全',
-  about: '关于'
+  get appearance() {
+    return interfaceCopy('外观');
+  },
+  get collaboration() {
+    return interfaceCopy('任务偏好');
+  },
+  get preferences() {
+    return interfaceCopy('任务偏好');
+  },
+  get voice() {
+    return interfaceCopy('语音输入');
+  },
+  get advanced() {
+    return interfaceCopy('高级设置');
+  },
+  get account() {
+    return interfaceCopy('账号与安全');
+  },
+  get about() {
+    return interfaceCopy('关于');
+  }
 };
 
 /** The card references a retained application window; it never opens a second instance. */
@@ -32,6 +47,7 @@ export function MinimizedApplicationCard({
   onRestore: () => void;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const [collapsed, setCollapsed] = useState(false);
   const resolution = resolveManagementRoute(location.pathname);
   const page =
@@ -42,13 +58,16 @@ export function MinimizedApplicationCard({
   const settingsPage =
     application.id === 'settings'
       ? (settingsPages[new URLSearchParams(location.search).get('section') ?? 'appearance'] ??
-        '外观')
+        interfaceCopy('外观'))
       : undefined;
   const controls = (
     <WindowControls
-      closeLabel={`关闭${application.name}卡片`}
-      minimizeLabel={`${collapsed ? '展开' : '收起'}${application.name}卡片`}
-      maximizeLabel={`恢复${application.name}窗口`}
+      closeLabel={interfaceCopy('关闭{{v0}}卡片', { v0: application.name })}
+      minimizeLabel={interfaceCopy('{{v0}}{{v1}}卡片', {
+        v0: collapsed ? interfaceCopy('展开') : interfaceCopy('收起'),
+        v1: application.name
+      })}
+      maximizeLabel={interfaceCopy('恢复{{v0}}窗口', { v0: application.name })}
       collapsed={collapsed}
       onClose={onClose}
       onMinimize={() => setCollapsed((value) => !value)}
@@ -58,7 +77,7 @@ export function MinimizedApplicationCard({
   return (
     <SystemCard
       title={application.name}
-      aria-label={`${application.name}最小化卡片`}
+      aria-label={interfaceCopy('{{v0}}最小化卡片', { v0: application.name })}
       aria-labelledby={undefined}
       className={`os-card os-window desktop-minimized-card${collapsed ? ' is-collapsed' : ''}`}
       data-application-id={application.id}
@@ -70,11 +89,13 @@ export function MinimizedApplicationCard({
       <ControlButton
         className="desktop-minimized-restore"
         onClick={onRestore}
-        aria-label={`继续使用${application.name}`}
+        aria-label={interfaceCopy('继续使用{{v0}}', { v0: application.name })}
       >
         <strong>{page?.label ?? settingsPage ?? application.description}</strong>
-        <span>{hasUnsavedChanges ? '有未保存内容' : '当前页面已保留'}</span>
-        <span className="desktop-minimized-action">继续工作 →</span>
+        <span>
+          {hasUnsavedChanges ? interfaceCopy('有未保存内容') : interfaceCopy('当前页面已保留')}
+        </span>
+        <span className="desktop-minimized-action">{interfaceCopy('继续工作 →')}</span>
       </ControlButton>
     </SystemCard>
   );

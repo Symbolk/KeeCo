@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Skeleton } from 'antd';
 import { Button } from './Controls';
 import type { ReactNode } from 'react';
@@ -17,8 +18,8 @@ export function QueryState<T>({
   isEmpty,
   onRetry,
   empty,
-  emptyDescription = '暂无数据',
-  errorMessage = '加载失败',
+  emptyDescription = interfaceCopy('暂无数据'),
+  errorMessage = interfaceCopy('加载失败'),
   errorDescription,
   skeleton,
   layout = 'section',
@@ -39,12 +40,13 @@ export function QueryState<T>({
   emptyActions?: ReactNode;
   children: (data: T) => ReactNode;
 }) {
+  useInterfaceLanguage();
   if (isLoading) {
     return (
       <>
         {skeleton ??
           (layout === 'fill' ? (
-            <ContentState layout="fill" busy title="正在加载…" />
+            <ContentState layout="fill" busy title={interfaceCopy('正在加载…')} />
           ) : (
             <Skeleton active />
           ))}
@@ -59,12 +61,12 @@ export function QueryState<T>({
       <ContentState
         layout={layout}
         tone="error"
-        title={errorMessage === '加载失败' ? presentation.message : errorMessage}
+        title={errorMessage === interfaceCopy('加载失败') ? presentation.message : errorMessage}
         description={detail ?? presentation.description}
         actions={
           onRetry && (
             <Button type="text" onClick={onRetry}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           )
         }
@@ -87,21 +89,21 @@ export function queryErrorPresentation(error: ApiError): {
 } {
   if (error.status === 0) {
     return {
-      message: '无法连接服务',
-      description: '请检查网络连接或服务运行状态后重试。'
+      message: interfaceCopy('无法连接服务'),
+      description: interfaceCopy('请检查网络连接或服务运行状态后重试。')
     };
   }
   if (error.status === 503) {
     return {
-      message: '依赖服务暂不可用',
-      description: '部分数据暂时无法获取，请稍后重试；其他功能不受影响。'
+      message: interfaceCopy('依赖服务暂不可用'),
+      description: interfaceCopy('部分数据暂时无法获取，请稍后重试；其他功能不受影响。')
     };
   }
   if (error.status >= 500) {
     return {
-      message: '服务处理异常',
-      description: '服务暂时无法完成请求，请稍后重试。'
+      message: interfaceCopy('服务处理异常'),
+      description: interfaceCopy('服务暂时无法完成请求，请稍后重试。')
     };
   }
-  return { message: '加载失败', description: error.message };
+  return { message: interfaceCopy('加载失败'), description: error.message };
 }

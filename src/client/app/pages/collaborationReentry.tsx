@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { CheckCheck, ChevronRight, History } from 'lucide-react';
@@ -23,13 +24,17 @@ export function CollaborationReentry({
   requiresReadRefresh?: boolean;
   onMarkViewed?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (loading) {
-    return <p className="collaboration-reentry-empty">正在整理你离开后的变化…</p>;
+    return (
+      <p className="collaboration-reentry-empty">{interfaceCopy('正在整理你离开后的变化…')}</p>
+    );
   }
   if (error) {
     return (
       <p className="collaboration-reentry-empty" role="status">
-        最近变化暂时无法读取。
+        {interfaceCopy('最近变化暂时无法读取。')}
       </p>
     );
   }
@@ -40,7 +45,7 @@ export function CollaborationReentry({
   );
   if (!historySections.length) return null;
   return (
-    <section className="collaboration-reentry" aria-label="最近变化">
+    <section className="collaboration-reentry" aria-label={interfaceCopy('最近变化')}>
       {historySections.map((section) => {
         const changed = section.kind === 'changed';
         const Icon = changed ? History : CheckCheck;
@@ -58,17 +63,24 @@ export function CollaborationReentry({
             <Disclosure.Summary>
               <Icon size={15} aria-hidden />
               <strong>
-                {changed ? (requiresReadRefresh ? '变更记录' : '自上次查看以来') : '当前成果'}
+                {changed
+                  ? requiresReadRefresh
+                    ? interfaceCopy('变更记录')
+                    : interfaceCopy('自上次查看以来')
+                  : interfaceCopy('当前成果')}
               </strong>
-              <span>{entries.length} 条记录</span>
+              <span>
+                {entries.length}
+                {interfaceCopy(' 条记录')}
+              </span>
               <ChevronRight size={14} aria-hidden />
             </Disclosure.Summary>
             <div className="collaboration-reentry-content">
               {changed ? (
                 <p>
                   {requiresReadRefresh
-                    ? '此前的阅读进度无法完整还原。请核对这些变更后再标记已读。'
-                    : '这里记录了新增信息和状态变化，标签表示当前状态。'}
+                    ? interfaceCopy('此前的阅读进度无法完整还原。请核对这些变更后再标记已读。')
+                    : interfaceCopy('这里记录了新增信息和状态变化，标签表示当前状态。')}
                 </p>
               ) : null}
               <ul>
@@ -87,7 +99,7 @@ export function CollaborationReentry({
               </ul>
               {changed && hasUnread && onMarkViewed ? (
                 <ControlButton htmlType="button" disabled={marking} onClick={onMarkViewed}>
-                  {marking ? '正在记录…' : '标记已读'}
+                  {marking ? interfaceCopy('正在记录…') : interfaceCopy('标记已读')}
                 </ControlButton>
               ) : null}
             </div>

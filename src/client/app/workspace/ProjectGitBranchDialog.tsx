@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Input, Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
@@ -24,6 +25,7 @@ export function ProjectGitBranchDialog({
   onClose(): void;
   onComplete(result: ProjectGitBranchResult): void;
 }) {
+  useInterfaceLanguage();
   const project = useProjectOpen();
   const [review, setReview] = useState<ProjectGitBranchesReview>();
   const [query, setQuery] = useState('');
@@ -46,7 +48,8 @@ export function ProjectGitBranchDialog({
         if (active) setReview(value);
       })
       .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : '无法读取分支');
+        if (active)
+          setError(cause instanceof Error ? cause.message : interfaceCopy('无法读取分支'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -63,7 +66,7 @@ export function ProjectGitBranchDialog({
     let requested = false;
     try {
       if (project?.beforeFileChange && !(await project.beforeFileChange(projectId, ''))) {
-        setError('请先完成正在进行的文件操作，或保存编辑器草稿后再切换。');
+        setError(interfaceCopy('请先完成正在进行的文件操作，或保存编辑器草稿后再切换。'));
         return;
       }
       requested = true;
@@ -75,7 +78,11 @@ export function ProjectGitBranchDialog({
       setQuery('');
       onComplete(result);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '分支切换未完成，请刷新检查实际状态。');
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : interfaceCopy('分支切换未完成，请刷新检查实际状态。')
+      );
       setReview(undefined);
     } finally {
       if (requested)
@@ -99,7 +106,7 @@ export function ProjectGitBranchDialog({
     <Modal
       open={open}
       overlaySize="standard"
-      title="切换分支"
+      title={interfaceCopy('切换分支')}
       footer={null}
       onCancel={() => {
         if (!busy) onClose();
@@ -107,22 +114,28 @@ export function ProjectGitBranchDialog({
     >
       <Input
         autoFocus
-        aria-label={allowCreate ? '搜索或创建分支' : '搜索分支'}
-        placeholder={allowCreate ? '搜索分支，或输入新分支名称' : '搜索分支'}
+        aria-label={allowCreate ? interfaceCopy('搜索或创建分支') : interfaceCopy('搜索分支')}
+        placeholder={
+          allowCreate ? interfaceCopy('搜索分支，或输入新分支名称') : interfaceCopy('搜索分支')
+        }
         value={query}
         disabled={busy}
         onChange={(event) => setQuery(event.target.value)}
       />
       {review && (
         <p className="workspace-file-notice">
-          当前：{review.current ?? `游离 HEAD · ${review.head?.slice(0, 8) ?? '无提交'}`}
+          {interfaceCopy('当前：')}
+          {review.current ??
+            interfaceCopy('游离 HEAD · {{v0}}', {
+              v0: review.head?.slice(0, 8) ?? interfaceCopy('无提交')
+            })}
         </p>
       )}
-      {loading && <p role="status">正在读取分支…</p>}
-      {busy && <p role="status">正在切换分支…</p>}
+      {loading && <p role="status">{interfaceCopy('正在读取分支…')}</p>}
+      {busy && <p role="status">{interfaceCopy('正在切换分支…')}</p>}
       <div
         className="workspace-git-branches"
-        aria-label="本地分支"
+        aria-label={interfaceCopy('本地分支')}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
           const buttons = Array.from(
@@ -140,7 +153,12 @@ export function ProjectGitBranchDialog({
           <Button disabled={disabled} onClick={() => void change('create', name)}>
             <Plus size={16} />
             <span>
-              创建并切换到“{name}”<small>基于当前 {review.current ?? '提交'}</small>
+              {interfaceCopy('创建并切换到“')}
+              {name}”
+              <small>
+                {interfaceCopy('基于当前 ')}
+                {review.current ?? interfaceCopy('提交')}
+              </small>
             </span>
           </Button>
         )}
@@ -151,7 +169,7 @@ export function ProjectGitBranchDialog({
               key={branch.name}
               disabled={disabled || branch.checkedOutElsewhere}
               aria-current={branch.name === review.current ? true : undefined}
-              aria-label={`切换到 ${branch.name}`}
+              aria-label={interfaceCopy('切换到 {{v0}}', { v0: branch.name })}
               onClick={() => {
                 if (branch.name === review.current) onClose();
                 else void change('switch', branch.name);
@@ -162,9 +180,9 @@ export function ProjectGitBranchDialog({
                 {branch.name}
                 <small>
                   {branch.checkedOutElsewhere
-                    ? '已在其他工作树中打开'
+                    ? interfaceCopy('已在其他工作树中打开')
                     : branch.name === review.current
-                      ? '当前分支'
+                      ? interfaceCopy('当前分支')
                       : allowCreate
                         ? branch.commit?.slice(0, 8)
                         : null}
@@ -174,12 +192,14 @@ export function ProjectGitBranchDialog({
           ))}
       </div>
       {review?.truncated && (
-        <p className="workspace-file-notice">仅显示最近更新的 500 个本地分支。</p>
+        <p className="workspace-file-notice">
+          {interfaceCopy('仅显示最近更新的 500 个本地分支。')}
+        </p>
       )}
       {review?.unavailableReason && <p role="alert">{review.unavailableReason}</p>}
       {error && <p role="alert">{error}</p>}
       <Button disabled={loading || busy} onClick={() => setReload((value) => value + 1)}>
-        刷新分支
+        {interfaceCopy('刷新分支')}
       </Button>
     </Modal>
   );

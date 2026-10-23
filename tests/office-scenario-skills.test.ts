@@ -117,7 +117,7 @@ describe('office scenario skills', () => {
     expect(pins[0]!.revisionId).not.toBe(stale.latestRevisionId);
     const upgraded = await service.getSkill(tenant, { id: stale.id });
     // The profile follows the shipped definition; the old revision stays intact.
-    expect(upgraded.name).toBe('任务理解与材料整理');
+    expect(upgraded.name).toEqual({ zh: '任务理解与材料整理' });
     expect(upgraded.latestRevisionNumber).toBe(2);
     const instruction = await service.readInstruction(tenant, pins[0]!.revisionId);
     expect(instruction.text).toContain('任务画像');

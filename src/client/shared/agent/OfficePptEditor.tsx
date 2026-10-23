@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Select as AntSelect, ResizeHandle, Button as TextButton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
@@ -98,7 +99,9 @@ const geometry = (element: OfficeElement): Bounds => ({
  * plugin answers, so a new built-in theme needs no frontend change. */
 const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
   business: {
-    label: '简约商务',
+    get label() {
+      return interfaceCopy('简约商务');
+    },
     ink: '19344B',
     accent: '396FC5',
     paper: 'FFFFFF',
@@ -106,7 +109,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '5E7288'
   },
   training: {
-    label: '培训讲义',
+    get label() {
+      return interfaceCopy('培训讲义');
+    },
     ink: '214A43',
     accent: '368476',
     paper: 'FCFAF5',
@@ -114,7 +119,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '63766A'
   },
   report: {
-    label: '项目汇报',
+    get label() {
+      return interfaceCopy('项目汇报');
+    },
     ink: '202B46',
     accent: '327E99',
     paper: 'F8FAFD',
@@ -122,7 +129,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '64758E'
   },
   tech: {
-    label: '科技紫',
+    get label() {
+      return interfaceCopy('科技紫');
+    },
     ink: '141433',
     accent: '6C5CE7',
     paper: 'FFFFFF',
@@ -130,7 +139,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '6B6A8F'
   },
   vibrant: {
-    label: '活力暖橙',
+    get label() {
+      return interfaceCopy('活力暖橙');
+    },
     ink: '5C2E0D',
     accent: 'E8590C',
     paper: 'FFFDF8',
@@ -138,7 +149,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '8A6A55'
   },
   finance: {
-    label: '稳健墨绿',
+    get label() {
+      return interfaceCopy('稳健墨绿');
+    },
     ink: '1F3325',
     accent: '2F9E44',
     paper: 'FFFFFF',
@@ -146,7 +159,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '5E7A64'
   },
   government: {
-    label: '政务庄重',
+    get label() {
+      return interfaceCopy('政务庄重');
+    },
     ink: '33201C',
     accent: 'AF1E2D',
     paper: 'FFFCF8',
@@ -154,7 +169,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '7A5F58'
   },
   medical: {
-    label: '医疗健康',
+    get label() {
+      return interfaceCopy('医疗健康');
+    },
     ink: '123F4B',
     accent: '1590A8',
     paper: 'F9FDFE',
@@ -162,7 +179,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '5F7E86'
   },
   education: {
-    label: '教育学堂',
+    get label() {
+      return interfaceCopy('教育学堂');
+    },
     ink: '27364B',
     accent: '2D6CDF',
     paper: 'FDFCF8',
@@ -170,7 +189,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '5F6C82'
   },
   legal: {
-    label: '法务严谨',
+    get label() {
+      return interfaceCopy('法务严谨');
+    },
     ink: '2B2F36',
     accent: '3E5C76',
     paper: 'FFFFFF',
@@ -178,7 +199,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '63696F'
   },
   industrial: {
-    label: '智能制造',
+    get label() {
+      return interfaceCopy('智能制造');
+    },
     ink: '22262B',
     accent: 'DB7A18',
     paper: 'FBFAF8',
@@ -186,7 +209,9 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
     muted: '6E6A63'
   },
   luxury: {
-    label: '轻奢雅金',
+    get label() {
+      return interfaceCopy('轻奢雅金');
+    },
     ink: '23201C',
     accent: '9C7C3C',
     paper: 'FFFEF9',
@@ -224,6 +249,8 @@ export function OfficePptEditor({
   onPresent,
   toolbarContainer
 }: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [selectedIds, setSelectedIds] = useOfficeViewState(
     session.document?.documentId,
     `ppt-objects:${slide.slideId}`,
@@ -490,7 +517,7 @@ export function OfficePptEditor({
       elementId: next.length === 1 ? next[0] : undefined,
       label:
         next.length > 1
-          ? `${label} · ${next.length} 个对象`
+          ? interfaceCopy('{{v0}} · {{v1}} 个对象', { v0: label, v1: next.length })
           : single
             ? `${label} · ${single.name}`
             : label
@@ -754,19 +781,19 @@ export function OfficePptEditor({
         ref={imageInput}
         hidden
         accept="image/png,image/jpeg"
-        aria-label="选择要插入的图片"
+        aria-label={interfaceCopy('选择要插入的图片')}
         onChange={(event) => void insertImage(event.target.files?.[0])}
       />
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
         disabled={locked || uploadingImage}
-        aria-label="插入图片"
+        aria-label={interfaceCopy('插入图片')}
         onClick={() => imageInput.current?.click()}
         type="text"
       >
         <ImagePlus size={14} />
-        图片
+        {interfaceCopy('图片')}
       </TextButton>
     </>
   );
@@ -777,7 +804,8 @@ export function OfficePptEditor({
         element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
           <AntSelect
             size="small"
-            aria-label="字号"
+            data-control="font-size"
+            aria-label={interfaceCopy('字号')}
             value={String(element.fontSizePt ?? 18)}
             disabled={locked || Boolean(textSelection)}
             onChange={(selectedValue) => {
@@ -800,7 +828,8 @@ export function OfficePptEditor({
                 key="bold"
                 autoInsertSpace={false}
                 htmlType="button"
-                aria-label="加粗"
+                data-control="font-bold"
+                aria-label={interfaceCopy('加粗')}
                 aria-pressed={Boolean(element.bold)}
                 disabled={locked || Boolean(textSelection)}
                 onClick={() => style({ bold: !element.bold })}
@@ -812,7 +841,7 @@ export function OfficePptEditor({
                 key="italic"
                 autoInsertSpace={false}
                 htmlType="button"
-                aria-label="斜体"
+                aria-label={interfaceCopy('斜体')}
                 aria-pressed={Boolean(element.italic)}
                 disabled={locked || Boolean(textSelection)}
                 onClick={() => style({ italic: !element.italic })}
@@ -824,7 +853,7 @@ export function OfficePptEditor({
                 key="underline"
                 autoInsertSpace={false}
                 htmlType="button"
-                aria-label="下划线"
+                aria-label={interfaceCopy('下划线')}
                 aria-pressed={Boolean(element.underline)}
                 disabled={locked || Boolean(textSelection)}
                 onClick={() => style({ underline: !element.underline })}
@@ -838,7 +867,7 @@ export function OfficePptEditor({
       colorAction={
         element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
           <OfficeColorPicker
-            label="文字颜色"
+            label={interfaceCopy('文字颜色')}
             value={element.textColor}
             theme={themePalette}
             disabled={locked || Boolean(textSelection)}
@@ -847,7 +876,7 @@ export function OfficePptEditor({
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              aria-label="文字颜色"
+              aria-label={interfaceCopy('文字颜色')}
               disabled={locked || Boolean(textSelection)}
               type="text"
             >
@@ -901,7 +930,7 @@ export function OfficePptEditor({
         fillAction={
           element?.kind === 'shape' && !element.parentId ? (
             <OfficeColorPicker
-              label="填充颜色"
+              label={interfaceCopy('填充颜色')}
               value={element.fillColor === 'transparent' ? undefined : element.fillColor}
               theme={themePalette}
               disabled={locked || Boolean(textSelection)}
@@ -911,7 +940,7 @@ export function OfficePptEditor({
               <TextButton
                 autoInsertSpace={false}
                 htmlType="button"
-                aria-label="填充颜色"
+                aria-label={interfaceCopy('填充颜色')}
                 disabled={locked || Boolean(textSelection)}
                 type="text"
               >
@@ -926,7 +955,7 @@ export function OfficePptEditor({
                     }}
                   />
                 </span>
-                填充颜色
+                {interfaceCopy('填充颜色')}
               </TextButton>
             </OfficeColorPicker>
           ) : null
@@ -949,9 +978,13 @@ export function OfficePptEditor({
       {selectedIds.length > 1 ? (
         <div
           className="office-edit-toolbar is-contextual office-context-actions"
-          aria-label="多选对象操作"
+          aria-label={interfaceCopy('多选对象操作')}
         >
-          <span className="office-edit-object-name">已选 {selectedIds.length} 个对象</span>
+          <span className="office-edit-object-name">
+            {interfaceCopy('已选 ')}
+            {selectedIds.length}
+            {interfaceCopy(' 个对象')}
+          </span>
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
@@ -960,11 +993,11 @@ export function OfficePptEditor({
             type="text"
           >
             <Link2 size={14} />
-            引用选中
+            {interfaceCopy('引用选中')}
           </TextButton>
           <ConfirmActionButton
             htmlType="button"
-            aria-label="删除选中对象"
+            aria-label={interfaceCopy('删除选中对象')}
             disabled={locked || !canDeleteSelection}
             onConfirm={removeMultiple}
             type="text"
@@ -976,7 +1009,7 @@ export function OfficePptEditor({
       <div
         hidden={!element}
         className="office-edit-toolbar is-contextual office-context-actions office-ppt-object-actions"
-        aria-label="选中对象属性"
+        aria-label={interfaceCopy('选中对象属性')}
       >
         <OfficeAnnotationChrome
           target={annotationTargets[0]}
@@ -1005,21 +1038,27 @@ export function OfficePptEditor({
           <TextButton
             type="text"
             hidden={!canAnnotate}
-            aria-label={`给 ${element?.name ?? '对象'} 添加批注`}
+            aria-label={interfaceCopy('给 {{v0}} 添加批注', {
+              v0: element?.name ?? interfaceCopy('对象')
+            })}
             aria-keyshortcuts="Control+Alt+M Meta+Alt+A"
             onMouseDown={(event) => {
               if (exactTextTarget) event.preventDefault();
             }}
-            title={exactTextTarget ? '选中文字批注' : '对象批注 · Ctrl+Alt+M / ⌘+Option+A'}
+            title={
+              exactTextTarget
+                ? interfaceCopy('选中文字批注')
+                : interfaceCopy('对象批注 · Ctrl+Alt+M / ⌘+Option+A')
+            }
           >
             <MessageSquareText size={14} aria-hidden />
-            批注
+            {interfaceCopy('批注')}
           </TextButton>
         </OfficeAnnotationChrome>
         {element ? (
           <>
             <span className="office-edit-object-name" title={element.name}>
-              {element.name || element.text.slice(0, 32) || '图形'}
+              {element.name || element.text.slice(0, 32) || interfaceCopy('图形')}
             </span>
             {onReferenceSelection || onReferenceSelections ? (
               <TextButton
@@ -1031,7 +1070,7 @@ export function OfficePptEditor({
                 onClick={() => void referenceSelected()}
               >
                 <Link2 size={14} aria-hidden />
-                {exactTextTarget ? '引用选中文字' : '引用对象'}
+                {exactTextTarget ? interfaceCopy('引用选中文字') : interfaceCopy('引用对象')}
               </TextButton>
             ) : null}
             <i className="office-toolbar-divider" aria-hidden />
@@ -1049,18 +1088,18 @@ export function OfficePptEditor({
                   autoInsertSpace={false}
                   htmlType="button"
                   disabled={locked || Boolean(textSelection)}
-                  aria-label="编辑图表数据"
+                  aria-label={interfaceCopy('编辑图表数据')}
                   type="text"
                 >
                   <ChartColumn size={14} />
-                  编辑数据
+                  {interfaceCopy('编辑数据')}
                 </TextButton>
               </OfficeChartComposer>
             ) : null}
             <i className="office-toolbar-divider" aria-hidden />
             <ConfirmActionButton
               htmlType="button"
-              aria-label="删除选中对象"
+              aria-label={interfaceCopy('删除选中对象')}
               disabled={
                 locked ||
                 Boolean(element.parentId) ||
@@ -1168,7 +1207,9 @@ export function OfficePptEditor({
                 {editing === item.elementId ? (
                   <MultilineInput
                     autoFocus
-                    aria-label={`编辑 ${item.name || item.text.slice(0, 32) || '图形'}`}
+                    aria-label={interfaceCopy('编辑 {{v0}}', {
+                      v0: item.name || item.text.slice(0, 32) || interfaceCopy('图形')
+                    })}
                     className="office-ppt-text-input"
                     style={textStyle}
                     disabled={frozen}
@@ -1240,7 +1281,12 @@ export function OfficePptEditor({
                       type="button"
                       className="office-ppt-hit-target"
                       data-office-element={item.elementId}
-                      aria-label={`选择 ${item.name || item.text.slice(0, 32) || (item.kind === 'picture' ? '图片' : '图形')}`}
+                      aria-label={interfaceCopy('选择 {{v0}}', {
+                        v0:
+                          item.name ||
+                          item.text.slice(0, 32) ||
+                          (item.kind === 'picture' ? interfaceCopy('图片') : interfaceCopy('图形'))
+                      })}
                       aria-pressed={selectedIds.includes(item.elementId)}
                       onClick={(event) => {
                         if (event.metaKey || event.ctrlKey) select(item, 'toggle');
@@ -1405,7 +1451,10 @@ export function OfficePptEditor({
                       <ResizeHandle
                         key={handle}
                         corner={handle}
-                        aria-label={`调整 ${item.name} ${handle} 尺寸`}
+                        aria-label={interfaceCopy('调整 {{v0}} {{v1}} 尺寸', {
+                          v0: item.name,
+                          v1: handle
+                        })}
                         aria-valuenow={Math.round(item.cxEmu! / 9525)}
                         aria-valuemin={1}
                         aria-valuemax={Math.round(pageWidth / 9525)}
@@ -1515,13 +1564,21 @@ export function OfficePptEditor({
                     color={
                       annotationUnderReview ? 'gold' : annotationProcessing ? 'primary' : 'default'
                     }
-                    aria-label={`批注 ${item.name} ${locatedAnnotations.length} 条${annotationUnderReview ? '，AI 修改待核对' : annotationProcessing ? '，AI 正在处理' : ''}`}
+                    aria-label={interfaceCopy('批注 {{v0}} {{v1}} 条{{v2}}', {
+                      v0: item.name,
+                      v1: locatedAnnotations.length,
+                      v2: annotationUnderReview
+                        ? interfaceCopy('，AI 修改待核对')
+                        : annotationProcessing
+                          ? interfaceCopy('，AI 正在处理')
+                          : ''
+                    })}
                     title={
                       annotationUnderReview
-                        ? 'AI 修改待核对'
+                        ? interfaceCopy('AI 修改待核对')
                         : annotationProcessing
-                          ? 'AI 正在处理这条批注'
-                          : '查看批注'
+                          ? interfaceCopy('AI 正在处理这条批注')
+                          : interfaceCopy('查看批注')
                     }
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
@@ -1546,7 +1603,7 @@ export function OfficePptEditor({
             <div
               className="office-ppt-handoff-notice"
               role="status"
-              aria-label="操作提示"
+              aria-label={interfaceCopy('操作提示')}
               aria-live="polite"
             >
               <Sparkles size={13} aria-hidden />
@@ -1558,12 +1615,14 @@ export function OfficePptEditor({
       </div>
       {theme ? (
         <p className="office-editor-note">
-          视觉规范已应用到整份文稿；配色、字体和效果已统一，模板、版式与形状保持不变，可通过撤销恢复。
+          {interfaceCopy(
+            '视觉规范已应用到整份文稿；配色、字体和效果已统一，模板、版式与形状保持不变，可通过撤销恢复。'
+          )}
         </p>
       ) : null}
       {element && !element.transformEditable ? (
         <p className="office-editor-note">
-          组合、旋转或继承布局的对象暂不可在画布拖动；原始对象仍保留。
+          {interfaceCopy('组合、旋转或继承布局的对象暂不可在画布拖动；原始对象仍保留。')}
         </p>
       ) : null}
     </div>

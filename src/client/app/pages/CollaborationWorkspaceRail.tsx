@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SplitHandle } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowLeft, Maximize2, Minimize2, X } from 'lucide-react';
@@ -24,6 +25,8 @@ export function CollaborationWorkspaceRail({
   onToggleWide: () => void;
   onResize?: (width: number) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const rail = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -91,7 +94,7 @@ export function CollaborationWorkspaceRail({
     <aside
       ref={rail}
       className={`collaboration-workspace-rail${view === 'overview' ? ' is-overview' : ''}${resizing ? ' is-resizing' : ''}`}
-      aria-label="会话详情区"
+      aria-label={interfaceCopy('会话详情区')}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault();
@@ -103,7 +106,7 @@ export function CollaborationWorkspaceRail({
       {onResize ? (
         <SplitHandle
           active={resizing}
-          aria-label="调整会话详情宽度"
+          aria-label={interfaceCopy('调整会话详情宽度')}
           aria-orientation="vertical"
           aria-valuemin={280}
           aria-valuemax={size.max}
@@ -153,7 +156,11 @@ export function CollaborationWorkspaceRail({
       ) : null}
       <header className="collaboration-workspace-rail-heading">
         {view !== 'overview' ? (
-          <ControlButton htmlType="button" onClick={onBack} aria-label="返回会话概览">
+          <ControlButton
+            htmlType="button"
+            onClick={onBack}
+            aria-label={interfaceCopy('返回会话概览')}
+          >
             <ArrowLeft size={15} aria-hidden />
           </ControlButton>
         ) : null}
@@ -162,11 +169,16 @@ export function CollaborationWorkspaceRail({
           htmlType="button"
           className="collaboration-workspace-width-toggle"
           onClick={onToggleWide}
-          aria-label={wide ? '恢复侧栏宽度' : '加宽侧栏'}
+          aria-label={wide ? interfaceCopy('恢复侧栏宽度') : interfaceCopy('加宽侧栏')}
         >
           {wide ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
         </ControlButton>
-        <ControlButton ref={close} htmlType="button" onClick={onClose} aria-label="收起会话详情">
+        <ControlButton
+          ref={close}
+          htmlType="button"
+          onClick={onClose}
+          aria-label={interfaceCopy('收起会话详情')}
+        >
           <X size={15} aria-hidden />
         </ControlButton>
       </header>

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Divider, Select, Tag, Typography } from 'antd';
 import { Button } from './Controls';
 import {
@@ -129,6 +130,7 @@ interface SelectedTagProps {
 }
 
 export function GlobalTag({ tag, size = 'default', muted, showFallbackMark }: GlobalTagProps) {
+  useInterfaceLanguage();
   const resolved = resolveTag(tag);
   const Icon = resolved.iconKey ? tagIconMap[resolved.iconKey] : undefined;
   const accent = tagAccent(resolved);
@@ -155,7 +157,14 @@ export function GlobalTag({ tag, size = 'default', muted, showFallbackMark }: Gl
   );
 }
 
-export function GlobalTagList({ tags, labels, max, size, empty = '暂无标签' }: GlobalTagListProps) {
+export function GlobalTagList({
+  tags,
+  labels,
+  max,
+  size,
+  empty = interfaceCopy('暂无标签')
+}: GlobalTagListProps) {
+  useInterfaceLanguage();
   const items = tags ?? labels ?? [];
   if (items.length === 0) {
     return <Text type="secondary">{empty}</Text>;
@@ -176,10 +185,11 @@ export function GlobalTagSelect({
   value = [],
   onChange,
   type,
-  placeholder = '搜索或新增标签',
+  placeholder = interfaceCopy('搜索或新增标签'),
   disabled,
   allowCreate = true
 }: GlobalTagSelectProps) {
+  useInterfaceLanguage();
   const [search, setSearch] = useState('');
   const [color, setColor] = useState('');
   const tagsQuery = useGlobalTags({
@@ -247,20 +257,23 @@ export function GlobalTagSelect({
               <Divider style={{ margin: '8px 0' }} />
               <div className="global-tag-create-panel">
                 <div className="global-tag-create-panel-head">
-                  <span>新增「{search.trim()}」</span>
+                  <span>
+                    {interfaceCopy('新增「')}
+                    {search.trim()}」
+                  </span>
                   <Button
                     size="small"
                     type="primary"
                     loading={createTag.isPending}
                     onClick={addSearchTag}
                   >
-                    添加
+                    {interfaceCopy('添加')}
                   </Button>
                 </div>
                 <div className="global-tag-color-grid">
                   <button
                     type="button"
-                    title="系统主色 Primary"
+                    title={interfaceCopy('系统主色 Primary')}
                     className={[
                       'global-tag-color-swatch',
                       'global-tag-color-swatch-system',
@@ -297,6 +310,7 @@ export function GlobalTagSelect({
 }
 
 function SelectedTag({ props, tag }: { props: SelectedTagProps; tag?: GlobalTagView }) {
+  useInterfaceLanguage();
   const { value, closable, onClose } = props;
   const resolved = resolveTag(tag ?? String(value));
   return (

@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bot, ChevronRight, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
@@ -21,39 +23,41 @@ export function CollaborationTrajectory({
   runs: readonly CollaborationRunView[];
   onOpen: (view: 'matters' | 'artifacts' | 'memory' | 'materials' | 'members') => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const unique = [...new Map(runs.map((run) => [run.runId, run])).values()];
   return (
     <section
       className="collaboration-trajectory"
-      aria-label="任务执行过程"
+      aria-label={interfaceCopy('任务执行过程')}
       data-surface="trajectory"
     >
       <header className="collaboration-trajectory__header">
         <div>
-          <span className="collaboration-trajectory__eyebrow">执行轨迹</span>
-          <h2>对话过程</h2>
-          <p>按消息、智能体与调用发生的顺序查看；结果仍以实际回执为准。</p>
+          <span className="collaboration-trajectory__eyebrow">{interfaceCopy('执行轨迹')}</span>
+          <h2>{interfaceCopy('对话过程')}</h2>
+          <p>{interfaceCopy('按消息、智能体与调用发生的顺序查看；结果仍以实际回执为准。')}</p>
         </div>
-        <nav aria-label="会话资源" className="collaboration-trajectory__resources">
+        <nav aria-label={interfaceCopy('会话资源')} className="collaboration-trajectory__resources">
           <ControlButton htmlType="button" onClick={() => onOpen('matters')}>
             <ListChecks size={14} aria-hidden />
-            事项
+            {interfaceCopy('事项')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('artifacts')}>
             <FileText size={14} aria-hidden />
-            成果
+            {interfaceCopy('成果')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('memory')}>
             <Bot size={14} aria-hidden />
-            记忆
+            {interfaceCopy('记忆')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('materials')}>
             <FileText size={14} aria-hidden />
-            资料
+            {interfaceCopy('资料')}
           </ControlButton>
           <ControlButton htmlType="button" onClick={() => onOpen('members')}>
             <Users size={14} aria-hidden />
-            成员
+            {interfaceCopy('成员')}
           </ControlButton>
         </nav>
       </header>
@@ -67,10 +71,14 @@ export function CollaborationTrajectory({
             <section
               className="collaboration-trajectory__turn"
               key={run.runId}
-              aria-label={`第 ${index + 1} 轮`}
+              aria-label={interfaceCopy('第 {{v0}} 轮', { v0: index + 1 })}
             >
               <div className="collaboration-trajectory__turn-heading">
-                <strong>第 {index + 1} 轮</strong>
+                <strong>
+                  {interfaceCopy('第 ')}
+                  {index + 1}
+                  {interfaceCopy(' 轮')}
+                </strong>
                 <span>{run.presentation.label}</span>
               </div>
               <ol className="collaboration-trajectory__events">
@@ -80,7 +88,7 @@ export function CollaborationTrajectory({
                       <MessageSquare size={14} aria-hidden />
                     </span>
                     <div>
-                      <strong>你</strong>
+                      <strong>{interfaceCopy('你')}</strong>
                       <AgentMessageContent content={run.message} hideAskHumanHelp hideSuggestions />
                     </div>
                   </li>
@@ -93,7 +101,7 @@ export function CollaborationTrajectory({
                           <Users size={14} aria-hidden />
                         </span>
                         <div>
-                          <strong>人工确认</strong>
+                          <strong>{interfaceCopy('人工确认')}</strong>
                           <CollaborationInteractionMessage item={message.interaction} />
                         </div>
                       </li>
@@ -105,7 +113,7 @@ export function CollaborationTrajectory({
                           <MessageSquare size={14} aria-hidden />
                         </span>
                         <div>
-                          <strong>你</strong>
+                          <strong>{interfaceCopy('你')}</strong>
                           <AgentMessageContent
                             content={message.input.content}
                             hideAskHumanHelp
@@ -143,7 +151,8 @@ export function CollaborationTrajectory({
                         <strong>{author}</strong>
                         {message.invocations.length ? (
                           <small className="collaboration-trajectory__call-count">
-                            {message.invocations.length} 项调用
+                            {message.invocations.length}
+                            {interfaceCopy(' 项调用')}
                           </small>
                         ) : null}
                         <CollaborationInlineProcess
@@ -166,17 +175,20 @@ export function CollaborationTrajectory({
                         {presentation.revisedPublishedProse ? (
                           <Disclosure
                             className="collaboration-answer-process"
-                            aria-label="处理过程"
+                            aria-label={interfaceCopy('处理过程')}
                           >
-                            <Disclosure.Summary aria-label="处理过程">
-                              <span>处理过程</span>
+                            <Disclosure.Summary aria-label={interfaceCopy('处理过程')}>
+                              <span>{interfaceCopy('处理过程')}</span>
                               <span className="collaboration-answer-process-preview" aria-hidden>
                                 ·{' '}
                                 {presentation.prose.match(/^#{1,3}\s+(.+)$/mu)?.[1] ||
                                   presentation.prose.split('\n').find((line) => line.trim())}
                               </span>
                               <span className="collaboration-answer-process-count">
-                                {Array.from(presentation.prose).length.toLocaleString()} 字
+                                {Array.from(presentation.prose).length.toLocaleString(
+                                  interfaceLocale()
+                                )}{' '}
+                                {interfaceCopy('字')}
                               </span>
                               <ChevronRight
                                 size={14}
@@ -200,7 +212,7 @@ export function CollaborationTrajectory({
                             hideSuggestions
                           />
                         ) : message.statusOnly ? (
-                          <p>正在处理…</p>
+                          <p>{interfaceCopy('正在处理…')}</p>
                         ) : null}
                       </div>
                     </li>
@@ -211,7 +223,9 @@ export function CollaborationTrajectory({
           );
         })
       ) : (
-        <p className="collaboration-trajectory__empty">当前会话还没有可展示的执行记录。</p>
+        <p className="collaboration-trajectory__empty">
+          {interfaceCopy('当前会话还没有可展示的执行记录。')}
+        </p>
       )}
     </section>
   );

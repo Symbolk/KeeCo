@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef } from 'react';
 
 /** A human-entered challenge, never an entity ID or device credential. */
@@ -10,6 +11,8 @@ export function DeviceAuthorizationCode({
   onChange(value: string): void;
   disabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const chars = value.padEnd(16, ' ').slice(0, 16).split('');
   const write = (index: number, text: string) => {
@@ -22,7 +25,7 @@ export function DeviceAuthorizationCode({
     inputs.current[Math.min(15, index + clean.length)]?.focus();
   };
   return (
-    <div className="device-code-input" role="group" aria-label="16 位设备授权码">
+    <div className="device-code-input" role="group" aria-label={interfaceCopy('16 位设备授权码')}>
       {[0, 1, 2, 3].map((group) => (
         <div className="device-code-group" key={group}>
           {[0, 1, 2, 3].map((offset) => {
@@ -33,7 +36,7 @@ export function DeviceAuthorizationCode({
                 ref={(node) => {
                   inputs.current[index] = node;
                 }}
-                aria-label={`授权码第 ${index + 1} 位`}
+                aria-label={interfaceCopy('授权码第 {{v0}} 位', { v0: index + 1 })}
                 value={chars[index]?.trim() ?? ''}
                 disabled={disabled}
                 type="text"

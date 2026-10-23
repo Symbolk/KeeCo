@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
@@ -175,6 +176,8 @@ export function ConversationalConfigPanel({
   beforeRuntime,
   afterRuntime
 }: ConversationalConfigPanelProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const [form] = Form.useForm<ConfigFormValues>();
   const [modelChanging, setModelChanging] = useState(false);
@@ -302,7 +305,7 @@ export function ConversationalConfigPanel({
   }
 
   return (
-    <section className="agent-conversation-config" aria-label="配置智能体">
+    <section className="agent-conversation-config" aria-label={interfaceCopy('配置智能体')}>
       <Form
         key={syncKey}
         form={form}
@@ -341,7 +344,7 @@ export function ConversationalConfigPanel({
                   <ControlButton
                     htmlType="button"
                     className="agent-studio-avatar-current"
-                    aria-label="上传自定义头像"
+                    aria-label={interfaceCopy('上传自定义头像')}
                     disabled={disabled}
                   >
                     <img src={avatarUrl || DEFAULT_AGENT_AVATARS[0].src} alt="" />
@@ -359,7 +362,7 @@ export function ConversationalConfigPanel({
                     <div
                       className="agent-studio-avatar-library"
                       role="listbox"
-                      aria-label="选择头像"
+                      aria-label={interfaceCopy('选择头像')}
                     >
                       {DEFAULT_AGENT_AVATARS.map((avatar) => (
                         <ControlButton
@@ -383,7 +386,7 @@ export function ConversationalConfigPanel({
                   }
                 >
                   <Button type="text" disabled={disabled} aria-expanded={avatarPickerOpen}>
-                    选择头像
+                    {interfaceCopy('选择头像')}
                   </Button>
                 </Popover>
               </div>
@@ -394,50 +397,50 @@ export function ConversationalConfigPanel({
                 />
               </div>
             </div>
-            <Form.Item name="greeting" label="欢迎语">
-              <LocalizedTextInput label="欢迎语" maxLength={4000} multiline />
+            <Form.Item name="greeting" label={interfaceCopy('欢迎语')}>
+              <LocalizedTextInput label={interfaceCopy('欢迎语')} maxLength={4000} multiline />
             </Form.Item>
             <Form.List name="suggestedQuestions">
               {(fields, { add, remove }) => (
                 <div>
                   {fields.map((field) => (
                     <div key={field.key}>
-                      <Form.Item name={field.name} label="推荐问题">
-                        <LocalizedTextInput label="推荐问题" maxLength={200} />
+                      <Form.Item name={field.name} label={interfaceCopy('推荐问题')}>
+                        <LocalizedTextInput label={interfaceCopy('推荐问题')} maxLength={200} />
                       </Form.Item>
                       <Button type="text" onClick={() => remove(field.name)}>
-                        移除
+                        {interfaceCopy('移除')}
                       </Button>
                     </div>
                   ))}
                   <Button type="text" disabled={fields.length >= 8} onClick={() => add({})}>
-                    添加推荐问题
+                    {interfaceCopy('添加推荐问题')}
                   </Button>
                 </div>
               )}
             </Form.List>
             {hideSystemPrompt ? null : (
               <Form.Item
-                label="系统提示词"
+                label={interfaceCopy('系统提示词')}
                 name="systemPrompt"
                 className="agent-conversation-prompt"
               >
                 <TextArea
                   autoSize={{ minRows: 5, maxRows: 14 }}
                   maxLength={8_000}
-                  placeholder="定义角色、任务与回答方式"
+                  placeholder={interfaceCopy('定义角色、任务与回答方式')}
                 />
               </Form.Item>
             )}
 
             {hideModel ? null : (
-              <Form.Item label="默认模型" name="modelCatalogId">
+              <Form.Item label={interfaceCopy('默认模型')} name="modelCatalogId">
                 <Select
                   allowClear
                   disabled={disabled || modelChanging}
                   showSearch={{ optionFilterProp: 'label' }}
                   loading={modelsLoading || modelChanging}
-                  placeholder="选择用于调试和运行的模型"
+                  placeholder={interfaceCopy('选择用于调试和运行的模型')}
                   options={models.map((model) => ({
                     value: model.modelCatalogId,
                     label: model.displayName || model.modelId,
@@ -449,10 +452,10 @@ export function ConversationalConfigPanel({
           </div>
 
           {!hidePlugins ? (
-            <section className="agent-studio-flat-section" aria-label="能力绑定">
+            <section className="agent-studio-flat-section" aria-label={interfaceCopy('能力绑定')}>
               <header className="agent-studio-flat-heading">
-                <strong>能力</strong>
-                <span>按需选择智能体可以使用的资源</span>
+                <strong>{interfaceCopy('能力')}</strong>
+                <span>{interfaceCopy('按需选择智能体可以使用的资源')}</span>
               </header>
               <PluginConfigSection
                 spec={spec}
@@ -476,7 +479,10 @@ export function ConversationalConfigPanel({
               />
             </section>
           ) : null}
-          <section className="agent-studio-flat-section" aria-label="运行与智能体调用">
+          <section
+            className="agent-studio-flat-section"
+            aria-label={interfaceCopy('运行与智能体调用')}
+          >
             {beforeRuntime}
             <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
               {runtimeRows}
@@ -487,12 +493,12 @@ export function ConversationalConfigPanel({
         <footer className="agent-studio-actionbar">
           <span className="agent-studio-save-state" role="status">
             {saveLoading
-              ? '正在保存…'
+              ? interfaceCopy('正在保存…')
               : dirty
-                ? '未保存'
+                ? interfaceCopy('未保存')
                 : currentAgentId
-                  ? '已保存'
-                  : '新建智能体'}
+                  ? interfaceCopy('已保存')
+                  : interfaceCopy('新建智能体')}
           </span>
           <div className="agent-conversation-header-actions">
             {headerExtra}
@@ -523,7 +529,7 @@ export function ConversationalConfigPanel({
                   .catch(() => undefined)
               }
             >
-              保存
+              {interfaceCopy('保存')}
             </SaveButton>
           </div>
         </footer>

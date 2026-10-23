@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AssetLocalization } from '@keeco/contracts';
 import { AssetLocalizationFields } from './AssetLocalizationFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -131,9 +132,24 @@ export const MODEL_PROTOCOL_OPTIONS = [
 ];
 
 export const MODEL_SOURCE_OPTIONS: Array<{ label: string; value: ModelSource }> = [
-  { label: '开源', value: 'open' },
-  { label: '闭源', value: 'closed' },
-  { label: '未知', value: 'unknown' }
+  {
+    get label() {
+      return interfaceCopy('开源');
+    },
+    value: 'open'
+  },
+  {
+    get label() {
+      return interfaceCopy('闭源');
+    },
+    value: 'closed'
+  },
+  {
+    get label() {
+      return interfaceCopy('未知');
+    },
+    value: 'unknown'
+  }
 ];
 
 function modelSpecSelectOptions(modelSpecs: readonly ModelSpecView[]) {
@@ -251,6 +267,8 @@ export function ModelCatalogForm<T extends object>({
   showSectionTitles = true,
   omitFormWrapper = false
 }: ModelCatalogFormProps<T>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalogForm = form as unknown as FormInstance<ModelCatalogFormValues>;
   const showSection = (section: ModelCatalogFormSection) => !sections || sections.includes(section);
   const selectedModelSpecId = Form.useWatch('modelSpecId', { form: catalogForm, preserve: true });
@@ -273,10 +291,10 @@ export function ModelCatalogForm<T extends object>({
   const body = (
     <>
       {showSection('asset') ? (
-        <FormSection title={showSectionTitles ? '标准模型资产' : undefined} compact>
+        <FormSection title={showSectionTitles ? interfaceCopy('标准模型资产') : undefined} compact>
           <FormFull>
             <Form.Item
-              label="标准模型资产"
+              label={interfaceCopy('标准模型资产')}
               name="modelSpecId"
               rules={[
                 { required: true, message: '请选择标准模型资产' },
@@ -291,7 +309,11 @@ export function ModelCatalogForm<T extends object>({
               <Select
                 showSearch={{ optionFilterProp: 'searchText' }}
                 disabled={modelSpecs.length === 0}
-                placeholder={modelSpecs.length ? '搜索并选择标准模型资产' : '暂无可选模型资产'}
+                placeholder={
+                  modelSpecs.length
+                    ? interfaceCopy('搜索并选择标准模型资产')
+                    : interfaceCopy('暂无可选模型资产')
+                }
                 className="model-catalog-reference-select"
                 optionLabelProp="selectedLabel"
                 options={modelSpecSelectOptions(modelSpecs)}
@@ -308,8 +330,8 @@ export function ModelCatalogForm<T extends object>({
               <Alert
                 showIcon
                 type="warning"
-                title="暂无标准模型资产"
-                description="请联系平台超级管理员添加模型资产后再配置渠道模型。"
+                title={interfaceCopy('暂无标准模型资产')}
+                description={interfaceCopy('请联系平台超级管理员添加模型资产后再配置渠道模型。')}
               />
             </FormFull>
           ) : selectedModelSpec ? (
@@ -344,11 +366,11 @@ export function ModelCatalogForm<T extends object>({
 
       {showSection('channel') ? (
         <FormSection
-          title={showSectionTitles ? '渠道模型' : undefined}
+          title={showSectionTitles ? interfaceCopy('渠道模型') : undefined}
           description={configSubtitle}
         >
           <Form.Item
-            label="供应商"
+            label={interfaceCopy('供应商')}
             name="providerId"
             rules={[{ required: true, message: '请选择供应商' }]}
           >
@@ -375,24 +397,24 @@ export function ModelCatalogForm<T extends object>({
               }
               actions={
                 <Button loading={checkingModel} onClick={onCheckModel}>
-                  验证
+                  {interfaceCopy('验证')}
                 </Button>
               }
             />
           </Form.Item>
           <Form.Item
-            label="上游模型名称"
+            label={interfaceCopy('上游模型名称')}
             name="upstreamModelName"
             rules={[{ required: true, message: '请输入上游模型名称' }]}
           >
-            <Input placeholder="渠道返回或渠道文档中的模型名称" />
+            <Input placeholder={interfaceCopy('渠道返回或渠道文档中的模型名称')} />
           </Form.Item>
           <Form.Item
             name="webSearchEnabled"
-            label="允许模型原生联网搜索"
+            label={interfaceCopy('允许模型原生联网搜索')}
             valuePropName="checked"
             initialValue={true}
-            extra="能力继承自标准模型资产；可用时由模型决定是否搜索。"
+            extra={interfaceCopy('能力继承自标准模型资产；可用时由模型决定是否搜索。')}
           >
             <Switch />
           </Form.Item>
@@ -402,11 +424,13 @@ export function ModelCatalogForm<T extends object>({
 
       {showSection('pricing') && priceMode === 'tiers' ? (
         <FormSection
-          title={showSectionTitles ? '分段价格' : undefined}
-          description="按输入与输出 Token 区间匹配价格；每组区间需连续，最后一档上限留空。"
+          title={showSectionTitles ? interfaceCopy('分段价格') : undefined}
+          description={interfaceCopy(
+            '按输入与输出 Token 区间匹配价格；每组区间需连续，最后一档上限留空。'
+          )}
           extra={
             <Form.Item
-              label="价格单位"
+              label={interfaceCopy('价格单位')}
               name="priceUnit"
               rules={[{ required: true, message: '请选择计价单位' }]}
               className="model-catalog-price-unit"
@@ -438,12 +462,14 @@ export function ModelCatalogForm<T extends object>({
                     <Button
                       type="text"
                       style={{ justifySelf: 'start' }}
-                      title={cannotAppend ? '请先设置当前分段的输入或输出上限' : undefined}
+                      title={
+                        cannotAppend ? interfaceCopy('请先设置当前分段的输入或输出上限') : undefined
+                      }
                       icon={<Plus size={14} />}
                       disabled={cannotAppend}
                       onClick={() => add(nextTier)}
                     >
-                      添加价格分段
+                      {interfaceCopy('添加价格分段')}
                     </Button>
                   </div>
                 );
@@ -454,26 +480,34 @@ export function ModelCatalogForm<T extends object>({
       ) : null}
 
       {showSection('pricing') && priceMode === 'flat' ? (
-        <FormSection title={showSectionTitles ? '价格配置' : undefined}>
-          <PriceInput label="输入价格" priceName="inputPrice" unitName="inputPriceUnit" />
-          <PriceInput label="输出价格" priceName="outputPrice" unitName="outputPriceUnit" />
+        <FormSection title={showSectionTitles ? interfaceCopy('价格配置') : undefined}>
           <PriceInput
-            label="隐式缓存命中"
+            label={interfaceCopy('输入价格')}
+            priceName="inputPrice"
+            unitName="inputPriceUnit"
+          />
+          <PriceInput
+            label={interfaceCopy('输出价格')}
+            priceName="outputPrice"
+            unitName="outputPriceUnit"
+          />
+          <PriceInput
+            label={interfaceCopy('隐式缓存命中')}
             priceName="implicitCacheHitPrice"
             unitName="implicitCacheHitPriceUnit"
           />
           <PriceInput
-            label="显式缓存读取"
+            label={interfaceCopy('显式缓存读取')}
             priceName="explicitCacheReadPrice"
             unitName="explicitCacheReadPriceUnit"
           />
           <PriceInput
-            label="显式缓存创建(5m)"
+            label={interfaceCopy('显式缓存创建(5m)')}
             priceName="explicitCacheCreate5mPrice"
             unitName="explicitCacheCreate5mPriceUnit"
           />
           <PriceInput
-            label="显式缓存创建(1h)"
+            label={interfaceCopy('显式缓存创建(1h)')}
             priceName="explicitCacheCreate1hPrice"
             unitName="explicitCacheCreate1hPriceUnit"
           />
@@ -508,98 +542,100 @@ function ModelPriceTierEditor({
   fields: ModelPriceTierField[];
   onRemove: (index: number | number[]) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="model-catalog-price-tier-list">
       {fields.map((field, index) => (
         <section
           key={field.key}
           className="model-catalog-price-tier"
-          aria-label={`价格分段 ${index + 1}`}
+          aria-label={interfaceCopy('价格分段 {{v0}}', { v0: index + 1 })}
         >
           <header className="model-catalog-price-tier-heading">
-            <strong>{`价格分段 ${index + 1}`}</strong>
+            <strong>{interfaceCopy('价格分段 {{v0}}', { v0: index + 1 })}</strong>
             {fields.length > 1 ? (
               <ConfirmActionButton
                 type="text"
-                aria-label={`删除价格分段 ${index + 1}`}
+                aria-label={interfaceCopy('删除价格分段 {{v0}}', { v0: index + 1 })}
                 icon={<Trash2 size={15} />}
                 onConfirm={() => onRemove(field.name)}
               />
             ) : null}
           </header>
-          <PriceTierGroup title="适用范围" columns={4}>
+          <PriceTierGroup title={interfaceCopy('适用范围')} columns={4}>
             <PriceTierNumberInput
               field={field}
               name="minInputTokens"
-              label="输入 Token 起点（含）"
+              label={interfaceCopy('输入 Token 起点（含）')}
               required
               integer
             />
             <PriceTierNumberInput
               field={field}
               name="maxInputTokens"
-              label="输入 Token 上限（不含）"
-              placeholder="无上限"
+              label={interfaceCopy('输入 Token 上限（不含）')}
+              placeholder={interfaceCopy('无上限')}
               integer
             />
             <PriceTierNumberInput
               field={field}
               name="minOutputTokens"
-              label="输出 Token 起点（含）"
+              label={interfaceCopy('输出 Token 起点（含）')}
               required
               integer
             />
             <PriceTierNumberInput
               field={field}
               name="maxOutputTokens"
-              label="输出 Token 上限（含）"
-              placeholder="无上限"
+              label={interfaceCopy('输出 Token 上限（含）')}
+              placeholder={interfaceCopy('无上限')}
               integer
             />
           </PriceTierGroup>
-          <PriceTierGroup title="基础计费" columns={4}>
+          <PriceTierGroup title={interfaceCopy('基础计费')} columns={4}>
             <PriceTierNumberInput
               field={field}
               name="inputPrice"
-              label="输入 Token 单价"
+              label={interfaceCopy('输入 Token 单价')}
               required
             />
             <PriceTierNumberInput
               field={field}
               name="outputPrice"
-              label="输出 Token 单价"
+              label={interfaceCopy('输出 Token 单价')}
               required
             />
             <PriceTierNumberInput
               field={field}
               name="reasoningOutputPrice"
-              label="推理输出单价"
+              label={interfaceCopy('推理输出单价')}
               required
             />
             <PriceTierNumberInput
               field={field}
               name="imageOutputPrice"
-              label="图片输出单价"
+              label={interfaceCopy('图片输出单价')}
               required
             />
           </PriceTierGroup>
-          <PriceTierGroup title="缓存计费" columns={3}>
+          <PriceTierGroup title={interfaceCopy('缓存计费')} columns={3}>
             <PriceTierNumberInput
               field={field}
               name="implicitCacheHitPrice"
-              label="隐式缓存命中单价"
+              label={interfaceCopy('隐式缓存命中单价')}
               required
             />
             <PriceTierNumberInput
               field={field}
               name="explicitCacheReadPrice"
-              label="显式缓存读取单价"
+              label={interfaceCopy('显式缓存读取单价')}
               required
             />
             <PriceTierNumberInput
               field={field}
               name="cacheCreationPrice"
-              label="缓存创建单价"
+              label={interfaceCopy('缓存创建单价')}
               required
             />
           </PriceTierGroup>
@@ -618,6 +654,8 @@ function PriceTierGroup({
   columns: 3 | 4;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="model-catalog-price-group">
       <strong>{title}</strong>
@@ -647,6 +685,8 @@ function PriceTierNumberInput({
   integer?: boolean;
   placeholder?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Form.Item
       label={label}
@@ -674,6 +714,8 @@ interface PriceUnitSelectProps extends Omit<
 }
 
 function PriceUnitSelect({ beforeChange, onChange, value, ...props }: PriceUnitSelectProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Select<ModelPriceInputUnit>
       {...props}
@@ -696,6 +738,8 @@ function PriceInput({
   priceName: string | Array<string | number>;
   unitName: string | Array<string | number>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Form.Item label={label}>
       <Space.Compact block>
@@ -724,6 +768,8 @@ function PriceInput({
 }
 
 function ModelSpecSelectedLabel({ spec }: { spec: ModelSpecView }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className="model-catalog-reference-selected-label">
       <BrandLogoAvatar
@@ -741,6 +787,8 @@ function ModelSpecSelectedLabel({ spec }: { spec: ModelSpecView }) {
 }
 
 function ModelSpecSummary({ spec }: { spec: ModelSpecView }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Card
       size="small"
@@ -767,19 +815,21 @@ function ModelSpecSummary({ spec }: { spec: ModelSpecView }) {
             rel="noreferrer"
             icon={<ExternalLink size={13} />}
           >
-            开放文档
+            {interfaceCopy('开放文档')}
           </Button>
         ) : null
       }
     >
       <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} colon={false}>
-        <Descriptions.Item label="资产 ID">{spec.id}</Descriptions.Item>
-        <Descriptions.Item label="发布方">{spec.publisher || spec.vendor}</Descriptions.Item>
-        <Descriptions.Item label="上下文">
-          {spec.contextWindow ? formatTokenWindow(spec.contextWindow) : '未公布'}
+        <Descriptions.Item label={interfaceCopy('资产 ID')}>{spec.id}</Descriptions.Item>
+        <Descriptions.Item label={interfaceCopy('发布方')}>
+          {spec.publisher || spec.vendor}
         </Descriptions.Item>
-        <Descriptions.Item label="最大输出">
-          {spec.maxOutputTokens ? formatTokenWindow(spec.maxOutputTokens) : '未公布'}
+        <Descriptions.Item label={interfaceCopy('上下文')}>
+          {spec.contextWindow ? formatTokenWindow(spec.contextWindow) : interfaceCopy('未公布')}
+        </Descriptions.Item>
+        <Descriptions.Item label={interfaceCopy('最大输出')}>
+          {spec.maxOutputTokens ? formatTokenWindow(spec.maxOutputTokens) : interfaceCopy('未公布')}
         </Descriptions.Item>
       </Descriptions>
       <div className="model-catalog-asset-tags">

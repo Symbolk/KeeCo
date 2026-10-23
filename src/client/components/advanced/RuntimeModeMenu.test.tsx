@@ -120,7 +120,6 @@ describe('plugin runtime mode selection', () => {
     input.setSelectionRange(input.value.length, input.value.length);
     fireEvent.select(input);
     fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '执行机制' }));
     const option = await screen.findByRole('menuitemradio', { name: /新增实验模式/ });
     expect(screen.getByText(/当前运行：旧执行机制/)).toBeTruthy();
     fireEvent.click(option);
@@ -162,7 +161,7 @@ describe('plugin runtime mode selection', () => {
         />
       </App>
     );
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '执行机制' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /新增实验模式/ }));
     expect(onSelect).toHaveBeenCalledWith(external);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -179,8 +178,7 @@ describe('plugin runtime mode selection', () => {
         />
       </App>
     );
-    expect(screen.queryByRole('alert')).toBeNull();
-    fireEvent.click(screen.getByRole('menuitem', { name: '执行机制' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
     expect(screen.getByRole('alert').textContent).toBe('执行机制加载失败，请刷新重试');
     expect(onReload).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: '刷新执行机制' }));

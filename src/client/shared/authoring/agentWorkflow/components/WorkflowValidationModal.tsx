@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Button, Modal } from '@keeco/components/basic';
 import { AlertCircle } from 'lucide-react';
 import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
@@ -29,10 +30,12 @@ export function WorkflowValidationModal({
   onClose,
   onSelectIssue
 }: WorkflowValidationModalProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Modal
       open={open}
-      title="校验结果"
+      title={interfaceCopy('校验结果')}
       overlaySize="compact"
       footer={null}
       onCancel={onClose}
@@ -42,8 +45,10 @@ export function WorkflowValidationModal({
         <Alert
           type="success"
           showIcon
-          title="工作流结构校验通过"
-          description="生成可发布版本后，还会继续检查依赖、运行验证和平台安全策略。"
+          title={interfaceCopy('工作流结构校验通过')}
+          description={interfaceCopy(
+            '生成可发布版本后，还会继续检查依赖、运行验证和平台安全策略。'
+          )}
         />
       ) : (
         <div className="agent-workbench-issue-list">
@@ -70,6 +75,8 @@ function WorkflowValidationIssueAction({
   issue: WorkflowValidationIssue;
   onSelect: (issue: WorkflowValidationIssue) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const targetNodeId = workflowIssueTargetNodeId(spec, issue);
   const targetNode = spec.graph.nodes.find(({ id }) => id === targetNodeId);
   const presentation = presentWorkflowIssue(issue, targetNode?.kind);

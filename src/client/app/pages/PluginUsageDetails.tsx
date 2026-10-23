@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import type { CollaborationRunActivityView } from '@keeco/shared/api';
 import { presentCollaborationRunActivity } from './collaborationRunActivityItems';
@@ -24,7 +26,7 @@ export function pluginUsageGroups(activities: CollaborationRunActivityView[]) {
     return {
       id,
       entries,
-      title: entries.find((entry) => entry.lifecycle)?.title || '插件使用',
+      title: entries.find((entry) => entry.lifecycle)?.title || interfaceCopy('插件使用'),
       calls: entries.filter((entry) => !entry.lifecycle).length,
       attention: entries.some((entry) => entry.lifecycle?.settlement === 'attention_required')
     };
@@ -32,16 +34,18 @@ export function pluginUsageGroups(activities: CollaborationRunActivityView[]) {
 }
 
 export function PluginUsageDetails({ activities }: { activities: CollaborationRunActivityView[] }) {
+  useInterfaceLanguage();
   const groups = pluginUsageGroups(activities);
   if (!groups.length) return null;
   return (
-    <section className="agent-home-plugin-usages" aria-label="插件使用与清理">
-      <h3>插件使用与清理</h3>
+    <section className="agent-home-plugin-usages" aria-label={interfaceCopy('插件使用与清理')}>
+      <h3>{interfaceCopy('插件使用与清理')}</h3>
       {groups.map((group, index) => (
         <Disclosure key={group.id} open={group.attention || undefined}>
           <Disclosure.Summary>
-            {group.title} · 使用 {index + 1} · {group.calls} 次调用
-            {group.attention ? <strong> · 清理待确认</strong> : null}
+            {group.title} {interfaceCopy(' · 使用 ')}
+            {index + 1} · {group.calls} {interfaceCopy(' 次调用')}
+            {group.attention ? <strong> {interfaceCopy(' · 清理待确认')}</strong> : null}
           </Disclosure.Summary>
           <ol>
             {group.entries.map((activity) => {
@@ -54,17 +58,20 @@ export function PluginUsageDetails({ activities }: { activities: CollaborationRu
                   {lifecycle ? (
                     <Disclosure>
                       <Disclosure.Summary>
-                        生命周期记录（{lifecycle.milestones.length}）
+                        {interfaceCopy('生命周期记录（')}
+                        {lifecycle.milestones.length}）
                       </Disclosure.Summary>
                       <ol>
                         {lifecycle.milestones.map((milestone) => (
                           <li key={milestone.revision}>
                             <time dateTime={milestone.occurredAt}>
-                              {new Date(milestone.occurredAt).toLocaleTimeString()}
+                              {new Date(milestone.occurredAt).toLocaleTimeString(interfaceLocale())}
                             </time>
                             {' · '}
                             {milestone.label}
-                            {milestone.settlement === 'attention_required' ? ' · 待确认' : ''}
+                            {milestone.settlement === 'attention_required'
+                              ? interfaceCopy(' · 待确认')
+                              : ''}
                           </li>
                         ))}
                       </ol>

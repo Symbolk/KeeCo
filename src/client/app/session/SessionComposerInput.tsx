@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AgentInputComposer, type AgentInputComposerProps } from '@keeco/components/advanced';
 
 function splitCommand(value: string, commands: AgentInputComposerProps['commands']) {
@@ -12,6 +13,7 @@ function splitCommand(value: string, commands: AgentInputComposerProps['commands
 
 /** Shared input surface for persisted sessions and transient authoring conversations. */
 export default function SessionComposerInput(props: AgentInputComposerProps) {
+  useInterfaceLanguage();
   // Persist and submit the canonical wire value. Only its presentation is split,
   // so reloading a draft restores the selection without a second source of state.
   const selected = splitCommand(props.value, props.commands);
@@ -35,7 +37,7 @@ export default function SessionComposerInput(props: AgentInputComposerProps) {
       // Disable legacy prompt templates; registered commands remain available in / and +.
       features={{ ...props.features, quickCommands: false }}
       actionLayout="single"
-      submitLabel={props.submitLabel ?? '发送'}
+      submitLabel={props.submitLabel ?? interfaceCopy('发送')}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Button } from '@keeco/components/basic';
 import { Bot, ChevronLeft, ChevronRight, X } from 'lucide-react';
@@ -115,6 +116,8 @@ export function compactAgentWorkspaces(
 }
 
 export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [workspaces, setRawWorkspaces] = useState<Record<string, AgentWorkspaceSnapshot>>({});
   const [panelVisible, setPanelVisible] = useState(true);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
@@ -142,6 +145,8 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
 }
 
 export function useAgentWorkspaces(): AgentWorkspaceRegistry {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const context = useContext(AgentWorkspaceContext);
   const [fallbackWorkspaces, setRawFallbackWorkspaces] = useState<
     Record<string, AgentWorkspaceSnapshot>
@@ -203,6 +208,8 @@ export function collaborationPreview(collaboration: AgentCollaborationSnapshot) 
 }
 
 function GlobalWorkspaceAvatar({ workspace }: { workspace: AgentWorkspaceSnapshot }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span
       className="agent-workspace-avatar"
@@ -222,6 +229,8 @@ function GlobalWorkspaceAvatar({ workspace }: { workspace: AgentWorkspaceSnapsho
 }
 
 export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const { workspaces, panelVisible, panelCollapsed, setPanelVisible, setPanelCollapsed } =
     useAgentWorkspaces();
@@ -253,18 +262,23 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
       className={`agent-workspace-panel agent-workspace-panel-global${
         panelCollapsed ? ' agent-workspace-panel-collapsed' : ''
       }`}
-      aria-label="运行中的智能体"
+      aria-label={interfaceCopy('运行中的智能体')}
     >
       <div className="agent-workspace-head">
         {!panelCollapsed && (
           <span>
-            <strong>智能体</strong>
-            <small>{openWorkspaces.length} 个已打开</small>
+            <strong>{interfaceCopy('智能体')}</strong>
+            <small>
+              {openWorkspaces.length}
+              {interfaceCopy(' 个已打开')}
+            </small>
           </span>
         )}
         <div>
           <Button
-            aria-label={panelCollapsed ? '展开智能体列表' : '折叠智能体列表'}
+            aria-label={
+              panelCollapsed ? interfaceCopy('展开智能体列表') : interfaceCopy('折叠智能体列表')
+            }
             className="agent-workspace-icon-button"
             icon={panelCollapsed ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
             size="small"
@@ -273,7 +287,7 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
           />
           {!panelCollapsed && (
             <Button
-              aria-label="关闭智能体列表"
+              aria-label={interfaceCopy('关闭智能体列表')}
               className="agent-workspace-icon-button"
               icon={<X size={15} />}
               size="small"
@@ -303,16 +317,18 @@ export function AgentWorkspaceDock({ hidden = false }: { hidden?: boolean }) {
                   <b>{workspace.agentName}</b>
                   <small>
                     {running
-                      ? '正在执行'
+                      ? interfaceCopy('正在执行')
                       : completedAway
-                        ? '已完成，待查看'
+                        ? interfaceCopy('已完成，待查看')
                         : lastCollaboration
                           ? collaborationPreview(lastCollaboration)
-                          : '已打开'}
+                          : interfaceCopy('已打开')}
                   </small>
                 </span>
               )}
-              {(running || completedAway) && <i aria-label={running ? '正在执行' : '已完成'} />}
+              {(running || completedAway) && (
+                <i aria-label={running ? interfaceCopy('正在执行') : interfaceCopy('已完成')} />
+              )}
             </ControlButton>
           );
         })}

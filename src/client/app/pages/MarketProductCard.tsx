@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import type { TenantSkillView } from '@keeco/shared/api';
@@ -14,13 +15,16 @@ export function marketProductStatus(
     'status' | 'latestRevisionId' | 'latestRevisionStatus' | 'latestRevisionRevoked'
   >
 ) {
-  if (product.latestRevisionRevoked) return { label: '已撤销', tone: 'revoked' as const };
-  if (product.status === 'archived') return { label: '已归档', tone: 'archived' as const };
-  if (!product.latestRevisionId) return { label: '未创建', tone: 'pending' as const };
+  if (product.latestRevisionRevoked)
+    return { label: interfaceCopy('已撤销'), tone: 'revoked' as const };
+  if (product.status === 'archived')
+    return { label: interfaceCopy('已归档'), tone: 'archived' as const };
+  if (!product.latestRevisionId)
+    return { label: interfaceCopy('未创建'), tone: 'pending' as const };
   if (product.latestRevisionStatus === 'needs_resolution') {
-    return { label: '待解析', tone: 'pending' as const };
+    return { label: interfaceCopy('待解析'), tone: 'pending' as const };
   }
-  return { label: '可用', tone: 'ready' as const };
+  return { label: interfaceCopy('可用'), tone: 'ready' as const };
 }
 
 export function MarketProductCard({
@@ -36,6 +40,7 @@ export function MarketProductCard({
   className?: string;
   onOpen?: () => void;
 }) {
+  useInterfaceLanguage();
   const Icon = KIND_ICON[kind];
   const status = marketProductStatus(product);
   const openSkillSource = (() => {
@@ -46,13 +51,13 @@ export function MarketProductCard({
     if (market === 'clawhub') return 'ClawHub';
     if (market === 'skillssh') return 'Skills.sh';
     if (market === 'skillsmp') return 'SkillsMP';
-    if (market === 'url') return '开源·URL';
-    return market ? `开源·${market}` : '开源';
+    if (market === 'url') return interfaceCopy('开源·URL');
+    return market ? interfaceCopy('开源·{{v0}}', { v0: market }) : interfaceCopy('开源');
   })();
   const versionLabel =
     product.latestRevisionNumber > 0
       ? `v${product.latestRevisionNumber} · ${formatFullDateTime(product.updatedAt)}`
-      : '尚未发布版本';
+      : interfaceCopy('尚未发布版本');
 
   return (
     <CatalogItem
@@ -63,7 +68,8 @@ export function MarketProductCard({
         enterpriseProvided: product.enterpriseProvided,
         description: product.description,
         icon: <Icon size={22} strokeWidth={1.75} />,
-        source: openSkillSource ?? (kind === 'skill' ? '技能' : '插件'),
+        source:
+          openSkillSource ?? (kind === 'skill' ? interfaceCopy('技能') : interfaceCopy('插件')),
         tags: product.operations ?? [],
         status: status.label,
         meta: versionLabel

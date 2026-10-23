@@ -1,3 +1,4 @@
+import { i18n } from '../i18n';
 import { GATEWAY_ERROR_CODES } from './errorCodes';
 
 /**
@@ -11,6 +12,8 @@ import { GATEWAY_ERROR_CODES } from './errorCodes';
  */
 export class ApiError extends Error {
   readonly status: number;
+  /** Original public message; raw response evidence remains on body. */
+  readonly originalMessage: string;
   /** Stable machine code derived from status, for switch-based handling. */
   readonly code: ApiErrorCode;
   /** Raw response body (parsed JSON if possible, else string), for context. */
@@ -28,6 +31,20 @@ export class ApiError extends Error {
     this.body = body;
     this.gatewayCode = metadata.gatewayCode;
     this.requestId = metadata.requestId;
+    this.originalMessage = message;
+    // Translate by stable backend code at read time, including after a language switch.
+    Object.defineProperty(this, 'message', {
+      configurable: true,
+      get: () => {
+        const code = apiProblemCode(this);
+        const key = code
+          ? 'errors.' + code
+          : this.status === 0
+            ? 'errors.network_unavailable'
+            : undefined;
+        return key ? i18n.t(key, { defaultValue: this.originalMessage }) : this.originalMessage;
+      }
+    });
   }
 
   get isUnauthorized(): boolean {

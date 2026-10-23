@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
@@ -75,17 +76,19 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
       );
     }
     const subtitle = this.props.pageLabel
-      ? `${this.props.pageLabel} 发生异常。请重试，或联系管理员查看服务状态。`
-      : '页面发生异常。请重试，或联系管理员查看服务状态。';
+      ? interfaceCopy('{{v0}} 发生异常。请重试，或联系管理员查看服务状态。', {
+          v0: this.props.pageLabel
+        })
+      : interfaceCopy('页面发生异常。请重试，或联系管理员查看服务状态。');
     return (
       <ContentState
         layout="fill"
         tone="error"
-        title="页面加载出错"
+        title={interfaceCopy('页面加载出错')}
         description={subtitle}
         actions={
           <Button type="text" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
-            {isPageModuleLoadError(error) ? '重新加载页面' : '重试'}
+            {isPageModuleLoadError(error) ? interfaceCopy('重新加载页面') : interfaceCopy('重试')}
           </Button>
         }
       />

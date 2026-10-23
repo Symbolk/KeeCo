@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Card, Col, Empty, Row, Table, Typography } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import type { UsageSummary } from '@keeco/shared/api';
@@ -55,14 +56,14 @@ export function AgentInsightPanel({
             <Col sm={8} xs={12}>
               <Text type="secondary">活跃智能体</Text>
               <div className="analysis-number-info">
-                <strong>{activeAgents.toLocaleString('zh-CN')}</strong>
+                <strong>{activeAgents.toLocaleString(interfaceLocale())}</strong>
                 <span>有调用的智能体数</span>
               </div>
             </Col>
             <Col sm={8} xs={12}>
               <Text type="secondary">调用量</Text>
               <div className="analysis-number-info">
-                <strong>{totalRequests.toLocaleString('zh-CN')}</strong>
+                <strong>{totalRequests.toLocaleString(interfaceLocale())}</strong>
                 <span>智能体合计请求</span>
               </div>
             </Col>

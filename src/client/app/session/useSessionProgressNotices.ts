@@ -1,3 +1,6 @@
+import { localizedText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
 import type { PreviewFile } from '../../shared/agent/OfficePreview';
@@ -81,6 +84,7 @@ export function useSessionProgressNotices({
   optimizations: SessionOptimizationView[];
   optimizationsLoaded: boolean;
 }) {
+  const { i18n } = useTranslation();
   const initial = (scope: string) => ({
     scope,
     notices: [] as SessionProgressNotice[],
@@ -128,7 +132,7 @@ export function useSessionProgressNotices({
       {
         key: `creation:${job.id}`,
         title:
-          job.artifacts.at(-1)?.name ||
+          localizedText(job.artifacts.at(-1)?.name, i18n.language) ||
           (job.command === 'agent-creator' ? '智能体创建' : '技能创建'),
         detail: creationStateLabels[job.state] ?? '处理中',
         attentionKey: creationAttention(job)
@@ -177,5 +181,20 @@ export function useSessionProgressNotices({
       ),
     [scope]
   );
-  return { notices: state.scope === scope ? state.notices : [], addOffice, dismiss };
+  const notices =
+    state.scope === scope
+      ? state.notices.map((notice) => {
+          const creation = creations.find((job) => notice.key === `creation:${job.id}`);
+          const optimization = optimizations.find((job) => notice.key === `optimization:${job.id}`);
+          const title = creation
+            ? localizedText(creation.artifacts.at(-1)?.name, i18n.language) ||
+              interfaceCopy(creation.command === 'agent-creator' ? '智能体创建' : '技能创建')
+            : optimization
+              ? optimization.baseline?.name ||
+                interfaceCopy(optimization.kind === 'agent' ? '智能体优化' : '技能优化')
+              : notice.title;
+          return { ...notice, title, detail: interfaceCopy(notice.detail) };
+        })
+      : [];
+  return { notices, addOffice, dismiss };
 }

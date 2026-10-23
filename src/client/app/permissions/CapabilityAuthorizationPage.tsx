@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Switch, Alert, Modal, Input } from '@keeco/components/basic';
 import { Search } from 'lucide-react';
@@ -44,6 +45,8 @@ interface BatchChange {
 const endpoint = '/api/v1/account/capability-authorizations';
 
 export default function CapabilityAuthorizationPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [data, setData] = useState<Catalog>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -162,12 +165,13 @@ export default function CapabilityAuthorizationPage() {
     setNotice('');
   };
   const status = (c: Capability) => {
-    if (c.registered === false) return <CapabilityStatus tone="muted">暂不可用</CapabilityStatus>;
+    if (c.registered === false)
+      return <CapabilityStatus tone="muted">{interfaceCopy('暂不可用')}</CapabilityStatus>;
     if (c.canAuthorize === false)
-      return <CapabilityStatus tone="warning">当前无法授权</CapabilityStatus>;
+      return <CapabilityStatus tone="warning">{interfaceCopy('当前无法授权')}</CapabilityStatus>;
     return (
       <CapabilityStatus tone={c.enabled ? 'success' : 'muted'}>
-        {c.enabled ? '已允许' : '未允许'}
+        {c.enabled ? interfaceCopy('已允许') : interfaceCopy('未允许')}
       </CapabilityStatus>
     );
   };
@@ -239,21 +243,25 @@ export default function CapabilityAuthorizationPage() {
     return (
       <div className="cap-bulk-control">
         <div className="cap-bulk-label">
-          <span>全部允许</span>
-          <small>{eligible.length ? `${count}/${eligible.length} 已允许` : '暂不可用'}</small>
+          <span>{interfaceCopy('全部允许')}</span>
+          <small>
+            {eligible.length
+              ? interfaceCopy('{{v0}}/{{v1}} 已允许', { v0: count, v1: eligible.length })
+              : interfaceCopy('暂不可用')}
+          </small>
         </div>
         {count > 0 && !all && (
           <Button
             type="text"
             disabled={busy}
-            aria-label={`关闭${scopeName}`}
+            aria-label={interfaceCopy('关闭{{v0}}', { v0: scopeName })}
             onClick={() => prepareBatch(scope, label, false)}
           >
-            全部关闭
+            {interfaceCopy('全部关闭')}
           </Button>
         )}
         <Switch
-          aria-label={`允许${scopeName}`}
+          aria-label={interfaceCopy('允许{{v0}}', { v0: scopeName })}
           checked={all}
           disabled={busy || !eligible.length}
           onChange={(enabled) => prepareBatch(scope, label, enabled)}
@@ -262,11 +270,11 @@ export default function CapabilityAuthorizationPage() {
     );
   };
   return (
-    <section className="capability-permissions cap-page" aria-label="能力与授权">
+    <section className="capability-permissions cap-page" aria-label={interfaceCopy('能力与授权')}>
       <header className="cap-page-header cap-page-header--inline">
         <div>
-          <h1>允许智能体借助 KeeCo 完成以下操作</h1>
-          <p>允许使用这些功能，不会增加对知识库、文件等资料的访问权限。</p>
+          <h1>{interfaceCopy('允许智能体借助 KeeCo 完成以下操作')}</h1>
+          <p>{interfaceCopy('允许使用这些功能，不会增加对知识库、文件等资料的访问权限。')}</p>
         </div>
       </header>
       {error && !capability && (
@@ -276,7 +284,7 @@ export default function CapabilityAuthorizationPage() {
           message={error}
           action={
             <Button type="text" onClick={() => void load().catch(() => setError('读取失败'))}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />
@@ -285,7 +293,7 @@ export default function CapabilityAuthorizationPage() {
         <Alert type="success" showIcon message={notice} closable afterClose={() => setNotice('')} />
       )}
       <div className="cap-catalog-toolbar">
-        <div className="cap-tabs" role="tablist" aria-label="授权管理">
+        <div className="cap-tabs" role="tablist" aria-label={interfaceCopy('授权管理')}>
           <button
             type="button"
             role="tab"
@@ -294,7 +302,8 @@ export default function CapabilityAuthorizationPage() {
             id="cap-catalog-tab"
             onClick={() => setTab('catalog')}
           >
-            系统能力<small>{data?.capabilities.length ?? '—'}</small>
+            {interfaceCopy('系统能力')}
+            <small>{data?.capabilities.length ?? '—'}</small>
           </button>
           <button
             type="button"
@@ -304,20 +313,21 @@ export default function CapabilityAuthorizationPage() {
             id="cap-grants-tab"
             onClick={() => setTab('grants')}
           >
-            我的授权<small>{allowed.length}</small>
+            {interfaceCopy('我的授权')}
+            <small>{allowed.length}</small>
           </button>
         </div>
         <Input
           className="cap-toolbar-search"
           allowClear
           prefix={<Search size={17} aria-hidden />}
-          aria-label="搜索系统能力"
-          placeholder="搜索能力名称或用途"
+          aria-label={interfaceCopy('搜索系统能力')}
+          placeholder={interfaceCopy('搜索能力名称或用途')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
-      {!data && !error && <p role="status">正在读取授权…</p>}
+      {!data && !error && <p role="status">{interfaceCopy('正在读取授权…')}</p>}
       {data && (
         <div
           id={tab === 'catalog' ? 'cap-catalog-panel' : 'cap-grants-panel'}
@@ -325,8 +335,8 @@ export default function CapabilityAuthorizationPage() {
           aria-labelledby={tab === 'catalog' ? 'cap-catalog-tab' : 'cap-grants-tab'}
         >
           {tab === 'grants' && !allowed.length ? (
-            <CapabilityEmpty title="还没有允许使用的能力">
-              在“系统能力”中打开需要的能力，即可在这里管理。
+            <CapabilityEmpty title={interfaceCopy('还没有允许使用的能力')}>
+              {interfaceCopy('在“系统能力”中打开需要的能力，即可在这里管理。')}
             </CapabilityEmpty>
           ) : (
             <CapabilityDirectory
@@ -352,10 +362,10 @@ export default function CapabilityAuthorizationPage() {
                   />
                   <div className="cap-row-status">
                     {status(c)}
-                    {c.registered === false && <small>查看启用条件</small>}
+                    {c.registered === false && <small>{interfaceCopy('查看启用条件')}</small>}
                   </div>
                   <Switch
-                    aria-label={`允许使用${c.title}`}
+                    aria-label={interfaceCopy('允许使用{{v0}}', { v0: c.title })}
                     checked={c.registered !== false && c.enabled === true}
                     disabled={
                       busy || c.registered === false || (!c.enabled && c.canAuthorize === false)
@@ -369,7 +379,7 @@ export default function CapabilityAuthorizationPage() {
         </div>
       )}
       <Modal
-        title={batch?.enabled ? '确认批量授权' : '确认批量关闭'}
+        title={batch?.enabled ? interfaceCopy('确认批量授权') : interfaceCopy('确认批量关闭')}
         overlaySize="wide"
         centered
         open={!!batch}
@@ -379,10 +389,10 @@ export default function CapabilityAuthorizationPage() {
         onOk={() => void saveBatch()}
         okText={
           batch?.enabled
-            ? `我已了解，允许这 ${batch.items.length} 项操作`
-            : `关闭这 ${batch?.items.length ?? 0} 项操作`
+            ? interfaceCopy('我已了解，允许这 {{v0}} 项操作', { v0: batch.items.length })
+            : interfaceCopy('关闭这 {{v0}} 项操作', { v0: batch?.items.length ?? 0 })
         }
-        cancelText="取消"
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         cancelButtonProps={{ disabled: busy }}
         closable={!busy}
@@ -394,42 +404,61 @@ export default function CapabilityAuthorizationPage() {
           <div className="cap-batch-notice">
             {batchError && <Alert type="error" showIcon message={batchError} />}
             <h3>
-              {batch.enabled ? '将允许' : '将关闭'}「{batch.label}」中的 {batch.items.length} 项操作
+              {batch.enabled ? interfaceCopy('将允许') : interfaceCopy('将关闭')}「{batch.label}
+              {interfaceCopy('」中的 ')}
+              {batch.items.length}
+              {interfaceCopy(' 项操作')}
             </h3>
-            <p>范围包含下方清单中的操作，不受当前搜索、分类或“我的授权”列表的筛选影响。</p>
+            <p>
+              {interfaceCopy(
+                '范围包含下方清单中的操作，不受当前搜索、分类或“我的授权”列表的筛选影响。'
+              )}
+            </p>
             {batch.enabled ? (
               <ul>
                 <li>
-                  确认后，所有代表你的智能体都可以使用这些功能完成任务，不再逐项询问。你可以随时关闭。
+                  {interfaceCopy(
+                    '确认后，所有代表你的智能体都可以使用这些功能完成任务，不再逐项询问。你可以随时关闭。'
+                  )}
                 </li>
                 <li>
-                  <strong>这只允许使用功能，不会增加资料的访问权限。</strong>
-                  你无权查看的知识库、文件或网页，智能体仍然不能查看；企业的使用限制也仍然生效。
+                  <strong>{interfaceCopy('这只允许使用功能，不会增加资料的访问权限。')}</strong>
+                  {interfaceCopy(
+                    '你无权查看的知识库、文件或网页，智能体仍然不能查看；企业的使用限制也仍然生效。'
+                  )}
                 </li>
                 {batch.items.some((c) => c.sideEffect !== 'none') && (
                   <li>
-                    清单中标注“可能改动内容”的操作，可以用来修改资料或执行任务，例如操作网页、写文件、运行命令。请核对每项用途后再允许。
+                    {interfaceCopy(
+                      '清单中标注“可能改动内容”的操作，可以用来修改资料或执行任务，例如操作网页、写文件、运行命令。请核对每项用途后再允许。'
+                    )}
                   </li>
                 )}
                 <li>
-                  只授权本次清单中的操作，以后新增的操作不会自动开启。已经允许的操作保持原样。
+                  {interfaceCopy(
+                    '只授权本次清单中的操作，以后新增的操作不会自动开启。已经允许的操作保持原样。'
+                  )}
                 </li>
               </ul>
             ) : (
               <p>
-                关闭后，智能体不能再调用这些功能。已完成的操作不会被撤销，资料本身的访问权限也不会改变。
+                {interfaceCopy(
+                  '关闭后，智能体不能再调用这些功能。已完成的操作不会被撤销，资料本身的访问权限也不会改变。'
+                )}
               </p>
             )}
             {!!batch.skipped.length && (
               <p>
-                另有 {batch.skipped.length} 项暂时不可用或不允许授权，本次不会开启：
+                {interfaceCopy('另有 ')}
+                {batch.skipped.length}
+                {interfaceCopy(' 项暂时不可用或不允许授权，本次不会开启：')}
                 {batch.skipped.map((c) => c.title).join('、')}。
               </p>
             )}
             <div
               className="cap-batch-items"
               role="region"
-              aria-label="本次批量操作清单"
+              aria-label={interfaceCopy('本次批量操作清单')}
               tabIndex={0}
             >
               {batch.items.map((c) => (
@@ -437,7 +466,9 @@ export default function CapabilityAuthorizationPage() {
                   <strong>{c.title}</strong>
                   <span>
                     {c.domain}
-                    {batch.enabled && c.sideEffect !== 'none' ? ' · 可能改动内容' : ''}
+                    {batch.enabled && c.sideEffect !== 'none'
+                      ? interfaceCopy(' · 可能改动内容')
+                      : ''}
                   </span>
                   <p>{capabilityCopy(c).purpose}</p>
                 </div>
@@ -447,7 +478,7 @@ export default function CapabilityAuthorizationPage() {
         )}
       </Modal>
       <Modal
-        title="能力详情"
+        title={interfaceCopy('能力详情')}
         overlaySize="wide"
         bodyLayout="fixed"
         centered

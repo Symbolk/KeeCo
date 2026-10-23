@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Alert,
   App,
@@ -44,14 +45,39 @@ type EditorMode = 'entries' | 'text';
 type PasteStrategy = 'merge' | 'replace';
 
 const SOURCE_OPTIONS: { label: string; value: KeyValueSource }[] = [
-  { label: '字面量', value: 'literal' },
-  { label: '系统服务', value: 'systemService' },
-  { label: '托管投影', value: 'managedProjection' }
+  {
+    get label() {
+      return interfaceCopy('字面量');
+    },
+    value: 'literal'
+  },
+  {
+    get label() {
+      return interfaceCopy('系统服务');
+    },
+    value: 'systemService'
+  },
+  {
+    get label() {
+      return interfaceCopy('托管投影');
+    },
+    value: 'managedProjection'
+  }
 ];
 
 const MODE_OPTIONS = [
-  { label: '条目模式', value: 'entries' as const },
-  { label: '文本模式', value: 'text' as const }
+  {
+    get label() {
+      return interfaceCopy('条目模式');
+    },
+    value: 'entries' as const
+  },
+  {
+    get label() {
+      return interfaceCopy('文本模式');
+    },
+    value: 'text' as const
+  }
 ];
 
 function createEmptyEntry(): KeyValueEntry {
@@ -107,6 +133,8 @@ export function KeyValueEditor({
   title,
   extra
 }: KeyValueEditorProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
 
   const [form] = Form.useForm<{ entries: KeyValueEntry[] }>();
@@ -273,7 +301,7 @@ export function KeyValueEditor({
         <Space wrap>
           {extra}
           <Button disabled={disabled} onClick={openPasteModal}>
-            从 .properties / .env 粘贴
+            {interfaceCopy('从 .properties / .env 粘贴')}
           </Button>
         </Space>
       </Flex>
@@ -328,8 +356,8 @@ export function KeyValueEditor({
                           style={{ flex: 1, marginBottom: 0, minWidth: 0 }}
                         >
                           <Input
-                            aria-label="名称"
-                            placeholder="名称"
+                            aria-label={interfaceCopy('名称')}
+                            placeholder={interfaceCopy('名称')}
                             disabled={rowDisabled}
                             value={entry.name}
                             onChange={(event) => updateEntryAt(index, { name: event.target.value })}
@@ -342,7 +370,7 @@ export function KeyValueEditor({
                             style={{ flex: 1, marginBottom: 0, minWidth: 0 }}
                           >
                             <Select
-                              aria-label="来源"
+                              aria-label={interfaceCopy('来源')}
                               options={SOURCE_OPTIONS}
                               disabled={rowDisabled}
                               value={source}
@@ -359,8 +387,8 @@ export function KeyValueEditor({
                             style={{ flex: 1, marginBottom: 0, minWidth: 0 }}
                           >
                             <Input
-                              aria-label="值"
-                              placeholder="值"
+                              aria-label={interfaceCopy('值')}
+                              placeholder={interfaceCopy('值')}
                               disabled={rowDisabled}
                               value={entry.value ?? ''}
                               onChange={(event) =>
@@ -374,8 +402,8 @@ export function KeyValueEditor({
                             style={{ flex: 1, marginBottom: 0, minWidth: 0 }}
                           >
                             <Select
-                              aria-label="绑定"
-                              placeholder="绑定"
+                              aria-label={interfaceCopy('绑定')}
+                              placeholder={interfaceCopy('绑定')}
                               options={bindingSelectOptions}
                               disabled={rowDisabled}
                               value={entry.binding}
@@ -390,8 +418,8 @@ export function KeyValueEditor({
                             style={{ flex: 1, marginBottom: 0, minWidth: 0 }}
                           >
                             <Input
-                              aria-label="绑定"
-                              placeholder="绑定"
+                              aria-label={interfaceCopy('绑定')}
+                              placeholder={interfaceCopy('绑定')}
                               disabled={rowDisabled}
                               value={entry.binding ?? ''}
                               onChange={(event) =>
@@ -401,11 +429,15 @@ export function KeyValueEditor({
                           </Form.Item>
                         )}
 
-                        <Tooltip title={locked ? lockedReason : '删除'}>
+                        <Tooltip title={locked ? lockedReason : interfaceCopy('删除')}>
                           <ConfirmActionButton
                             type="text"
                             disabled={disabled || locked}
-                            aria-label={locked ? `锁定：${lockedReason}` : '删除条目'}
+                            aria-label={
+                              locked
+                                ? interfaceCopy('锁定：{{v0}}', { v0: lockedReason })
+                                : interfaceCopy('删除条目')
+                            }
                             icon={<Trash2 size={14} aria-hidden />}
                             onConfirm={() => removeEntryAt(index)}
                           />
@@ -435,7 +467,7 @@ export function KeyValueEditor({
                   block
                   style={{ marginTop: 12 }}
                 >
-                  添加条目
+                  {interfaceCopy('添加条目')}
                 </Button>
               </div>
             )}
@@ -444,7 +476,7 @@ export function KeyValueEditor({
       ) : (
         <div style={{ marginTop: 12 }}>
           <Input.TextArea
-            aria-label="键值文本"
+            aria-label={interfaceCopy('键值文本')}
             value={textDraft}
             disabled={disabled}
             autoSize={{ minRows: 8, maxRows: 20 }}
@@ -456,12 +488,15 @@ export function KeyValueEditor({
               style={{ marginTop: 12 }}
               type="error"
               showIcon
-              title="文本解析错误"
+              title={interfaceCopy('文本解析错误')}
               description={
                 <ul style={{ margin: 0, paddingInlineStart: '1.25rem' }}>
                   {textIssues.map((issue) => (
                     <li key={`${issue.line}-${issue.message}`}>
-                      第 {issue.line} 行：{issue.message}
+                      {interfaceCopy('第 ')}
+                      {issue.line}
+                      {interfaceCopy(' 行：')}
+                      {issue.message}
                     </li>
                   ))}
                 </ul>
@@ -472,11 +507,11 @@ export function KeyValueEditor({
       )}
 
       <Modal
-        title="从 .properties / .env 粘贴"
+        title={interfaceCopy('从 .properties / .env 粘贴')}
         open={pasteOpen}
         overlaySize="standard"
-        okText="确认"
-        cancelText="取消"
+        okText={interfaceCopy('确认')}
+        cancelText={interfaceCopy('取消')}
         onCancel={() => setPasteOpen(false)}
         onOk={confirmPaste}
         destroyOnHidden
@@ -486,12 +521,12 @@ export function KeyValueEditor({
             value={pasteStrategy}
             onChange={(event) => setPasteStrategy(event.target.value as PasteStrategy)}
             options={[
-              { label: '合并到现有条目', value: 'merge' },
-              { label: '替换现有条目', value: 'replace' }
+              { label: interfaceCopy('合并到现有条目'), value: 'merge' },
+              { label: interfaceCopy('替换现有条目'), value: 'replace' }
             ]}
           />
           <Input.TextArea
-            aria-label="粘贴文本"
+            aria-label={interfaceCopy('粘贴文本')}
             value={pasteText}
             autoSize={{ minRows: 8, maxRows: 16 }}
             onChange={(event) => {
@@ -504,12 +539,15 @@ export function KeyValueEditor({
             <Alert
               type="error"
               showIcon
-              title="粘贴内容存在解析错误"
+              title={interfaceCopy('粘贴内容存在解析错误')}
               description={
                 <ul style={{ margin: 0, paddingInlineStart: '1.25rem' }}>
                   {pasteIssues.map((issue) => (
                     <li key={`paste-${issue.line}-${issue.message}`}>
-                      第 {issue.line} 行：{issue.message}
+                      {interfaceCopy('第 ')}
+                      {issue.line}
+                      {interfaceCopy(' 行：')}
+                      {issue.message}
                     </li>
                   ))}
                 </ul>

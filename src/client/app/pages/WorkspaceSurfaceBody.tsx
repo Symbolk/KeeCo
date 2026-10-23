@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Typography } from '@keeco/components/basic';
 import type { ResolvedExperienceSurface, UnifiedWorkspaceRuntimeState } from '@keeco/shared/agent';
 import { ContentState } from '@keeco/components/basic';
@@ -27,6 +28,8 @@ export function WorkspaceSurfaceBody({
   onActivity,
   onRetry
 }: WorkspaceSurfaceBodyProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const frame = (
     <WorkspaceEmbeddedFrame
       title={surface.title}
@@ -45,19 +48,24 @@ export function WorkspaceSurfaceBody({
       return (
         <ProPageContainer workspace>
           <Paragraph>
-            <Text strong>API 表面</Text>
+            <Text strong>{interfaceCopy('API 表面')}</Text>
           </Paragraph>
           <Paragraph>
             ServiceRoute <Text code>{surface.serviceName}</Text>
           </Paragraph>
           <Paragraph>
-            服务相对路径 <Text code>{surface.servicePath}</Text>
+            {interfaceCopy('服务相对路径 ')}
+            <Text code>{surface.servicePath}</Text>
           </Paragraph>
-          <Paragraph type="secondary">统一状态 {unifiedState}</Paragraph>
           <Paragraph type="secondary">
-            授权目标 <Text code>{embeddedUrl}</Text>
+            {interfaceCopy('统一状态 ')}
+            {unifiedState}
           </Paragraph>
-          <Button onClick={onRetry}>刷新</Button>
+          <Paragraph type="secondary">
+            {interfaceCopy('授权目标 ')}
+            <Text code>{embeddedUrl}</Text>
+          </Paragraph>
+          <Button onClick={onRetry}>{interfaceCopy('刷新')}</Button>
         </ProPageContainer>
       );
     case 'terminal_session':
@@ -82,10 +90,10 @@ export function WorkspaceSurfaceBody({
           <ContentState
             layout="fill"
             title={surface.title}
-            description="此页面需要在独立窗口中打开。"
+            description={interfaceCopy('此页面需要在独立窗口中打开。')}
             actions={
               <Button type="text" href={embeddedUrl} target="_blank" rel="noreferrer">
-                在新窗口打开
+                {interfaceCopy('在新窗口打开')}
               </Button>
             }
           />
@@ -96,8 +104,8 @@ export function WorkspaceSurfaceBody({
         <ContentState
           layout="fill"
           tone="warning"
-          title="当前页面暂不支持"
-          description="请联系发布者更新这个智能体的页面配置。"
+          title={interfaceCopy('当前页面暂不支持')}
+          description={interfaceCopy('请联系发布者更新这个智能体的页面配置。')}
         />
       );
   }

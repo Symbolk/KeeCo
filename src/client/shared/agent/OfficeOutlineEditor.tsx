@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button, Input, Modal, Select } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
@@ -32,6 +33,8 @@ export function OfficeOutlineEditor({
   generation: OfficeGeneration;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [initial] = useState(generation);
   const [title, setTitle] = useState(initial.title);
   const [pages, setPages] = useState<PageDraft[]>(initial.pages.map(pageDraft));
@@ -116,25 +119,32 @@ export function OfficeOutlineEditor({
   return (
     <Modal
       open
-      title="模板与生成大纲"
+      title={interfaceCopy('模板与生成大纲')}
       overlaySize="standard"
 
       onCancel={onClose}
       onOk={() => void save()}
-      okText="保存大纲"
-      cancelText="取消"
+      okText={interfaceCopy('保存大纲')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={saving}
       cancelButtonProps={{ disabled: saving }}
       closable={!saving}
       keyboard={!saving}
       mask={{ closable: !saving }}
     >
-      <p>大纲决定每页的内容，模板与版式决定呈现方式。调整用于后续生成和单页重做。</p>
-      {generation.templateName ? <p>当前模板：{generation.templateName}</p> : null}
+      <p>
+        {interfaceCopy('大纲决定每页的内容，模板与版式决定呈现方式。调整用于后续生成和单页重做。')}
+      </p>
+      {generation.templateName ? (
+        <p>
+          {interfaceCopy('当前模板：')}
+          {generation.templateName}
+        </p>
+      ) : null}
       <label>
-        文档主题
+        {interfaceCopy('文档主题')}
         <Input
-          aria-label="大纲文档主题"
+          aria-label={interfaceCopy('大纲文档主题')}
           value={title}
           maxLength={1024}
           disabled={saving}
@@ -150,28 +160,29 @@ export function OfficeOutlineEditor({
             <li key={page.originalIndex ?? `new-${index}`}>
               <header>
                 <strong>
-                  {index + 1}. {generation.format === 'xlsx' ? '工作表' : '内容页'}
+                  {index + 1}.{' '}
+                  {generation.format === 'xlsx' ? interfaceCopy('工作表') : interfaceCopy('内容页')}
                 </strong>
-                <span>{completed ? '已生成' : '待生成'}</span>
+                <span>{completed ? interfaceCopy('已生成') : interfaceCopy('待生成')}</span>
                 {!completed ? (
                   <>
                     <Button
                       type="text"
-                      aria-label={`上移大纲第 ${index + 1} 页`}
+                      aria-label={interfaceCopy('上移大纲第 {{v0}} 页', { v0: index + 1 })}
                       disabled={saving || index <= initial.completedPages}
                       icon={<ArrowUp size={14} />}
                       onClick={() => move(index, -1)}
                     />
                     <Button
                       type="text"
-                      aria-label={`下移大纲第 ${index + 1} 页`}
+                      aria-label={interfaceCopy('下移大纲第 {{v0}} 页', { v0: index + 1 })}
                       disabled={saving || index === pages.length - 1}
                       icon={<ArrowDown size={14} />}
                       onClick={() => move(index, 1)}
                     />
                     <ConfirmActionButton
                       type="text"
-                      aria-label={`移除大纲第 ${index + 1} 页`}
+                      aria-label={interfaceCopy('移除大纲第 {{v0}} 页', { v0: index + 1 })}
                       disabled={saving || pages.length === 1}
                       icon={<Trash2 size={14} />}
                       onConfirm={() =>
@@ -182,9 +193,9 @@ export function OfficeOutlineEditor({
                 ) : null}
               </header>
               <label>
-                内容主题
+                {interfaceCopy('内容主题')}
                 <Input
-                  aria-label={`大纲第 ${index + 1} 页主题`}
+                  aria-label={interfaceCopy('大纲第 {{v0}} 页主题', { v0: index + 1 })}
                   value={page.title}
                   maxLength={generation.format === 'pptx' ? 64 : 1024}
                   disabled={saving}
@@ -192,9 +203,9 @@ export function OfficeOutlineEditor({
                 />
               </label>
               <label>
-                内容目标
+                {interfaceCopy('内容目标')}
                 <Input.TextArea
-                  aria-label={`大纲第 ${index + 1} 页目标`}
+                  aria-label={interfaceCopy('大纲第 {{v0}} 页目标', { v0: index + 1 })}
                   value={page.purpose}
                   maxLength={2000}
                   autoSize={{ minRows: 2, maxRows: 5 }}
@@ -204,13 +215,13 @@ export function OfficeOutlineEditor({
               </label>
               {generation.format === 'xlsx' ? (
                 <label>
-                  工作表格式模板
+                  {interfaceCopy('工作表格式模板')}
                   <Select
-                    aria-label={`大纲第 ${index + 1} 页工作表模板`}
+                    aria-label={interfaceCopy('大纲第 {{v0}} 页工作表模板', { v0: index + 1 })}
                     value={page.templateSheetId ?? ''}
                     disabled={saving}
                     options={[
-                      { value: '', label: '常规表格' },
+                      { value: '', label: interfaceCopy('常规表格') },
                       ...(!sheets.some((sheet) => sheet.sheetId === page.templateSheetId) &&
                       page.templateSheetId
                         ? [
@@ -218,7 +229,7 @@ export function OfficeOutlineEditor({
                               value: page.templateSheetId,
                               label:
                                 initial.pages[page.originalIndex ?? -1]?.templateSheetName ||
-                                '已选工作表格式'
+                                interfaceCopy('已选工作表格式')
                             }
                           ]
                         : []),
@@ -227,22 +238,26 @@ export function OfficeOutlineEditor({
                     onChange={(templateSheetId: string) => update(index, { templateSheetId })}
                   />
                   <small>
-                    沿用表头、首个数据行格式、行高和列宽；本页主题、数据与公式按大纲生成。
+                    {interfaceCopy(
+                      '沿用表头、首个数据行格式、行高和列宽；本页主题、数据与公式按大纲生成。'
+                    )}
                   </small>
                 </label>
               ) : null}
               {generation.format === 'docx' ? (
                 <p className="office-outline-template-note">
-                  沿用当前文档的纸张、页边距和标题/正文样式。正文结构与内容由本页目标决定。
+                  {interfaceCopy(
+                    '沿用当前文档的纸张、页边距和标题/正文样式。正文结构与内容由本页目标决定。'
+                  )}
                 </p>
               ) : null}
               {generation.designMode === 'newTheme' && layouts.length ? (
                 <label>
-                  版式
+                  {interfaceCopy('版式')}
                   <Select
-                    aria-label={`大纲第 ${index + 1} 页版式`}
+                    aria-label={interfaceCopy('大纲第 {{v0}} 页版式', { v0: index + 1 })}
                     value={page.layout}
-                    placeholder="沿用生成方案"
+                    placeholder={interfaceCopy('沿用生成方案')}
                     disabled={saving}
                     options={layouts.map((value) => ({
                       value,
@@ -254,9 +269,9 @@ export function OfficeOutlineEditor({
               ) : null}
               {generation.designMode === 'preserveTemplate' ? (
                 <label>
-                  模板页
+                  {interfaceCopy('模板页')}
                   <Select
-                    aria-label={`大纲第 ${index + 1} 页模板`}
+                    aria-label={interfaceCopy('大纲第 {{v0}} 页模板', { v0: index + 1 })}
                     value={page.templateSlideId}
                     disabled={saving}
                     options={[
@@ -264,13 +279,20 @@ export function OfficeOutlineEditor({
                         ? [
                             {
                               value: page.templateSlideId,
-                              label: completed ? '沿用本页模板' : '原模板页'
+                              label: completed
+                                ? interfaceCopy('沿用本页模板')
+                                : interfaceCopy('原模板页')
                             }
                           ]
                         : []),
                       ...slides.map((slide, order) => ({
                         value: slide.slideId,
-                        label: `第 ${order + 1} 页 · ${slide.elements.find((element) => element.text)?.text || '模板页'}`
+                        label: interfaceCopy('第 {{v0}} 页 · {{v1}}', {
+                          v0: order + 1,
+                          v1:
+                            slide.elements.find((element) => element.text)?.text ||
+                            interfaceCopy('模板页')
+                        })
                       }))
                     ]}
                     onChange={(templateSlideId: string) => update(index, { templateSlideId })}
@@ -307,7 +329,8 @@ export function OfficeOutlineEditor({
           )
         }
       >
-        增加{generation.format === 'xlsx' ? '工作表' : '内容页'}
+        {interfaceCopy('增加')}
+        {generation.format === 'xlsx' ? interfaceCopy('工作表') : interfaceCopy('内容页')}
       </Button>
       {error ? <p role="alert">{error}</p> : null}
     </Modal>

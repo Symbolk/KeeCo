@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { localizedText } from '@keeco/contracts';
 import { i18n as assetI18n } from '@keeco/shared/i18n';
@@ -72,6 +73,8 @@ export function WorkflowReleaseDrawer({
   prepareCandidate: () => ReturnType<typeof workflowApi.createProductionCandidate>;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const [form] = Form.useForm<WorkflowReleaseFormValues>();
   const [releases, setReleases] = useState<WorkflowProductionRelease[]>([]);
@@ -175,19 +178,19 @@ export function WorkflowReleaseDrawer({
       open={open}
       onClose={onClose}
       overlaySize="standard"
-      title="发布工作流"
+      title={interfaceCopy('发布工作流')}
       className="agent-workbench-release-drawer"
     >
       <Alert
         type="info"
         showIcon
-        title="发布当前内容"
-        description="发布前会检查工作流是否可用。发布后，新执行将使用本次内容。"
+        title={interfaceCopy('发布当前内容')}
+        description={interfaceCopy('发布前会检查工作流是否可用。发布后，新执行将使用本次内容。')}
       />
       <section className="agent-workbench-release-form">
         <Space>
           <Rocket size={18} />
-          <Text strong>发布当前工作流</Text>
+          <Text strong>{interfaceCopy('发布当前工作流')}</Text>
         </Space>
         <Form
           form={form}
@@ -196,8 +199,8 @@ export function WorkflowReleaseDrawer({
           requiredMark={false}
         >
           <Disclosure>
-            <Disclosure.Summary>高级发布设置</Disclosure.Summary>
-            <Form.Item name="channel" label="发布方式">
+            <Disclosure.Summary>{interfaceCopy('高级发布设置')}</Disclosure.Summary>
+            <Form.Item name="channel" label={interfaceCopy('发布方式')}>
               <Radio.Group
                 className="tm-option-switch"
                 optionType="button"
@@ -206,20 +209,20 @@ export function WorkflowReleaseDrawer({
               />
             </Form.Item>
           </Disclosure>
-          <Form.Item name="releaseNotes" label="更新说明">
-            <LocalizedTextInput label="版本说明" multiline />
+          <Form.Item name="releaseNotes" label={interfaceCopy('更新说明')}>
+            <LocalizedTextInput label={interfaceCopy('版本说明')} multiline />
           </Form.Item>
           <Disclosure>
-            <Disclosure.Summary>发布范围与环境</Disclosure.Summary>
-            <Form.Item name="rolloutConstraints" label="发布范围规则">
+            <Disclosure.Summary>{interfaceCopy('发布范围与环境')}</Disclosure.Summary>
+            <Form.Item name="rolloutConstraints" label={interfaceCopy('发布范围规则')}>
               <TextArea
                 autoSize={{ minRows: 2, maxRows: 5 }}
-                placeholder="每行一条；留空时使用默认范围"
+                placeholder={interfaceCopy('每行一条；留空时使用默认范围')}
               />
             </Form.Item>
             <Form.Item
               name="environmentId"
-              label="运行环境"
+              label={interfaceCopy('运行环境')}
               rules={[{ required: true, whitespace: true, message: '请输入运行环境' }]}
             >
               <Input placeholder="production" maxLength={128} />
@@ -227,14 +230,19 @@ export function WorkflowReleaseDrawer({
           </Disclosure>
           {progress ? <Alert type="info" showIcon title={progress} /> : null}
           {publishError ? (
-            <Alert type="error" showIcon title="工作流尚未发布" description={publishError} />
+            <Alert
+              type="error"
+              showIcon
+              title={interfaceCopy('工作流尚未发布')}
+              description={publishError}
+            />
           ) : null}
           {runtime ? (
             <Alert
               type="success"
               showIcon
-              title="工作流已发布"
-              description="新执行将使用已发布内容。"
+              title={interfaceCopy('工作流已发布')}
+              description={interfaceCopy('新执行将使用已发布内容。')}
             />
           ) : null}
           <PrimaryActionButton
@@ -242,19 +250,21 @@ export function WorkflowReleaseDrawer({
             loading={publishing}
             onClick={() => void publish()}
           >
-            校验并发布
+            {interfaceCopy('校验并发布')}
           </PrimaryActionButton>
         </Form>
       </section>
       <section className="agent-workbench-release-form">
         <Space>
-          <Text strong>发布记录</Text>
-          <Tag>{releases.length} 个</Tag>
+          <Text strong>{interfaceCopy('发布记录')}</Text>
+          <Tag>
+            {releases.length} {interfaceCopy(' 个')}
+          </Tag>
         </Space>
         {loadingHistory ? (
           <Spin />
         ) : releases.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无发布记录" />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('暂无发布记录')} />
         ) : (
           <div className="agent-workbench-release-items">
             {releases.map((release) => (
@@ -267,7 +277,7 @@ export function WorkflowReleaseDrawer({
                     <Tag color={release.channel === 'stable' ? 'green' : 'blue'}>
                       {CHANNEL_LABELS[release.channel]}
                     </Tag>
-                    {release.revoked ? <Tag>已撤销</Tag> : null}
+                    {release.revoked ? <Tag>{interfaceCopy('已撤销')}</Tag> : null}
                   </Space>
                   <Text type="secondary">
                     {`${localizedText(release.releaseNotes, assetI18n.language) || '无更新说明'} · ${formatFullDateTime(
@@ -284,17 +294,19 @@ export function WorkflowReleaseDrawer({
                 {release.revoked ? null : (
                   <Space>
                     {release.runtimeRevisionId ? (
-                      <Button onClick={() => setRunReleaseId(release.id)}>运行此版本</Button>
+                      <Button onClick={() => setRunReleaseId(release.id)}>
+                        {interfaceCopy('运行此版本')}
+                      </Button>
                     ) : null}
                     <Popconfirm
-                      title="撤销这个发布？"
-                      description="新执行将不再使用该发布，历史记录仍会保留。"
-                      okText="确认撤销"
-                      cancelText="取消"
+                      title={interfaceCopy('撤销这个发布？')}
+                      description={interfaceCopy('新执行将不再使用该发布，历史记录仍会保留。')}
+                      okText={interfaceCopy('确认撤销')}
+                      cancelText={interfaceCopy('取消')}
                       onConfirm={() => revoke(release)}
                     >
                       <Button danger type="link" loading={revokingId === release.id}>
-                        撤销
+                        {interfaceCopy('撤销')}
                       </Button>
                     </Popconfirm>
                   </Space>

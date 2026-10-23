@@ -1,5 +1,6 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { Link, useLocation, type Location } from 'react-router-dom';
 import {
   Bell,
   Bot,
@@ -28,8 +29,12 @@ import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 const entries = [
   {
     key: 'home',
-    label: '会话',
-    title: '会话',
+    get label() {
+      return interfaceCopy('会话');
+    },
+    get title() {
+      return interfaceCopy('会话');
+    },
     href: '/',
     Icon: MessageSquare,
     matches: (path: string, search: string) =>
@@ -38,56 +43,84 @@ const entries = [
   },
   {
     key: 'resources',
-    label: '资料',
-    title: '文件与资料',
+    get label() {
+      return interfaceCopy('资料');
+    },
+    get title() {
+      return interfaceCopy('文件与资料');
+    },
     href: '/files',
     Icon: Folder,
     matches: (path: string) => /^\/(files|highlights)(\/|$)/.test(path)
   },
   {
     key: 'memory',
-    label: '记忆',
-    title: '记忆',
+    get label() {
+      return interfaceCopy('记忆');
+    },
+    get title() {
+      return interfaceCopy('记忆');
+    },
     href: '/memory/personal',
     Icon: Brain,
     matches: (path: string) => path.startsWith('/memory')
   },
   {
     key: 'agents',
-    label: '智能体',
-    title: '智能体中心',
+    get label() {
+      return interfaceCopy('智能体');
+    },
+    get title() {
+      return interfaceCopy('智能体中心');
+    },
     href: '/market/agents',
     Icon: Bot,
     matches: (path: string) => /^\/(market\/agents?|workspace)(\/|$)/.test(path)
   },
   {
     key: 'skills',
-    label: '技能',
-    title: '技能',
+    get label() {
+      return interfaceCopy('技能');
+    },
+    get title() {
+      return interfaceCopy('技能');
+    },
     href: '/market/skills',
     Icon: Sparkles,
     matches: (path: string) => /^\/(market\/skills?|skills)(\/|$)/.test(path)
   },
   {
     key: 'plugins',
-    label: '插件',
-    title: '插件',
+    get label() {
+      return interfaceCopy('插件');
+    },
+    get title() {
+      return interfaceCopy('插件');
+    },
     href: '/market/plugins',
     Icon: Puzzle,
     matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
   },
   {
     key: 'automation',
-    label: '自动化',
-    title: '自动化任务',
+    get label() {
+      return interfaceCopy('自动化');
+    },
+    get title() {
+      return interfaceCopy('自动化任务');
+    },
     href: '/automations',
     Icon: CalendarClock,
     matches: (path: string) => path.startsWith('/automations')
   },
   {
     key: 'authorizations',
-    label: '授权',
-    title: '能力与授权',
+    get label() {
+      return interfaceCopy('授权');
+    },
+    get title() {
+      return interfaceCopy('能力与授权');
+    },
     href: '/authorizations',
     Icon: Shield,
     matches: (path: string) => path === '/authorizations'
@@ -102,13 +135,17 @@ const moreEntries = [
     matches: (path: string) => /^\/market\/genui(\/|$)/.test(path)
   },
   {
-    label: '模型',
+    get label() {
+      return interfaceCopy('模型');
+    },
     href: '/market/models',
     Icon: Boxes,
     matches: (path: string) => /^\/(market\/models|maas)(\/|$)/.test(path)
   },
   {
-    label: '工作流',
+    get label() {
+      return interfaceCopy('工作流');
+    },
     href: '/market/workflows',
     Icon: Workflow,
     matches: (path: string) => /^\/market\/workflows?(\/|$)/.test(path)
@@ -122,13 +159,15 @@ export function WorkspaceNavigation({
   surfaces: { id: string; location: Location }[];
   homeActive: boolean;
 }) {
+  useInterfaceLanguage();
   const location = useLocation();
-  const navigate = useNavigate();
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
   const canToggleHistory = homeActive && history;
-  const historyToggleLabel = history?.historyOpen ? '收起会话侧栏' : '展开会话侧栏';
+  const historyToggleLabel = history?.historyOpen
+    ? interfaceCopy('收起会话侧栏')
+    : interfaceCopy('展开会话侧栏');
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -161,12 +200,12 @@ export function WorkspaceNavigation({
   }, []);
   return (
     <>
-      <nav className="workspace-rail" aria-label="主导航">
+      <nav className="workspace-rail" aria-label={interfaceCopy('主导航')}>
         <Link
           to="/"
           className="workspace-rail-brand"
-          aria-label={canToggleHistory ? historyToggleLabel : 'KeeCo 首页'}
-          title={canToggleHistory ? historyToggleLabel : 'KeeCo 首页'}
+          aria-label={canToggleHistory ? historyToggleLabel : interfaceCopy('KeeCo 首页')}
+          title={canToggleHistory ? historyToggleLabel : interfaceCopy('KeeCo 首页')}
           aria-expanded={canToggleHistory ? canToggleHistory.historyOpen : undefined}
           onClick={(event) => {
             if (!canToggleHistory) return;
@@ -213,7 +252,7 @@ export function WorkspaceNavigation({
                 id={moreMenuId}
                 className="workspace-rail-more-menu"
                 role="menu"
-                aria-label="更多功能"
+                aria-label={interfaceCopy('更多功能')}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') {
                     event.preventDefault();
@@ -248,7 +287,7 @@ export function WorkspaceNavigation({
               ref={moreButton}
               type="text"
               className={moreActive ? 'workspace-rail-more is-active' : 'workspace-rail-more'}
-              aria-label="更多"
+              aria-label={interfaceCopy('更多')}
               aria-haspopup="menu"
               aria-expanded={moreOpen}
               aria-controls={moreOpen ? moreMenuId : undefined}
@@ -261,56 +300,65 @@ export function WorkspaceNavigation({
               }}
             >
               <MoreHorizontal size={22} aria-hidden />
-              <span>更多</span>
+              <span>{interfaceCopy('更多')}</span>
             </Button>
           </Popover>
           {homeActive && !history?.historyOpen && (
             <Button
               type="text"
-              aria-label="展开会话侧栏"
+              aria-label={interfaceCopy('展开会话侧栏')}
               aria-expanded={false}
               onClick={history?.toggleHistory}
             >
               <PanelLeft size={21} aria-hidden />
-              <span>历史</span>
+              <span>{interfaceCopy('历史')}</span>
             </Button>
           )}
         </div>
         <div className="workspace-rail-utilities">
           <DesktopUpdateButton />
-          <Button type="text" aria-label="搜索全部内容" onClick={() => setSearchOpen(true)}>
+          <Button
+            type="text"
+            aria-label={interfaceCopy('搜索全部内容')}
+            onClick={() => setSearchOpen(true)}
+          >
             <Search size={20} aria-hidden />
-            <span>搜索</span>
+            <span>{interfaceCopy('搜索')}</span>
           </Button>
           <Link
             to="/notifications"
-            aria-label="通知中心"
+            data-control="notifications"
+            aria-label={interfaceCopy('通知中心')}
             aria-current={location.pathname === '/notifications' ? 'page' : undefined}
           >
             <Bell size={20} aria-hidden />
-            <span>通知</span>
+            <span>{interfaceCopy('通知')}</span>
           </Link>
           <Link
             to="/settings"
-            aria-label="系统设置"
+            aria-label={interfaceCopy('系统设置')}
             aria-current={location.pathname === '/settings' ? 'page' : undefined}
           >
             <Settings2 size={20} aria-hidden />
-            <span>设置</span>
+            <span>{interfaceCopy('设置')}</span>
           </Link>
           {status === 'authenticated' ? (
             <Link
               to="/profile"
-              aria-label="个人中心"
+              aria-label={interfaceCopy('个人中心')}
               aria-current={location.pathname.startsWith('/profile') ? 'page' : undefined}
             >
               <UserRound size={21} aria-hidden />
-              <span>我的</span>
+              <span>{interfaceCopy('我的')}</span>
             </Link>
           ) : (
-            <Button type="text" aria-label="登录 KeeCo" onClick={() => requestLogin('manual')}>
+            <Button
+              type="text"
+              aria-label={interfaceCopy('登录 KeeCo')}
+              onClick={() => requestLogin('manual')}
+            >
               <UserRound size={21} aria-hidden />
-              <span>登录</span>
+              <span>{interfaceCopy('登录')}</span>
             </Button>
           )}
         </div>

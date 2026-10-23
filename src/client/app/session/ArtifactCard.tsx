@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   ConversationContentButton,
   ConversationFileSurface
@@ -30,6 +31,8 @@ export function ArtifactCard({
   compact?: boolean;
   onOpen?: OpenSessionArtifact;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const payload = (item.payload && typeof item.payload === 'object' ? item.payload : {}) as {
     resourceId?: string;
     versionRef?: string;
@@ -91,7 +94,7 @@ export function ArtifactCard({
         compact={compact}
         className="sess-file-card"
         data-visual={url ? true : undefined}
-        title="打开文件内容"
+        title={interfaceCopy('打开文件内容')}
         onClick={() => onOpen(resourceId, versionRef)}
       >
         {content}
@@ -100,14 +103,19 @@ export function ArtifactCard({
         <Dropdown
           trigger={['click']}
           menu={{
-            items: [{ key: 'snapshot', label: `查看生成时版本 v${description.documentVersion}` }],
+            items: [
+              {
+                key: 'snapshot',
+                label: interfaceCopy('查看生成时版本 v{{v0}}', { v0: description.documentVersion })
+              }
+            ],
             onClick: () => onOpen(resourceId, versionRef, 'snapshot')
           }}
         >
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label={`${name} 的版本操作`}
+            aria-label={interfaceCopy('{{v0}} 的版本操作', { v0: name })}
           >
             <MoreHorizontal size={16} />
           </ControlButton>

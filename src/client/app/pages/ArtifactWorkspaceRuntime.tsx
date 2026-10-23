@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Flex } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,8 @@ export function ArtifactWorkspaceRuntime({
   triggerKind,
   surface
 }: ArtifactWorkspaceRuntimeProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [attempt, setAttempt] = useState(0);
   const [requestScope] = useState(createArtifactWorkspaceRequestScope);
   const [admitted, setAdmitted] = useState<AgentExecutionView>();
@@ -79,11 +82,11 @@ export function ArtifactWorkspaceRuntime({
       <ContentState
         layout="fill"
         tone="error"
-        title="无法打开智能体工作区"
+        title={interfaceCopy('无法打开智能体工作区')}
         description={trigger.error.message}
         actions={
           <Button type="text" onClick={retry}>
-            重试
+            {interfaceCopy('重试')}
           </Button>
         }
       />
@@ -99,11 +102,11 @@ export function ArtifactWorkspaceRuntime({
       <ContentState
         layout="fill"
         tone="error"
-        title="智能体工作区启动失败"
+        title={interfaceCopy('智能体工作区启动失败')}
         description={current.failureCode || `AgentExecution ${status}`}
         actions={
           <Button type="text" onClick={retry}>
-            重新启动
+            {interfaceCopy('重新启动')}
           </Button>
         }
       />
@@ -115,11 +118,11 @@ export function ArtifactWorkspaceRuntime({
       <ContentState
         layout="fill"
         tone="error"
-        title="工作区入口解析失败"
+        title={interfaceCopy('工作区入口解析失败')}
         description={result.error.message}
         actions={
           <Button type="text" onClick={() => void result.refetch()}>
-            重试
+            {interfaceCopy('重试')}
           </Button>
         }
       />
@@ -136,11 +139,11 @@ export function ArtifactWorkspaceRuntime({
       <ContentState
         layout="fill"
         tone="error"
-        title="工作区页面不可用"
+        title={interfaceCopy('工作区页面不可用')}
         description={workspace?.message || '暂时无法获取工作区地址，请重新加载。'}
         actions={
           <Button type="text" onClick={() => void result.refetch()}>
-            重新解析
+            {interfaceCopy('重新解析')}
           </Button>
         }
       />

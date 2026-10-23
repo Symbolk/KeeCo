@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { InteractionWaitingOn } from '@keeco/shared/api/interactions';
 
 /**
@@ -35,10 +36,30 @@ export function interactionStatusLabel(facts: InteractionStepFacts): string {
 }
 
 const STEPS: Array<{ key: InteractionPhase; label: string }> = [
-  { key: 'agent', label: '代理执行' },
-  { key: 'confirming', label: '节点确认' },
-  { key: 'human', label: '人工接管' },
-  { key: 'resumed', label: '交还代理' }
+  {
+    key: 'agent',
+    get label() {
+      return interfaceCopy('代理执行');
+    }
+  },
+  {
+    key: 'confirming',
+    get label() {
+      return interfaceCopy('节点确认');
+    }
+  },
+  {
+    key: 'human',
+    get label() {
+      return interfaceCopy('人工接管');
+    }
+  },
+  {
+    key: 'resumed',
+    get label() {
+      return interfaceCopy('交还代理');
+    }
+  }
 ];
 
 /** 步骤到达序：agent(0) → confirming → human → resumed。 */
@@ -50,10 +71,12 @@ const PHASE_ORDER: Record<InteractionPhase, number> = {
 };
 
 export function InteractionSteps({ facts }: { facts: InteractionStepFacts }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const phase = interactionPhase(facts);
   const current = PHASE_ORDER[phase];
   return (
-    <ol className="ix-steps" aria-label="控制权阶段">
+    <ol className="ix-steps" aria-label={interfaceCopy('控制权阶段')}>
       {STEPS.map((step) => (
         <li
           key={step.key}

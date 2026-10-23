@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Drawer, Grid } from '@keeco/components/basic';
 
@@ -22,6 +23,8 @@ export function ConversationalStudioLayout({
   onPreviewDrawerClose,
   conflict
 }: ConversationalStudioLayoutProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const screens = Grid.useBreakpoint();
 
   return (
@@ -39,7 +42,7 @@ export function ConversationalStudioLayout({
           open={previewDrawerOpen}
           placement="right"
           overlaySize="standard"
-          title="调试"
+          title={interfaceCopy('调试')}
           headerHidden
           bodyLayout="canvas"
           onClose={onPreviewDrawerClose}

@@ -58,6 +58,7 @@ export interface MarketLifecycleOptions {
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   standard?: StandardPluginService | null;
   isOwnedReady?: (resourceId: string) => boolean;
+  isSkillReady?: (tenantId: string, revisionId: string) => Promise<boolean>;
 }
 
 function standardError(error: StandardPluginError): MarketError {
@@ -191,6 +192,22 @@ export function registerPluginMarketLifecycle(
     const pool = options.pool!;
     const management = options.management ?? new PgStandardMarketStore(pool);
     const isOwnedReady = options.isOwnedReady ?? (() => false);
+    const describeStandard = async (snapshot: StandardMarketSnapshot) => {
+      const ready = new Set<string>();
+      for (const acquisition of snapshot.control.acquisitions) {
+        const component = snapshot.revision.components.find(
+          (c) => c.id === acquisition.componentId
+        );
+        if (
+          component?.kind === 'agent-skill' &&
+          acquisition.resourceId &&
+          !acquisition.released &&
+          (await options.isSkillReady?.(snapshot.installation.tenantId, acquisition.resourceId))
+        )
+          ready.add(acquisition.resourceId);
+      }
+      return standardMarketPackage(snapshot, (id) => ready.has(id) || isOwnedReady(id));
+    };
 
     const requirePermission = async (
       request: FastifyRequest,
@@ -234,7 +251,9 @@ export function registerPluginMarketLifecycle(
               .filter(
                 (row) =>
                   row.components.length > 0 &&
-                  row.components.every((component) => component.kind === 'mcp-server')
+                  row.components.every((component) =>
+                    ['mcp-server', 'agent-skill'].includes(component.kind)
+                  )
               )
               .map((row) => ({
                 releaseHandle: standardReleaseHandle(row.packageId),
@@ -258,7 +277,9 @@ export function registerPluginMarketLifecycle(
           .filter(
             (row) =>
               row.components.length > 0 &&
-              row.components.every((component) => component.kind === 'mcp-server')
+              row.components.every((component) =>
+                ['mcp-server', 'agent-skill'].includes(component.kind)
+              )
           )
           .map((row) => ({
             releaseHandle: standardReleaseHandle(row.packageId),
@@ -305,18 +326,22 @@ export function registerPluginMarketLifecycle(
                     ) === index)
               )
               .map((document) => cordisInstalledPackage(document, actor.tenantId)),
-            ...standardRows
-              .filter((row) => row.installation.observedState !== 'tombstoned')
-              .map((row) => standardMarketPackage(row, isOwnedReady))
+            ...(await Promise.all(
+              standardRows
+                .filter((row) => row.installation.observedState !== 'tombstoned')
+                .map(describeStandard)
+            ))
           ].slice(0, limit)
         });
       }
       const rows = await options.standard!.listInstallations(standardActor(actor));
       return reply.send({
-        data: rows
-          .filter((row) => row.installation.observedState !== 'tombstoned')
-          .slice(0, limit)
-          .map((row) => standardMarketPackage(row, isOwnedReady))
+        data: await Promise.all(
+          rows
+            .filter((row) => row.installation.observedState !== 'tombstoned')
+            .slice(0, limit)
+            .map(describeStandard)
+        )
       });
     });
 
@@ -340,7 +365,7 @@ export function registerPluginMarketLifecycle(
       if (!options.standard) throw marketFail.notFound();
       const row = await options.standard!.inspect(standardActor(actor), id);
       if (row.installation.observedState === 'tombstoned') throw marketFail.notFound();
-      return reply.send(standardMarketPackage(row, isOwnedReady));
+      return reply.send(await describeStandard(row));
     });
 
     // ------------------------------------------------------------ installations
@@ -525,7 +550,7 @@ export function registerPluginMarketLifecycle(
       );
       if (replay) return reply.send(replay);
       const before = await options.standard.inspect(standardActor(actor), id);
-      if (standardMarketPackage(before, isOwnedReady).activation.status === 'unavailable')
+      if ((await describeStandard(before)).activation.status === 'unavailable')
         throw marketFail.conflict(
           'Installation resources are unavailable or unsettled; recovery is required.'
         );

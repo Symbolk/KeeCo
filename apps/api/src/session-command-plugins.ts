@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -24,8 +25,8 @@ const hash = (value: string | Uint8Array) =>
 /** These supplies come only from installed application code. Imports cannot supply a command owner. */
 export function sessionCommandSupply(definition: SessionCommandDefinition): StandardPackageSupply {
   const manifest = {
-    name: `${definition.name}指令`,
-    description: `${definition.command} · ${definition.description}`,
+    name: `${localizedText(definition.name, 'zh-CN')}指令`,
+    description: `${definition.command} · ${localizedText(definition.description, 'zh-CN')}`,
     version: definition.version
   };
   const content = Buffer.from(JSON.stringify(manifest));

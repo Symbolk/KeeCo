@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Dropdown, Popover, Tooltip } from '@keeco/components/basic';
 import { ChartColumn, ChevronDown, Grid2X2, Table2, Type, ArrowDownAZ } from 'lucide-react';
@@ -10,18 +11,19 @@ export function OfficePptTextBoxTools({
   disabled: boolean;
   onInsert: () => void;
 }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
     <div className="office-ppt-textbox-split">
       <Button
         type="text"
         disabled={disabled}
-        aria-label="插入文本框"
-        title="插入文本框"
+        aria-label={interfaceCopy('插入文本框')}
+        title={interfaceCopy('插入文本框')}
         onClick={onInsert}
       >
         <Type size={18} aria-hidden />
-        <span>文本框</span>
+        <span>{interfaceCopy('文本框')}</span>
       </Button>
       <Popover
         destroyOnHidden
@@ -30,7 +32,11 @@ export function OfficePptTextBoxTools({
         open={open}
         onOpenChange={setOpen}
         content={
-          <div className="office-ppt-settings-menu" role="group" aria-label="文本框方向">
+          <div
+            className="office-ppt-settings-menu"
+            role="group"
+            aria-label={interfaceCopy('文本框方向')}
+          >
             <Button
               type="text"
               disabled={disabled}
@@ -40,9 +46,9 @@ export function OfficePptTextBoxTools({
               }}
             >
               <Type size={15} aria-hidden />
-              横排文本框
+              {interfaceCopy('横排文本框')}
             </Button>
-            <OfficePendingCommand label="竖排文本框" icon={ArrowDownAZ} />
+            <OfficePendingCommand label={interfaceCopy('竖排文本框')} icon={ArrowDownAZ} />
           </div>
         }
       >
@@ -50,7 +56,7 @@ export function OfficePptTextBoxTools({
           type="text"
           size="small"
           className="office-ppt-split-arrow"
-          aria-label="文本框更多选项"
+          aria-label={interfaceCopy('文本框更多选项')}
           aria-expanded={open}
           onMouseDown={(event) => event.preventDefault()}
         >
@@ -81,6 +87,7 @@ const chartTypes = [
 ] as const;
 
 export function OfficePptChartMenu({ inline = false }: { inline?: boolean }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
     <Dropdown
@@ -91,12 +98,12 @@ export function OfficePptChartMenu({ inline = false }: { inline?: boolean }) {
       menu={{
         items: chartTypes.map(([label, types]) => ({
           key: label,
-          label,
+          label: interfaceCopy(label),
           popupClassName: 'office-ppt-chart-submenu',
           children: types.map((name) => ({
             key: `${label}:${name}`,
-            label: name,
-            title: `${name} · 此功能暂未接入`,
+            label: interfaceCopy(name),
+            title: interfaceCopy('{{v0}} · 此功能暂未接入', { v0: interfaceCopy(name) }),
             disabled: true
           }))
         }))
@@ -105,12 +112,12 @@ export function OfficePptChartMenu({ inline = false }: { inline?: boolean }) {
       <Button
         type="text"
         className={inline ? 'office-ppt-insert-inline' : 'office-ppt-command'}
-        aria-label="图表"
+        aria-label={interfaceCopy('图表')}
         aria-expanded={open}
         onMouseDown={(event) => event.preventDefault()}
       >
         <ChartColumn size={inline ? 15 : 18} aria-hidden />
-        <span>图表</span>
+        <span>{interfaceCopy('图表')}</span>
         <ChevronDown
           className={inline ? undefined : 'office-ppt-command-arrow'}
           size={10}
@@ -122,6 +129,7 @@ export function OfficePptChartMenu({ inline = false }: { inline?: boolean }) {
 }
 
 export function OfficePptTableMenu({ inline = false }: { inline?: boolean }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<number>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -141,7 +149,7 @@ export function OfficePptTableMenu({ inline = false }: { inline?: boolean }) {
         <div
           className="office-ppt-table-menu"
           role="group"
-          aria-label="插入表格选项"
+          aria-label={interfaceCopy('插入表格选项')}
           onKeyDownCapture={(event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
@@ -150,20 +158,25 @@ export function OfficePptTableMenu({ inline = false }: { inline?: boolean }) {
           }}
         >
           <div className="office-ppt-table-label" aria-live="polite">
-            {preview === undefined ? '插入表格' : `${column} 列 × ${row} 行`}
+            {preview === undefined
+              ? interfaceCopy('插入表格')
+              : interfaceCopy('{{v0}} 列 × {{v1}} 行', { v0: column, v1: row })}
           </div>
-          <Tooltip title="插入表格 · 此功能暂未接入">
+          <Tooltip title={interfaceCopy('插入表格 · 此功能暂未接入')}>
             <div
               className="office-ppt-table-size-grid"
               role="group"
-              aria-label="表格大小预览"
+              aria-label={interfaceCopy('表格大小预览')}
               onMouseLeave={() => setPreview(undefined)}
             >
               {Array.from({ length: 80 }, (_, index) => (
                 <span
                   key={index}
                   tabIndex={(preview ?? 0) === index ? 0 : -1}
-                  aria-label={`${(index % 10) + 1} 列 ${Math.floor(index / 10) + 1} 行 · 此功能暂未接入`}
+                  aria-label={interfaceCopy('{{v0}} 列 {{v1}} 行 · 此功能暂未接入', {
+                    v0: (index % 10) + 1,
+                    v1: Math.floor(index / 10) + 1
+                  })}
                   className={
                     Math.floor(index / 10) < row && index % 10 < column ? 'is-previewed' : ''
                   }
@@ -194,13 +207,16 @@ export function OfficePptTableMenu({ inline = false }: { inline?: boolean }) {
                   <button
                     type="button"
                     disabled
-                    aria-label={`${(index % 10) + 1} 列 ${Math.floor(index / 10) + 1} 行`}
+                    aria-label={interfaceCopy('{{v0}} 列 {{v1}} 行', {
+                      v0: (index % 10) + 1,
+                      v1: Math.floor(index / 10) + 1
+                    })}
                   />
                 </span>
               ))}
             </div>
           </Tooltip>
-          <OfficePendingCommand label="自定义行列数" icon={Grid2X2} />
+          <OfficePendingCommand label={interfaceCopy('自定义行列数')} icon={Grid2X2} />
         </div>
       }
     >
@@ -208,12 +224,12 @@ export function OfficePptTableMenu({ inline = false }: { inline?: boolean }) {
         ref={trigger}
         type="text"
         className={inline ? 'office-ppt-insert-inline' : 'office-ppt-command'}
-        aria-label="表格"
+        aria-label={interfaceCopy('表格')}
         aria-expanded={open}
         onMouseDown={(event) => event.preventDefault()}
       >
         <Table2 size={inline ? 15 : 18} aria-hidden />
-        <span>表格</span>
+        <span>{interfaceCopy('表格')}</span>
         <ChevronDown
           className={inline ? undefined : 'office-ppt-command-arrow'}
           size={10}

@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -151,20 +153,36 @@ interface ComposerTrigger {
 }
 
 const collaborationPermissionLabels: Record<AgentInputComposerPermissionMode, string> = {
-  always_ask: '请求批准',
-  on_demand: '帮我批准',
-  full_access: '完全访问'
+  get always_ask() {
+    return interfaceCopy('请求批准');
+  },
+  get on_demand() {
+    return interfaceCopy('帮我批准');
+  },
+  get full_access() {
+    return interfaceCopy('完全访问');
+  }
 };
 const collaborationModeLabels: Record<AgentInputComposerCollaborationMode, string> = {
   adaptive: 'ReAct',
-  focused: '顺序执行',
-  parallel: '依赖并行'
+  get focused() {
+    return interfaceCopy('顺序执行');
+  },
+  get parallel() {
+    return interfaceCopy('依赖并行');
+  }
 };
 
 const collaborationModeDescriptions: Record<AgentInputComposerCollaborationMode, string> = {
-  adaptive: '执行一个动作，读取实际结果后再决定下一步',
-  focused: '同时只运行一项任务，结束后再启动下一项',
-  parallel: '建立调用依赖图，同时执行已就绪的调用'
+  get adaptive() {
+    return interfaceCopy('执行一个动作，读取实际结果后再决定下一步');
+  },
+  get focused() {
+    return interfaceCopy('同时只运行一项任务，结束后再启动下一项');
+  },
+  get parallel() {
+    return interfaceCopy('建立调用依赖图，同时执行已就绪的调用');
+  }
 };
 
 const collaborationModeOptions: AgentInputComposerCollaborationMode[] = [
@@ -508,7 +526,7 @@ export function AgentInputComposer({
   actionLayout = 'full',
   agents = [],
   agentsLoading = false,
-  ariaLabel = '消息输入区',
+  ariaLabel = interfaceCopy('消息输入区'),
   attachedTop,
   contextControls,
   attachments = [],
@@ -529,14 +547,14 @@ export function AgentInputComposer({
   density = 'comfortable',
   execution,
   features,
-  inputAriaLabel = '消息输入',
+  inputAriaLabel = interfaceCopy('消息输入'),
   inputDisabled = false,
   inputRef,
   interactionContent,
   meetingPreparation,
   messageReferences = [],
   modelId = 'auto',
-  defaultModelLabel = '跟随默认模型',
+  defaultModelLabel = interfaceCopy('跟随默认模型'),
   defaultModelId,
   modelReadOnly = false,
   models = [],
@@ -577,11 +595,13 @@ export function AgentInputComposer({
   onThinkingChange = () => undefined,
   onValueChange,
   permission = 'on_demand',
-  placeholder = '描述你想完成的目标，可用 @ 指定智能体、输入 / 使用快捷指令，或输入 + 添加文件…',
+  placeholder = interfaceCopy(
+    '描述你想完成的目标，可用 @ 指定智能体、输入 / 使用快捷指令，或输入 + 添加文件…'
+  ),
   selectedParticipants = [],
   speed = 'balanced',
   suggestions = [],
-  submitLabel = '发送消息',
+  submitLabel = interfaceCopy('发送消息'),
   submitDisabled,
   submitPending = false,
   surfaceClassName,
@@ -589,6 +609,8 @@ export function AgentInputComposer({
   thinking = 'standard',
   value
 }: AgentInputComposerProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const enabled = { ...defaultFeatures, ...features };
   const mobile = useCompactViewport();
   const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
@@ -625,27 +647,29 @@ export function AgentInputComposer({
       if (action.type === 'task-mode') {
         disabledReason = taskMode
           ? (taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode])
-          : '当前输入不支持切换任务方式';
+          : interfaceCopy('当前输入不支持切换任务方式');
         selected = !taskMode?.goal?.active && taskMode?.value === action.mode;
         icon = action.mode === 'ask' ? MessageCircle : action.mode === 'plan' ? ListTodo : Play;
         execute = () => taskMode?.onChange(action.mode);
       } else if (action.type === 'goal') {
         disabledReason = taskMode?.goal
           ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
-          : '当前输入不支持持续目标';
+          : interfaceCopy('当前输入不支持持续目标');
         selected = Boolean(taskMode?.goal?.active);
         icon = Target;
         execute = () => taskMode?.goal?.onSelect();
       } else if (action.type === 'compact') {
-        disabledReason = compact ? compact.disabledReason : '当前输入没有可压缩的会话历史';
+        disabledReason = compact
+          ? compact.disabledReason
+          : interfaceCopy('当前输入没有可压缩的会话历史');
         pending = Boolean(compact?.pending);
         icon = LoaderCircle;
         execute = () => compact?.onExecute();
       } else if (action.type === 'permission') {
         disabledReason = !enabled.permission
-          ? '当前输入不支持权限设置'
+          ? interfaceCopy('当前输入不支持权限设置')
           : permissionPending
-            ? '正在更新权限'
+            ? interfaceCopy('正在更新权限')
             : undefined;
         icon = ShieldCheck;
         execute = () => {
@@ -658,7 +682,7 @@ export function AgentInputComposer({
         icon,
         selected,
         pending,
-        pendingName: '正在压缩…',
+        pendingName: interfaceCopy('正在压缩…'),
         disabled: inputDisabled || Boolean(disabledReason),
         description: disabledReason ?? definition.description,
         onExecute: execute
@@ -902,13 +926,13 @@ export function AgentInputComposer({
       {
         value: 'auto',
         label: defaultModelLabel,
-        providerName: '系统',
+        providerName: interfaceCopy('系统'),
         logoCandidates: [],
-        searchText: '自动选择 系统 auto',
+        searchText: '自动选择 系统 auto automatic system',
         system: true
       },
       ...models.map((model) => {
-        const providerName = model.providerName || model.modelVendor || '未知供应商';
+        const providerName = model.providerName || model.modelVendor || interfaceCopy('未知供应商');
         // Older connected catalogs expose only the connection ID here. Keep
         // their named providers separate; this key is UI grouping, never a resource ID.
         const providerKey = model.modelId.startsWith('connected/')
@@ -942,7 +966,7 @@ export function AgentInputComposer({
         };
       })
     ],
-    [models, defaultModelLabel]
+    [models, defaultModelLabel, interfaceLanguage]
   );
   const modelProviders = useMemo<AgentInputComposerModelProvider[]>(() => {
     const grouped = new Map<string, AgentInputComposerModelProvider>();
@@ -969,9 +993,9 @@ export function AgentInputComposer({
       });
     });
     return [...grouped.values()].sort((left, right) =>
-      left.name.localeCompare(right.name, 'zh-CN')
+      left.name.localeCompare(right.name, interfaceLocale())
     );
-  }, [modelOptions, suppliedModelProviders]);
+  }, [modelOptions, suppliedModelProviders, interfaceLanguage]);
   const selectedModelOption = modelOptions.find((option) => option.value === modelId);
   const effectiveModelId = modelId === 'auto' ? (defaultModelId ?? modelId) : modelId;
   const personalModelReference = /^personal\/([^/]+)\/(.+)$/.exec(effectiveModelId);
@@ -1001,7 +1025,7 @@ export function AgentInputComposer({
   ]);
   const selectedModel =
     selectedModelOption?.label ??
-    (modelId === 'auto' ? '自动选择' : (personalModelReference?.[2] ?? modelId));
+    (modelId === 'auto' ? interfaceCopy('自动选择') : (personalModelReference?.[2] ?? modelId));
   const selectedModelSource = models.find(
     (model) => (model.modelCatalogId || model.modelId) === effectiveModelId
   );
@@ -1126,21 +1150,33 @@ export function AgentInputComposer({
   const fileOptionVisible =
     enabled.files &&
     Boolean(onFilesSelected) &&
-    matchesComposerQuery(normalizedTriggerQuery, '文件', '文件夹', '上传', '附件', 'file');
+    matchesComposerQuery(
+      normalizedTriggerQuery,
+      interfaceCopy('文件'),
+      interfaceCopy('文件夹'),
+      interfaceCopy('上传'),
+      interfaceCopy('附件'),
+      'file'
+    );
   const orchestrationModeSuggestions = (
     runtimeModes || !enabled.runtimeModes ? [] : collaborationModeOptions
   ).filter((option) =>
     matchesComposerQuery(
       normalizedTriggerQuery,
-      '模式',
-      '执行机制',
+      interfaceCopy('模式'),
+      interfaceCopy('执行机制'),
       collaborationModeLabels[option],
       collaborationModeDescriptions[option]
     )
   );
   const skillCommandSuggestions = enabled.quickCommands
     ? composerQuickCommands.filter((command) =>
-        matchesComposerQuery(normalizedTriggerQuery, command.name, command.description, '技能')
+        matchesComposerQuery(
+          normalizedTriggerQuery,
+          command.name,
+          command.description,
+          interfaceCopy('技能')
+        )
       )
     : [];
   const commandSuggestions = commands.filter((command) =>
@@ -1151,7 +1187,7 @@ export function AgentInputComposer({
       command.searchText,
       command.name,
       command.description,
-      '指令'
+      interfaceCopy('指令')
     )
   );
   const selectedCapabilities = capabilities.flatMap((group) => {
@@ -1687,7 +1723,7 @@ export function AgentInputComposer({
       ref={plusTriggerRef}
       className="agent-home-circle-action agent-home-extension-trigger"
       type="button"
-      aria-label="打开扩展菜单"
+      aria-label={interfaceCopy('打开扩展菜单')}
       aria-expanded={plusMenuOpen}
       onClick={activatePlusTrigger}
     >
@@ -1708,9 +1744,13 @@ export function AgentInputComposer({
           classNames={{ root: 'agent-home-permission-popover' }}
           getPopupContainer={() => document.body}
           content={
-            <div className="agent-home-permission-panel" role="menu" aria-label="执行权限">
+            <div
+              className="agent-home-permission-panel"
+              role="menu"
+              aria-label={interfaceCopy('执行权限')}
+            >
               <header>
-                <h3>应如何批准智能体操作？</h3>
+                <h3>{interfaceCopy('应如何批准智能体操作？')}</h3>
                 <button
                   type="button"
                   onClick={() => {
@@ -1718,7 +1758,7 @@ export function AgentInputComposer({
                     onOpenPermissionDocs?.();
                   }}
                 >
-                  了解更多
+                  {interfaceCopy('了解更多')}
                 </button>
               </header>
               <button
@@ -1735,8 +1775,8 @@ export function AgentInputComposer({
                   <Hand size={17} aria-hidden />
                 </span>
                 <span className="agent-home-permission-option-copy">
-                  <b>请求批准</b>
-                  <small>会话内部操作之外的工具调用均先询问</small>
+                  <b>{interfaceCopy('请求批准')}</b>
+                  <small>{interfaceCopy('会话内部操作之外的工具调用均先询问')}</small>
                 </span>
                 {permission === 'always_ask' ? <Check size={17} aria-hidden /> : null}
               </button>
@@ -1754,8 +1794,8 @@ export function AgentInputComposer({
                   <Clock3 size={17} aria-hidden />
                 </span>
                 <span className="agent-home-permission-option-copy">
-                  <b>帮我批准</b>
-                  <small>修改已有数据或产生外部影响时询问</small>
+                  <b>{interfaceCopy('帮我批准')}</b>
+                  <small>{interfaceCopy('修改已有数据或产生外部影响时询问')}</small>
                 </span>
                 {permission === 'on_demand' ? <Check size={17} aria-hidden /> : null}
               </button>
@@ -1771,8 +1811,8 @@ export function AgentInputComposer({
                   <ShieldAlert size={17} aria-hidden />
                 </span>
                 <span className="agent-home-permission-option-copy">
-                  <b>完全访问权限</b>
-                  <small>免除工具调用的批准询问，仍受资源权限和沙箱限制</small>
+                  <b>{interfaceCopy('完全访问权限')}</b>
+                  <small>{interfaceCopy('免除工具调用的批准询问，仍受资源权限和沙箱限制')}</small>
                 </span>
                 {permission === 'full_access' ? <Check size={17} aria-hidden /> : null}
               </button>
@@ -1782,11 +1822,11 @@ export function AgentInputComposer({
           <button
             className={`agent-home-permission${permission === 'full_access' ? ' danger' : ''}`}
             type="button"
-            aria-label="选择执行权限"
+            aria-label={interfaceCopy('选择执行权限')}
             aria-expanded={permissionOpen}
             title={
               permissionPending
-                ? '正在更新当前任务权限…'
+                ? interfaceCopy('正在更新当前任务权限…')
                 : collaborationPermissionLabels[permission]
             }
             disabled={permissionPending}
@@ -1807,8 +1847,11 @@ export function AgentInputComposer({
         <button
           type="button"
           className="agent-home-command-selection"
-          aria-label={`移除指令 ${selectedCommand.item.name}`}
-          title={`${selectedCommand.item.name}\n${selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)}\n点击取消选择`}
+          aria-label={interfaceCopy('移除指令 {{v0}}', { v0: selectedCommand.item.name })}
+          title={interfaceCopy('{{v0}}\n{{v1}}\n点击取消选择', {
+            v0: selectedCommand.item.name,
+            v1: selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)
+          })}
           disabled={inputDisabled}
           onClick={() => {
             selectedCommand.onRemove();
@@ -1841,7 +1884,7 @@ export function AgentInputComposer({
               <div
                 className="agent-home-plugin-picker"
                 role="listbox"
-                aria-label="本轮插件工具"
+                aria-label={interfaceCopy('本轮插件工具')}
                 aria-multiselectable
               >
                 <ComposerCapabilityList
@@ -1857,7 +1900,10 @@ export function AgentInputComposer({
             className="agent-home-circle-action agent-home-plugin-control"
             aria-label={
               pluginControl.accessibleLabel ??
-              `${pluginControl.label ?? '插件'}，当前 ${pluginControl.count} 项`
+              interfaceCopy('{{v0}}，当前 {{v1}} 项', {
+                v0: pluginControl.label ?? interfaceCopy('插件'),
+                v1: pluginControl.count
+              })
             }
             title={pluginControl.detail}
             disabled={pluginControl.disabled}
@@ -1885,7 +1931,11 @@ export function AgentInputComposer({
           classNames={{ root: 'agent-home-model-popover-shell' }}
           getPopupContainer={() => document.body}
           content={
-            <div className="agent-home-model-menu" role="menu" aria-label="任务偏好">
+            <div
+              className="agent-home-model-menu"
+              role="menu"
+              aria-label={interfaceCopy('任务偏好')}
+            >
               {modelMenuView === 'root' || modelMenuView === 'model' ? (
                 <>
                   <button
@@ -1895,9 +1945,13 @@ export function AgentInputComposer({
                     aria-expanded={modelMenuView === 'model'}
                     onClick={toggleModelCascade}
                   >
-                    <b>模型</b>
+                    <b>{interfaceCopy('模型')}</b>
                     <span>
-                      {modelsError ? '加载失败' : modelsLoading ? '加载中' : selectedModel}
+                      {modelsError
+                        ? interfaceCopy('加载失败')
+                        : modelsLoading
+                          ? interfaceCopy('加载中')
+                          : selectedModel}
                     </span>
                     <ChevronRight size={16} aria-hidden />
                   </button>
@@ -1918,14 +1972,14 @@ export function AgentInputComposer({
                         }}
                       >
                         <b>{control.label}</b>
-                        <span>{option?.label ?? String(current ?? '默认')}</span>
+                        <span>{option?.label ?? String(current ?? interfaceCopy('默认'))}</span>
                         <ChevronRight size={16} aria-hidden />
                       </button>
                     );
                   })}
                   {parameterProfile ? (
                     <div className="agent-home-model-advanced">
-                      <span>参数选项由模型配置提供</span>
+                      <span>{interfaceCopy('参数选项由模型配置提供')}</span>
                       <ChevronUp size={14} aria-hidden />
                     </div>
                   ) : null}
@@ -1938,7 +1992,7 @@ export function AgentInputComposer({
                         onModelsConfigure();
                       }}
                     >
-                      配置模型
+                      {interfaceCopy('配置模型')}
                     </button>
                   ) : null}
                   {(modelsError || modelUnavailableReason) && onModelsReload ? (
@@ -1948,7 +2002,7 @@ export function AgentInputComposer({
                       disabled={modelsLoading}
                       onClick={onModelsReload}
                     >
-                      {modelsLoading ? '正在重试…' : '重新加载模型'}
+                      {modelsLoading ? interfaceCopy('正在重试…') : interfaceCopy('重新加载模型')}
                     </button>
                   ) : null}
                   {modelMenuView === 'model' ? (
@@ -1956,7 +2010,7 @@ export function AgentInputComposer({
                       <header>
                         <button
                           type="button"
-                          aria-label="关闭模型选择"
+                          aria-label={interfaceCopy('关闭模型选择')}
                           onClick={() => {
                             setModelMenuView('root');
                             setModelSearch('');
@@ -1964,15 +2018,17 @@ export function AgentInputComposer({
                         >
                           <ChevronLeft size={16} aria-hidden />
                         </button>
-                        <h3>选择模型</h3>
+                        <h3>{interfaceCopy('选择模型')}</h3>
                       </header>
                       <div className="agent-home-model-cascade-columns">
-                        <nav aria-label="模型供应商">
+                        <nav aria-label={interfaceCopy('模型供应商')}>
                           <button
                             type="button"
                             className="agent-home-model-provider-option"
                             role="menuitemradio"
-                            aria-label={`${defaultModelLabel}，供应商：系统`}
+                            aria-label={interfaceCopy('{{v0}}，供应商：系统', {
+                              v0: defaultModelLabel
+                            })}
                             aria-checked={modelId === 'auto'}
                             onClick={() => {
                               onModelChange('auto');
@@ -1980,9 +2036,13 @@ export function AgentInputComposer({
                               setModelSearch('');
                             }}
                           >
-                            <ModelBrandMark label="系统" logoCandidates={[]} system />
+                            <ModelBrandMark
+                              label={interfaceCopy('系统')}
+                              logoCandidates={[]}
+                              system
+                            />
                             <span className="agent-home-model-option-copy">
-                              <b>跟随默认模型</b>
+                              <b>{interfaceCopy('跟随默认模型')}</b>
                               <small>{defaultModelLabel}</small>
                             </span>
                             {modelId === 'auto' ? (
@@ -1996,7 +2056,7 @@ export function AgentInputComposer({
                               key={provider.key}
                               type="button"
                               className="agent-home-model-provider-option"
-                              aria-label={`${provider.name}，${provider.personal ? '个人供应商' : `${provider.models.length} 个模型`}`}
+                              aria-label={`${provider.name}，${provider.personal ? interfaceCopy('个人供应商') : interfaceCopy('{{v0}} 个模型', { v0: provider.models.length })}`}
                               aria-pressed={activeModelProvider?.key === provider.key}
                               onClick={() => {
                                 setModelProviderKey(provider.key);
@@ -2011,12 +2071,14 @@ export function AgentInputComposer({
                               <span className="agent-home-model-option-copy">
                                 <b>{provider.name}</b>
                                 <small>
-                                  {provider.personal ? '个人 · ' : ''}
+                                  {provider.personal ? interfaceCopy('个人 · ') : ''}
                                   {provider.loading
-                                    ? '加载中…'
+                                    ? interfaceCopy('加载中…')
                                     : provider.personal && !provider.modelsLoaded
-                                      ? '点击加载模型'
-                                      : `${provider.models.length} 个模型`}
+                                      ? interfaceCopy('点击加载模型')
+                                      : interfaceCopy('{{v0}} 个模型', {
+                                          v0: provider.models.length
+                                        })}
                                 </small>
                               </span>
                               <EnterpriseResourceMark
@@ -2031,7 +2093,7 @@ export function AgentInputComposer({
                             <div role="alert">
                               <p>{modelProvidersError}</p>
                               <button type="button" onClick={onModelProvidersReload}>
-                                重试加载供应商
+                                {interfaceCopy('重试加载供应商')}
                               </button>
                             </div>
                           ) : null}
@@ -2040,8 +2102,8 @@ export function AgentInputComposer({
                           <div className="agent-home-model-search">
                             <UnifiedSearchInput
                               type="search"
-                              aria-label="搜索模型"
-                              placeholder="搜索模型名称"
+                              aria-label={interfaceCopy('搜索模型')}
+                              placeholder={interfaceCopy('搜索模型名称')}
                               value={modelSearch}
                               onChange={(value) => setModelSearch(value)}
                               onKeyDown={(event) => event.stopPropagation()}
@@ -2052,8 +2114,8 @@ export function AgentInputComposer({
                             role="group"
                             aria-label={
                               normalizedModelSearch
-                                ? '模型搜索结果'
-                                : (activeModelProvider?.name ?? '模型')
+                                ? interfaceCopy('模型搜索结果')
+                                : (activeModelProvider?.name ?? interfaceCopy('模型'))
                             }
                           >
                             {modelsError || modelUnavailableReason ? (
@@ -2066,7 +2128,9 @@ export function AgentInputComposer({
                                       disabled={modelsLoading}
                                       onClick={onModelsReload}
                                     >
-                                      {modelsLoading ? '正在刷新…' : '刷新模型'}
+                                      {modelsLoading
+                                        ? interfaceCopy('正在刷新…')
+                                        : interfaceCopy('刷新模型')}
                                     </button>
                                   ) : null}
                                   {onModelsConfigure ? (
@@ -2077,7 +2141,7 @@ export function AgentInputComposer({
                                         onModelsConfigure();
                                       }}
                                     >
-                                      配置会话模型
+                                      {interfaceCopy('配置会话模型')}
                                     </button>
                                   ) : null}
                                 </div>
@@ -2090,7 +2154,7 @@ export function AgentInputComposer({
                             ) : null}
                             {!normalizedModelSearch && activeModelProvider?.loading ? (
                               <p className="agent-home-model-empty" role="status">
-                                正在加载该供应商的模型…
+                                {interfaceCopy('正在加载该供应商的模型…')}
                               </p>
                             ) : !normalizedModelSearch && activeModelProvider?.error ? (
                               <div className="agent-home-model-empty" role="alert">
@@ -2099,7 +2163,7 @@ export function AgentInputComposer({
                                   type="button"
                                   onClick={() => onModelProviderSelect?.(activeModelProvider.key)}
                                 >
-                                  重试加载模型
+                                  {interfaceCopy('重试加载模型')}
                                 </button>
                               </div>
                             ) : filteredProviderModels.length > 0 ? (
@@ -2109,7 +2173,10 @@ export function AgentInputComposer({
                                   type="button"
                                   className="agent-home-model-choice"
                                   role="menuitemradio"
-                                  aria-label={`${option.label}，供应商：${option.providerName}`}
+                                  aria-label={interfaceCopy('{{v0}}，供应商：{{v1}}', {
+                                    v0: option.label,
+                                    v1: option.providerName
+                                  })}
                                   aria-checked={modelId === option.value}
                                   disabled={Boolean(option.unavailableReason)}
                                   title={option.unavailableReason}
@@ -2124,7 +2191,7 @@ export function AgentInputComposer({
                                     <small>
                                       {option.unavailableReason ??
                                         (option.personalDirect
-                                          ? '个人供应商 · 直接使用'
+                                          ? interfaceCopy('个人供应商 · 直接使用')
                                           : option.providerName)}
                                     </small>
                                   </span>
@@ -2139,19 +2206,21 @@ export function AgentInputComposer({
                             ) : (
                               <p className="agent-home-model-empty" role="status">
                                 {modelsError
-                                  ? '模型列表加载失败'
+                                  ? interfaceCopy('模型列表加载失败')
                                   : modelsLoading
-                                    ? '正在加载模型…'
+                                    ? interfaceCopy('正在加载模型…')
                                     : normalizedModelSearch
-                                      ? '没有匹配的模型'
+                                      ? interfaceCopy('没有匹配的模型')
                                       : activeModelProvider?.personal &&
                                           !activeModelProvider.modelsLoaded
-                                        ? '点击供应商加载模型'
+                                        ? interfaceCopy('点击供应商加载模型')
                                         : activeModelProvider?.personal && !normalizedModelSearch
-                                          ? '供应商暂未返回可用模型，点击供应商可重新加载'
+                                          ? interfaceCopy(
+                                              '供应商暂未返回可用模型，点击供应商可重新加载'
+                                            )
                                           : activeModelProvider
-                                            ? '没有匹配的模型'
-                                            : '暂无可用模型'}
+                                            ? interfaceCopy('没有匹配的模型')
+                                            : interfaceCopy('暂无可用模型')}
                               </p>
                             )}
                             {normalizedModelSearch &&
@@ -2159,7 +2228,7 @@ export function AgentInputComposer({
                               (provider) => provider.personal && !provider.modelsLoaded
                             ) ? (
                               <p className="agent-home-model-empty">
-                                搜索已加载的模型；个人供应商可点击加载更多模型。
+                                {interfaceCopy('搜索已加载的模型；个人供应商可点击加载更多模型。')}
                               </p>
                             ) : null}
                           </div>
@@ -2173,7 +2242,7 @@ export function AgentInputComposer({
                   <header>
                     <button
                       type="button"
-                      aria-label="返回任务偏好"
+                      aria-label={interfaceCopy('返回任务偏好')}
                       onClick={() => setModelMenuView('root')}
                     >
                       <ChevronLeft size={16} aria-hidden />
@@ -2211,7 +2280,7 @@ export function AgentInputComposer({
                           setModelMenuView('root');
                         }}
                       >
-                        <span>{option ? '开启' : '关闭'}</span>
+                        <span>{option ? interfaceCopy('开启') : interfaceCopy('关闭')}</span>
                         {parameterValue(activeParameter) === option ? (
                           <Check size={16} aria-hidden />
                         ) : null}
@@ -2239,7 +2308,11 @@ export function AgentInputComposer({
           <button
             className="agent-home-model-config"
             type="button"
-            aria-label={modelReadOnly ? `当前模型：${selectedModel}` : '配置模型与执行偏好'}
+            aria-label={
+              modelReadOnly
+                ? interfaceCopy('当前模型：{{v0}}', { v0: selectedModel })
+                : interfaceCopy('配置模型与执行偏好')
+            }
             disabled={modelReadOnly}
             aria-expanded={modelMenuOpen}
             title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
@@ -2279,7 +2352,11 @@ export function AgentInputComposer({
           placement="topRight"
           arrow={false}
           content={
-            <div className="agent-home-voice-menu" role="menu" aria-label="语音与会议">
+            <div
+              className="agent-home-voice-menu"
+              role="menu"
+              aria-label={interfaceCopy('语音与会议')}
+            >
               <Button
                 htmlType="button"
                 role="menuitem"
@@ -2289,7 +2366,7 @@ export function AgentInputComposer({
                 }}
               >
                 <Mic size={18} aria-hidden />
-                语音输入
+                {interfaceCopy('语音输入')}
               </Button>
               <Button
                 htmlType="button"
@@ -2300,7 +2377,7 @@ export function AgentInputComposer({
                 }}
               >
                 <AudioLines size={18} aria-hidden />
-                会议模式
+                {interfaceCopy('会议模式')}
               </Button>
             </div>
           }
@@ -2312,27 +2389,27 @@ export function AgentInputComposer({
             type="button"
             aria-label={
               canChooseVoiceMode || voiceDisabledReason
-                ? '语音与会议'
+                ? interfaceCopy('语音与会议')
                 : voice.status === 'transcribing'
-                  ? '正在完成语音转写'
+                  ? interfaceCopy('正在完成语音转写')
                   : voiceUnsupportedReason
-                    ? '语音输入不可用，查看原因'
+                    ? interfaceCopy('语音输入不可用，查看原因')
                     : voice.status === 'listening'
-                      ? '停止语音输入'
-                      : '开始语音输入'
+                      ? interfaceCopy('停止语音输入')
+                      : interfaceCopy('开始语音输入')
             }
             title={
               voiceDisabledReason ||
               (canChooseVoiceMode
-                ? '语音输入或会议模式'
+                ? interfaceCopy('语音输入或会议模式')
                 : (voice.error ??
                   (voiceUnsupportedReason
-                    ? '语音输入不可用，点击查看原因'
+                    ? interfaceCopy('语音输入不可用，点击查看原因')
                     : voice.status === 'listening'
                       ? onMeetingMode
-                        ? '点击停止语音输入'
-                        : '松开结束，上滑录音'
-                      : '长按说话')))
+                        ? interfaceCopy('点击停止语音输入')
+                        : interfaceCopy('松开结束，上滑录音')
+                      : interfaceCopy('长按说话'))))
             }
             disabled={
               inputDisabled || Boolean(voiceDisabledReason) || voice.status === 'transcribing'
@@ -2370,7 +2447,7 @@ export function AgentInputComposer({
           className="agent-home-send"
           type="button"
           aria-label={submitLabel}
-          title="发送到候选队列，再选择立即发出或排队"
+          title={interfaceCopy('发送到候选队列，再选择立即发出或排队')}
           disabled={appendDisabled}
           onClick={stageComposerDraft}
         >
@@ -2387,10 +2464,10 @@ export function AgentInputComposer({
           type="button"
           aria-label={
             execution?.pause.pending
-              ? (execution?.pause.pendingLabel ?? '正在暂停执行')
-              : (execution?.pause.label ?? '暂停执行')
+              ? (execution?.pause.pendingLabel ?? interfaceCopy('正在暂停执行'))
+              : (execution?.pause.label ?? interfaceCopy('暂停执行'))
           }
-          title={execution?.pause.title ?? '当前步骤完成后暂停'}
+          title={execution?.pause.title ?? interfaceCopy('当前步骤完成后暂停')}
           disabled={execution?.pause.disabled}
           onClick={execution?.pause.onAction}
         >
@@ -2411,8 +2488,8 @@ export function AgentInputComposer({
           type="button"
           aria-label={
             execution?.continue.pending
-              ? (execution?.continue.pendingLabel ?? '正在继续执行')
-              : (execution?.continue.label ?? '继续执行')
+              ? (execution?.continue.pendingLabel ?? interfaceCopy('正在继续执行'))
+              : (execution?.continue.label ?? interfaceCopy('继续执行'))
           }
           disabled={execution?.continue.disabled}
           onClick={execution?.continue.onAction}
@@ -2434,8 +2511,8 @@ export function AgentInputComposer({
           type="button"
           aria-label={
             execution?.stop.pending
-              ? (execution?.stop.pendingLabel ?? '正在停止当前执行')
-              : (execution?.stop.label ?? '停止当前执行')
+              ? (execution?.stop.pendingLabel ?? interfaceCopy('正在停止当前执行'))
+              : (execution?.stop.label ?? interfaceCopy('停止当前执行'))
           }
           title={execution?.stop.title}
           disabled={execution?.stop.disabled}
@@ -2455,7 +2532,7 @@ export function AgentInputComposer({
       className="agent-home-send"
       type="button"
       data-action-state={singleActionDisabled ? 'disabled' : interruptAction ? 'interrupt' : 'send'}
-      aria-label={interruptAction ? '中断执行' : submitLabel}
+      aria-label={interruptAction ? interfaceCopy('中断执行') : submitLabel}
       disabled={singleActionDisabled}
       onClick={() => {
         if (interruptAction) execution?.stop?.onAction();
@@ -2534,7 +2611,9 @@ export function AgentInputComposer({
     >
       {pluginControl?.panel}
       <Modal
-        title={`${unavailableSelectedAgent?.name ?? '智能体'} 状态`}
+        title={interfaceCopy('{{v0}} 状态', {
+          v0: unavailableSelectedAgent?.name ?? interfaceCopy('智能体')
+        })}
         overlaySize="compact"
         centered
         open={agentHelpOpen && !!unavailableSelectedAgent}
@@ -2543,11 +2622,11 @@ export function AgentInputComposer({
       >
         <p>
           {unavailableSelectedAgent?.description ||
-            '此智能体暂时无法接收任务，请在智能体列表中检查状态或选择其他智能体。'}
+            interfaceCopy('此智能体暂时无法接收任务，请在智能体列表中检查状态或选择其他智能体。')}
         </p>
       </Modal>
       {enabled.suggestions && suggestions.length > 0 ? (
-        <div className="agent-input-composer-suggestions" aria-label="建议提示词">
+        <div className="agent-input-composer-suggestions" aria-label={interfaceCopy('建议提示词')}>
           {suggestions.map((suggestion, index) => (
             <button
               key={`${suggestion}-${index}`}
@@ -2585,9 +2664,11 @@ export function AgentInputComposer({
         </div>
       ) : null}
       {draftQueue.length ? (
-        <section className="agent-home-draft-queue" aria-label="候选队列">
+        <section className="agent-home-draft-queue" aria-label={interfaceCopy('候选队列')}>
           <header className="agent-home-draft-queue-header">
-            <span>{draftQueue.length} 条候选消息</span>
+            <span>
+              {draftQueue.length} {interfaceCopy(' 条候选消息')}
+            </span>
           </header>
           <ul className="agent-home-draft-queue-list">
             {draftQueue.map((item) => {
@@ -2605,7 +2686,7 @@ export function AgentInputComposer({
                         <div
                           className="agent-home-draft-queue-menu"
                           role="menu"
-                          aria-label="选择发送方式"
+                          aria-label={interfaceCopy('选择发送方式')}
                         >
                           <Button
                             htmlType="button"
@@ -2614,7 +2695,7 @@ export function AgentInputComposer({
                             onClick={() => void dispatchComposerDraft(item.id, 'steer')}
                           >
                             <CornerDownRight size={14} aria-hidden />
-                            <span>立即发出</span>
+                            <span>{interfaceCopy('立即发出')}</span>
                           </Button>
                           <Button
                             htmlType="button"
@@ -2623,15 +2704,15 @@ export function AgentInputComposer({
                             onClick={() => void dispatchComposerDraft(item.id, 'queue')}
                           >
                             <ListPlus size={14} aria-hidden />
-                            <span>排队</span>
+                            <span>{interfaceCopy('排队')}</span>
                           </Button>
                         </div>
                       }
                     >
                       <Button
                         htmlType="button"
-                        aria-label="选择发送方式"
-                        title="选择立即发出或排队"
+                        aria-label={interfaceCopy('选择发送方式')}
+                        title={interfaceCopy('选择立即发出或排队')}
                         disabled={draftActionsDisabled || Boolean(execution?.append?.disabled)}
                       >
                         {dispatching ? (
@@ -2643,19 +2724,21 @@ export function AgentInputComposer({
                     </Popover>
                     <Button
                       htmlType="button"
-                      aria-label="编辑候选消息"
-                      title="回到输入框继续编辑"
+                      aria-label={interfaceCopy('编辑候选消息')}
+                      title={interfaceCopy('回到输入框继续编辑')}
                       disabled={draftActionsDisabled}
                       onClick={() => editComposerDraft(item.id)}
                     >
                       <Pencil size={14} aria-hidden />
                     </Button>
                     <ConfirmActionButton
-                      aria-label="删除候选消息"
-                      title="从候选队列删除"
+                      aria-label={interfaceCopy('删除候选消息')}
+                      title={interfaceCopy('从候选队列删除')}
                       disabled={dispatching}
-                      confirmTitle="删除这条候选消息？"
-                      confirmContent="删除后无法恢复，此操作不会中断正在运行的任务。"
+                      confirmTitle={interfaceCopy('删除这条候选消息？')}
+                      confirmContent={interfaceCopy(
+                        '删除后无法恢复，此操作不会中断正在运行的任务。'
+                      )}
                       onConfirm={() => removeComposerDraft(item.id)}
                       icon={<Trash2 size={14} aria-hidden />}
                     />
@@ -2667,7 +2750,11 @@ export function AgentInputComposer({
         </section>
       ) : null}
       {contextControls ? (
-        <div className="agent-input-composer-context-bar" role="group" aria-label="会话上下文">
+        <div
+          className="agent-input-composer-context-bar"
+          role="group"
+          aria-label={interfaceCopy('会话上下文')}
+        >
           {contextControls}
         </div>
       ) : null}
@@ -2682,7 +2769,7 @@ export function AgentInputComposer({
           <span
             className={`agent-home-ws-status is-${connection.status}`}
             role="status"
-            aria-label={`实时连接：${connection.label}`}
+            aria-label={interfaceCopy('实时连接：{{v0}}', { v0: connection.label })}
             title={`WebSocket：${connection.label}`}
           />
         ) : null}
@@ -2691,22 +2778,25 @@ export function AgentInputComposer({
         ) : (
           <>
             {meetingPreparation && onMeetingMode ? (
-              <section className="agent-home-meeting-preparation" aria-label="会议录音准备">
+              <section
+                className="agent-home-meeting-preparation"
+                aria-label={interfaceCopy('会议录音准备')}
+              >
                 <AudioLines size={22} aria-hidden />
                 <div>
-                  <strong>会议录音已准备</strong>
-                  <p>开始后实时转写，并按当前配置整理纪要。</p>
+                  <strong>{interfaceCopy('会议录音已准备')}</strong>
+                  <p>{interfaceCopy('开始后实时转写，并按当前配置整理纪要。')}</p>
                 </div>
                 <button
                   type="button"
                   className="agent-home-meeting-start"
                   onClick={enterMeetingMode}
                 >
-                  开始录音
+                  {interfaceCopy('开始录音')}
                 </button>
                 <button
                   type="button"
-                  aria-label="关闭录音准备"
+                  aria-label={interfaceCopy('关闭录音准备')}
                   onClick={meetingPreparation.onDismiss}
                 >
                   <X size={16} />
@@ -2717,7 +2807,7 @@ export function AgentInputComposer({
               <div
                 className="agent-home-mobile-options"
                 role="group"
-                aria-label="输入选项"
+                aria-label={interfaceCopy('输入选项')}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') {
                     closeMobileOptions();
@@ -2751,7 +2841,10 @@ export function AgentInputComposer({
                   attachments.length ? (
                     <>
                       {chromeCapabilities.length || visibleRuntimeMode ? (
-                        <div className="agent-home-composer-context" aria-label="本轮使用的能力">
+                        <div
+                          className="agent-home-composer-context"
+                          aria-label={interfaceCopy('本轮使用的能力')}
+                        >
                           {chromeCapabilities.map(({ group, item, members }) => {
                             const GroupIcon = group.icon;
                             return (
@@ -2772,7 +2865,10 @@ export function AgentInputComposer({
                                 <button
                                   type="button"
                                   className="agent-home-composer-mode-remove"
-                                  aria-label={`移除${group.label} ${item.name}`}
+                                  aria-label={interfaceCopy('移除{{v0}} {{v1}}', {
+                                    v0: group.label,
+                                    v1: item.name
+                                  })}
                                   disabled={inputDisabled}
                                   onClick={() =>
                                     members.forEach((member) => group.onToggle(member, false))
@@ -2787,11 +2883,13 @@ export function AgentInputComposer({
                             <span
                               className="agent-home-composer-mode"
                               role="status"
-                              aria-label="已选执行机制"
+                              aria-label={interfaceCopy('已选执行机制')}
                               title={visibleRuntimeMode.mechanism.idea}
                             >
                               <WandSparkles size={13} aria-hidden />
-                              <span className="agent-home-composer-mode-label">机制</span>
+                              <span className="agent-home-composer-mode-label">
+                                {interfaceCopy('机制')}
+                              </span>
                               <span className="agent-home-composer-mode-name">
                                 {visibleRuntimeMode.name}
                               </span>
@@ -2799,8 +2897,10 @@ export function AgentInputComposer({
                                 <button
                                   type="button"
                                   className="agent-home-composer-mode-remove"
-                                  aria-label={`移除执行机制 ${visibleRuntimeMode.name}，使用默认机制`}
-                                  title="使用默认机制"
+                                  aria-label={interfaceCopy('移除执行机制 {{v0}}，使用默认机制', {
+                                    v0: visibleRuntimeMode.name
+                                  })}
+                                  title={interfaceCopy('使用默认机制')}
                                   onClick={runtimeModes.onReset}
                                 >
                                   <X size={12} aria-hidden />
@@ -2813,14 +2913,16 @@ export function AgentInputComposer({
                       {contentReferences.length ? (
                         <section
                           className="agent-home-content-references"
-                          aria-label="已引用文件内容"
+                          aria-label={interfaceCopy('已引用文件内容')}
                         >
                           <header className="agent-home-content-references-summary">
                             <span>
                               <FileText size={13} aria-hidden />
-                              文件内容
+                              {interfaceCopy('文件内容')}
                             </span>
-                            <small>{contentReferences.length} 个引用</small>
+                            <small>
+                              {contentReferences.length} {interfaceCopy(' 个引用')}
+                            </small>
                           </header>
                           {contentReferences.map((reference, referenceIndex) => {
                             const expanded = expandedContentReferenceId === reference.id;
@@ -2829,13 +2931,22 @@ export function AgentInputComposer({
                               <article
                                 key={reference.id}
                                 className={expanded ? 'is-expanded' : undefined}
-                                aria-label={`文件内容引用 ${sequence}：${reference.location}`}
+                                aria-label={interfaceCopy('文件内容引用 {{v0}}：{{v1}}', {
+                                  v0: sequence,
+                                  v1: reference.location
+                                })}
                               >
                                 <header>
                                   <button
                                     type="button"
                                     className="agent-home-content-reference-location"
-                                    aria-label={`${expanded ? '收起并定位' : '展开并定位'}引用 ${sequence}：${reference.location}`}
+                                    aria-label={interfaceCopy('{{v0}}引用 {{v1}}：{{v2}}', {
+                                      v0: expanded
+                                        ? interfaceCopy('收起并定位')
+                                        : interfaceCopy('展开并定位'),
+                                      v1: sequence,
+                                      v2: reference.location
+                                    })}
                                     aria-expanded={expanded}
                                     onClick={() => {
                                       setExpandedContentReferenceId((current) =>
@@ -2852,8 +2963,10 @@ export function AgentInputComposer({
                                       <small>{reference.location}</small>
                                       <small>
                                         {reference.items.length
-                                          ? `${reference.items.length} 条批注`
-                                          : '仅引用范围'}
+                                          ? interfaceCopy('{{v0}} 条批注', {
+                                              v0: reference.items.length
+                                            })
+                                          : interfaceCopy('仅引用范围')}
                                         {reference.detail ? ` · ${reference.detail}` : ''}
                                       </small>
                                     </span>
@@ -2866,7 +2979,9 @@ export function AgentInputComposer({
                                   <button
                                     type="button"
                                     className="agent-home-content-reference-remove"
-                                    aria-label={`移除文件内容引用 ${sequence}`}
+                                    aria-label={interfaceCopy('移除文件内容引用 {{v0}}', {
+                                      v0: sequence
+                                    })}
                                     onClick={() => onContentReferenceRemove?.(reference)}
                                   >
                                     <X size={14} aria-hidden />
@@ -2877,7 +2992,10 @@ export function AgentInputComposer({
                                     {reference.items.map((item, index) => (
                                       <div key={item.id}>
                                         <textarea
-                                          aria-label={`编辑引用 ${sequence} 的批注 ${index + 1}`}
+                                          aria-label={interfaceCopy(
+                                            '编辑引用 {{v0}} 的批注 {{v1}}',
+                                            { v0: sequence, v1: index + 1 }
+                                          )}
                                           rows={1}
                                           maxLength={1000}
                                           value={item.text}
@@ -2898,7 +3016,10 @@ export function AgentInputComposer({
                                         />
                                         <button
                                           type="button"
-                                          aria-label={`移除引用 ${sequence} 的批注 ${index + 1}`}
+                                          aria-label={interfaceCopy(
+                                            '移除引用 {{v0}} 的批注 {{v1}}',
+                                            { v0: sequence, v1: index + 1 }
+                                          )}
                                           onClick={() =>
                                             onContentReferenceItemRemove?.(reference, item.id)
                                           }
@@ -2910,7 +3031,7 @@ export function AgentInputComposer({
                                   </div>
                                 ) : expanded ? (
                                   <small className="agent-home-content-reference-empty">
-                                    未引用批注，可在下方继续描述修改要求
+                                    {interfaceCopy('未引用批注，可在下方继续描述修改要求')}
                                   </small>
                                 ) : null}
                               </article>
@@ -2919,18 +3040,26 @@ export function AgentInputComposer({
                         </section>
                       ) : null}
                       {messageReferences.length ? (
-                        <div className="agent-home-message-references" aria-label="已引用消息">
+                        <div
+                          className="agent-home-message-references"
+                          aria-label={interfaceCopy('已引用消息')}
+                        >
                           <header>
                             <AtSign size={14} aria-hidden />
-                            <strong>引用上下文</strong>
-                            <small>{messageReferences.length} 条</small>
+                            <strong>{interfaceCopy('引用上下文')}</strong>
+                            <small>
+                              {messageReferences.length} {interfaceCopy(' 条')}
+                            </small>
                           </header>
                           <div>
                             {messageReferences.map((reference) => (
                               <button
                                 key={reference.id}
                                 type="button"
-                                aria-label={`移除引用 ${reference.author}：${messageReferencePreview(reference.content)}`}
+                                aria-label={interfaceCopy('移除引用 {{v0}}：{{v1}}', {
+                                  v0: reference.author,
+                                  v1: messageReferencePreview(reference.content)
+                                })}
                                 onClick={() => onMessageReferenceRemove?.(reference)}
                               >
                                 <span>{reference.author}</span>
@@ -3000,16 +3129,16 @@ export function AgentInputComposer({
                   role="listbox"
                   aria-label={
                     composerPaletteKind === 'plus'
-                      ? '添加内容'
+                      ? interfaceCopy('添加内容')
                       : composerPaletteKind === 'mention'
-                        ? '选择智能体'
-                        : '选择快捷指令'
+                        ? interfaceCopy('选择智能体')
+                        : interfaceCopy('选择快捷指令')
                   }
                 >
                   {composerPaletteKind === 'mention' ? (
                     <header>
-                      <strong>@ 指定智能体</strong>
-                      <span>将请求交给明确的执行者</span>
+                      <strong>{interfaceCopy('@ 指定智能体')}</strong>
+                      <span>{interfaceCopy('将请求交给明确的执行者')}</span>
                     </header>
                   ) : null}
                   {composerPaletteKind === 'mention' ? (
@@ -3027,7 +3156,9 @@ export function AgentInputComposer({
                         ))}
                       </div>
                     ) : (
-                      <p className="agent-home-palette-empty">没有匹配的智能体</p>
+                      <p className="agent-home-palette-empty">
+                        {interfaceCopy('没有匹配的智能体')}
+                      </p>
                     )
                   ) : (
                     <div className="agent-home-palette-groups">
@@ -3053,20 +3184,20 @@ export function AgentInputComposer({
                           />
                         ))}
                       {fileOptionVisible ? (
-                        <section aria-label="附件">
+                        <section aria-label={interfaceCopy('附件')}>
                           <div className="agent-home-palette-options compact">
                             <ComposerPaletteOption
                               icon={Paperclip}
-                              name="附件"
-                              description="添加本轮消息所需的文件、图片或文档"
+                              name={interfaceCopy('附件')}
+                              description={interfaceCopy('添加本轮消息所需的文件、图片或文档')}
                               onSelect={handleAttachmentSelect}
                             />
                           </div>
                         </section>
                       ) : null}
                       {commandSuggestions.length ? (
-                        <section aria-label="指令">
-                          <h3>指令</h3>
+                        <section aria-label={interfaceCopy('指令')}>
+                          <h3>{interfaceCopy('指令')}</h3>
                           <div className="agent-home-palette-options compact">
                             {commandSuggestions.map((command) => (
                               <ComposerPaletteOption
@@ -3088,14 +3219,18 @@ export function AgentInputComposer({
                         </section>
                       ) : null}
                       {enabled.agents ? (
-                        <section aria-label="智能体">
-                          <h3>智能体</h3>
+                        <section aria-label={interfaceCopy('智能体')}>
+                          <h3>{interfaceCopy('智能体')}</h3>
                           {agentsLoading ? (
-                            <p className="agent-home-palette-empty">正在加载…</p>
+                            <p className="agent-home-palette-empty">{interfaceCopy('正在加载…')}</p>
                           ) : agents.length === 0 ? (
-                            <p className="agent-home-palette-empty">暂无可用的智能体</p>
+                            <p className="agent-home-palette-empty">
+                              {interfaceCopy('暂无可用的智能体')}
+                            </p>
                           ) : mentionSuggestions.length === 0 ? (
-                            <p className="agent-home-palette-empty">没有匹配的智能体</p>
+                            <p className="agent-home-palette-empty">
+                              {interfaceCopy('没有匹配的智能体')}
+                            </p>
                           ) : (
                             <div className="agent-home-palette-options compact">
                               {mentionSuggestions.map((agent) => (
@@ -3134,7 +3269,7 @@ export function AgentInputComposer({
                         ) : null
                       )}
                       {enabled.runtimeModes && runtimeModes ? (
-                        <section aria-label="执行机制">
+                        <section aria-label={interfaceCopy('执行机制')}>
                           <RuntimeModeMenu
                             control={runtimeModes}
                             query={normalizedTriggerQuery}
@@ -3143,8 +3278,8 @@ export function AgentInputComposer({
                         </section>
                       ) : null}
                       {orchestrationModeSuggestions.length ? (
-                        <section aria-label="执行机制">
-                          <h3>执行机制</h3>
+                        <section aria-label={interfaceCopy('执行机制')}>
+                          <h3>{interfaceCopy('执行机制')}</h3>
                           <div className="agent-home-palette-options compact">
                             {orchestrationModeSuggestions.map((option) => {
                               const CollaborationModeIcon = collaborationModeIcons[option];
@@ -3163,8 +3298,8 @@ export function AgentInputComposer({
                         </section>
                       ) : null}
                       {skillCommandSuggestions.length ? (
-                        <section aria-label="技能">
-                          <h3>技能</h3>
+                        <section aria-label={interfaceCopy('技能')}>
+                          <h3>{interfaceCopy('技能')}</h3>
                           <div className="agent-home-palette-options compact">
                             {skillCommandSuggestions.map((command) => (
                               <ComposerPaletteOption
@@ -3185,18 +3320,18 @@ export function AgentInputComposer({
             ) : null}
             {unavailableCommand && (
               <div className="agent-home-model-error" role="status">
-                此指令已停用或暂不可用，请在插件管理中检查状态。
+                {interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')}
               </div>
             )}
             {loadingAgentMention ? (
               <div className="agent-home-model-error" role="status">
-                正在加载智能体，请稍候…
+                {interfaceCopy('正在加载智能体，请稍候…')}
               </div>
             ) : unresolvedAgentMention ? (
               <div className="agent-home-model-error" role="alert">
                 {leadingMentionAgents.length > 1
-                  ? '存在同名智能体，请从 @ 列表中选择具体的执行者后发送。'
-                  : '请确认这次请求的执行智能体。'}
+                  ? interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。')
+                  : interfaceCopy('请确认这次请求的执行智能体。')}
                 {leadingMentionAgents.length === 1 ? (
                   <button
                     type="button"
@@ -3213,8 +3348,8 @@ export function AgentInputComposer({
                     }
                   >
                     {leadingMentionAgents[0]!.disabled
-                      ? (leadingMentionAgents[0]!.actionLabel ?? '查看启用条件')
-                      : `使用 ${leadingMentionAgents[0]!.name}`}
+                      ? (leadingMentionAgents[0]!.actionLabel ?? interfaceCopy('查看启用条件'))
+                      : interfaceCopy('使用 {{v0}}', { v0: leadingMentionAgents[0]!.name })}
                   </button>
                 ) : null}
               </div>
@@ -3229,7 +3364,7 @@ export function AgentInputComposer({
                       <button
                         type="button"
                         className="agent-home-circle-action"
-                        aria-label="输入选项"
+                        aria-label={interfaceCopy('输入选项')}
                         aria-expanded={mobileOptionsOpen}
                         onClick={() =>
                           mobileOptionsOpen ? closeMobileOptions() : setMobileOptionsOpen(true)
@@ -3259,7 +3394,7 @@ export function AgentInputComposer({
                       }
                     >
                       {unavailableSelectedAgent.actionLabel ??
-                        `查看 ${unavailableSelectedAgent.name} 状态`}
+                        interfaceCopy('查看 {{v0}} 状态', { v0: unavailableSelectedAgent.name })}
                     </Button>
                   )}
                   {mobile || settingsPlacement === 'start' ? null : composerSettingsControls}
@@ -3275,19 +3410,23 @@ export function AgentInputComposer({
                   <i />
                   <i />
                 </span>
-                <span>松开结束，上滑录音</span>
+                <span>{interfaceCopy('松开结束，上滑录音')}</span>
               </div>
             ) : null}
             {voiceHoldLocked ? (
-              <div className="agent-home-voice-hold" role="dialog" aria-label="语音录入中">
+              <div
+                className="agent-home-voice-hold"
+                role="dialog"
+                aria-label={interfaceCopy('语音录入中')}
+              >
                 <span className="agent-home-voice-bars" aria-hidden>
                   <i />
                   <i />
                   <i />
                 </span>
                 <span className="agent-home-voice-hold-copy">
-                  <strong>正在聆听</strong>
-                  <small>识别文字会实时填入输入框</small>
+                  <strong>{interfaceCopy('正在聆听')}</strong>
+                  <small>{interfaceCopy('识别文字会实时填入输入框')}</small>
                 </span>
                 {onMeetingMode ? (
                   <button
@@ -3296,7 +3435,7 @@ export function AgentInputComposer({
                     onClick={enterMeetingMode}
                   >
                     <AudioLines size={15} aria-hidden />
-                    会议模式
+                    {interfaceCopy('会议模式')}
                   </button>
                 ) : null}
                 <button
@@ -3304,14 +3443,14 @@ export function AgentInputComposer({
                   className="agent-home-voice-hold-cancel"
                   onClick={cancelVoiceHold}
                 >
-                  取消
+                  {interfaceCopy('取消')}
                 </button>
                 <button
                   type="button"
                   className="agent-home-voice-hold-done"
                   onClick={finishVoiceHold}
                 >
-                  完成
+                  {interfaceCopy('完成')}
                 </button>
               </div>
             ) : null}
@@ -3341,9 +3480,9 @@ export function AgentInputComposer({
       ) : null}
       <Modal
         open={voiceHelpOpen}
-        title="语音输入不可用"
+        title={interfaceCopy('语音输入不可用')}
         overlaySize="compact"
-        okText="知道了"
+        okText={interfaceCopy('知道了')}
         cancelButtonProps={{ style: { display: 'none' } }}
         onOk={() => setVoiceHelpOpen(false)}
         onCancel={() => setVoiceHelpOpen(false)}
@@ -3354,31 +3493,39 @@ export function AgentInputComposer({
             <Mic size={20} aria-hidden />
           </div>
           {voiceUnsupportedReason === 'local' ? (
-            <p>当前设备的语音服务不可用，请确认桌面宿主与系统密钥库正常运行后重试。</p>
+            <p>
+              {interfaceCopy(
+                '当前设备的语音服务不可用，请确认桌面宿主与系统密钥库正常运行后重试。'
+              )}
+            </p>
           ) : voiceUnsupportedReason === 'desktop' ? (
             <p>
-              桌面应用不支持浏览器语音识别，请在设置的「语音输入」中选择流式识别并配置语音服务。
+              {interfaceCopy(
+                '桌面应用不支持浏览器语音识别，请在设置的「语音输入」中选择流式识别并配置语音服务。'
+              )}
             </p>
           ) : voiceUnsupportedReason === 'insecure' ? (
             <div>
-              <p>语音识别只在 HTTPS 环境下可用，当前是不安全的 HTTP 连接。</p>
+              <p>{interfaceCopy('语音识别只在 HTTPS 环境下可用，当前是不安全的 HTTP 连接。')}</p>
               <ul>
-                <li>本机开发：用 http://localhost 访问</li>
-                <li>真机调试或部署：为站点启用 HTTPS</li>
+                <li>{interfaceCopy('本机开发：用 http://localhost 访问')}</li>
+                <li>{interfaceCopy('真机调试或部署：为站点启用 HTTPS')}</li>
               </ul>
             </div>
           ) : voiceMode === 'stream' ? (
             <p>{streamingSpeechCaptureUnsupportedMessage()}</p>
           ) : (
-            <p>当前浏览器不支持语音识别，请改用较新版本的 Chrome、Edge 或 Safari。</p>
+            <p>
+              {interfaceCopy('当前浏览器不支持语音识别，请改用较新版本的 Chrome、Edge 或 Safari。')}
+            </p>
           )}
         </div>
       </Modal>
       <Modal
         open={voiceErrorOpen}
-        title="语音输入失败"
+        title={interfaceCopy('语音输入失败')}
         overlaySize="compact"
-        okText="知道了"
+        okText={interfaceCopy('知道了')}
         cancelButtonProps={{ style: { display: 'none' } }}
         onOk={() => {
           setVoiceErrorOpen(false);
@@ -3399,18 +3546,20 @@ export function AgentInputComposer({
             <ul>
               {desktopHost ? (
                 <>
-                  <li>在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启应用</li>
-                  <li>检查语音输入设置中的服务配置及网络连接</li>
+                  <li>
+                    {interfaceCopy('在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启应用')}
+                  </li>
+                  <li>{interfaceCopy('检查语音输入设置中的服务配置及网络连接')}</li>
                 </>
               ) : (
                 <>
                   {voiceMode === 'browser' ? (
-                    <li>浏览器语音服务可能不可达，可检查网络或切换流式识别</li>
+                    <li>{interfaceCopy('浏览器语音服务可能不可达，可检查网络或切换流式识别')}</li>
                   ) : (
-                    <li>检查语音输入设置中的服务配置及网络连接</li>
+                    <li>{interfaceCopy('检查语音输入设置中的服务配置及网络连接')}</li>
                   )}
-                  <li>权限被拒时，在浏览器设置中允许使用麦克风</li>
-                  <li>确认通过 HTTPS 或 localhost 访问</li>
+                  <li>{interfaceCopy('权限被拒时，在浏览器设置中允许使用麦克风')}</li>
+                  <li>{interfaceCopy('确认通过 HTTPS 或 localhost 访问')}</li>
                 </>
               )}
             </ul>
@@ -3430,6 +3579,8 @@ function ComposerAgentOption({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const option = (
     <ComposerPaletteOption
       icon={Bot}
@@ -3438,7 +3589,7 @@ function ComposerAgentOption({
       badge={agent.badge}
       tags={agent.tags}
       enterpriseProvided={agent.enterpriseProvided}
-      description={agent.description ?? '指定此智能体完成请求'}
+      description={agent.description ?? interfaceCopy('指定此智能体完成请求')}
       disabled={agent.disabled}
       selected={selected}
       onSelect={onSelect}
@@ -3450,13 +3601,13 @@ function ComposerAgentOption({
       <button
         type="button"
         aria-label={
-          agent.actionLabel === '连接' || agent.actionLabel === '授权'
+          agent.actionLabel === interfaceCopy('连接') || agent.actionLabel === interfaceCopy('授权')
             ? `${agent.actionLabel} ${agent.name}`
             : undefined
         }
         onClick={agent.onUnavailable}
       >
-        {agent.actionLabel ?? '查看启用条件'}
+        {agent.actionLabel ?? interfaceCopy('查看启用条件')}
       </button>
     </div>
   ) : (
@@ -3491,6 +3642,8 @@ function ComposerPaletteOption({
   title?: string;
   onSelect: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <button
       type="button"
@@ -3550,6 +3703,8 @@ function ComposerCapabilityList({
   maxVisible?: number;
   onPick: (item: AgentInputComposerCapabilityItem) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const matches = group.items.filter((item) =>
     matchesComposerQuery(query, item.name, item.description, item.group)
   );
@@ -3574,16 +3729,18 @@ function ComposerCapabilityList({
           {group.error}
           {group.onReload ? (
             <button type="button" className="agent-home-palette-retry" onClick={group.onReload}>
-              重试
+              {interfaceCopy('重试')}
             </button>
           ) : null}
         </p>
       ) : null}
       {group.loading && !group.items.length ? (
-        <p className="agent-home-palette-empty">正在加载…</p>
+        <p className="agent-home-palette-empty">{interfaceCopy('正在加载…')}</p>
       ) : !matches.length && !group.error ? (
         <p className="agent-home-palette-empty">
-          {query ? `没有匹配的${group.label}` : (group.emptyText ?? `暂无可用的${group.label}`)}
+          {query
+            ? interfaceCopy('没有匹配的{{v0}}', { v0: group.label })
+            : (group.emptyText ?? interfaceCopy('暂无可用的{{v0}}', { v0: group.label }))}
         </p>
       ) : (
         sections.map((section) => (
@@ -3605,7 +3762,12 @@ function ComposerCapabilityList({
                 selected={item.selected}
                 disabled={!capabilityPickable(group, item)}
                 title={
-                  full && !item.selected ? `最多选择 ${group.limit} 项${group.label}` : undefined
+                  full && !item.selected
+                    ? interfaceCopy('最多选择 {{v0}} 项{{v1}}', {
+                        v0: group.limit,
+                        v1: group.label
+                      })
+                    : undefined
                 }
                 onSelect={() => onPick(item)}
               />
@@ -3615,7 +3777,8 @@ function ComposerCapabilityList({
       )}
       {matches.length > visible.length ? (
         <p className="agent-home-palette-empty">
-          另有 {matches.length - visible.length} 项，继续输入名称筛选
+          {interfaceCopy('另有 ')}
+          {matches.length - visible.length} {interfaceCopy(' 项，继续输入名称筛选')}
         </p>
       ) : null}
     </>
@@ -3631,6 +3794,8 @@ function ModelBrandMark({
   logoCandidates: string[];
   system?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (system) {
     return (
       <span className="agent-home-model-option-logo system" aria-hidden>
@@ -3706,6 +3871,8 @@ function ComposerAttachmentList({
   onAttachmentPreview?: (attachment: AgentAttachmentView) => void;
   onAttachmentRemove?: (localId: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [previewing, setPreviewing] = useState<AgentInputComposerAttachment | null>(null);
 
   const previewImage =
@@ -3725,7 +3892,7 @@ function ComposerAttachmentList({
 
   return (
     <>
-      <div className="agent-home-attachments" aria-label="本轮附件">
+      <div className="agent-home-attachments" aria-label={interfaceCopy('本轮附件')}>
         {attachments.map((item) => {
           const kind = composerAttachmentKind(item.name, item.mediaType);
           const imagePreview =
@@ -3765,7 +3932,7 @@ function ComposerAttachmentList({
                   <button
                     type="button"
                     className="agent-home-attachment-zoom"
-                    aria-label={`放大附件 ${item.name}`}
+                    aria-label={interfaceCopy('放大附件 {{v0}}', { v0: item.name })}
                     onClick={() => openAttachment(item)}
                   >
                     <ZoomIn size={12} aria-hidden />
@@ -3774,7 +3941,7 @@ function ComposerAttachmentList({
                 <button
                   type="button"
                   className="agent-home-attachment-remove"
-                  aria-label={`移除附件 ${item.name}`}
+                  aria-label={interfaceCopy('移除附件 {{v0}}', { v0: item.name })}
                   onClick={() => onAttachmentRemove?.(item.localId)}
                 >
                   <X size={12} aria-hidden />

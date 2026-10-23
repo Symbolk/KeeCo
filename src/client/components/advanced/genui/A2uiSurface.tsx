@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { A2uiSurface as A2uiElement, basicCatalog, type LitComponentApi } from '@a2ui/lit/v0_9';
 import { A2uiMessageSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
@@ -20,6 +21,8 @@ export default function A2uiSurface({
   presentation?: string;
   onAction: (name: string, context: Record<string, unknown>) => void | Promise<void>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const host = useRef<HTMLDivElement>(null);
   const action = useRef(onAction);
   const inactive = useRef(disabled);
@@ -126,7 +129,7 @@ export default function A2uiSurface({
     };
   }, [jsonl, storageKey, presentation]);
   return (
-    <div className="sess-a2ui" aria-label="A2UI 界面">
+    <div className="sess-a2ui" aria-label={interfaceCopy('A2UI 界面')}>
       <div ref={host} inert={disabled} aria-disabled={disabled || undefined} />
       {error ? <p role="alert">{error}</p> : null}
     </div>

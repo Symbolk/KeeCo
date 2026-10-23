@@ -54,7 +54,7 @@
   border: 0;
   box-shadow: none;
 }
-.os-desktop.os-mobile .os-topbar-actions > button[aria-label='搜索工作空间'] {
+.os-desktop.os-mobile .os-topbar-actions > button[data-control='workspace-search'] {
   display: grid;
 }
 .os-desktop.os-mobile .os-desktop-content {

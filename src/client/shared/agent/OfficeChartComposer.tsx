@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
@@ -14,7 +15,9 @@ export type OfficeChartDraft = {
 
 const DEFAULT_CHART: OfficeChartDraft = {
   chartType: 'column',
-  title: '季度趋势',
+  get title() {
+    return interfaceCopy('季度趋势');
+  },
   categories: ['第一季度', '第二季度', '第三季度', '第四季度'],
   series: [
     { name: '本期', values: [24, 36, 42, 58] },
@@ -46,6 +49,8 @@ export function OfficeChartComposer({
   onSubmit: (draft: OfficeChartDraft) => void;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const initial = useMemo(() => fromElement(element), [element?.elementId, element?.chart]);
   const [open, setOpen] = useState(false);
   const [chartType, setChartType] = useState(initial.chartType);
@@ -109,46 +114,48 @@ export function OfficeChartComposer({
       content={
         <section
           className="office-chart-composer"
-          aria-label={element ? '编辑图表数据' : '插入图表'}
+          aria-label={element ? interfaceCopy('编辑图表数据') : interfaceCopy('插入图表')}
         >
           <header>
-            <strong>{element ? '编辑图表数据' : '插入原生图表'}</strong>
-            <small>分类与每组数值需一一对应</small>
+            <strong>
+              {element ? interfaceCopy('编辑图表数据') : interfaceCopy('插入原生图表')}
+            </strong>
+            <small>{interfaceCopy('分类与每组数值需一一对应')}</small>
           </header>
           <div className="office-chart-grid">
             <label>
-              图表类型
+              {interfaceCopy('图表类型')}
               <AntSelect
-                aria-label="图表类型"
+                aria-label={interfaceCopy('图表类型')}
                 value={String(chartType)}
                 onChange={(selectedValue) =>
                   setChartType(selectedValue as OfficeChartDraft['chartType'])
                 }
                 options={[
-                  { value: 'column', label: <>簇状柱形图</> },
-                  { value: 'bar', label: <>条形图</> },
-                  { value: 'line', label: <>折线图</> },
-                  { value: 'area', label: <>面积图</> },
-                  { value: 'pie', label: <>饼图</> },
-                  { value: 'doughnut', label: <>圆环图</> }
+                  { value: 'column', label: <>{interfaceCopy('簇状柱形图')}</> },
+                  { value: 'bar', label: <>{interfaceCopy('条形图')}</> },
+                  { value: 'line', label: <>{interfaceCopy('折线图')}</> },
+                  { value: 'area', label: <>{interfaceCopy('面积图')}</> },
+                  { value: 'pie', label: <>{interfaceCopy('饼图')}</> },
+                  { value: 'doughnut', label: <>{interfaceCopy('圆环图')}</> }
                 ]}
               />
             </label>
             <label>
-              标题
+              {interfaceCopy('标题')}
               <TextInput
-                aria-label="图表标题"
+                aria-label={interfaceCopy('图表标题')}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
           </div>
           <label>
-            分类
+            {interfaceCopy('分类')}
             <TextInput
-              aria-label="图表分类"
+              aria-label={interfaceCopy('图表分类')}
               value={categories}
-              placeholder="第一季度，第二季度，第三季度"
+              placeholder={interfaceCopy('第一季度，第二季度，第三季度')}
               onChange={(event) => setCategories(event.target.value)}
             />
           </label>
@@ -156,9 +163,9 @@ export function OfficeChartComposer({
             {series.map((item, index) => (
               <div key={index} className="office-chart-series-row">
                 <TextInput
-                  aria-label={`系列 ${index + 1} 名称`}
+                  aria-label={interfaceCopy('系列 {{v0}} 名称', { v0: index + 1 })}
                   value={item.name}
-                  placeholder={`系列 ${index + 1}`}
+                  placeholder={interfaceCopy('系列 {{v0}}', { v0: index + 1 })}
                   onChange={(event) =>
                     setSeries((items) =>
                       items.map((current, position) =>
@@ -168,7 +175,7 @@ export function OfficeChartComposer({
                   }
                 />
                 <TextInput
-                  aria-label={`系列 ${index + 1} 数值`}
+                  aria-label={interfaceCopy('系列 {{v0}} 数值', { v0: index + 1 })}
                   value={item.values}
                   placeholder="20，35，48"
                   onChange={(event) =>
@@ -182,7 +189,7 @@ export function OfficeChartComposer({
                 <ConfirmActionButton
                   autoInsertSpace={false}
                   htmlType="button"
-                  aria-label={`删除系列 ${index + 1}`}
+                  aria-label={interfaceCopy('删除系列 {{v0}}', { v0: index + 1 })}
                   disabled={series.length <= 1}
                   confirmTitle={`删除系列 ${index + 1}？`}
                   confirmContent="此系列的名称和数值将从当前图表草稿中移除。"
@@ -207,7 +214,7 @@ export function OfficeChartComposer({
               type="text"
             >
               <Plus size={13} />
-              添加系列
+              {interfaceCopy('添加系列')}
             </TextButton>
             <span>{error}</span>
             <TextButton
@@ -217,7 +224,7 @@ export function OfficeChartComposer({
               onClick={submit}
               type="text"
             >
-              {element ? '更新图表' : '插入图表'}
+              {element ? interfaceCopy('更新图表') : interfaceCopy('插入图表')}
             </TextButton>
           </footer>
         </section>

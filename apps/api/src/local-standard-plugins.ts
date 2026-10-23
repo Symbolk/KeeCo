@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { join } from 'node:path';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { SecretsBox } from '@keeco/secrets';
@@ -11,7 +12,7 @@ import {
   SqliteMcpIntentStore,
   SqliteMcpInputDecisionStore,
   createMcpPluginExecutorResolver,
-  createNodeProcessHost,
+  createStandardStdioHost,
   mcpRuntimeCapabilityStatement
 } from '@keeco/protocol-mcp';
 import { startMcpDshToolSync, type NativeRunResolver } from '@keeco/execution-plane';
@@ -32,10 +33,12 @@ export async function openLocalStandardPlugins(options: {
   secrets(): Promise<SecretsBox>;
   authorize(actor: { tenantId: string; userId: string }): Promise<boolean>;
   commandReady?(id: string): boolean;
+  skillReady?(tenantId: string, revisionId: string): Promise<boolean>;
   runFor: NativeRunResolver;
   register: Parameters<typeof startMcpDshToolSync>[0]['register'];
 }) {
   const { app, database, config } = options;
+  if (!config.personal) throw new Error('Personal plugin data root required');
   const store = await SqliteInstalledMcpStore.open(database);
   const intents = await SqliteMcpIntentStore.open(database);
   const decisions = new McpInputDecisionRegistry(
@@ -49,6 +52,16 @@ export async function openLocalStandardPlugins(options: {
     return service;
   };
   let sync: ReturnType<typeof startMcpDshToolSync> | undefined;
+  const processHost = createStandardStdioHost({
+    root: join(config.personal.dataRoot, 'plugin-runtime'),
+    artifacts: options.artifacts,
+    executables: {
+      node: { entry: process.execPath },
+      ...Object.fromEntries(
+        (config.mcp?.executables ?? []).map((e) => [e.id, { entry: e.entry, args: e.args }])
+      )
+    }
+  });
   const owner = new InstalledMcpOwner({
     store,
     intents,
@@ -81,11 +94,8 @@ export async function openLocalStandardPlugins(options: {
       }
     },
     decisions,
-    host: createNodeProcessHost({
-      executables: Object.fromEntries(
-        (config.mcp?.executables ?? []).map((e) => [e.id, { entry: e.entry, args: e.args }])
-      )
-    }),
+    host: processHost,
+    standardStdio: processHost,
     onCatalogChange: () => sync?.resync(),
     onOwnerDiagnostic: (event) =>
       app.log.warn({ bindingId: event.bindingId, name: event.name }, 'MCP owner diagnostic')
@@ -140,6 +150,7 @@ export async function openLocalStandardPlugins(options: {
       registerPluginMarketCatalog(app, common);
       registerPluginMarketLifecycle(app, {
         ...common,
+        ...(options.skillReady ? { isSkillReady: options.skillReady } : {}),
         isOwnedReady: (id) => owner.isOwnedReady(id) || Boolean(options.commandReady?.(id))
       });
       registerMcpAdminRoutes(app, {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { meetingSkillDefinitions } from '../packages/plugins/src/builtin/meeting-skills/index.js';
+import { meetingSkillDefinitions } from '../packages/plugins/src/builtin/meeting/index.js';
 
 it('loads a published meeting skill and reads the full transcript through authorized native calls', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-skill-run-'));

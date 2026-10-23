@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
@@ -30,6 +31,8 @@ export function AgentInputRequestCard({
   onSubmitAnswer?: (answer: string) => void;
   onSubmitResult?: (answer: string, result: import('@keeco/shared/api').HumanInputResult) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const optionGroupId = useId();
   const [lastNote, setLastNote] = useState('');
   const multiple = request.selectionMode === 'multiple';
@@ -77,17 +80,26 @@ export function AgentInputRequestCard({
   }
 
   return (
-    <section className="agent-input-request-card" aria-label="需要补充信息" aria-busy={pending}>
+    <section
+      className="agent-input-request-card"
+      aria-label={interfaceCopy('需要补充信息')}
+      aria-busy={pending}
+    >
       {!structuredHumanHelp ? (
         <header>
           <h3>
             {request.prompt}
-            {request.options.length ? <span>{multiple ? '多选' : '单选'}</span> : null}
+            {request.options.length ? (
+              <span>{multiple ? interfaceCopy('多选') : interfaceCopy('单选')}</span>
+            ) : null}
           </h3>
         </header>
       ) : null}
       {showProgress ? (
-        <div className="agent-input-request-progress" aria-label={`第 ${step} 步，共 ${total} 步`}>
+        <div
+          className="agent-input-request-progress"
+          aria-label={interfaceCopy('第 {{v0}} 步，共 {{v1}} 步', { v0: step, v1: total })}
+        >
           {Array.from({ length: total! }, (_, index) => (
             <span
               key={index}
@@ -114,7 +126,7 @@ export function AgentInputRequestCard({
         <div
           className="agent-input-request-options"
           role={multiple ? 'group' : 'radiogroup'}
-          aria-label="可选回复"
+          aria-label={interfaceCopy('可选回复')}
         >
           {request.options.map((option) => {
             const isSelected = selected.has(option);
@@ -136,9 +148,9 @@ export function AgentInputRequestCard({
           })}
           <TextInput
             className="agent-input-request-option-note"
-            aria-label="补充说明"
+            aria-label={interfaceCopy('补充说明')}
             value={lastNote}
-            placeholder="可以补充对内容的指导备注（如可删减的内容、重点等）"
+            placeholder={interfaceCopy('可以补充对内容的指导备注（如可删减的内容、重点等）')}
             disabled={pending}
             onChange={(event) => setLastNote(event.target.value)}
           />
@@ -146,9 +158,9 @@ export function AgentInputRequestCard({
       ) : (
         <MultilineInput
           value={value}
-          aria-label={`${request.agentName}收集的信息`}
+          aria-label={interfaceCopy('{{v0}}收集的信息', { v0: request.agentName })}
           maxLength={8192}
-          placeholder="输入你的补充信息…"
+          placeholder={interfaceCopy('输入你的补充信息…')}
           disabled={pending}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -160,7 +172,8 @@ export function AgentInputRequestCard({
       ) : null}
       {structuredHumanHelp && pending ? (
         <p className="agent-input-request-description" role="status">
-          <LoaderCircle className="agent-home-spin" size={14} aria-hidden /> 正在提交信息…
+          <LoaderCircle className="agent-home-spin" size={14} aria-hidden />
+          {interfaceCopy(' 正在提交信息…')}
         </p>
       ) : null}
       {!structuredHumanHelp ? (
@@ -173,7 +186,11 @@ export function AgentInputRequestCard({
             onClick={handleSubmit}
           >
             {pending ? <LoaderCircle className="agent-home-spin" size={16} aria-hidden /> : null}
-            {pending ? '正在提交…' : showProgress && step! < total! ? '下一步' : '确认继续'}
+            {pending
+              ? interfaceCopy('正在提交…')
+              : showProgress && step! < total!
+                ? interfaceCopy('下一步')
+                : interfaceCopy('确认继续')}
             <ChevronRight size={14} aria-hidden />
           </PrimaryActionButton>
         </footer>

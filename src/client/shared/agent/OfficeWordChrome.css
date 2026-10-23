@@ -59,7 +59,7 @@
   flex: 1 1 100px;
   min-width: 0;
 }
-.office-word-overflow-selectors input[aria-label='字号'] {
+.office-word-overflow-selectors input[data-control='font-size'] {
   flex: 0 0 60px;
   width: 60px;
 }
@@ -219,8 +219,10 @@
   width: 100px;
   flex: 0 0 100px;
 }
-.office-word-full-toolbar .office-word-format-actions > .ant-btn[aria-label='增大字号'],
-.office-word-full-toolbar .office-word-format-actions > .ant-btn[aria-label='减小字号'] {
+.office-word-full-toolbar .office-word-format-actions > .ant-btn[data-control='font-size-increase'],
+.office-word-full-toolbar
+  .office-word-format-actions
+  > .ant-btn[data-control='font-size-decrease'] {
   display: none;
 }
 .office-word-table-popover {
@@ -331,7 +333,7 @@
   margin: 0;
   padding: 0;
 }
-.office-word-chrome .office-word-format-actions input[aria-label='字号'] {
+.office-word-chrome .office-word-format-actions input[data-control='font-size'] {
   min-width: 52px;
   width: 52px;
   flex: 0 0 52px;
@@ -339,7 +341,7 @@
 }
 .office-word-chrome
   .office-word-format-actions
-  input[aria-label='字号']::-webkit-inner-spin-button {
+  input[data-control='font-size']::-webkit-inner-spin-button {
   appearance: none;
 }
 .office-word-compact-font-tools,

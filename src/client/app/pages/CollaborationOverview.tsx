@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   ArrowUpRight,
@@ -59,20 +60,22 @@ export function CollaborationOverview({
   onSources: () => void;
   onPreview: (item: CollaborationReferenceItem) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const progress = collaborationOverviewProgress(run);
   const delivered = run?.status === 'succeeded';
   const { artifacts, sources } = collaborationWorkspaceReferences(references);
   return (
-    <div className="collaboration-overview" aria-label="会话概览">
+    <div className="collaboration-overview" aria-label={interfaceCopy('会话概览')}>
       {focusItems.some((item) => item.kind === 'approval') ? (
         <section className="collaboration-overview-card is-authorization">
           <header>
             <strong>
               <ShieldAlert size={16} aria-hidden />
-              待授权
+              {interfaceCopy('待授权')}
             </strong>
           </header>
-          <p>以下操作已暂停，等待你的明确授权。</p>
+          <p>{interfaceCopy('以下操作已暂停，等待你的明确授权。')}</p>
           <ul className="collaboration-overview-files">
             {focusItems
               .filter((item) => item.kind === 'approval')
@@ -91,16 +94,17 @@ export function CollaborationOverview({
       <section className="collaboration-overview-card">
         <header>
           <ControlButton htmlType="button" onClick={onCollaborators}>
-            参与者 <small>（{collaborators.length}）</small>
+            {interfaceCopy('参与者 ')}
+            <small>（{collaborators.length}）</small>
           </ControlButton>
           <ControlButton
             htmlType="button"
             onClick={onInvite}
-            aria-label="邀请成员"
+            aria-label={interfaceCopy('邀请成员')}
             disabled={!canInvite}
           >
             <UserPlus size={13} aria-hidden />
-            邀请
+            {interfaceCopy('邀请')}
           </ControlButton>
         </header>
         <ul className="collaboration-overview-people">
@@ -117,12 +121,12 @@ export function CollaborationOverview({
                 <strong>{person.name}</strong>
                 <small>
                   {person.pending
-                    ? '待加入'
+                    ? interfaceCopy('待加入')
                     : person.role === 'owner'
-                      ? '发起人'
+                      ? interfaceCopy('发起人')
                       : person.type === 'agent'
-                        ? '智能体'
-                        : '会话成员'}
+                        ? interfaceCopy('智能体')
+                        : interfaceCopy('会话成员')}
                 </small>
               </span>
             </li>
@@ -134,13 +138,14 @@ export function CollaborationOverview({
             htmlType="button"
             onClick={onCollaborators}
           >
-            查看全部成员 <ChevronRight size={12} aria-hidden />
+            {interfaceCopy('查看全部成员 ')}
+            <ChevronRight size={12} aria-hidden />
           </ControlButton>
         ) : null}
       </section>
       <section className="collaboration-overview-card" data-progress-run-id={run?.runId}>
         <header>
-          <strong>工作进展</strong>
+          <strong>{interfaceCopy('工作进展')}</strong>
         </header>
         {runScopeLabel && run ? (
           <p className="collaboration-overview-task" title={run.goal.title}>
@@ -152,7 +157,7 @@ export function CollaborationOverview({
           <div
             className="collaboration-progress-ring"
             role={!delivered && progress.total ? 'progressbar' : 'status'}
-            aria-label={delivered ? '任务已交付' : '已完成执行步骤'}
+            aria-label={delivered ? interfaceCopy('任务已交付') : interfaceCopy('已完成执行步骤')}
             aria-valuemin={!delivered && progress.total ? 0 : undefined}
             aria-valuemax={!delivered ? progress.total || undefined : undefined}
             aria-valuenow={!delivered && progress.total ? progress.completed : undefined}
@@ -181,7 +186,7 @@ export function CollaborationOverview({
         <section className="collaboration-overview-card is-attention">
           <header>
             <strong>
-              待补充信息{' '}
+              {interfaceCopy('待补充信息')}{' '}
               <small>{focusItems.filter((item) => item.kind !== 'approval').length}</small>
             </strong>
           </header>
@@ -203,15 +208,17 @@ export function CollaborationOverview({
       <section className="collaboration-overview-card">
         <header>
           <strong>
-            关联事项 <small>{matters.length || ''}</small>
+            {interfaceCopy('关联事项 ')}
+            <small>{matters.length || ''}</small>
           </strong>
           <ControlButton htmlType="button" onClick={onMatters}>
-            查看事项 <ChevronRight size={12} aria-hidden />
+            {interfaceCopy('查看事项 ')}
+            <ChevronRight size={12} aria-hidden />
           </ControlButton>
         </header>
         {mattersLoading || mattersError ? (
           <p className="collaboration-overview-empty">
-            {mattersError ? '事项暂时无法读取' : '正在读取关联事项…'}
+            {mattersError ? interfaceCopy('事项暂时无法读取') : interfaceCopy('正在读取关联事项…')}
           </p>
         ) : matters.length ? (
           <ul className="collaboration-overview-files">
@@ -234,7 +241,7 @@ export function CollaborationOverview({
                           cancelled: '已取消'
                         }[matter.state]
                       }{' '}
-                      · 目标与持续记忆
+                      {interfaceCopy('· 目标与持续记忆')}
                     </small>
                   </span>
                   <ChevronRight size={12} aria-hidden />
@@ -243,16 +250,20 @@ export function CollaborationOverview({
             ))}
           </ul>
         ) : (
-          <p className="collaboration-overview-empty">需要持续跟进时，将成果整理为事项。</p>
+          <p className="collaboration-overview-empty">
+            {interfaceCopy('需要持续跟进时，将成果整理为事项。')}
+          </p>
         )}
       </section>
       <section className="collaboration-overview-card">
         <header>
           <strong>
-            {runScopeLabel ? '本任务产物' : '最新产物'} <small>{artifacts.length || ''}</small>
+            {runScopeLabel ? interfaceCopy('本任务产物') : interfaceCopy('最新产物')}{' '}
+            <small>{artifacts.length || ''}</small>
           </strong>
           <ControlButton htmlType="button" onClick={onArtifacts}>
-            查看全部 <ChevronRight size={12} aria-hidden />
+            {interfaceCopy('查看全部 ')}
+            <ChevronRight size={12} aria-hidden />
           </ControlButton>
         </header>
         {artifacts.length ? (
@@ -266,7 +277,7 @@ export function CollaborationOverview({
                     <FileText size={17} aria-hidden />
                     <span>
                       <strong>{item.title}</strong>
-                      <small>{item.detail || item.summary || '任务成果'}</small>
+                      <small>{item.detail || item.summary || interfaceCopy('任务成果')}</small>
                     </span>
                     <ArrowUpRight size={12} aria-hidden />
                   </ControlButton>
@@ -274,7 +285,7 @@ export function CollaborationOverview({
               ))}
           </ul>
         ) : (
-          <p className="collaboration-overview-empty">产物生成后会显示在这里</p>
+          <p className="collaboration-overview-empty">{interfaceCopy('产物生成后会显示在这里')}</p>
         )}
         {sources.length ? (
           <ControlButton
@@ -282,7 +293,8 @@ export function CollaborationOverview({
             htmlType="button"
             onClick={onSources}
           >
-            查看本次资料（{sources.length}）<ChevronRight size={12} aria-hidden />
+            {interfaceCopy('查看本次资料（')}
+            {sources.length}）<ChevronRight size={12} aria-hidden />
           </ControlButton>
         ) : null}
       </section>

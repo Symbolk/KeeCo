@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { agentCollaborationPath } from '../pages/agentCollaborationRoute';
 import { marketPluginHref, marketSkillHref } from '../pages/marketRoutes';
 
@@ -14,10 +15,18 @@ export interface AppSearchItem {
 export const appSearchSectionOrder: AppSearchKind[] = ['collaboration', 'agent', 'skill', 'plugin'];
 
 export const appSearchSectionLabels: Record<AppSearchKind, string> = {
-  collaboration: '最近会话',
-  agent: '智能体',
-  skill: '技能',
-  plugin: '插件'
+  get collaboration() {
+    return interfaceCopy('最近会话');
+  },
+  get agent() {
+    return interfaceCopy('智能体');
+  },
+  get skill() {
+    return interfaceCopy('技能');
+  },
+  get plugin() {
+    return interfaceCopy('插件');
+  }
 };
 
 export const appSearchLimits = {

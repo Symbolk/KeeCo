@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEditorDraft } from '../../shared/agent/editorDraftStorage';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -29,6 +30,7 @@ export function ProjectRecoveryPanel({
   projectId: string;
   revision: number;
 }) {
+  useInterfaceLanguage();
   const { store } = useEditorDraft();
   return (
     <Recovery
@@ -39,6 +41,7 @@ export function ProjectRecoveryPanel({
   );
 }
 function Recovery({ projectId, revision }: { projectId: string; revision: number }) {
+  useInterfaceLanguage();
   const host = useProjectOpen();
   const [review, setReview] = useState<ProjectRecoveryReview>();
   const [open, setOpen] = useState(false);
@@ -79,7 +82,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
       } catch (cause) {
         if (controller.signal.aborted) return;
         setChecking(false);
-        setReviewError(cause instanceof Error ? cause.message : '同步状态读取失败');
+        setReviewError(cause instanceof Error ? cause.message : interfaceCopy('同步状态读取失败'));
       }
     }
     void refresh();
@@ -98,7 +101,8 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
         if (active) setFile(value);
       })
       .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : '执行结果读取失败');
+        if (active)
+          setError(cause instanceof Error ? cause.message : interfaceCopy('执行结果读取失败'));
       });
     return () => {
       active = false;
@@ -150,14 +154,16 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
       setConfirm(undefined);
       setNotice(
         result.entries.length
-          ? '此项已处理，请继续核对剩余结果。'
-          : '同步冲突已处理，可以继续执行。'
+          ? interfaceCopy('此项已处理，请继续核对剩余结果。')
+          : interfaceCopy('同步冲突已处理，可以继续执行。')
       );
       window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
     } catch (cause) {
       if (mounted.current) {
         setError(
-          `${cause instanceof Error ? cause.message : '处理失败'} 如已保存副本，请先核对目标文件，再决定如何处理原结果。`
+          interfaceCopy('{{v0}} 如已保存副本，请先核对目标文件，再决定如何处理原结果。', {
+            v0: cause instanceof Error ? cause.message : interfaceCopy('处理失败')
+          })
         );
         setConfirm(undefined);
         setReload((value) => value + 1);
@@ -187,7 +193,8 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : '下载失败');
+      if (mounted.current)
+        setError(cause instanceof Error ? cause.message : interfaceCopy('下载失败'));
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -201,8 +208,8 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
           {(error || reviewError) && !open
             ? error || reviewError
             : checking
-              ? '正在核对同步状态…'
-              : `${review?.entries.length ?? 0} 项执行结果尚未同步`}
+              ? interfaceCopy('正在核对同步状态…')
+              : interfaceCopy('{{v0}} 项执行结果尚未同步', { v0: review?.entries.length ?? 0 })}
         </span>
         <Button
           disabled={checking && !review?.entries.length}
@@ -211,11 +218,11 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
             setReload((value) => value + 1);
           }}
         >
-          同步冲突
+          {interfaceCopy('同步冲突')}
         </Button>
       </div>
       <Modal
-        title="同步冲突"
+        title={interfaceCopy('同步冲突')}
         open={open}
         overlaySize="wide"
         footer={null}
@@ -223,16 +230,20 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
           if (!busy) setOpen(false);
         }}
       >
-        <p>比较项目当前内容与执行结果，再决定保留哪一份。处理完后可继续运行命令。</p>
+        <p>
+          {interfaceCopy('比较项目当前内容与执行结果，再决定保留哪一份。处理完后可继续运行命令。')}
+        </p>
         {error && <p role="alert">{error}</p>}
         {reviewError && <p role="alert">{reviewError}</p>}
         {notice && <p role="status">{notice}</p>}
         {review?.truncated && (
-          <p role="status">结果较多，当前目录未完整读取。请先逐项处理文件，不能直接放弃整目录。</p>
+          <p role="status">
+            {interfaceCopy('结果较多，当前目录未完整读取。请先逐项处理文件，不能直接放弃整目录。')}
+          </p>
         )}
         <div className="project-recovery-layout">
           <FileNavigator
-            label="未同步结果"
+            label={interfaceCopy('未同步结果')}
             load={load}
             revision={reload + revision + (review?.entries.length ?? 0)}
             selectedKey={selected}
@@ -248,12 +259,12 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
             }}
             onRefresh={() => setReload((value) => value + 1)}
           />
-          <section className="project-recovery-content" aria-label="执行结果核对">
+          <section className="project-recovery-content" aria-label={interfaceCopy('执行结果核对')}>
             {!selected ? (
-              <p>选择需要核对的文件或文件夹。</p>
+              <p>{interfaceCopy('选择需要核对的文件或文件夹。')}</p>
             ) : !file ? (
               error ? null : (
-                <p role="status">读取执行结果…</p>
+                <p role="status">{interfaceCopy('读取执行结果…')}</p>
               )
             ) : (
               <>
@@ -261,22 +272,28 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                 <p>{file.entry.reason}</p>
                 {file.entry.kind === 'directory' ? (
                   <p>
-                    这是未同步的文件夹。选择子文件可查看内容、保存或另存副本；保留项目版本会放弃此文件夹及其下的执行结果。
+                    {interfaceCopy(
+                      '这是未同步的文件夹。选择子文件可查看内容、保存或另存副本；保留项目版本会放弃此文件夹及其下的执行结果。'
+                    )}
                   </p>
                 ) : file.entry.kind === 'missing' ? (
-                  <p>执行结果中已没有此路径，项目中的内容仍保留。</p>
+                  <p>{interfaceCopy('执行结果中已没有此路径，项目中的内容仍保留。')}</p>
                 ) : file.entry.kind === 'unsupported' ? (
                   <p>
-                    此节点无法作为普通文件导入。保留项目版本只会移除执行环境中的节点，不会访问链接目标。
+                    {interfaceCopy(
+                      '此节点无法作为普通文件导入。保留项目版本只会移除执行环境中的节点，不会访问链接目标。'
+                    )}
                   </p>
                 ) : (
                   <>
                     {(file.execution.truncated || file.current?.truncated) && (
-                      <p role="status">以下仅显示内容开头，完整执行结果可下载后核对。</p>
+                      <p role="status">
+                        {interfaceCopy('以下仅显示内容开头，完整执行结果可下载后核对。')}
+                      </p>
                     )}
                     {file.execution.text !== null &&
                     (!file.current || file.current.text !== null) ? (
-                      <Suspense fallback={<p role="status">加载差异…</p>}>
+                      <Suspense fallback={<p role="status">{interfaceCopy('加载差异…')}</p>}>
                         <Diff
                           path={selected}
                           current={file.current?.text ?? null}
@@ -284,7 +301,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                         />
                       </Suspense>
                     ) : (
-                      <p>此文件无法以文本比较，可先下载执行结果核对。</p>
+                      <p>{interfaceCopy('此文件无法以文本比较，可先下载执行结果核对。')}</p>
                     )}
                   </>
                 )}
@@ -293,7 +310,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                     disabled={busy || (review?.truncated && file.entry.kind === 'directory')}
                     onClick={() => setConfirm('keep-project')}
                   >
-                    保留项目版本
+                    {interfaceCopy('保留项目版本')}
                   </Button>
                   {file.entry.kind === 'file' && (
                     <>
@@ -301,7 +318,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                         disabled={busy || !host?.beforeFileChange || file.entry.size > 1_048_576}
                         onClick={() => setConfirm('use-execution')}
                       >
-                        使用执行版本
+                        {interfaceCopy('使用执行版本')}
                       </Button>
                       <Button
                         disabled={busy || file.entry.size > 1_048_576}
@@ -310,13 +327,13 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                           setConfirm('save-copy');
                         }}
                       >
-                        另存副本
+                        {interfaceCopy('另存副本')}
                       </Button>
                       <Button
                         disabled={busy || file.entry.size > 33_554_432}
                         onClick={() => void download()}
                       >
-                        下载执行结果
+                        {interfaceCopy('下载执行结果')}
                       </Button>
                     </>
                   )}
@@ -336,14 +353,18 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                   >
                     <p>
                       {confirm === 'keep-project'
-                        ? `放弃“${selected}”的未同步执行结果，保留项目当前内容？`
+                        ? interfaceCopy('放弃“{{v0}}”的未同步执行结果，保留项目当前内容？', {
+                            v0: selected
+                          })
                         : confirm === 'use-execution'
-                          ? '用此执行结果保存到原路径？如果项目文件再次变化，保存会被拒绝。'
-                          : '填写项目内的副本路径。同名文件不会被覆盖。'}
+                          ? interfaceCopy(
+                              '用此执行结果保存到原路径？如果项目文件再次变化，保存会被拒绝。'
+                            )
+                          : interfaceCopy('填写项目内的副本路径。同名文件不会被覆盖。')}
                     </p>
                     {confirm === 'save-copy' && (
                       <Input
-                        aria-label="副本路径"
+                        aria-label={interfaceCopy('副本路径')}
                         value={destination}
                         onChange={(event) => setDestination(event.target.value)}
                         disabled={busy}
@@ -358,15 +379,15 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                             destination === selected))
                       }
                     >
-                      确认
+                      {interfaceCopy('确认')}
                       {confirm === 'save-copy'
-                        ? '另存'
+                        ? interfaceCopy('另存')
                         : confirm === 'use-execution'
-                          ? '保存'
-                          : '放弃'}
+                          ? interfaceCopy('保存')
+                          : interfaceCopy('放弃')}
                     </Button>
                     <Button disabled={busy} onClick={() => setConfirm(undefined)}>
-                      取消
+                      {interfaceCopy('取消')}
                     </Button>
                   </form>
                 )}

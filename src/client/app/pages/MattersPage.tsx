@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { MatterListParams, MatterState } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -12,19 +14,61 @@ import { GuestAccessEmpty } from '../guestAccess';
 import './MattersPage.css';
 
 const states: { value: MatterState; label: string }[] = [
-  { value: 'draft', label: '草稿' },
-  { value: 'active', label: '进行中' },
-  { value: 'blocked', label: '受阻' },
-  { value: 'completed', label: '已完成' },
-  { value: 'cancelled', label: '已取消' }
+  {
+    value: 'draft',
+    get label() {
+      return interfaceCopy('草稿');
+    }
+  },
+  {
+    value: 'active',
+    get label() {
+      return interfaceCopy('进行中');
+    }
+  },
+  {
+    value: 'blocked',
+    get label() {
+      return interfaceCopy('受阻');
+    }
+  },
+  {
+    value: 'completed',
+    get label() {
+      return interfaceCopy('已完成');
+    }
+  },
+  {
+    value: 'cancelled',
+    get label() {
+      return interfaceCopy('已取消');
+    }
+  }
 ];
 const relationships = [
-  { value: 'all', label: '全部事项' },
-  { value: 'owned', label: '我负责' },
-  { value: 'participating', label: '我参与' }
+  {
+    value: 'all',
+    get label() {
+      return interfaceCopy('全部事项');
+    }
+  },
+  {
+    value: 'owned',
+    get label() {
+      return interfaceCopy('我负责');
+    }
+  },
+  {
+    value: 'participating',
+    get label() {
+      return interfaceCopy('我参与');
+    }
+  }
 ] as const;
 
 export default function MattersPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const embedded = useDesktopWindow()?.embedded;
   const { status, user } = useAuth();
   const [search, setSearch] = useSearchParams();
@@ -62,24 +106,27 @@ export default function MattersPage() {
   }
 
   return (
-    <main className="matters-page" aria-label="历史事项">
+    <main className="matters-page" aria-label={interfaceCopy('历史事项')}>
       <WindowToolbar as="header" className="matters-page-heading">
         <div>
-          {!embedded && <h1>历史事项</h1>}
-          {!embedded && <p>查看你负责、参与的历史事项。记录已转为只读。</p>}
+          {!embedded && <h1>{interfaceCopy('历史事项')}</h1>}
+          {!embedded && <p>{interfaceCopy('查看你负责、参与的历史事项。记录已转为只读。')}</p>}
         </div>
         <Link className="matters-start-link" to="/">
           <SquarePen size={15} aria-hidden />
-          开始任务
+          {interfaceCopy('开始任务')}
         </Link>
       </WindowToolbar>
 
       {!signedIn ? (
-        <GuestAccessEmpty description="登录后查看你负责和参与的事项" />
+        <GuestAccessEmpty description={interfaceCopy('登录后查看你负责和参与的事项')} />
       ) : (
         <>
           <div className="matters-toolbar">
-            <nav className="matters-relationship tm-option-switch" aria-label="事项范围">
+            <nav
+              className="matters-relationship tm-option-switch"
+              aria-label={interfaceCopy('事项范围')}
+            >
               {relationships.map((item) => (
                 <ControlButton
                   key={item.value}
@@ -95,16 +142,16 @@ export default function MattersPage() {
             </nav>
             <div className="matters-query-controls">
               <Select
-                aria-label="事项状态"
+                aria-label={interfaceCopy('事项状态')}
                 value={state ?? ''}
-                options={[{ value: '', label: '全部状态' }, ...states]}
+                options={[{ value: '', label: interfaceCopy('全部状态') }, ...states]}
                 onChange={(value) => changeFilter('state', value)}
               />
               <UnifiedSearchInput
                 type="search"
                 key={keyword}
-                aria-label="搜索事项"
-                placeholder="搜索标题或背景"
+                aria-label={interfaceCopy('搜索事项')}
+                placeholder={interfaceCopy('搜索标题或背景')}
                 defaultValue={keyword}
                 maxLength={200}
                 allowClear
@@ -115,13 +162,17 @@ export default function MattersPage() {
 
           {!matters.isLoading && !matters.error && items.length > 0 && (
             <div className="matters-list-heading">
-              <span>{cursor ? '较早更新的事项' : '最近更新'}</span>
-              <span>本页 {items.length} 项</span>
+              <span>{cursor ? interfaceCopy('较早更新的事项') : interfaceCopy('最近更新')}</span>
+              <span>
+                {interfaceCopy('本页 ')}
+                {items.length}
+                {interfaceCopy(' 项')}
+              </span>
             </div>
           )}
 
           {matters.isLoading ? (
-            <div className="matters-list-loading" aria-label="正在加载事项">
+            <div className="matters-list-loading" aria-label={interfaceCopy('正在加载事项')}>
               <Skeleton active />
               <Skeleton active />
             </div>
@@ -129,32 +180,42 @@ export default function MattersPage() {
             <Alert
               type="error"
               showIcon
-              title="事项暂时无法加载"
-              description="请重试；如果链接中的筛选条件已经变化，可以回到最新事项。"
+              title={interfaceCopy('事项暂时无法加载')}
+              description={interfaceCopy(
+                '请重试；如果链接中的筛选条件已经变化，可以回到最新事项。'
+              )}
               action={
                 <div className="matters-error-actions">
-                  <Button onClick={() => void matters.refetch()}>重试</Button>
-                  {cursor && <Button onClick={() => movePage('')}>回到最新</Button>}
+                  <Button onClick={() => void matters.refetch()}>{interfaceCopy('重试')}</Button>
+                  {cursor && (
+                    <Button onClick={() => movePage('')}>{interfaceCopy('回到最新')}</Button>
+                  )}
                 </div>
               }
             />
           ) : items.length === 0 ? (
             <div className="matters-empty">
               {filtered ? <Search size={25} aria-hidden /> : <ListTodo size={25} aria-hidden />}
-              <h2>{filtered ? '没有符合条件的事项' : cursor ? '已到最后一页' : '暂无事项'}</h2>
+              <h2>
+                {filtered
+                  ? interfaceCopy('没有符合条件的事项')
+                  : cursor
+                    ? interfaceCopy('已到最后一页')
+                    : interfaceCopy('暂无事项')}
+              </h2>
               <p>
                 {filtered
-                  ? '试试其他关键词或筛选条件。'
-                  : '在会话中保存为事项后，可以在这里持续跟进。'}
+                  ? interfaceCopy('试试其他关键词或筛选条件。')
+                  : interfaceCopy('在会话中保存为事项后，可以在这里持续跟进。')}
               </p>
               {filtered ? (
-                <Button onClick={() => setSearch({})}>清除筛选</Button>
+                <Button onClick={() => setSearch({})}>{interfaceCopy('清除筛选')}</Button>
               ) : cursor ? (
-                <Button onClick={() => movePage('')}>回到最新</Button>
+                <Button onClick={() => movePage('')}>{interfaceCopy('回到最新')}</Button>
               ) : null}
             </div>
           ) : (
-            <ul className="matters-list" aria-label="事项列表">
+            <ul className="matters-list" aria-label={interfaceCopy('事项列表')}>
               {items.map((item) => (
                 <li key={item.matterId}>
                   <Link
@@ -177,11 +238,13 @@ export default function MattersPage() {
                         <span>
                           <UserRound size={13} aria-hidden />
                           {item.ownerDisplayName ||
-                            (item.accountableOwner.id === user?.id ? '我' : '事项负责人')}
+                            (item.accountableOwner.id === user?.id
+                              ? interfaceCopy('我')
+                              : interfaceCopy('事项负责人'))}
                         </span>
                         <time dateTime={item.updatedAt}>
-                          更新于{' '}
-                          {new Date(item.updatedAt).toLocaleString('zh-CN', {
+                          {interfaceCopy('更新于')}{' '}
+                          {new Date(item.updatedAt).toLocaleString(interfaceLocale(), {
                             month: 'numeric',
                             day: 'numeric',
                             hour: '2-digit',
@@ -198,13 +261,13 @@ export default function MattersPage() {
 
           {!matters.error && !matters.isLoading && items.length > 0 && (
             <footer className="matters-pagination">
-              {cursor && <Button onClick={() => movePage('')}>回到最新</Button>}
+              {cursor && <Button onClick={() => movePage('')}>{interfaceCopy('回到最新')}</Button>}
               {matters.data?.nextCursor && (
                 <Button
                   icon={<ArrowDown size={14} />}
                   onClick={() => movePage(matters.data?.nextCursor ?? '')}
                 >
-                  查看更早事项
+                  {interfaceCopy('查看更早事项')}
                 </Button>
               )}
             </footer>

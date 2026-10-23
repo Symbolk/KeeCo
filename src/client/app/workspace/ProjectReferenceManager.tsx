@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectMaterialView } from '@keeco/contracts';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
@@ -16,12 +18,13 @@ import {
 } from '../session/projectApi';
 import { announceProjectReferencesChanged } from './useProjectReferences';
 import '../session/projects.css';
-const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
 export const materialStatus = (material: ProjectMaterialView) => {
-  if (material.lifecycle === 'removed') return { label: '已移除', tone: 'muted' };
-  if (material.source === 'missing') return { label: '来源已删除', tone: 'warn' };
-  if (material.source === 'revised') return { label: '已有新版本', tone: 'warn' };
-  return { label: '当前版本', tone: 'ok' };
+  if (material.lifecycle === 'removed') return { label: interfaceCopy('已移除'), tone: 'muted' };
+  if (material.source === 'missing') return { label: interfaceCopy('来源已删除'), tone: 'warn' };
+  if (material.source === 'revised') return { label: interfaceCopy('已有新版本'), tone: 'warn' };
+  return { label: interfaceCopy('当前版本'), tone: 'ok' };
 };
 
 /**
@@ -30,6 +33,7 @@ export const materialStatus = (material: ProjectMaterialView) => {
  * such instead of silently substituted.
  */
 export function ProjectReferences({ projectId, active }: { projectId: string; active: boolean }) {
+  useInterfaceLanguage();
   const host = useProjectOpen();
   const [filter, setFilter] = useState('');
   const [materials, setMaterials] = useState<ProjectMaterialView[] | null>(null);
@@ -125,22 +129,24 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
       }}
     >
       <Link2 size={14} />
-      引用文档
+      {interfaceCopy('引用文档')}
     </TextButton>
   ) : undefined;
   return (
     <div className="sess-project-materials">
       <header className="project-references-heading">
-        <h3>文件</h3>
+        <h3>{interfaceCopy('文件')}</h3>
         {addAction}
       </header>
       <p className="sess-muted">
-        从文件树打开或创建项目文件；引用的文档以“项目参考”标识，固定版本供本项目会话按需读取。
+        {interfaceCopy(
+          '从文件树打开或创建项目文件；引用的文档以“项目参考”标识，固定版本供本项目会话按需读取。'
+        )}
       </p>
       {live.length > 0 && (
         <UnifiedSearchInput
-          aria-label="搜索项目参考"
-          placeholder="搜索项目参考"
+          aria-label={interfaceCopy('搜索项目参考')}
+          placeholder={interfaceCopy('搜索项目参考')}
           value={filter}
           onChange={setFilter}
         />
@@ -161,20 +167,20 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
             }
             type="text"
           >
-            重试
+            {interfaceCopy('重试')}
           </TextButton>
         </p>
       ) : null}
       {!materials && !error ? (
         <p className="sess-muted" role="status">
-          读取项目参考…
+          {interfaceCopy('读取项目参考…')}
         </p>
       ) : null}
       {materials && !error && !live.length ? (
         <ContentState
           layout="fill"
-          title="尚未添加项目参考"
-          description="添加文档作为项目参考资料，助手可在本项目会话中按需读取。"
+          title={interfaceCopy('尚未添加项目参考')}
+          description={interfaceCopy('添加文档作为项目参考资料，助手可在本项目会话中按需读取。')}
         />
       ) : null}
       {live
@@ -193,26 +199,27 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
               >
                 {material.title}
               </TextButton>
-              <span className="project-reference-label">项目参考</span>
+              <span className="project-reference-label">{interfaceCopy('项目参考')}</span>
               <small className={'sess-material-status-' + status.tone}>
-                {material.format} · 固定 v{material.pinnedVersion} · {status.label}
+                {material.format} {interfaceCopy(' · 固定 v')}
+                {material.pinnedVersion} · {status.label}
               </small>
               <ConfirmActionButton
                 className="sess-text-button"
                 htmlType="button"
                 disabled={!active || busy}
-                confirmTitle="移除项目参考？"
-                confirmContent="仅移除本项目对文档的引用，原文档与历史版本保留。"
+                confirmTitle={interfaceCopy('移除项目参考？')}
+                confirmContent={interfaceCopy('仅移除本项目对文档的引用，原文档与历史版本保留。')}
                 onConfirm={() => remove(material.id)}
                 type="text"
               >
-                移除引用
+                {interfaceCopy('移除引用')}
               </ConfirmActionButton>
             </div>
           );
         })}
       <Modal
-        title="添加项目参考"
+        title={interfaceCopy('添加项目参考')}
         overlaySize="standard"
         open={picking}
         onCancel={() => {
@@ -223,7 +230,7 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
         <div className="sess-project-form">
           <UnifiedSearchInput
             autoFocus
-            placeholder="搜索文件工作区中的文档…"
+            placeholder={interfaceCopy('搜索文件工作区中的文档…')}
             maxLength={200}
             value={search}
             disabled={busy}
@@ -232,11 +239,13 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
           {pickerError ? <p role="alert">{pickerError}</p> : null}
           {!candidates && !pickerError ? (
             <p className="sess-muted" role="status">
-              读取文档…
+              {interfaceCopy('读取文档…')}
             </p>
           ) : null}
           {candidates && !candidates.length ? (
-            <p className="sess-muted">没有匹配的文档。项目参考来自文件工作区中你拥有的文档。</p>
+            <p className="sess-muted">
+              {interfaceCopy('没有匹配的文档。项目参考来自文件工作区中你拥有的文档。')}
+            </p>
           ) : null}
           {candidates?.map((entry) => (
             <TextButton
@@ -251,11 +260,13 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
               <span>{entry.name}</span>
               <small>
                 {entry.mediaType} · v{entry.version ?? '?'} ·{' '}
-                {new Date(entry.updatedAt).toLocaleDateString()}
+                {new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())}
               </small>
             </TextButton>
           ))}
-          <p className="sess-muted">添加时固定当前版本；文档更新后可重新添加以固定新版本。</p>
+          <p className="sess-muted">
+            {interfaceCopy('添加时固定当前版本；文档更新后可重新添加以固定新版本。')}
+          </p>
         </div>
       </Modal>
     </div>

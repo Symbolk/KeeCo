@@ -9,8 +9,7 @@ import {
   createGoalCompletionPreflight
 } from '@keeco/execution-plane';
 import { automaticCodingContextStrategy } from '@keeco/execution-plane';
-import { createCodingSkillsPlugin } from '@keeco/plugins/builtin/coding';
-import { createMeetingSkillsPlugin } from '@keeco/plugins/builtin/meeting-skills';
+import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
 import { createGitHubConnectorPlugin } from '@keeco/plugins/builtin/connections/github';
 import { createGiteeConnectorPlugin } from '@keeco/plugins/builtin/connections/gitee';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
@@ -6193,6 +6192,7 @@ async function buildAppCore(
       await composition.mount({
         name: '@keeco/plugins/builtin/meeting',
         plugin: createMeetingPlugin({
+          ...(skills ? { skills } : {}),
           store: createPgMeetingStore(pool),
           sessions: unifiedSessionStore,
           validateActor: async (actor) => {
@@ -8428,6 +8428,12 @@ async function buildAppCore(
         isOwnedReady: (resourceId) =>
           (installedMcp?.isOwnedReady(resourceId) ?? false) ||
           commandPlugins.isOwnedReady(resourceId),
+        ...(standardSkillOwner
+          ? {
+              isSkillReady: (tenantId: string, revisionId: string) =>
+                standardSkillOwner.isRevisionReady(tenantId, revisionId),
+            }
+          : {}),
         // Cordis-native install/configure/uninstall through the existing
         // installation service — absent without the lifecycle surface and
         // the native routes then answer not-configured instead of faking.
@@ -8471,21 +8477,15 @@ async function buildAppCore(
       const coding = skills
         ? await runtime.composition.mount({
             name: '@keeco/plugins/builtin/coding',
-            plugin: createCodingSkillsPlugin(skills)
-          })
-        : null;
-      const meetingSkills = skills
-        ? await runtime.composition.mount({
-            name: '@keeco/plugins/builtin/meeting-skills',
-            plugin: createMeetingSkillsPlugin(skills)
+            plugin: createCodingPlugin(skills)
           })
         : null;
       registerSkillRoutes(app, {
-        ...(coding && meetingSkills
+        ...(coding
           ? {
               prepareCatalog: async (tenantId: string) => {
                 await coding.ctx.codingSkills.ensure(tenantId);
-                await meetingSkills.ctx.meetingSkills.ensure(tenantId);
+                await runtime.context.meetingSkills.ensure(tenantId);
               }
             }
           : {}),

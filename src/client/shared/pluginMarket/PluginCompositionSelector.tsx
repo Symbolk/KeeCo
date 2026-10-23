@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -67,6 +68,7 @@ export function PluginCompositionSelector({
   disabled,
   onPublished
 }: PluginCompositionSelectorProps) {
+  useInterfaceLanguage();
   const { t } = useTranslation();
   const { message } = App.useApp();
   const [policy, setPolicy] = useState<PluginPolicyRevision>();
@@ -227,7 +229,7 @@ export function PluginCompositionSelector({
             })}
           </Typography.Text>
         </div>
-        <Tag color="purple">插槽规则已加载</Tag>
+        <Tag color="purple">{interfaceCopy('插槽规则已加载')}</Tag>
       </div>
 
       {versionConflict ? (
@@ -297,7 +299,9 @@ export function PluginCompositionSelector({
                     {categoryLabel(slot.contract)} · {slotContract(slot)}
                   </Typography.Text>
                   <Space size={6} wrap>
-                    <Tag>{slot.minSelections > 0 ? '必选' : '可选'}</Tag>
+                    <Tag>
+                      {slot.minSelections > 0 ? interfaceCopy('必选') : interfaceCopy('可选')}
+                    </Tag>
                     {slot.requirements ? (
                       <>
                         <Tag color="blue">{slot.requirements.phase}</Tag>
@@ -306,15 +310,22 @@ export function PluginCompositionSelector({
                     ) : null}
                     <Typography.Text type="secondary">
                       {slot.maxSelections === 1
-                        ? '最多选择 1 项'
-                        : `可选择 ${slot.minSelections}–${slot.maxSelections} 项`}
+                        ? interfaceCopy('最多选择 1 项')
+                        : interfaceCopy('可选择 {{v0}}–{{v1}} 项', {
+                            v0: slot.minSelections,
+                            v1: slot.maxSelections
+                          })}
                     </Typography.Text>
                   </Space>
                 </div>
                 {slot.runtimeAttachable ? (
-                  <Tag color="purple">可插拔扩展</Tag>
+                  <Tag color="purple">{interfaceCopy('可插拔扩展')}</Tag>
                 ) : (
-                  <Tag>{slot.assemblyClass === 'structural' ? '基础运行组件' : '制作时配置'}</Tag>
+                  <Tag>
+                    {slot.assemblyClass === 'structural'
+                      ? interfaceCopy('基础运行组件')
+                      : interfaceCopy('制作时配置')}
+                  </Tag>
                 )}
               </div>
 
@@ -326,12 +337,14 @@ export function PluginCompositionSelector({
                 </span>
                 <div>
                   <Typography.Text strong>
-                    {slot.runtimeAttachable ? '运行时可调整' : '开始前装好'}
+                    {slot.runtimeAttachable
+                      ? interfaceCopy('运行时可调整')
+                      : interfaceCopy('开始前装好')}
                   </Typography.Text>
                   <Typography.Text type="secondary">
                     {slot.runtimeAttachable
-                      ? '排队或等待时，可以插入、拔下或替换'
-                      : '任务启动后固定使用已绑定的版本；替换后对新任务生效'}
+                      ? interfaceCopy('排队或等待时，可以插入、拔下或替换')
+                      : interfaceCopy('任务启动后固定使用已绑定的版本；替换后对新任务生效')}
                   </Typography.Text>
                 </div>
               </div>
@@ -413,9 +426,9 @@ export function PluginCompositionSelector({
           <PreviewState pending={previewing} preview={preview} failure={previewFailure} />
           {composition ? (
             composition.runtime.state === 'ready' ? (
-              <Tag color="success">运行方案已就绪</Tag>
+              <Tag color="success">{interfaceCopy('运行方案已就绪')}</Tag>
             ) : (
-              <Tag color="warning">装配已保存，运行方案待生成</Tag>
+              <Tag color="warning">{interfaceCopy('装配已保存，运行方案待生成')}</Tag>
             )
           ) : null}
         </Space>
@@ -437,13 +450,13 @@ function slotAuthorityLabel(
 ) {
   switch (authority) {
     case 'observe':
-      return '观察插槽';
+      return interfaceCopy('观察插槽');
     case 'control':
-      return '控制插槽';
+      return interfaceCopy('控制插槽');
     case 'render':
-      return '展示插槽';
+      return interfaceCopy('展示插槽');
     default:
-      return '能力插槽';
+      return interfaceCopy('能力插槽');
   }
 }
 
@@ -483,7 +496,7 @@ function syntheticItem(
   return {
     display: {
       name: reference.offerId,
-      summary: '当前装配中保留的插件。',
+      summary: interfaceCopy('当前装配中保留的插件。'),
       providerName: '',
       icon: '',
       abilities: [],
@@ -508,8 +521,9 @@ function DefaultOfferList({
   offers: ExactOfferRef[];
   catalog: PluginCatalogItem[];
 }) {
+  useInterfaceLanguage();
   if (offers.length === 0)
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无默认项" />;
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={interfaceCopy('无默认项')} />;
   return (
     <div className="plugin-slot__defaults">
       {offers.map((offer) => {
@@ -521,13 +535,13 @@ function DefaultOfferList({
             {item ? (
               <CommunityProductCard
                 document={catalogItemToDisplay(item)}
-                ariaLabel={`查看插件 ${friendlyName(item)}`}
+                ariaLabel={interfaceCopy('查看插件 {{v0}}', { v0: friendlyName(item) })}
               />
             ) : (
               <strong>{offer.offerId}</strong>
             )}
             <AvailabilityIcon status={item?.availability?.status} />
-            <small>平台推荐</small>
+            <small>{interfaceCopy('平台推荐')}</small>
           </div>
         );
       })}
@@ -552,6 +566,7 @@ function ExplicitOfferControl({
   disabled?: boolean;
   onChange: (offers: ExactOfferRef[]) => void;
 }) {
+  useInterfaceLanguage();
   const selectedKeys = selected.map(exactOfferKey);
   const byKey = new Map(candidates.map((item) => [exactOfferKey(item.latestKnown), item]));
   const option = (item: PluginCatalogItem) => {
@@ -563,7 +578,7 @@ function ExplicitOfferControl({
         <span className="plugin-offer-option lk-plugin">
           <CommunityProductCard
             document={catalogItemToDisplay(item)}
-            ariaLabel={`查看插件 ${friendlyName(item)}`}
+            ariaLabel={interfaceCopy('查看插件 {{v0}}', { v0: friendlyName(item) })}
           />
           <PluginStatus
             tone={
@@ -575,10 +590,10 @@ function ExplicitOfferControl({
             }
           >
             {status === 'available'
-              ? '可用'
+              ? interfaceCopy('可用')
               : item.availability?.reasonCode.includes('unconfigured')
-                ? '未配置'
-                : '暂不可用'}
+                ? interfaceCopy('未配置')
+                : interfaceCopy('暂不可用')}
           </PluginStatus>
         </span>
       )
@@ -591,7 +606,7 @@ function ExplicitOfferControl({
         aria-label={`${slotId} exact plugin`}
         value={selectedKeys[0] ?? ''}
         options={[
-          ...(minimum === 0 ? [{ value: '', label: '不选择显式项', disabled }] : []),
+          ...(minimum === 0 ? [{ value: '', label: interfaceCopy('不选择显式项'), disabled }] : []),
           ...candidates.map(option)
         ]}
         onChange={(event) => {
@@ -619,15 +634,18 @@ function ExplicitOfferControl({
 }
 
 function AvailabilityIcon({ status }: { status?: PluginAvailability }) {
+  useInterfaceLanguage();
   switch (status) {
     case 'available':
-      return <CheckCircle2 className="is-available" size={17} aria-label="可用" />;
+      return <CheckCircle2 className="is-available" size={17} aria-label={interfaceCopy('可用')} />;
     case 'degraded':
-      return <TriangleAlert className="is-degraded" size={17} aria-label="状态异常" />;
+      return (
+        <TriangleAlert className="is-degraded" size={17} aria-label={interfaceCopy('状态异常')} />
+      );
     case 'unavailable':
-      return <XCircle className="is-unavailable" size={17} aria-label="不可用" />;
+      return <XCircle className="is-unavailable" size={17} aria-label={interfaceCopy('不可用')} />;
     default:
-      return <CircleHelp className="is-unknown" size={17} aria-label="待确认" />;
+      return <CircleHelp className="is-unknown" size={17} aria-label={interfaceCopy('待确认')} />;
   }
 }
 
@@ -640,15 +658,20 @@ function PreviewState({
   preview?: PluginSelectionPreview;
   failure?: PluginMarketFailure;
 }) {
-  if (pending) return <Typography.Text type="secondary">正在检查组合…</Typography.Text>;
-  if (failure) return <Typography.Text type="danger">组合没有通过检查</Typography.Text>;
+  useInterfaceLanguage();
+  if (pending)
+    return <Typography.Text type="secondary">{interfaceCopy('正在检查组合…')}</Typography.Text>;
+  if (failure)
+    return <Typography.Text type="danger">{interfaceCopy('组合没有通过检查')}</Typography.Text>;
   if (preview)
     return (
       <Typography.Text type="success">
-        <CheckCircle2 size={14} aria-hidden /> 组合检查通过
+        <CheckCircle2 size={14} aria-hidden /> {interfaceCopy(' 组合检查通过')}
       </Typography.Text>
     );
-  return <Typography.Text type="secondary">修改选择后会自动检查</Typography.Text>;
+  return (
+    <Typography.Text type="secondary">{interfaceCopy('修改选择后会自动检查')}</Typography.Text>
+  );
 }
 
 function mergeViolations(server: PluginViolation[], local: PluginViolation[]): PluginViolation[] {

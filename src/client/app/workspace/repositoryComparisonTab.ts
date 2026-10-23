@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   repositoryComparisonReferenceSchema,
   type RepositoryComparisonReference
@@ -7,7 +8,7 @@ export function repositoryComparisonTab(reference: RepositoryComparisonReference
   return {
     key: `repository-comparison:${reference.projectId}:${reference.connectionId}:${reference.expectedRepositoryId}:${reference.branch}:${reference.localCommit ?? 'empty'}:${reference.remoteCommit}`,
     kind: 'repository-comparison',
-    title: `远端变更 · ${reference.branch}`,
+    title: interfaceCopy('远端变更 · {{v0}}', { v0: reference.branch }),
     reference
   };
 }

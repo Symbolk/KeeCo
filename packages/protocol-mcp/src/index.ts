@@ -12,3 +12,4 @@ export * from './process-host.js';
 export * from './executor.js';
 
 export * from './input-decisions.js';
+export { createStandardStdioHost } from './standard-stdio-host.js';

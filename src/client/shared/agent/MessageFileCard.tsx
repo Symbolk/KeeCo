@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
 import { BookOpen, Download, MoreHorizontal, RotateCcw, X } from 'lucide-react';
@@ -102,6 +104,8 @@ export function MessageFileCard({
   attachmentId: string;
   fallbackName: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [file, setFile] = useState<AgentAttachmentView>();
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -310,7 +314,10 @@ export function MessageFileCard({
     );
   };
   return (
-    <section className="message-file-attachment" aria-label={`文件：${name}`}>
+    <section
+      className="message-file-attachment"
+      aria-label={interfaceCopy('文件：{{v0}}', { v0: name })}
+    >
       <div className="message-file-card">
         <ControlButton
           htmlType="button"
@@ -325,7 +332,13 @@ export function MessageFileCard({
           </span>
           <span className="message-file-card-info">
             <strong title={name}>{name}</strong>
-            <small>{retrying ? '解析中…' : busy ? '下载中…' : metadata || '文件'}</small>
+            <small>
+              {retrying
+                ? interfaceCopy('解析中…')
+                : busy
+                  ? interfaceCopy('下载中…')
+                  : metadata || interfaceCopy('文件')}
+            </small>
           </span>
         </ControlButton>
         <div className="message-file-card-actions">
@@ -333,7 +346,7 @@ export function MessageFileCard({
             <ControlButton
               htmlType="button"
               disabled={busy}
-              aria-label={`重新解析 ${name}`}
+              aria-label={interfaceCopy('重新解析 {{v0}}', { v0: name })}
               onClick={() => void retryParsing()}
             >
               <RotateCcw size={17} aria-hidden />
@@ -343,7 +356,7 @@ export function MessageFileCard({
             <ControlButton
               htmlType="button"
               disabled={busy}
-              aria-label={`读取全文 ${name}`}
+              aria-label={interfaceCopy('读取全文 {{v0}}', { v0: name })}
               onClick={openReader}
             >
               <BookOpen size={17} aria-hidden />
@@ -353,7 +366,7 @@ export function MessageFileCard({
             <ControlButton
               htmlType="button"
               disabled={busy}
-              aria-label={`下载 ${name}`}
+              aria-label={interfaceCopy('下载 {{v0}}', { v0: name })}
               onClick={() => void download()}
             >
               <Download size={17} aria-hidden />
@@ -363,14 +376,14 @@ export function MessageFileCard({
             trigger={['click']}
             menu={{
               items: [
-                ...(previewable ? [{ key: 'open', label: '打开' }] : []),
-                ...(readable ? [{ key: 'read', label: '读取全文' }] : []),
+                ...(previewable ? [{ key: 'open', label: interfaceCopy('打开') }] : []),
+                ...(readable ? [{ key: 'read', label: interfaceCopy('读取全文') }] : []),
                 ...(file?.status === 'failed' ||
                 file?.status === 'pending' ||
                 file?.status === 'partial'
-                  ? [{ key: 'retry', label: '重新解析' }]
+                  ? [{ key: 'retry', label: interfaceCopy('重新解析') }]
                   : []),
-                { key: 'download', label: '下载' }
+                { key: 'download', label: interfaceCopy('下载') }
               ],
               onClick: ({ key }) => {
                 if (key === 'open') open();
@@ -380,26 +393,36 @@ export function MessageFileCard({
               }
             }}
           >
-            <ControlButton htmlType="button" aria-label={`更多文件操作 ${name}`}>
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('更多文件操作 {{v0}}', { v0: name })}
+            >
               <MoreHorizontal size={17} aria-hidden />
             </ControlButton>
           </Dropdown>
         </div>
       </div>
       {readerOpen ? (
-        <div className="message-file-reader" role="region" aria-label={`全文：${name}`}>
+        <div
+          className="message-file-reader"
+          role="region"
+          aria-label={interfaceCopy('全文：{{v0}}', { v0: name })}
+        >
           <div className="message-file-reader-head">
-            <strong>全文读取</strong>
+            <strong>{interfaceCopy('全文读取')}</strong>
             <div className="message-file-reader-head-actions">
               {reader ? (
                 <span className="message-file-reader-meta">
-                  {`已读 ${reader.chunks.join('').length} / 共 ${reader.extractedCharacters} 字符`}
-                  {reader.sourceTruncated ? ' · 来源解析已截断' : ''}
+                  {interfaceCopy('已读 {{v0}} / 共 {{v1}} 字符', {
+                    v0: reader.chunks.join('').length,
+                    v1: reader.extractedCharacters
+                  })}
+                  {reader.sourceTruncated ? interfaceCopy(' · 来源解析已截断') : ''}
                 </span>
               ) : null}
               <ControlButton
                 htmlType="button"
-                aria-label={`关闭全文 ${name}`}
+                aria-label={interfaceCopy('关闭全文 {{v0}}', { v0: name })}
                 onClick={() => setReaderOpen(false)}
               >
                 <X size={16} aria-hidden />
@@ -409,7 +432,7 @@ export function MessageFileCard({
           {reader ? (
             <pre className="message-file-reader-content">{reader.chunks.join('')}</pre>
           ) : readerLoading ? (
-            <p className="message-file-reader-status">读取中…</p>
+            <p className="message-file-reader-status">{interfaceCopy('读取中…')}</p>
           ) : null}
           {reader?.hasMore ? (
             <ControlButton
@@ -418,22 +441,22 @@ export function MessageFileCard({
               disabled={readerLoading}
               onClick={() => void loadReaderWindow(reader.nextOffset, true)}
             >
-              继续读取
+              {interfaceCopy('继续读取')}
             </ControlButton>
           ) : null}
           {versionStale ? (
             <div className="message-file-reader-stale" role="alert">
               <span>
                 {versionStale === 'content'
-                  ? '文件内容已更新，原读取位置基于旧版本。'
-                  : '文件解析版本已更新，原读取位置基于旧版本。'}
+                  ? interfaceCopy('文件内容已更新，原读取位置基于旧版本。')
+                  : interfaceCopy('文件解析版本已更新，原读取位置基于旧版本。')}
               </span>
               <ControlButton
                 htmlType="button"
                 disabled={readerLoading}
                 onClick={rereadCurrentVersion}
               >
-                按当前版本重新读取
+                {interfaceCopy('按当前版本重新读取')}
               </ControlButton>
             </div>
           ) : null}
@@ -441,7 +464,7 @@ export function MessageFileCard({
             <div className="message-file-reader-error" role="alert">
               <span>{readerError}</span>
               <ControlButton htmlType="button" disabled={readerLoading} onClick={retryReader}>
-                重试
+                {interfaceCopy('重试')}
               </ControlButton>
             </div>
           ) : null}
@@ -460,7 +483,7 @@ function attachmentUpdatedAt(value: string | undefined): string {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return `更新于 ${new Intl.DateTimeFormat('zh-CN', {
+  return `更新于 ${new Intl.DateTimeFormat(interfaceLocale(), {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false

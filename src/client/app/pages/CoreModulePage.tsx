@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
 import {
   BookOpenText,
@@ -39,29 +40,39 @@ interface ModuleConfig {
 
 export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
   plugins: {
-    title: '插件中心',
+    get title() {
+      return interfaceCopy('插件中心');
+    },
     kicker: '工具连接层',
     description: '把外部工具、内部系统和智能体工作流接到同一个调用入口，沉淀可复用的企业插件。',
     visual: pluginsHeroVisual,
     heroFeatures: [
       {
-        title: '统一接入常用工具',
+        get title() {
+          return interfaceCopy('统一接入常用工具');
+        },
         description: '将企业内外工具接入同一入口，减少在多个系统之间反复切换。',
         icon: PlugZap
       },
       {
-        title: '按权限安全开放',
+        get title() {
+          return interfaceCopy('按权限安全开放');
+        },
         description: '接入后可结合账号与权限范围按需开放，避免插件误用或越权调用。',
         icon: ShieldCheck
       },
       {
-        title: '支持工作流复用',
+        get title() {
+          return interfaceCopy('支持工作流复用');
+        },
         description: '插件可供智能体和工作流调用，复用到不同任务中。',
         icon: Workflow
       }
     ],
     feedbackCard: {
-      title: '需要新的插件?',
+      get title() {
+        return interfaceCopy('需要新的插件?');
+      },
       description: '反馈工具接入、权限授权或插件场景。',
       action: '提交需求',
       modalTitle: '提交插件需求',
@@ -74,44 +85,89 @@ export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
       detailLabel: '系统 / 权限补充',
       detailPlaceholder: '可选，例如：需要 OAuth 授权、仅研发专区可用',
       categories: [
-        { label: '新插件接入', value: 'new-plugin' },
-        { label: '权限与授权', value: 'permission' },
-        { label: '工具调用链路', value: 'tool-flow' },
-        { label: '稳定性反馈', value: 'stability' },
-        { label: '其他', value: 'other' }
+        {
+          get label() {
+            return interfaceCopy('新插件接入');
+          },
+          value: 'new-plugin'
+        },
+        {
+          get label() {
+            return interfaceCopy('权限与授权');
+          },
+          value: 'permission'
+        },
+        {
+          get label() {
+            return interfaceCopy('工具调用链路');
+          },
+          value: 'tool-flow'
+        },
+        {
+          get label() {
+            return interfaceCopy('稳定性反馈');
+          },
+          value: 'stability'
+        },
+        {
+          get label() {
+            return interfaceCopy('其他');
+          },
+          value: 'other'
+        }
       ]
     },
-    primaryAction: { label: '浏览智能体', to: '/market/agents' },
-    secondaryAction: { label: 'Coding Agent 接入', to: '/maas/coding-agent' },
+    primaryAction: {
+      get label() {
+        return interfaceCopy('浏览智能体');
+      },
+      to: '/market/agents'
+    },
+    secondaryAction: {
+      get label() {
+        return interfaceCopy('Coding Agent 接入');
+      },
+      to: '/maas/coding-agent'
+    },
     catalogTitle: '插件目录',
     catalogEmptyTitle: '插件目录正在建设中',
     catalogEmptyDescription: '上线后可在此浏览和安装插件。',
     accentIcon: PlugZap
   },
   skills: {
-    title: 'Skills 中心',
+    get title() {
+      return interfaceCopy('Skills 中心');
+    },
     kicker: '流程编排层',
     description: '将高频任务沉淀为可复用技能，把提示词、工具、流程和交付动作编排成稳定工作流。',
     visual: skillsHeroVisual,
     heroFeatures: [
       {
-        title: '沉淀高频任务模板',
+        get title() {
+          return interfaceCopy('沉淀高频任务模板');
+        },
         description: '把重复执行的工作方法整理成可复用模板，降低上手门槛。',
         icon: Sparkles
       },
       {
-        title: '串联执行步骤',
+        get title() {
+          return interfaceCopy('串联执行步骤');
+        },
         description: '围绕输入、工具调用与交付动作整理流程，减少重复沟通与手工操作。',
         icon: Workflow
       },
       {
-        title: '方便团队共享复用',
+        get title() {
+          return interfaceCopy('方便团队共享复用');
+        },
         description: '沉淀后的 Skills 可按场景共享，让成熟经验被更多同事直接使用。',
         icon: BookOpenText
       }
     ],
     feedbackCard: {
-      title: '需要新的技能?',
+      get title() {
+        return interfaceCopy('需要新的技能?');
+      },
       description: '反馈技能编排、复用模板或自动化诉求。',
       action: '提交需求',
       modalTitle: '提交技能需求',
@@ -124,44 +180,89 @@ export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
       detailLabel: '触发方式 / 复用范围',
       detailPlaceholder: '可选，例如：每周五自动触发，部门内共享',
       categories: [
-        { label: '新技能需求', value: 'new-skill' },
-        { label: '技能编排', value: 'orchestration' },
-        { label: '模板复用', value: 'template' },
-        { label: '执行稳定性', value: 'reliability' },
-        { label: '其他', value: 'other' }
+        {
+          get label() {
+            return interfaceCopy('新技能需求');
+          },
+          value: 'new-skill'
+        },
+        {
+          get label() {
+            return interfaceCopy('技能编排');
+          },
+          value: 'orchestration'
+        },
+        {
+          get label() {
+            return interfaceCopy('模板复用');
+          },
+          value: 'template'
+        },
+        {
+          get label() {
+            return interfaceCopy('执行稳定性');
+          },
+          value: 'reliability'
+        },
+        {
+          get label() {
+            return interfaceCopy('其他');
+          },
+          value: 'other'
+        }
       ]
     },
-    primaryAction: { label: '浏览智能体', to: '/market/agents' },
-    secondaryAction: { label: 'Coding Agent 接入', to: '/maas/coding-agent' },
+    primaryAction: {
+      get label() {
+        return interfaceCopy('浏览智能体');
+      },
+      to: '/market/agents'
+    },
+    secondaryAction: {
+      get label() {
+        return interfaceCopy('Coding Agent 接入');
+      },
+      to: '/maas/coding-agent'
+    },
     catalogTitle: 'Skills 目录',
     catalogEmptyTitle: 'Skills 目录正在建设中',
     catalogEmptyDescription: '上线后可在此浏览可复用技能。',
     accentIcon: Sparkles
   },
   memory: {
-    title: '记忆（KeeCoMem）',
+    get title() {
+      return interfaceCopy('记忆（KeeCoMem）');
+    },
     kicker: '长期上下文层',
     description: '保存个人与团队的知识、偏好和项目经验，供后续任务按需检索。',
     visual: memoryHeroVisual,
     heroFeatures: [
       {
-        title: '沉淀个人与团队记忆',
+        get title() {
+          return interfaceCopy('沉淀个人与团队记忆');
+        },
         description: '将项目资料、经验偏好和长期上下文有序整理，减少重复说明。',
         icon: Database
       },
       {
-        title: '任务中按需检索',
+        get title() {
+          return interfaceCopy('任务中按需检索');
+        },
         description: '让需要反复引用的背景信息可持续回到工作流里，提升连续性。',
         icon: Workflow
       },
       {
-        title: '兼顾权限与治理',
+        get title() {
+          return interfaceCopy('兼顾权限与治理');
+        },
         description: '围绕可见范围与数据来源管理记忆内容，让沉淀更安全、可控。',
         icon: ShieldCheck
       }
     ],
     feedbackCard: {
-      title: '需要记忆支持?',
+      get title() {
+        return interfaceCopy('需要记忆支持?');
+      },
       description: '反馈个人、团队或知识记忆场景诉求。',
       action: '提交需求',
       modalTitle: '提交记忆需求',
@@ -174,15 +275,50 @@ export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
       detailLabel: '数据来源 / 权限范围',
       detailPlaceholder: '可选，例如：来自飞书文档，仅项目成员可见',
       categories: [
-        { label: '记忆空间', value: 'memory-space' },
-        { label: '知识召回', value: 'retrieval' },
-        { label: '权限治理', value: 'governance' },
-        { label: '数据接入', value: 'data-ingestion' },
-        { label: '其他', value: 'other' }
+        {
+          get label() {
+            return interfaceCopy('记忆空间');
+          },
+          value: 'memory-space'
+        },
+        {
+          get label() {
+            return interfaceCopy('知识召回');
+          },
+          value: 'retrieval'
+        },
+        {
+          get label() {
+            return interfaceCopy('权限治理');
+          },
+          value: 'governance'
+        },
+        {
+          get label() {
+            return interfaceCopy('数据接入');
+          },
+          value: 'data-ingestion'
+        },
+        {
+          get label() {
+            return interfaceCopy('其他');
+          },
+          value: 'other'
+        }
       ]
     },
-    primaryAction: { label: '浏览智能体', to: '/market/agents' },
-    secondaryAction: { label: 'Coding Agent 接入', to: '/maas/coding-agent' },
+    primaryAction: {
+      get label() {
+        return interfaceCopy('浏览智能体');
+      },
+      to: '/market/agents'
+    },
+    secondaryAction: {
+      get label() {
+        return interfaceCopy('Coding Agent 接入');
+      },
+      to: '/maas/coding-agent'
+    },
     catalogTitle: '记忆空间',
     catalogEmptyTitle: '记忆空间功能正在建设中',
     catalogEmptyDescription: '上线后可在此沉淀和调用长期记忆。',
@@ -203,6 +339,8 @@ export default function CoreModulePage({
   kind?: CoreModuleKind;
   embedded?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const location = useLocation();
   const navigate = useNavigate();
   const resolvedKind = kind ?? resolveKind(location.pathname);
@@ -246,7 +384,10 @@ export default function CoreModulePage({
               <div className="core-module-hero-visual" aria-hidden="true">
                 <img src={config.visual} alt="" />
               </div>
-              <div className="core-module-hero-features" aria-label={`${config.title}功能说明`}>
+              <div
+                className="core-module-hero-features"
+                aria-label={interfaceCopy('{{v0}}功能说明', { v0: config.title })}
+              >
                 {config.heroFeatures.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -270,7 +411,7 @@ export default function CoreModulePage({
           <header>
             <div>
               <strong>{config.catalogTitle}</strong>
-              <span>功能上线后可在此浏览相关内容。</span>
+              <span>{interfaceCopy('功能上线后可在此浏览相关内容。')}</span>
             </div>
           </header>
           <EmptyState
@@ -299,6 +440,8 @@ function EmptyState({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="core-module-empty-state">
       <span className="core-module-empty-icon">

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { WorkflowNodeSpec } from '@keeco/shared/agent-lifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -32,6 +33,8 @@ export function WorkflowNodeFinder({
   onClose,
   onSelect
 }: WorkflowNodeFinderProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [keyword, setKeyword] = useState('');
   const results = useMemo(() => findWorkflowNodes(nodes, keyword), [keyword, nodes]);
 
@@ -47,7 +50,7 @@ export function WorkflowNodeFinder({
   return (
     <Modal
       open={open}
-      title="定位节点"
+      title={interfaceCopy('定位节点')}
       footer={null}
       overlaySize="full"
       className="agent-workbench-node-finder-modal"
@@ -60,19 +63,24 @@ export function WorkflowNodeFinder({
           allowClear
           value={keyword}
 
-          placeholder="按节点名称或用途搜索"
-          aria-label="搜索画布节点"
+          placeholder={interfaceCopy('按节点名称或用途搜索')}
+          aria-label={interfaceCopy('搜索画布节点')}
           onChange={(value) => setKeyword(value)}
           onPressEnter={selectFirstResult}
         />
         <div className="agent-workbench-node-finder-summary">
           <Text type="secondary">
-            {keyword.trim() ? `找到 ${results.length} 个节点` : `共 ${nodes.length} 个节点`}
+            {keyword.trim()
+              ? interfaceCopy('找到 {{v0}} 个节点', { v0: results.length })
+              : interfaceCopy('共 {{v0}} 个节点', { v0: nodes.length })}
           </Text>
-          <Text type="secondary">回车定位第一个结果</Text>
+          <Text type="secondary">{interfaceCopy('回车定位第一个结果')}</Text>
         </div>
         {results.length > 0 ? (
-          <div className="agent-workbench-node-finder-results" aria-label="工作流节点搜索结果">
+          <div
+            className="agent-workbench-node-finder-results"
+            aria-label={interfaceCopy('工作流节点搜索结果')}
+          >
             {results.map(({ node, material, label }) => {
               const Icon = material?.icon;
               const issueCount = issueCountByNodeId?.get(node.id) ?? 0;
@@ -89,7 +97,7 @@ export function WorkflowNodeFinder({
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  aria-label={`定位${label}`}
+                  aria-label={interfaceCopy('定位{{v0}}', { v0: label })}
                   key={node.id}
                   onClick={() => onSelect(node.id)}
                 >
@@ -100,12 +108,15 @@ export function WorkflowNodeFinder({
                     <span>
                       <strong>{label}</strong>
                     </span>
-                    <small>{material?.description ?? '工作流节点'}</small>
+                    <small>{interfaceCopy(material?.description ?? '工作流节点')}</small>
                   </span>
                   <span className="agent-workbench-node-finder-state">
-                    {node.id === selectedNodeId ? <small>当前节点</small> : null}
+                    {node.id === selectedNodeId ? <small>{interfaceCopy('当前节点')}</small> : null}
                     {issueCount > 0 ? (
-                      <small className="has-error">{issueCount} 个问题</small>
+                      <small className="has-error">
+                        {issueCount}
+                        {interfaceCopy(' 个问题')}
+                      </small>
                     ) : null}
                     {runtimePresentation ? (
                       <small className={runtimePresentation.tone}>
@@ -120,7 +131,7 @@ export function WorkflowNodeFinder({
         ) : (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="没有匹配的画布节点"
+            description={interfaceCopy('没有匹配的画布节点')}
             className="agent-workbench-node-finder-empty"
           />
         )}

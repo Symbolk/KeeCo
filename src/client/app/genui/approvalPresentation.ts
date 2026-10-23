@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 /** Pending tool approvals described in the user's terms: what changes, where, and why it asks. */
 import type { SessionItemView } from '../session/types';
 import {
@@ -67,8 +68,8 @@ function officeChanges(input: unknown): string[] {
   if (Array.isArray(commands))
     return commands.map((command) => {
       const entry = record(command);
-      if (!entry) return '修改内容';
-      const action = typeof entry['操作'] === 'string' ? entry['操作'] : '修改内容';
+      if (!entry) return interfaceCopy('修改内容');
+      const action = typeof entry['操作'] === 'string' ? entry['操作'] : interfaceCopy('修改内容');
       const find = entry['查找文字'] ?? entry['原文'];
       const replacement = entry['替换为'];
       if (typeof find === 'string' && typeof replacement === 'string')
@@ -77,10 +78,12 @@ function officeChanges(input: unknown): string[] {
       return content ? `${action}：${clip(content, 60)}` : action;
     });
   const lines: string[] = [];
-  if (typeof fields['文档名称'] === 'string') lines.push(`文档名称：${fields['文档名称']}`);
-  if (typeof fields['格式'] === 'string') lines.push(`格式：${fields['格式'].toUpperCase()}`);
+  if (typeof fields['文档名称'] === 'string')
+    lines.push(interfaceCopy('文档名称：{{v0}}', { v0: fields['文档名称'] }));
+  if (typeof fields['格式'] === 'string')
+    lines.push(interfaceCopy('格式：{{v0}}', { v0: fields['格式'].toUpperCase() }));
   if (typeof fields['查找文字'] === 'string')
-    lines.push(`查找文字：${clip(fields['查找文字'], 60)}`);
+    lines.push(interfaceCopy('查找文字：{{v0}}', { v0: clip(fields['查找文字'], 60) }));
   return lines;
 }
 
@@ -106,7 +109,9 @@ function toolChanges(input: unknown): string[] {
   return Object.entries(fields).flatMap(([key, value]) => {
     const text = typeof value === 'object' && value !== null ? '' : textOf(value);
     return text
-      ? [`${FIELD_LABELS[key] ?? key}：${clip(text, key in FIELD_LABELS ? 120 : 60)}`]
+      ? [
+          `${FIELD_LABELS[key] ? interfaceCopy(FIELD_LABELS[key]) : key}：${clip(text, key in FIELD_LABELS ? 120 : 60)}`
+        ]
       : [];
   });
 }
@@ -118,21 +123,26 @@ function reasonOf(
   operation: string,
   target: string | undefined
 ): string {
-  const document = target ? `「${target}」` : '这份文档';
+  const document = target ? `「${target}」` : interfaceCopy('这份文档');
   const effect = office
     ? operation === 'confirm'
-      ? `确认后，修改提案会写入${document}`
-      : `${document}不是本会话中由 AI 生成的文件，修改它可能影响你原有的内容`
+      ? interfaceCopy('确认后，修改提案会写入{{v0}}', { v0: document })
+      : interfaceCopy('{{v0}}不是本会话中由 AI 生成的文件，修改它可能影响你原有的内容', {
+          v0: document
+        })
     : category === 'web' || category === 'search'
-      ? '这一步会访问互联网或外部资料'
+      ? interfaceCopy('这一步会访问互联网或外部资料')
       : category === 'command'
-        ? '这一步会在你的电脑上运行命令'
+        ? interfaceCopy('这一步会在你的电脑上运行命令')
         : category === 'edit'
-          ? '这一步会修改会话之外的文件'
-          : '这一步的影响范围无法确认只限于本会话';
-  if (mode === 'always_ask') return `${effect}。你选择了「请求批准」，此类操作会先征得你的同意。`;
-  if (mode === 'on_demand') return `${effect}，属于需要你确认的操作。`;
-  return `${effect}，需要你确认。`;
+          ? interfaceCopy('这一步会修改会话之外的文件')
+          : interfaceCopy('这一步的影响范围无法确认只限于本会话');
+  if (mode === 'always_ask')
+    return interfaceCopy('{{v0}}。你选择了「请求批准」，此类操作会先征得你的同意。', {
+      v0: effect
+    });
+  if (mode === 'on_demand') return interfaceCopy('{{v0}}，属于需要你确认的操作。', { v0: effect });
+  return interfaceCopy('{{v0}}，需要你确认。', { v0: effect });
 }
 
 export function describeApproval(
@@ -151,7 +161,9 @@ export function describeApproval(
   const view = presentCall(item.payload);
   const file = record(view.input);
   if (
-    /^external\.(codex|zcode|workbuddy|deepseek-harness|hermes-agent|openclaw)\.file\.(write|edit)$/.test(String(payload.tool)) &&
+    /^external\.(codex|zcode|workbuddy|deepseek-harness|hermes-agent|openclaw)\.file\.(write|edit)$/.test(
+      String(payload.tool)
+    ) &&
     typeof file?.path === 'string' &&
     (file.before === null || typeof file.before === 'string') &&
     typeof file.after === 'string'
@@ -161,11 +173,12 @@ export function describeApproval(
       runId: payload.runId,
       callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
-      action: `${file.provider === 'zcode' ? 'ZCode' : 'WorkBuddy'} · ${file.before === null ? '创建文件' : '修改文件'}`,
+      action: `${file.provider === 'zcode' ? 'ZCode' : 'WorkBuddy'} · ${file.before === null ? interfaceCopy('创建文件') : interfaceCopy('修改文件')}`,
       target: file.path,
       category: 'edit',
-      reason:
-        '仅允许下面这一次修改，范围限于当前会话任务目录。批准前内容发生变化时，本次修改将被拒绝。',
+      reason: interfaceCopy(
+        '仅允许下面这一次修改，范围限于当前会话任务目录。批准前内容发生变化时，本次修改将被拒绝。'
+      ),
       changes: [],
       fileChange: { before: file.before, after: file.after },
       more: 0
@@ -178,14 +191,20 @@ export function describeApproval(
       runId: payload.runId,
       callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
-      action: '保存研究报告',
-      target: textOf(report?.title) || 'HTML 报告',
+      action: interfaceCopy('保存研究报告'),
+      target: textOf(report?.title) || interfaceCopy('HTML 报告'),
       category: 'tool',
-      reason: '批准后将在你的账号下保存一份新的 HTML 报告，并在本会话提供预览和下载链接。',
+      reason: interfaceCopy(
+        '批准后将在你的账号下保存一份新的 HTML 报告，并在本会话提供预览和下载链接。'
+      ),
       changes: [
-        report?.date ? `报告日期：${textOf(report.date)}` : '',
-        report?.scope ? `研究范围：${clip(textOf(report.scope), 160)}` : '',
-        report?.summary ? `摘要：${clip(textOf(report.summary), 200)}` : ''
+        report?.date ? interfaceCopy('报告日期：{{v0}}', { v0: textOf(report.date) }) : '',
+        report?.scope
+          ? interfaceCopy('研究范围：{{v0}}', { v0: clip(textOf(report.scope), 160) })
+          : '',
+        report?.summary
+          ? interfaceCopy('摘要：{{v0}}', { v0: clip(textOf(report.summary), 200) })
+          : ''
       ].filter(Boolean),
       more: 0
     };
@@ -195,23 +214,34 @@ export function describeApproval(
     const schedule = record(task.schedule);
     const days = Array.isArray(schedule?.weekdays)
       ? schedule.weekdays
-          .map((day) => ['日', '一', '二', '三', '四', '五', '六'][Number(day)] ?? '?')
+          .map(
+            (day) =>
+              [
+                interfaceCopy('日'),
+                interfaceCopy('一'),
+                interfaceCopy('二'),
+                interfaceCopy('三'),
+                interfaceCopy('四'),
+                interfaceCopy('五'),
+                interfaceCopy('六')
+              ][Number(day)] ?? '?'
+          )
           .join('、')
       : '';
     const frequency =
       schedule?.kind === 'weekly'
-        ? `每周${days}`
+        ? interfaceCopy('每周{{v0}}', { v0: days })
         : schedule?.kind === 'daily'
-          ? '每天'
+          ? interfaceCopy('每天')
           : schedule?.kind === 'monthly'
-            ? `每月 ${textOf(schedule.dayOfMonth)} 日`
-            : '一次性';
+            ? interfaceCopy('每月 {{v0}} 日', { v0: textOf(schedule.dayOfMonth) })
+            : interfaceCopy('一次性');
     const consent = record(task.researchConsent);
     const sources = Array.isArray(consent?.sources)
       ? consent.sources
           .map((source) => {
             const value = record(source);
-            return `${textOf(value?.url)}（${value?.scope === 'prefix' ? '目录及下属页面' : '仅此页面'}）`;
+            return `${textOf(value?.url)}（${value?.scope === 'prefix' ? interfaceCopy('目录及下属页面') : interfaceCopy('仅此页面')}）`;
           })
           .join('；')
       : '';
@@ -220,17 +250,27 @@ export function describeApproval(
       runId: payload.runId,
       callId: typeof approval.callId === 'string' ? approval.callId : payload.callId,
       requestDigest: approval.requestDigest,
-      action: '创建定时任务',
+      action: interfaceCopy('创建定时任务'),
       target: textOf(task.name),
       category: 'tool',
-      reason: '批准后将启用以下计划。结果保存在产品内，不开启外部发送；未来运行尚未发生。',
+      reason: interfaceCopy(
+        '批准后将启用以下计划。结果保存在产品内，不开启外部发送；未来运行尚未发生。'
+      ),
       changes: [
-        `时间：${frequency} ${textOf(schedule?.time ?? schedule?.runAt)} · ${textOf(schedule?.timezone)}`,
-        `本期范围与要求：${textOf(task.prompt)}`,
-        `允许读取：${sources || '按智能体配置，执行中按需请求批准'}`,
+        interfaceCopy('时间：{{v0}} {{v1}} · {{v2}}', {
+          v0: frequency,
+          v1: textOf(schedule?.time ?? schedule?.runAt),
+          v2: textOf(schedule?.timezone)
+        }),
+        interfaceCopy('本期范围与要求：{{v0}}', { v0: textOf(task.prompt) }),
+        interfaceCopy('允许读取：{{v0}}', {
+          v0: sources || interfaceCopy('按智能体配置，执行中按需请求批准')
+        }),
         task.unattendedResearch === true
-          ? `权限：仅以上明确来源${consent?.htmlReports === true ? '与站内 HTML 保存' : ''}可无人值守执行；范围变化须重新确认。`
-          : '权限：工具执行仍按请求批准规则处理。'
+          ? interfaceCopy('权限：仅以上明确来源{{v0}}可无人值守执行；范围变化须重新确认。', {
+              v0: consent?.htmlReports === true ? interfaceCopy('与站内 HTML 保存') : ''
+            })
+          : interfaceCopy('权限：工具执行仍按请求批准规则处理。')
       ],
       more: 0
     };

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Input } from '@keeco/components/basic';
@@ -24,6 +25,8 @@ export function ProjectRepositoryControls({
   repository: RemoteRepositoryView;
   connectionId: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const client = useQueryClient();
   const current = useQuery(projectRepositoryQuery(projectId));
   const saved = current.data?.project.repository;
@@ -70,7 +73,7 @@ export function ProjectRepositoryControls({
       {current.isError && (
         <p role="alert">
           {current.error.message}
-          <Button onClick={() => void current.refetch()}>重试</Button>
+          <Button onClick={() => void current.refetch()}>{interfaceCopy('重试')}</Button>
         </p>
       )}
       {current.data && (
@@ -78,31 +81,34 @@ export function ProjectRepositoryControls({
           <div className="repository-project-link-summary">
             <span>
               {same
-                ? '已关联此项目'
+                ? interfaceCopy('已关联此项目')
                 : saved
-                  ? `当前关联：${saved.owner}/${saved.repo}`
-                  : '尚未关联项目仓库'}
+                  ? interfaceCopy('当前关联：{{v0}}/{{v1}}', { v0: saved.owner, v1: saved.repo })
+                  : interfaceCopy('尚未关联项目仓库')}
             </span>
             {same && !editing && (
               <>
-                <small>常用分支：{saved?.branch ?? '每次选择'}</small>
-                <Button onClick={() => setEditing(true)}>管理关联</Button>
+                <small>
+                  {interfaceCopy('常用分支：')}
+                  {saved?.branch ?? interfaceCopy('每次选择')}
+                </small>
+                <Button onClick={() => setEditing(true)}>{interfaceCopy('管理关联')}</Button>
               </>
             )}
             {!same && (
               <Button disabled={busy} onClick={() => void save()}>
-                {saved ? '改为关联此仓库' : '关联到此项目'}
+                {saved ? interfaceCopy('改为关联此仓库') : interfaceCopy('关联到此项目')}
               </Button>
             )}
           </div>
           {same && editing && (
             <>
               <label>
-                常用远端分支
+                {interfaceCopy('常用远端分支')}
                 <Input
-                  aria-label="常用远端分支"
+                  aria-label={interfaceCopy('常用远端分支')}
                   value={value}
-                  placeholder="每次选择"
+                  placeholder={interfaceCopy('每次选择')}
                   disabled={busy}
                   onChange={(event) => setBranch(event.target.value)}
                 />
@@ -116,10 +122,10 @@ export function ProjectRepositoryControls({
                   }
                   onClick={() => void save()}
                 >
-                  保存分支
+                  {interfaceCopy('保存分支')}
                 </Button>
                 <Button disabled={busy} onClick={() => void save(true)}>
-                  取消关联
+                  {interfaceCopy('取消关联')}
                 </Button>
                 <Button
                   disabled={busy}
@@ -128,7 +134,7 @@ export function ProjectRepositoryControls({
                     setEditing(false);
                   }}
                 >
-                  收起
+                  {interfaceCopy('收起')}
                 </Button>
               </div>
             </>
@@ -148,6 +154,8 @@ export function ProjectRepositoryUnlink({
   projectId: string;
   onDone(): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const client = useQueryClient();
   const current = useQuery(projectRepositoryQuery(projectId));
   const [busy, setBusy] = useState(false);
@@ -178,7 +186,7 @@ export function ProjectRepositoryUnlink({
     <>
       {current.data?.project.repository && (
         <Button disabled={busy} onClick={() => void remove()}>
-          取消项目仓库关联
+          {interfaceCopy('取消项目仓库关联')}
         </Button>
       )}
       {error && <p role="alert">{error}</p>}

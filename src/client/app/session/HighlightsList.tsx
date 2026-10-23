@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -59,6 +61,8 @@ export function HighlightsList({
   origin?: 'all' | 'mine' | 'system';
   onOpenSource?: (view: HighlightView) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate(),
     client = useQueryClient();
   const [origin, setOrigin] = useState<'all' | 'mine' | 'system'>('all');
@@ -160,8 +164,8 @@ export function HighlightsList({
           <Select
             variant="filled"
             classNames={{ popup: { root: 'sess-hl-select-popup' } }}
-            aria-label="按项目筛选"
-            placeholder="全部项目"
+            aria-label={interfaceCopy('按项目筛选')}
+            placeholder={interfaceCopy('全部项目')}
             allowClear
             value={projectFilter}
             onChange={setProjectFilter}
@@ -169,7 +173,11 @@ export function HighlightsList({
           />
         )}
         {!fixedOrigin && (
-          <div className="tm-option-switch" role="group" aria-label="收藏夹来源筛选">
+          <div
+            className="tm-option-switch"
+            role="group"
+            aria-label={interfaceCopy('收藏夹来源筛选')}
+          >
             {(
               [
                 ['all', '全部'],
@@ -192,24 +200,27 @@ export function HighlightsList({
         )}
         <UnifiedSearchInput
           allowClear
-          aria-label="搜索收藏夹"
-          placeholder="搜索收藏内容或原文"
+          aria-label={interfaceCopy('搜索收藏夹')}
+          placeholder={interfaceCopy('搜索收藏内容或原文')}
           value={search}
           onChange={(value) => setSearch(value)}
         />
         <div className="sess-hl-status-bar">
           <Tabs
-            aria-label="收藏状态"
+            aria-label={interfaceCopy('收藏状态')}
             activeKey={visibility}
             onChange={(key) => setVisibility(key as typeof visibility)}
             items={[
-              { key: 'visible', label: '收藏' },
-              { key: 'hidden', label: '已隐藏' },
-              { key: 'cancelled', label: '已取消' }
+              { key: 'visible', label: interfaceCopy('收藏') },
+              { key: 'hidden', label: interfaceCopy('已隐藏') },
+              { key: 'cancelled', label: interfaceCopy('已取消') }
             ]}
           />
           {list.isSuccess && (
-            <span className="sess-hl-source">{list.data.pages[0]?.total ?? 0} 条</span>
+            <span className="sess-hl-source">
+              {list.data.pages[0]?.total ?? 0}
+              {interfaceCopy(' 条')}
+            </span>
           )}
         </div>
       </div>
@@ -217,14 +228,14 @@ export function HighlightsList({
         <div className="sess-hl-discovery" aria-live="polite">
           <span>
             {!stream?.semantic
-              ? '自动发现状态暂不可用'
+              ? interfaceCopy('自动发现状态暂不可用')
               : stream.semantic?.status === 'failed'
-                ? '观点整理失败，记忆与授权仍独立记录'
+                ? interfaceCopy('观点整理失败，记忆与授权仍独立记录')
                 : stream.semantic?.status === 'disabled'
-                  ? '观点自动发现已暂停'
+                  ? interfaceCopy('观点自动发现已暂停')
                   : stream.semantic?.status === 'pending'
-                    ? '正在等待整理新内容'
-                    : '已整理本会话的新内容'}
+                    ? interfaceCopy('正在等待整理新内容')
+                    : interfaceCopy('已整理本会话的新内容')}
           </span>
           {discovery.data?.canManage && stream?.semantic?.status === 'failed' && (
             <ControlButton
@@ -232,7 +243,7 @@ export function HighlightsList({
               disabled={busy}
               onClick={() => void run(() => retryHighlightsDiscovery(sessionId))}
             >
-              重试整理
+              {interfaceCopy('重试整理')}
             </ControlButton>
           )}
           {discovery.data?.canManage && (
@@ -245,28 +256,32 @@ export function HighlightsList({
                 )
               }
             >
-              {stream?.semantic?.status === 'disabled' ? '开启自动发现' : '暂停自动发现'}
+              {stream?.semantic?.status === 'disabled'
+                ? interfaceCopy('开启自动发现')
+                : interfaceCopy('暂停自动发现')}
             </ControlButton>
           )}
         </div>
       )}
       {list.isPending && (
         <p className="sess-hl-empty" role="status">
-          正在读取收藏夹…
+          {interfaceCopy('正在读取收藏夹…')}
         </p>
       )}
       {list.isError && (
         <p role="alert">
-          收藏夹加载失败。
+          {interfaceCopy('收藏夹加载失败。')}
           <ControlButton className="sess-hl-link" onClick={() => void list.refetch()}>
-            重试
+            {interfaceCopy('重试')}
           </ControlButton>
         </p>
       )}
       {projectEmpty ? (
         <ContentState
           layout="fill"
-          title={projectFiltered ? '暂无匹配的收藏' : '还没有项目收藏'}
+          title={
+            projectFiltered ? interfaceCopy('暂无匹配的收藏') : interfaceCopy('还没有项目收藏')
+          }
           description={
             projectFiltered
               ? '调整筛选条件，或查看全部收藏内容。'
@@ -282,7 +297,7 @@ export function HighlightsList({
                     )
               }
             >
-              {projectFiltered ? '清除筛选' : '前往项目会话'}
+              {projectFiltered ? interfaceCopy('清除筛选') : interfaceCopy('前往项目会话')}
             </ControlButton>
           }
         />
@@ -292,10 +307,10 @@ export function HighlightsList({
         !rows.length && (
           <p className="sess-hl-empty">
             {visibility === 'visible'
-              ? '暂无匹配的收藏。你可以从消息或文件标记重要内容。'
+              ? interfaceCopy('暂无匹配的收藏。你可以从消息或文件标记重要内容。')
               : visibility === 'hidden'
-                ? '没有被你隐藏的收藏。'
-                : '没有已取消的收藏。'}
+                ? interfaceCopy('没有被你隐藏的收藏。')
+                : interfaceCopy('没有已取消的收藏。')}
           </p>
         )
       )}
@@ -313,7 +328,7 @@ export function HighlightsList({
                 {view.title}
               </span>
               <time dateTime={view.createdAt}>
-                {new Date(view.createdAt).toLocaleDateString('zh-CN', {
+                {new Date(view.createdAt).toLocaleDateString(interfaceLocale(), {
                   month: 'numeric',
                   day: 'numeric'
                 })}
@@ -321,8 +336,12 @@ export function HighlightsList({
             </span>
             <span className="sess-hl-excerpt">
               {!view.source.available
-                ? '来源不可用，已清理衍生内容'
-                : view.excerpt || view.reason || view.note || view.source.label || '查看详情'}
+                ? interfaceCopy('来源不可用，已清理衍生内容')
+                : view.excerpt ||
+                  view.reason ||
+                  view.note ||
+                  view.source.label ||
+                  interfaceCopy('查看详情')}
             </span>
           </ControlButton>
           <footer>
@@ -332,29 +351,29 @@ export function HighlightsList({
               </Tag>
               <Tag variant="filled" title={view.actor.name ?? undefined}>
                 {view.actor.kind === 'system'
-                  ? '系统发现'
+                  ? interfaceCopy('系统发现')
                   : view.actor.isMe
-                    ? '我标记的'
-                    : `${view.actor.name ?? '成员'}标记`}
+                    ? interfaceCopy('我标记的')
+                    : interfaceCopy('{{v0}}标记', { v0: view.actor.name ?? interfaceCopy('成员') })}
               </Tag>
               {view.status === 'dismissed' ? (
-                <Tag variant="filled">已取消</Tag>
+                <Tag variant="filled">{interfaceCopy('已取消')}</Tag>
               ) : !view.source.available ? (
-                <Tag variant="filled">已失效</Tag>
+                <Tag variant="filled">{interfaceCopy('已失效')}</Tag>
               ) : view.occurrence?.confirmation === 'proposed' ? (
                 <Tag variant="filled" color="orange">
-                  待确认
+                  {interfaceCopy('待确认')}
                 </Tag>
               ) : view.currentStatus ? (
                 <Tag variant="filled">{view.currentStatus}</Tag>
               ) : null}
               {view.pinnedForMe && (
-                <span title="已为我置顶" aria-label="已为我置顶">
+                <span title={interfaceCopy('已为我置顶')} aria-label={interfaceCopy('已为我置顶')}>
                   ↑
                 </span>
               )}
               {view.featured && (
-                <span title="项目精选" aria-label="项目精选">
+                <span title={interfaceCopy('项目精选')} aria-label={interfaceCopy('项目精选')}>
                   ★
                 </span>
               )}
@@ -365,19 +384,23 @@ export function HighlightsList({
                 items: [
                   {
                     key: 'pin',
-                    label: view.pinnedForMe ? '取消置顶' : '为我置顶',
+                    label: view.pinnedForMe ? interfaceCopy('取消置顶') : interfaceCopy('为我置顶'),
                     onClick: () => void run(() => setHighlightPinned(view.id, !view.pinnedForMe))
                   },
                   {
                     key: 'hide',
-                    label: view.hiddenForMe ? '恢复显示' : '仅对我隐藏',
+                    label: view.hiddenForMe
+                      ? interfaceCopy('恢复显示')
+                      : interfaceCopy('仅对我隐藏'),
                     onClick: () => void run(() => setHighlightHidden(view.id, !view.hiddenForMe))
                   },
                   ...(view.canFeature
                     ? [
                         {
                           key: 'feature',
-                          label: view.featured ? '取消项目精选' : '设为项目精选',
+                          label: view.featured
+                            ? interfaceCopy('取消项目精选')
+                            : interfaceCopy('设为项目精选'),
                           onClick: () =>
                             void run(() => setHighlightFeatured(view.id, !view.featured))
                         }
@@ -387,7 +410,7 @@ export function HighlightsList({
                     ? [
                         {
                           key: 'edit',
-                          label: '编辑标题与备注',
+                          label: interfaceCopy('编辑标题与备注'),
                           onClick: () => {
                             setSelected(view);
                             setTitle(view.title);
@@ -401,7 +424,10 @@ export function HighlightsList({
                     ? [
                         {
                           key: 'dismiss',
-                          label: view.status === 'dismissed' ? '恢复收藏' : '取消收藏',
+                          label:
+                            view.status === 'dismissed'
+                              ? interfaceCopy('恢复收藏')
+                              : interfaceCopy('取消收藏'),
                           onClick: () =>
                             void run(() =>
                               view.status === 'dismissed'
@@ -417,7 +443,7 @@ export function HighlightsList({
               <ControlButton
                 className="sess-hl-more"
                 disabled={busy}
-                aria-label={`收藏操作：${view.title}`}
+                aria-label={interfaceCopy('收藏操作：{{v0}}', { v0: view.title })}
               >
                 <MoreHorizontal size={17} />
               </ControlButton>
@@ -431,7 +457,7 @@ export function HighlightsList({
           disabled={list.isFetching}
           onClick={() => void list.fetchNextPage()}
         >
-          {list.isFetchingNextPage ? '正在加载…' : '加载更多'}
+          {list.isFetchingNextPage ? interfaceCopy('正在加载…') : interfaceCopy('加载更多')}
         </ControlButton>
       )}
       {error && (
@@ -441,7 +467,7 @@ export function HighlightsList({
       )}
       <Modal
         open={!!selected}
-        title={editing ? '编辑收藏' : '收藏详情'}
+        title={editing ? interfaceCopy('编辑收藏') : interfaceCopy('收藏详情')}
         onCancel={() => setSelected(null)}
         footer={null}
       >
@@ -456,43 +482,53 @@ export function HighlightsList({
               }}
             >
               <label>
-                标题
+                {interfaceCopy('标题')}
                 <Input
-                  aria-label="收藏标题"
+                  aria-label={interfaceCopy('收藏标题')}
                   value={title}
                   maxLength={120}
                   onChange={(e) => setTitle(e.target.value)}
                 />
               </label>
               <label>
-                备注
+                {interfaceCopy('备注')}
                 <Input.TextArea
-                  aria-label="收藏备注"
+                  aria-label={interfaceCopy('收藏备注')}
                   value={note}
                   maxLength={2000}
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
               <SaveButton disabled={busy || !title.trim()} htmlType="submit">
-                保存
+                {interfaceCopy('保存')}
               </SaveButton>
             </form>
           ) : (
             <div className="highlight-detail">
               <h3>{selected.title}</h3>
               {selected.excerpt && <blockquote>{selected.excerpt}</blockquote>}
-              {selected.reason && <p>发现依据：{selected.reason}</p>}
-              {selected.note && <p>备注：{selected.note}</p>}
+              {selected.reason && (
+                <p>
+                  {interfaceCopy('发现依据：')}
+                  {selected.reason}
+                </p>
+              )}
+              {selected.note && (
+                <p>
+                  {interfaceCopy('备注：')}
+                  {selected.note}
+                </p>
+              )}
               {Boolean(selected.occurrence?.confirmation) && (
                 <p>
                   {selected.occurrence?.confirmation === 'human_confirmed'
-                    ? '确认依据来自人类消息'
-                    : '系统提议，尚未由人类确认'}
+                    ? interfaceCopy('确认依据来自人类消息')
+                    : interfaceCopy('系统提议，尚未由人类确认')}
                 </p>
               )}
               {selected.type === 'authorization' && (
                 <dl>
-                  <dt>当时的事件</dt>
+                  <dt>{interfaceCopy('当时的事件')}</dt>
                   <dd>
                     {(
                       {
@@ -501,30 +537,37 @@ export function HighlightsList({
                         cancelled: '已撤销',
                         expired: '已到期'
                       } as Record<string, string>
-                    )[String(selected.occurrence?.status ?? 'approved')] ?? '状态变化'}
+                    )[String(selected.occurrence?.status ?? 'approved')] ??
+                      interfaceCopy('状态变化')}
                   </dd>
-                  <dt>工具</dt>
+                  <dt>{interfaceCopy('工具')}</dt>
                   <dd>{String(selected.occurrence?.tool ?? '—')}</dd>
-                  <dt>发生时间</dt>
+                  <dt>{interfaceCopy('发生时间')}</dt>
                   <dd>{String(selected.occurrence?.at ?? selected.createdAt)}</dd>
-                  <dt>有效期至</dt>
+                  <dt>{interfaceCopy('有效期至')}</dt>
                   <dd>{String(selected.occurrence?.expiresAt ?? '—')}</dd>
-                  <dt>当前状态</dt>
+                  <dt>{interfaceCopy('当前状态')}</dt>
                   <dd>{selected.currentStatus}</dd>
                 </dl>
               )}
               {selected.type === 'memory_change' && (
-                <p>记忆版本：{String(selected.occurrence?.revision ?? '—')}</p>
+                <p>
+                  {interfaceCopy('记忆版本：')}
+                  {String(selected.occurrence?.revision ?? '—')}
+                </p>
               )}
               {selected.evidence && selected.evidence.length > 1 && (
                 <Disclosure>
                   <Disclosure.Summary>
-                    查看观点形成依据（{selected.evidence.length} 条）
+                    {interfaceCopy('查看观点形成依据（')}
+                    {selected.evidence.length}
+                    {interfaceCopy(' 条）')}
                   </Disclosure.Summary>
                   {selected.evidence.map((e) => (
                     <div key={e.itemId}>
                       <p>
-                        {e.role === 'user_message' ? '用户' : '助手'}：{e.text}
+                        {e.role === 'user_message' ? interfaceCopy('用户') : interfaceCopy('助手')}
+                        ：{e.text}
                       </p>
                       <ControlButton
                         className="sess-hl-link"
@@ -540,22 +583,25 @@ export function HighlightsList({
                           })
                         }
                       >
-                        定位这条依据
+                        {interfaceCopy('定位这条依据')}
                       </ControlButton>
                     </div>
                   ))}
                 </Disclosure>
               )}
               <p>
-                来源：{selected.source.label} ·{' '}
-                {new Date(selected.createdAt).toLocaleString('zh-CN')}
+                {interfaceCopy('来源：')}
+                {selected.source.label} ·{' '}
+                {new Date(selected.createdAt).toLocaleString(interfaceLocale())}
               </p>
               {selected.source.available && (
                 <ControlButton className="sess-hl-link" onClick={() => source(selected)}>
-                  {selected.type === 'authorization' ? '查看所在会话' : '打开来源'}
+                  {selected.type === 'authorization'
+                    ? interfaceCopy('查看所在会话')
+                    : interfaceCopy('打开来源')}
                 </ControlButton>
               )}
-              {!selected.source.available && <p>来源已不可用。</p>}
+              {!selected.source.available && <p>{interfaceCopy('来源已不可用。')}</p>}
             </div>
           ))}
       </Modal>

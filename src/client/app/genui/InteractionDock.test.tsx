@@ -194,8 +194,13 @@ describe('InteractionDock', () => {
       />
     );
     expect(screen.getByText('影响行程安排')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('回答'), { target: { value: '上午九点' } });
-    fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter', ctrlKey: true });
+    fireEvent.change(screen.getByRole('textbox', { name: '回答' }), {
+      target: { value: '上午九点' }
+    });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '回答' }), {
+      key: 'Enter',
+      ctrlKey: true
+    });
     expect(onAnswer).toHaveBeenLastCalledWith([
       { item: expect.objectContaining({ itemId: 'q:2' }), answer: '上午九点' }
     ]);

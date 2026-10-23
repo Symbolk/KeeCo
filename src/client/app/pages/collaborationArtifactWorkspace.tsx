@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { App as AntdApp } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -38,6 +39,8 @@ export function CollaborationArtifactWorkspace({
   onOpenMatter?: (matterId: string) => void;
   onCompose?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = AntdApp.useApp();
   const { openOfficePreview } = useOfficePreview();
   const documentIds = [
@@ -160,9 +163,9 @@ export function CollaborationArtifactWorkspace({
   }
 
   return (
-    <section className="agent-home-artifact-explorer" aria-label="任务成果">
+    <section className="agent-home-artifact-explorer" aria-label={interfaceCopy('任务成果')}>
       <ReferenceFilesBrowser
-        label="产物"
+        label={interfaceCopy('产物')}
         items={artifacts.map((artifact) => ({
           ...artifact.source,
           id: artifact.id,

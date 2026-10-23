@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useNavigate } from 'react-router-dom';
 import { useProjectOpen } from '../../app/workspace/FileOpenContext';
 import { useEffect, useRef, useState } from 'react';
@@ -22,6 +24,8 @@ export function RepositoryFetchControls({
   project: { id: string; branch?: string };
   onOpen?(): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const client = useQueryClient();
   const workspace = useProjectOpen();
   const navigate = useNavigate();
@@ -120,12 +124,12 @@ export function RepositoryFetchControls({
     }
   }
   return (
-    <section className="repository-fetch" aria-label="获取项目远端更新">
-      <p>获取分支历史，查看项目与远端的提交差异。工作文件和暂存内容保持原样。</p>
+    <section className="repository-fetch" aria-label={interfaceCopy('获取项目远端更新')}>
+      <p>{interfaceCopy('获取分支历史，查看项目与远端的提交差异。工作文件和暂存内容保持原样。')}</p>
       <label>
-        远端分支
+        {interfaceCopy('远端分支')}
         <Input
-          aria-label="获取更新的远端分支"
+          aria-label={interfaceCopy('获取更新的远端分支')}
           value={branch}
           disabled={busy}
           onChange={(event) => {
@@ -139,30 +143,39 @@ export function RepositoryFetchControls({
           disabled={busy || !repositoryBranchNameSchema.safeParse(branch).success}
           onClick={() => void fetchBranch()}
         >
-          {busy && !opening ? '正在获取…' : '获取远端更新'}
+          {busy && !opening ? interfaceCopy('正在获取…') : interfaceCopy('获取远端更新')}
         </Button>
-        {busy && !opening && <Button onClick={() => pending.current?.abort()}>停止获取</Button>}
+        {busy && !opening && (
+          <Button onClick={() => pending.current?.abort()}>{interfaceCopy('停止获取')}</Button>
+        )}
       </div>
       {error && <p role="alert">{error}</p>}
       {result && (
         <>
           <Button disabled={busy} onClick={() => void openComparison()}>
-            {opening ? '正在打开审阅…' : '审阅文件变更'}
+            {opening ? interfaceCopy('正在打开审阅…') : interfaceCopy('审阅文件变更')}
           </Button>
           <p role="status">
-            已获取 {result.branch} · {result.commit.slice(0, 10)}
+            {interfaceCopy('已获取 ')}
+            {result.branch} · {result.commit.slice(0, 10)}
           </p>
           <p>
             {result.localCommit
-              ? `与项目 ${result.localCommit.slice(0, 10)} 比较：项目独有 ${result.ahead} 个提交，远端独有 ${result.behind} 个提交。`
-              : '项目尚无提交。'}
+              ? interfaceCopy(
+                  '与项目 {{v0}} 比较：项目独有 {{v1}} 个提交，远端独有 {{v2}} 个提交。',
+                  { v0: result.localCommit.slice(0, 10), v1: result.ahead, v2: result.behind }
+                )
+              : interfaceCopy('项目尚无提交。')}
           </p>
           {result.related === false && (
-            <p role="alert">项目与远端没有共同历史，请核对项目和仓库。</p>
+            <p role="alert">{interfaceCopy('项目与远端没有共同历史，请核对项目和仓库。')}</p>
           )}
-          <small>获取时间：{new Date(result.fetchedAt).toLocaleString('zh-CN')}</small>
+          <small>
+            {interfaceCopy('获取时间：')}
+            {new Date(result.fetchedAt).toLocaleString(interfaceLocale())}
+          </small>
           {result.commits.length > 0 && (
-            <ul className="repository-browser-branches" aria-label="远端独有提交">
+            <ul className="repository-browser-branches" aria-label={interfaceCopy('远端独有提交')}>
               {result.commits.map((item) => (
                 <li key={item.commit}>
                   <code>{item.commit.slice(0, 8)}</code>
@@ -171,7 +184,7 @@ export function RepositoryFetchControls({
               ))}
             </ul>
           )}
-          {result.truncated && <p>显示最近 100 个远端独有提交。</p>}
+          {result.truncated && <p>{interfaceCopy('显示最近 100 个远端独有提交。')}</p>}
         </>
       )}
     </section>

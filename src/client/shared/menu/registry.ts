@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { applicationCatalog } from '../applications/catalog';
 import {
   Bot,
@@ -341,29 +342,46 @@ const tenantApplications: DesktopMenuApplication[] = [
 const personalApplications: DesktopMenuApplication[] = [
   {
     id: 'personal.center',
-    name: applicationCatalog.profile.name,
-    description: applicationCatalog.profile.description,
+    get name() {
+      return applicationCatalog.profile.name;
+    },
+    get description() {
+      return applicationCatalog.profile.description;
+    },
     scope: 'personal',
     icon: { glyph: applicationCatalog.profile.icon },
     pages: [
-      { id: 'overview', label: '概览', path: '/profile', aliases: ['个人概览', '账户'] },
+      {
+        id: 'overview',
+        get label() {
+          return interfaceCopy('概览');
+        },
+        path: '/profile',
+        aliases: ['个人概览', '账户']
+      },
       {
         id: 'token',
-        label: 'Token 用量',
+        get label() {
+          return interfaceCopy('Token 用量');
+        },
         path: '/profile/token',
         webOnly: true,
         aliases: ['Token', '令牌用量']
       },
       {
         id: 'billing',
-        label: '费用账单',
+        get label() {
+          return interfaceCopy('费用账单');
+        },
         path: '/profile/billing',
         webOnly: true,
         aliases: ['账单', '费用']
       },
       {
         id: 'model-access',
-        label: '模型接入',
+        get label() {
+          return interfaceCopy('模型接入');
+        },
         path: '/profile/model-access',
         aliases: ['个人模型']
       },
@@ -375,13 +393,17 @@ const personalApplications: DesktopMenuApplication[] = [
       },
       {
         id: 'devices',
-        label: '登录设备',
+        get label() {
+          return interfaceCopy('登录设备');
+        },
         path: '/profile/devices',
         aliases: ['设备管理', '主设备', '在线设备']
       },
       {
         id: 'downloads',
-        label: '下载应用',
+        get label() {
+          return interfaceCopy('下载应用');
+        },
         path: '/profile/downloads',
         webOnly: true,
         aliases: ['客户端', '安装包', 'Windows', 'macOS']

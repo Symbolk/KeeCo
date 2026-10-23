@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { localizedText } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -63,10 +64,14 @@ export function PluginDocumentation({
     <>
       <article
         className="plugin-documentation-content"
-        aria-label={localizedText(current?.title, i18n.language) || '插件说明'}
+        aria-label={localizedText(current?.title, i18n.language) || interfaceCopy('插件说明')}
       >
         {frontmatter && (
-          <Suspense fallback={<p className="plugin-documentation-source">正在读取技能信息…</p>}>
+          <Suspense
+            fallback={
+              <p className="plugin-documentation-source">{interfaceCopy('正在读取技能信息…')}</p>
+            }
+          >
             <ResourceFrontmatter key={current?.path ?? content} source={frontmatter[1] ?? ''} />
           </Suspense>
         )}
@@ -102,7 +107,7 @@ export function PluginDocumentation({
                 return <span>{children}</span>;
               },
               img({ alt }) {
-                return <span>{alt ?? '文档图片'}</span>;
+                return <span>{alt ?? interfaceCopy('文档图片')}</span>;
               }
             }}
           />
@@ -110,19 +115,36 @@ export function PluginDocumentation({
       </article>
       {current && (
         <p className="plugin-documentation-source">
-          文档来自当前平台随包提供的 {current.path}，历史任务仍使用各自固定的插件版本。
+          {interfaceCopy('文档来自当前平台随包提供的')}
+          {current.path}
+          {interfaceCopy('，历史任务仍使用各自固定的插件版本。')}
         </p>
       )}
     </>
   );
   return (
-    <section className="plugin-documentation" aria-label="插件文档">
+    <section className="plugin-documentation" aria-label={interfaceCopy('插件文档')}>
       {files.length ? (
         <ResourceFileBrowser
-          files={files.map((file) => ({
-            ...file,
-            title: localizedText(file.title, i18n.language)
-          }))}
+          files={files
+            .filter((file) => {
+              const logical = file.documentPath ?? file.path;
+              const matching = files.find(
+                (candidate) =>
+                  (candidate.documentPath ?? candidate.path) === logical &&
+                  candidate.language === locale
+              );
+              return matching
+                ? file === matching
+                : file ===
+                    files.find(
+                      (candidate) => (candidate.documentPath ?? candidate.path) === logical
+                    );
+            })
+            .map((file) => ({
+              ...file,
+              title: localizedText(file.title, i18n.language)
+            }))}
           selectedPath={current?.path}
           onSelect={setSelected}
         >

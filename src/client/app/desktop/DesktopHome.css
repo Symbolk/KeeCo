@@ -760,7 +760,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
     font-size: 8px;
     padding-left: 30px;
   }
-  .os-topbar-actions > a[aria-label='通知中心'] {
+  .os-topbar-actions > a[data-control='notifications'] {
     display: none;
   }
   .os-mobile .os-topbar-actions {

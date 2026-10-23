@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
@@ -76,6 +77,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   compact = false,
   showItemCount = !compact
 }: FileSystemExplorerProps<T>) {
+  useInterfaceLanguage();
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>('grid');
   const layout = controlledLayout ?? localLayout;
   const [selected, setSelected] = useState<string[]>([]);
@@ -101,8 +103,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       action === 'rename'
         ? (targets[0]?.name ?? '')
         : action === 'create-file'
-          ? '新建文本文件.txt'
-          : '新建文件夹'
+          ? interfaceCopy('新建文本文件.txt')
+          : interfaceCopy('新建文件夹')
     );
     setDialog({ action, items: targets });
   }
@@ -116,7 +118,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       await onRefresh?.();
       return true;
     } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : '操作失败，请重试');
+      setNotice(reason instanceof Error ? reason.message : interfaceCopy('操作失败，请重试'));
       try {
         await onRefresh?.();
       } catch {
@@ -139,20 +141,25 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }
   function copy(targets: T[], cut: boolean) {
     setClipboard({ items: targets, cut });
-    setNotice(`已${cut ? '剪切' : '复制'} ${targets.length} 个项目，可进入目标文件夹后粘贴`);
+    setNotice(
+      interfaceCopy('已{{v0}} {{v1}} 个项目，可进入目标文件夹后粘贴', {
+        v0: cut ? interfaceCopy('剪切') : interfaceCopy('复制'),
+        v1: targets.length
+      })
+    );
   }
   async function download(item: T) {
     try {
       await onDownload?.(item);
     } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : '下载失败，请重试');
+      setNotice(reason instanceof Error ? reason.message : interfaceCopy('下载失败，请重试'));
     }
   }
   async function refresh() {
     try {
       await onRefresh?.();
     } catch {
-      setNotice('刷新失败，请重试');
+      setNotice(interfaceCopy('刷新失败，请重试'));
     }
   }
   function menu(targets: T[]): MenuProps {
@@ -162,31 +169,31 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         [
           {
             key: 'open',
-            label: '打开',
+            label: interfaceCopy('打开'),
             disabled: targets.length !== 1,
             onClick: () => targets[0] && onOpen(targets[0])
           },
           { type: 'divider' },
           {
             key: 'refresh',
-            label: '刷新',
+            label: interfaceCopy('刷新'),
             icon: <RefreshCw size={15} />,
             disabled: !onRefresh || busy,
             onClick: () => void refresh()
           },
           {
             key: 'view',
-            label: '查看方式',
+            label: interfaceCopy('查看方式'),
             children: [
               {
                 key: 'list',
-                label: `${layout === 'list' ? '✓ ' : ''}列表`,
+                label: interfaceCopy('{{v0}}列表', { v0: layout === 'list' ? '✓ ' : '' }),
                 icon: <List size={15} />,
                 onClick: () => view('list')
               },
               {
                 key: 'grid',
-                label: `${layout === 'grid' ? '✓ ' : ''}卡片`,
+                label: interfaceCopy('{{v0}}卡片', { v0: layout === 'grid' ? '✓ ' : '' }),
                 icon: <LayoutGrid size={15} />,
                 onClick: () => view('grid')
               }
@@ -195,14 +202,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           { type: 'divider' },
           {
             key: 'new-folder',
-            label: '新建文件夹',
+            label: interfaceCopy('新建文件夹'),
             icon: <FolderPlus size={15} />,
             disabled: !writable,
             onClick: () => ask('create-folder')
           },
           {
             key: 'new-file',
-            label: '新建文件',
+            label: interfaceCopy('新建文件'),
             icon: <FilePlus size={15} />,
             disabled: !writable,
             onClick: () => ask('create-file')
@@ -210,27 +217,27 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           { type: 'divider' },
           {
             key: 'cut',
-            label: '剪切',
+            label: interfaceCopy('剪切'),
             icon: <Scissors size={15} />,
             disabled: !writable || !targets.length,
             onClick: () => copy(targets, true)
           },
           {
             key: 'copy',
-            label: '复制',
+            label: interfaceCopy('复制'),
             icon: <Copy size={15} />,
             disabled: !writable || !targets.length,
             onClick: () => copy(targets, false)
           },
           {
             key: 'paste',
-            label: '粘贴',
+            label: interfaceCopy('粘贴'),
             disabled: !writable || !clipboard,
             onClick: () => void paste()
           },
           {
             key: 'rename',
-            label: '重命名',
+            label: interfaceCopy('重命名'),
             icon: <Pencil size={15} />,
             disabled: !writable || targets.length !== 1,
             onClick: () => ask('rename', targets)
@@ -239,7 +246,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             ? [
                 {
                   key: 'download',
-                  label: '下载',
+                  label: interfaceCopy('下载'),
                   icon: <Download size={15} />,
                   disabled: targets.length !== 1 || targets[0]?.folder,
                   onClick: () => targets[0] && void download(targets[0])
@@ -249,7 +256,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           { type: 'divider' },
           {
             key: 'delete',
-            label: '删除',
+            label: interfaceCopy('删除'),
             danger: true,
             icon: <Trash2 size={15} />,
             disabled: !writable || !targets.length,
@@ -285,7 +292,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     <div className={`file-system-explorer${compact ? ' is-compact' : ''}`}>
       <WindowToolbar disabled={compact} className="file-system-toolbar">
         {(!compact || path.length > 0) && (
-          <nav className="file-system-path" aria-label="文件夹路径">
+          <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
             <ControlButton
               htmlType="button"
               onClick={() => onNavigate?.('')}
@@ -309,11 +316,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             ))}
           </nav>
         )}
-        <div className="file-system-tools" role="group" aria-label="文件显示方式">
+        <div className="file-system-tools" role="group" aria-label={interfaceCopy('文件显示方式')}>
           <ControlButton
             htmlType="button"
-            aria-label="卡片视图"
-            title="卡片视图"
+            aria-label={interfaceCopy('卡片视图')}
+            title={interfaceCopy('卡片视图')}
             aria-pressed={layout === 'grid'}
             onClick={() => view('grid')}
           >
@@ -321,8 +328,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           </ControlButton>
           <ControlButton
             htmlType="button"
-            aria-label="列表视图"
-            title="列表视图"
+            aria-label={interfaceCopy('列表视图')}
+            title={interfaceCopy('列表视图')}
             aria-pressed={layout === 'list'}
             onClick={() => view('list')}
           >
@@ -331,8 +338,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           {onRefresh && (
             <ControlButton
               htmlType="button"
-              aria-label="刷新文件列表"
-              title="刷新"
+              aria-label={interfaceCopy('刷新文件列表')}
+              title={interfaceCopy('刷新')}
               disabled={busy || loading}
               onClick={() => void refresh()}
             >
@@ -340,7 +347,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             </ControlButton>
           )}
           <Dropdown menu={menu(selection)} trigger={['click']}>
-            <ControlButton htmlType="button" aria-label="文件操作" title="文件操作">
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('文件操作')}
+              title={interfaceCopy('文件操作')}
+            >
               <MoreHorizontal size={18} />
             </ControlButton>
           </Dropdown>
@@ -363,7 +374,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             ref={surface}
             className="file-system-content"
             tabIndex={0}
-            aria-label={`${label}文件区域`}
+            aria-label={interfaceCopy('{{v0}}文件区域', { v0: label })}
             onClick={(event) => {
               if (!(event.target as HTMLElement).closest('.file-system-entry')) setSelected([]);
             }}
@@ -407,14 +418,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
               className="file-system-entries"
               data-layout={layout}
               role="list"
-              aria-label="文件列表"
+              aria-label={interfaceCopy('文件列表')}
             >
               {layout === 'list' && (
                 <div className="file-system-columns" aria-hidden>
-                  <span>名称</span>
-                  <span>修改日期</span>
-                  <span>类型</span>
-                  <span>大小</span>
+                  <span>{interfaceCopy('名称')}</span>
+                  <span>{interfaceCopy('修改日期')}</span>
+                  <span>{interfaceCopy('类型')}</span>
+                  <span>{interfaceCopy('大小')}</span>
                 </div>
               )}
               {items.map((item, index) => (
@@ -459,7 +470,9 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       </span>
                       <span className="file-system-name">{item.name}</span>
                       <time>{item.modified || '—'}</time>
-                      <small>{item.folder ? '文件夹' : item.type || '文件'}</small>
+                      <small>
+                        {item.folder ? interfaceCopy('文件夹') : item.type || interfaceCopy('文件')}
+                      </small>
                       <small>{item.folder ? '—' : item.size || '—'}</small>
                     </ControlButton>
                   </div>
@@ -468,10 +481,12 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             </div>
             {loading && (
               <p className="file-system-empty" role="status">
-                正在加载文件…
+                {interfaceCopy('正在加载文件…')}
               </p>
             )}
-            {!loading && !items.length && <p className="file-system-empty">这里还没有文件</p>}
+            {!loading && !items.length && (
+              <p className="file-system-empty">{interfaceCopy('这里还没有文件')}</p>
+            )}
           </div>
         </Dropdown>
       )}
@@ -479,7 +494,10 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         <footer className="file-system-status">
           {showItemCount ? (
             <span>
-              {items.length} 个项目{selection.length ? ` · 已选择 ${selection.length} 个项目` : ''}
+              {items.length} {interfaceCopy(' 个项目')}
+              {selection.length
+                ? interfaceCopy(' · 已选择 {{v0}} 个项目', { v0: selection.length })
+                : ''}
             </span>
           ) : null}
           {footer}
@@ -489,15 +507,15 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         open={Boolean(dialog)}
         title={
           dialog?.action === 'delete'
-            ? '删除所选项目'
+            ? interfaceCopy('删除所选项目')
             : dialog?.action === 'rename'
-              ? '重命名'
+              ? interfaceCopy('重命名')
               : dialog?.action === 'create-file'
-                ? '新建文件'
-                : '新建文件夹'
+                ? interfaceCopy('新建文件')
+                : interfaceCopy('新建文件夹')
         }
-        okText={dialog?.action === 'delete' ? '删除' : '保存'}
-        cancelText="取消"
+        okText={dialog?.action === 'delete' ? interfaceCopy('删除') : interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         okButtonProps={{ danger: dialog?.action === 'delete' }}
         onCancel={() => !busy && setDialog(undefined)}
@@ -511,7 +529,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
               name === '.' ||
               name === '..')
           ) {
-            setNotice('请输入有效名称，不能包含斜杠或控制字符');
+            setNotice(interfaceCopy('请输入有效名称，不能包含斜杠或控制字符'));
             return;
           }
           const operations = dialog.items.length
@@ -521,18 +539,22 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         }}
       >
         {dialog?.action === 'delete' ? (
-          <p>删除 {dialog.items.length} 个项目？文件夹内的项目也会删除。历史引用仍会保留。</p>
+          <p>
+            {interfaceCopy('删除 ')}
+            {dialog.items.length}{' '}
+            {interfaceCopy(' 个项目？文件夹内的项目也会删除。历史引用仍会保留。')}
+          </p>
         ) : (
           <>
             <Input
               autoFocus
-              aria-label="名称"
+              aria-label={interfaceCopy('名称')}
               value={name}
               maxLength={255}
               onChange={(event) => setName(event.target.value)}
             />
             {dialog?.action === 'create-file' && (
-              <p>支持新建文本文件（.txt）和 Markdown 文件（.md）。</p>
+              <p>{interfaceCopy('支持新建文本文件（.txt）和 Markdown 文件（.md）。')}</p>
             )}
           </>
         )}

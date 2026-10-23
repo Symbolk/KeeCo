@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '../assetLocalization';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -15,6 +16,7 @@ import { PluginProductDetail } from './PluginProductDetail';
 import { pluginStatusLabels as statusLabels } from './statusLabels';
 
 export function CommunityProductDetail({ viewport = 'desktop', ...props }: ProductDetailProps) {
+  useInterfaceLanguage();
   return (
     <div className="plugin-product-detail" data-viewport={viewport}>
       <PluginProductDetail {...props} />
@@ -22,7 +24,17 @@ export function CommunityProductDetail({ viewport = 'desktop', ...props }: Produ
   );
 }
 
-const sourceLabels = { bundled: '随平台', enterprise: '企业', community: '社区' } as const;
+const sourceLabels = {
+  get bundled() {
+    return interfaceCopy('随平台');
+  },
+  get enterprise() {
+    return interfaceCopy('企业');
+  },
+  get community() {
+    return interfaceCopy('社区');
+  }
+} as const;
 
 export function CommunityProductCard({
   document,
@@ -31,6 +43,7 @@ export function CommunityProductCard({
   variant,
   ariaLabel
 }: ProductCardProps) {
+  useInterfaceLanguage();
   const displayAsset = useAssetDisplay();
   const product = displayAsset(document.product);
   const open = onOpen ?? (href ? () => window.location.assign(href) : () => undefined);
@@ -50,8 +63,8 @@ export function CommunityProductCard({
           sessionAvailabilityLabel(document) ??
           (product.distributionSource === 'bundled'
             ? document.context.health === 'available'
-              ? '已装载'
-              : '未装载'
+              ? interfaceCopy('已装载')
+              : interfaceCopy('未装载')
             : statusLabels[document.context.installation ?? '']),
         meta: [
           product.publisher,
@@ -70,31 +83,32 @@ export function CommunityProductList({
   documents,
   loading = false,
   error,
-  emptyTitle = '暂无可用插件',
-  emptyDetail = '企业目录还没有上架产品。',
+  emptyTitle = interfaceCopy('暂无可用插件'),
+  emptyDetail = interfaceCopy('企业目录还没有上架产品。'),
   onRetry,
   onOpen,
   hrefFor,
   viewport = 'desktop',
   layout = 'list'
 }: ProductListProps & { layout?: 'list' | 'grid' }) {
+  useInterfaceLanguage();
   if (loading)
     return (
       <div
         className="lk-list"
         data-viewport={viewport}
         aria-busy="true"
-        aria-label="正在加载插件目录"
+        aria-label={interfaceCopy('正在加载插件目录')}
       />
     );
   if (error)
     return (
       <div className="lk-status" role="alert">
-        <h3>目录加载失败</h3>
+        <h3>{interfaceCopy('目录加载失败')}</h3>
         <p>{error}</p>
         {onRetry && (
           <ControlButton htmlType="button" onClick={onRetry}>
-            重新加载
+            {interfaceCopy('重新加载')}
           </ControlButton>
         )}
       </div>

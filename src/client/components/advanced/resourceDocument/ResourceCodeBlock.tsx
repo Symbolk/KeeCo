@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { IconButton, copyTextToClipboard } from '../../basic';
@@ -24,6 +25,8 @@ export const ResourceCodeBlock = memo(function ResourceCodeBlock({
   language: string;
   title?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle');
   useEffect(() => {
     setCopyState('idle');
@@ -59,12 +62,14 @@ export const ResourceCodeBlock = memo(function ResourceCodeBlock({
         <IconButton
           className="resource-document-copy"
           onClick={() => void copy()}
-          label={copyState === 'done' ? '代码已复制' : '复制代码'}
-          title="复制代码"
+          label={copyState === 'done' ? interfaceCopy('代码已复制') : interfaceCopy('复制代码')}
+          title={interfaceCopy('复制代码')}
           icon={copyState === 'done' ? <Check size={16} /> : <Copy size={16} />}
         />
       </div>
-      {copyState === 'failed' && <p role="status">复制失败，请选中代码后复制。</p>}
+      {copyState === 'failed' && (
+        <p role="status">{interfaceCopy('复制失败，请选中代码后复制。')}</p>
+      )}
     </div>
   );
 });

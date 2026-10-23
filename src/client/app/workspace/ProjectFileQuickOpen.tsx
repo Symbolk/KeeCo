@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useMemo, useState } from 'react';
 import fuzzysort from 'fuzzysort';
 import { Input, Modal } from '@keeco/components/basic';
@@ -22,9 +23,10 @@ export function ProjectFileQuickOpen({
   selectedPath?: string;
   references?: ProjectMaterialView[];
 }) {
+  useInterfaceLanguage();
   return (
     <Modal
-      title="快速打开文件"
+      title={interfaceCopy('快速打开文件')}
       open={open}
       onCancel={onClose}
       footer={null}
@@ -49,6 +51,7 @@ function FilePicker({
   selectedPath,
   references
 }: Omit<Parameters<typeof ProjectFileQuickOpen>[0], 'open'>) {
+  useInterfaceLanguage();
   const host = useProjectOpen();
   const id = useId();
   const [query, setQuery] = useState('');
@@ -72,7 +75,7 @@ function FilePicker({
       })
       .catch((cause) => {
         if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : '无法读取项目文件');
+          setError(cause instanceof Error ? cause.message : interfaceCopy('无法读取项目文件'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -126,12 +129,12 @@ function FilePicker({
       <Input
         autoFocus
         role="combobox"
-        aria-label="按文件名或路径查找"
+        aria-label={interfaceCopy('按文件名或路径查找')}
         aria-autocomplete="list"
         aria-expanded="true"
         aria-controls={`${id}-results`}
         aria-activedescendant={results[active] ? `${id}-${active}` : undefined}
-        placeholder="输入文件名或路径…"
+        placeholder={interfaceCopy('输入文件名或路径…')}
         value={query}
         maxLength={512}
         onChange={(event) => setQuery(event.target.value)}
@@ -159,7 +162,7 @@ function FilePicker({
         className="project-file-picker-results"
         id={`${id}-results`}
         role="listbox"
-        aria-label="匹配的项目文件"
+        aria-label={interfaceCopy('匹配的项目文件')}
         aria-busy={loading}
       >
         {results.map((result, index) => (
@@ -181,7 +184,7 @@ function FilePicker({
               </strong>
               <small>
                 {result.obj.materialId
-                  ? '项目参考 · 固定 v' +
+                  ? interfaceCopy('项目参考 · 固定 v') +
                     references?.find((item) => item.id === result.obj.materialId)?.pinnedVersion
                   : result[1]?.score
                     ? result[1].highlight((match, part) => <mark key={part}>{match}</mark>)
@@ -192,24 +195,33 @@ function FilePicker({
         ))}
       </div>
       {loading ? (
-        <p role="status">正在读取项目文件…</p>
+        <p role="status">{interfaceCopy('正在读取项目文件…')}</p>
       ) : error ? (
         <p role="alert">
-          {error} <Button onClick={() => setRevision((value) => value + 1)}>重试</Button>
+          {error}{' '}
+          <Button onClick={() => setRevision((value) => value + 1)}>{interfaceCopy('重试')}</Button>
         </p>
       ) : (
         <p role="status">
           {results.length
-            ? `${results.total} 个匹配${results.total > results.length ? '，显示前 100 个，请缩小查找范围' : ''}`
+            ? interfaceCopy('{{v0}} 个匹配{{v1}}', {
+                v0: results.total,
+                v1:
+                  results.total > results.length
+                    ? interfaceCopy('，显示前 100 个，请缩小查找范围')
+                    : ''
+              })
             : query
-              ? '没有匹配的文件'
-              : '项目中没有可打开的文件'}
+              ? interfaceCopy('没有匹配的文件')
+              : interfaceCopy('项目中没有可打开的文件')}
         </p>
       )}
       {truncated && !loading && !error && (
-        <p role="status">项目文件较多，或部分目录超出读取上限，当前结果不完整。</p>
+        <p role="status">
+          {interfaceCopy('项目文件较多，或部分目录超出读取上限，当前结果不完整。')}
+        </p>
       )}
-      <small>↑ ↓ 选择 · Enter 打开 · Esc 关闭</small>
+      <small>{interfaceCopy('↑ ↓ 选择 · Enter 打开 · Esc 关闭')}</small>
     </section>
   );
 }

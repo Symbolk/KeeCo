@@ -1,5 +1,8 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 /** Preserve the original mascot pixels; CSS masks the white canvas at render time. */
 export function CollaborationHomeCompanion() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className="collaboration-home-companion" aria-hidden="true">
       <img
@@ -14,11 +17,13 @@ export function CollaborationHomeCompanion() {
 }
 
 export function CollaborationSignature({ className = '' }: { className?: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span
       className={`collaboration-brand-signature ${className}`}
       role="img"
-      aria-label="一起，共赴山海"
+      aria-label={interfaceCopy('一起，共赴山海')}
     />
   );
 }

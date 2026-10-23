@@ -805,7 +805,7 @@ function catalogContract(
       });
       expect(saved.defaultModelId).toBe('gpt-pro');
       const read = await h.service.getPreference(USER_A, 'personal');
-      expect(read?.defaultModelName).toBe('GPT Pro');
+      expect(read?.defaultModelName).toEqual({ zh: 'GPT Pro' });
 
       const ownProvider = await h.service.createProvider(USER_A, {
         providerKey: 'mine',
@@ -836,7 +836,7 @@ function catalogContract(
       expect(await h.service.getPreference(USER_A, 'personal')).toMatchObject({
         modelScope: 'personal',
         defaultModelId: 'private-a',
-        defaultModelName: 'Private A'
+        defaultModelName: { zh: 'Private A' }
       });
       expect(await h.store.getCatalogDefault(TENANT_A)).toBeNull();
       expect(await h.service.getPreference(USER_B, 'personal')).toBeNull();

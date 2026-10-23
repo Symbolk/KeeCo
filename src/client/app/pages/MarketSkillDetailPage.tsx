@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SkillProfileEditor } from '@keeco/components/advanced/SkillProfileEditor';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
@@ -29,6 +30,7 @@ import { MarketDetailBack } from './MarketDetailBack';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
 
 export default function MarketSkillDetailPage() {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
@@ -90,7 +92,7 @@ export default function MarketSkillDetailPage() {
         {id ? (
           <QueryState
             layout="fill"
-            emptyActions={<a href="/market/skills">返回技能目录</a>}
+            emptyActions={<a href="/market/skills">{interfaceCopy('返回技能目录')}</a>}
             isLoading={signedIn && skillQuery.isLoading}
             error={signedIn ? skillQuery.error : null}
             data={skill}
@@ -101,21 +103,21 @@ export default function MarketSkillDetailPage() {
             onRetry={() => {
               void skillQuery.refetch();
             }}
-            emptyDescription="没有找到该技能"
+            emptyDescription={interfaceCopy('没有找到该技能')}
           >
             {(item) => (
               <div className="market-skill-detail">
                 <SkillProfileEditor skill={item} />
                 <MarketDetailBack
                   onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
-                  label="返回技能集市"
+                  label={interfaceCopy('返回技能集市')}
                 />
                 <SkillHero skill={item} catalog={catalog} />
 
                 <div className="market-skill-detail-layout">
                   <section
                     className="market-skill-product-content is-skill"
-                    aria-label="技能产品详情"
+                    aria-label={interfaceCopy('技能产品详情')}
                   >
                     <Tabs
                       className="market-skill-product-tabs"
@@ -124,7 +126,7 @@ export default function MarketSkillDetailPage() {
                       items={[
                         {
                           key: 'overview',
-                          label: '介绍',
+                          label: interfaceCopy('介绍'),
                           children: (
                             <>
                               <OverviewPane
@@ -158,7 +160,7 @@ export default function MarketSkillDetailPage() {
                           key: 'files',
                           label: (
                             <span className="market-skill-tab-label">
-                              文件
+                              {interfaceCopy('文件')}
                               <span aria-hidden>{files.length}</span>
                             </span>
                           ),
@@ -179,7 +181,7 @@ export default function MarketSkillDetailPage() {
                         },
                         {
                           key: 'information',
-                          label: '信息',
+                          label: interfaceCopy('信息'),
                           children: (
                             <SkillInformation
                               skill={item}
@@ -198,8 +200,8 @@ export default function MarketSkillDetailPage() {
         ) : (
           <ContentState
             layout="fill"
-            title="缺少技能编号"
-            actions={<a href="/market/skills">返回技能目录</a>}
+            title={interfaceCopy('缺少技能编号')}
+            actions={<a href="/market/skills">{interfaceCopy('返回技能目录')}</a>}
           />
         )}
       </div>
@@ -214,6 +216,7 @@ function SkillHero({
   skill: TenantSkillView;
   catalog: SkillCatalogDetail | null;
 }) {
+  useInterfaceLanguage();
   const status = marketProductStatus(skill);
   return (
     <section className="market-skill-hero is-skill" aria-labelledby="market-skill-product-title">
@@ -236,10 +239,10 @@ function SkillHero({
           </Tag>
         </div>
         <p className="market-skill-hero-description">
-          {skill.description.split(/\n\s*来源:/)[0] || '暂无说明'}
+          {skill.description.split(/\n\s*来源:/)[0] || interfaceCopy('暂无说明')}
         </p>
         {catalog?.tags.length ? (
-          <ul className="market-skill-scenario-tags" aria-label="适用场景">
+          <ul className="market-skill-scenario-tags" aria-label={interfaceCopy('适用场景')}>
             {catalog.tags.map((tag) => (
               <li key={tag}>{tag}</li>
             ))}
@@ -255,6 +258,7 @@ function SkillHero({
 }
 
 function SkillAcquire({ skill }: { skill: TenantSkillView }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const recordDiscovery = useRecordSkillDiscovery();
   const status = marketProductStatus(skill);
@@ -263,7 +267,7 @@ function SkillAcquire({ skill }: { skill: TenantSkillView }) {
     skill.latestRevisionStatus === 'ready' &&
     Boolean(skill.latestRevisionId);
   return (
-    <div className="market-detail-actions" aria-label="技能操作">
+    <div className="market-detail-actions" aria-label={interfaceCopy('技能操作')}>
       <section className="market-skill-acquire">
         <Button
           type="primary"
@@ -283,11 +287,15 @@ function SkillAcquire({ skill }: { skill: TenantSkillView }) {
             navigate('/session', { state: skillLaunchNavigationState(selection) });
           }}
         >
-          在会话中使用
+          {interfaceCopy('在会话中使用')}
         </Button>
         <SkillActions skill={skill} />
         {status.tone !== 'ready' ? (
-          <p role="status">当前技能{status.label}，可以先查看说明与文件。</p>
+          <p role="status">
+            {interfaceCopy('当前技能')}
+            {status.label}
+            {interfaceCopy('，可以先查看说明与文件。')}
+          </p>
         ) : null}
       </section>
     </div>
@@ -303,37 +311,41 @@ function SkillInformation({
   catalog: SkillCatalogDetail | null;
   fileCount: number;
 }) {
-  const version = skill.latestRevisionNumber > 0 ? `v${skill.latestRevisionNumber}` : '尚未发布';
+  useInterfaceLanguage();
+  const version =
+    skill.latestRevisionNumber > 0 ? `v${skill.latestRevisionNumber}` : interfaceCopy('尚未发布');
   return (
     <section className="market-detail-information">
-      <dl className="market-detail-facts" aria-label="产品信息">
+      <dl className="market-detail-facts" aria-label={interfaceCopy('产品信息')}>
         {catalog?.author ? (
           <div>
-            <dt>作者</dt>
+            <dt>{interfaceCopy('作者')}</dt>
             <dd>{catalog.author}</dd>
           </div>
         ) : null}
         <div>
-          <dt>平台版本</dt>
+          <dt>{interfaceCopy('平台版本')}</dt>
           <dd>{version}</dd>
         </div>
         {catalog?.version ? (
           <div>
-            <dt>来源版本</dt>
+            <dt>{interfaceCopy('来源版本')}</dt>
             <dd>v{catalog.version}</dd>
           </div>
         ) : null}
         <div>
-          <dt>技能文件</dt>
-          <dd>{fileCount} 份</dd>
+          <dt>{interfaceCopy('技能文件')}</dt>
+          <dd>
+            {fileCount} {interfaceCopy(' 份')}
+          </dd>
         </div>
         <div>
-          <dt>更新时间</dt>
+          <dt>{interfaceCopy('更新时间')}</dt>
           <dd>{formatFullDateTime(skill.updatedAt)}</dd>
         </div>
         {catalog?.checkedAt ? (
           <div>
-            <dt>来源核对</dt>
+            <dt>{interfaceCopy('来源核对')}</dt>
             <dd>{catalog.checkedAt}</dd>
           </div>
         ) : null}
@@ -345,7 +357,8 @@ function SkillInformation({
           target="_blank"
           rel="noreferrer"
         >
-          查看 {catalog.sourceName || '原始来源'} <ArrowUpRight size={14} aria-hidden />
+          {interfaceCopy('查看 ')}
+          {catalog.sourceName || interfaceCopy('原始来源')} <ArrowUpRight size={14} aria-hidden />
         </a>
       ) : null}
     </section>
@@ -353,12 +366,13 @@ function SkillInformation({
 }
 
 function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
+  useInterfaceLanguage();
   const { message } = App.useApp();
   return (
     <div className="market-skill-usage">
       {catalog.examples.length ? (
         <section aria-labelledby="skill-examples-heading">
-          <h2 id="skill-examples-heading">怎么用在工作中</h2>
+          <h2 id="skill-examples-heading">{interfaceCopy('怎么用在工作中')}</h2>
           {catalog.examples.map((example) => (
             <article className="market-skill-example" key={example.title}>
               <header>
@@ -369,19 +383,20 @@ function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
                   icon={<CopyOutlined />}
                   onClick={async () => {
                     try {
-                      if (!(await copyTextToClipboard(example.prompt))) throw new Error('复制失败');
-                      void message.success('使用示例已复制');
+                      if (!(await copyTextToClipboard(example.prompt)))
+                        throw new Error(interfaceCopy('复制失败'));
+                      void message.success(interfaceCopy('使用示例已复制'));
                     } catch {
-                      void message.error('复制失败，请选择文字复制');
+                      void message.error(interfaceCopy('复制失败，请选择文字复制'));
                     }
                   }}
                 >
-                  复制示例
+                  {interfaceCopy('复制示例')}
                 </Button>
               </header>
               <blockquote>{example.prompt}</blockquote>
               <p>
-                <span>预期产出</span>
+                <span>{interfaceCopy('预期产出')}</span>
                 {example.output}
               </p>
             </article>
@@ -390,7 +405,7 @@ function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
       ) : null}
       {catalog.setup.length ? (
         <section aria-labelledby="skill-setup-heading">
-          <h2 id="skill-setup-heading">开始使用</h2>
+          <h2 id="skill-setup-heading">{interfaceCopy('开始使用')}</h2>
           <ol>
             {catalog.setup.map((step) => (
               <li key={step}>{step}</li>
@@ -403,15 +418,16 @@ function SkillUsage({ catalog }: { catalog: SkillCatalogDetail }) {
 }
 
 function SkillActions({ skill }: { skill: TenantSkillView }) {
+  useInterfaceLanguage();
   const { message } = App.useApp();
-  const prompt = `请使用“${skill.name}”协助完成当前任务。`;
+  const prompt = interfaceCopy('请使用“{{v0}}”协助完成当前任务。', { v0: skill.name });
 
   async function copyText(text: string, ok: string) {
     try {
-      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
+      if (!(await copyTextToClipboard(text))) throw new Error(interfaceCopy('复制失败'));
       void message.success(ok);
     } catch {
-      void message.error('复制失败，请手动复制');
+      void message.error(interfaceCopy('复制失败，请手动复制'));
     }
   }
 
@@ -420,11 +436,11 @@ function SkillActions({ skill }: { skill: TenantSkillView }) {
       <Button
         type="text"
         size="small"
-        aria-label="复制 prompt"
+        aria-label={interfaceCopy('复制 prompt')}
         icon={<Zap size={14} aria-hidden />}
-        onClick={() => void copyText(prompt, '调用指令已复制')}
+        onClick={() => void copyText(prompt, interfaceCopy('调用指令已复制'))}
       >
-        复制调用指令
+        {interfaceCopy('复制调用指令')}
       </Button>
     </div>
   );
@@ -445,6 +461,7 @@ function OverviewPane({
   body?: string;
   onRetry: () => void;
 }) {
+  useInterfaceLanguage();
   const documentBody = productOverviewMarkdown(body, productName, productDescription);
 
   return (
@@ -456,7 +473,7 @@ function OverviewPane({
           data={documentBody}
           isEmpty={(item) => !item}
           onRetry={onRetry}
-          emptyDescription="暂无说明"
+          emptyDescription={interfaceCopy('暂无说明')}
         >
           {(item) => <ResourceDocument markdown={item} documentTitle={productName} />}
         </QueryState>
@@ -484,8 +501,9 @@ function SkillFilesPane({
   onOpenFile: (path: string) => void;
   onRetryPreview: () => void;
 }) {
+  useInterfaceLanguage();
   return (
-    <section className="market-skill-files" aria-label="技能文件">
+    <section className="market-skill-files" aria-label={interfaceCopy('技能文件')}>
       <ResourceFileBrowser
         files={files}
         selectedPath={activeFile?.path}
@@ -494,7 +512,11 @@ function SkillFilesPane({
       >
         <article
           className="market-skill-file-content"
-          aria-label={activeFile ? `${activeFile.name} 文件内容` : '文件内容'}
+          aria-label={
+            activeFile
+              ? interfaceCopy('{{v0}} 文件内容', { v0: activeFile.name })
+              : interfaceCopy('文件内容')
+          }
         >
           {activeFile ? (
             <header className="market-skill-file-content-header">
@@ -510,12 +532,12 @@ function SkillFilesPane({
                 data={preview}
                 isEmpty={(item) => !item}
                 onRetry={onRetryPreview}
-                emptyDescription="文件为空"
+                emptyDescription={interfaceCopy('文件为空')}
               >
                 {(body) => <ReadOnlyFileContent body={body} file={activeFile} />}
               </QueryState>
             ) : (
-              <p className="market-skill-file-empty">选择文件</p>
+              <p className="market-skill-file-empty">{interfaceCopy('选择文件')}</p>
             )}
           </div>
         </article>
@@ -525,6 +547,7 @@ function SkillFilesPane({
 }
 
 function ReadOnlyFileContent({ body, file }: { body: string; file: SkillFile }) {
+  useInterfaceLanguage();
   const normalizedBody = body.replace(/\r\n?/g, '\n');
   const isMarkdown =
     file.mediaType?.toLowerCase().includes('markdown') || /\.(?:md|markdown)$/i.test(file.name);

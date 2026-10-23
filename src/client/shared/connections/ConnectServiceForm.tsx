@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input, Select, Space, Typography, PrimaryActionButton } from '@keeco/components/basic';
@@ -16,6 +17,8 @@ export function ConnectServiceForm({
   initialProvider?: RepositoryProvider;
   connection?: { connectionId: string; provider: RepositoryProvider; accountLabel: string };
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const client = useQueryClient();
   const [selected, setSelected] = useState<string>(connection?.provider ?? initialProvider ?? '');
   const [label, setLabel] = useState('');
@@ -78,11 +81,15 @@ export function ConnectServiceForm({
   }
   return (
     <section>
-      <h3>{connection ? `更新 ${connection.accountLabel} 的令牌` : '连接服务账号'}</h3>
+      <h3>
+        {connection
+          ? interfaceCopy('更新 {{v0}} 的令牌', { v0: connection.accountLabel })
+          : interfaceCopy('连接服务账号')}
+      </h3>
       <Space orientation="vertical" style={{ width: '100%' }}>
         {!connection && (
           <Select
-            aria-label="服务提供方"
+            aria-label={interfaceCopy('服务提供方')}
             value={provider || undefined}
             disabled={connecting || catalog.isPending}
             style={{ width: '100%' }}
@@ -99,15 +106,21 @@ export function ConnectServiceForm({
         )}
         {repository ? (
           <p>
-            验证账号后可读取有权访问的仓库和分支。令牌加密保存在当前后端，不会写入会话或项目文件。
+            {interfaceCopy(
+              '验证账号后可读取有权访问的仓库和分支。令牌加密保存在当前后端，不会写入会话或项目文件。'
+            )}
           </p>
         ) : (
-          <p>凭据仅用于指定 HTTPS 服务，新连接授予 GET 读取权限。</p>
+          <p>{interfaceCopy('凭据仅用于指定 HTTPS 服务，新连接授予 GET 读取权限。')}</p>
         )}
         {!connection && (
           <Input
-            aria-label="账号名称"
-            placeholder={repository ? '账号备注（可选，默认使用已验证账号）' : '账号名称'}
+            aria-label={interfaceCopy('账号名称')}
+            placeholder={
+              repository
+                ? interfaceCopy('账号备注（可选，默认使用已验证账号）')
+                : interfaceCopy('账号名称')
+            }
             value={label}
             onChange={(event) => setLabel(event.target.value)}
             disabled={connecting}
@@ -115,7 +128,7 @@ export function ConnectServiceForm({
         )}
         {!repository && (
           <Input
-            aria-label="服务地址"
+            aria-label={interfaceCopy('服务地址')}
             name="connector-service-origin"
             autoComplete="url"
             placeholder="https://api.example.com"
@@ -125,9 +138,9 @@ export function ConnectServiceForm({
           />
         )}
         <Input.Password
-          aria-label="访问令牌"
+          aria-label={interfaceCopy('访问令牌')}
           name="connector-access-token"
-          placeholder="访问令牌"
+          placeholder={interfaceCopy('访问令牌')}
           autoComplete="new-password"
           value={token}
           maxLength={4096}
@@ -145,16 +158,18 @@ export function ConnectServiceForm({
               target="_blank"
               rel="noreferrer"
             >
-              在 {provider === 'github' ? 'GitHub' : 'Gitee'} 创建访问令牌
+              {interfaceCopy('在 ')}
+              {provider === 'github' ? 'GitHub' : 'Gitee'}
+              {interfaceCopy(' 创建访问令牌')}
             </a>
           </p>
         )}
         {!catalog.isPending && !catalog.isError && !providers.length && (
-          <p role="status">当前后端没有启用可连接的服务。</p>
+          <p role="status">{interfaceCopy('当前后端没有启用可连接的服务。')}</p>
         )}
         {error || catalog.isError ? (
           <Typography.Text type="danger" role="alert">
-            {error || '无法读取可连接的服务，请重新打开后重试。'}
+            {error || interfaceCopy('无法读取可连接的服务，请重新打开后重试。')}
           </Typography.Text>
         ) : null}
         <PrimaryActionButton
@@ -162,7 +177,7 @@ export function ConnectServiceForm({
           disabled={disabled || !ready}
           onClick={() => void connect()}
         >
-          {connection ? '验证并更新令牌' : '验证并连接'}
+          {connection ? interfaceCopy('验证并更新令牌') : interfaceCopy('验证并连接')}
         </PrimaryActionButton>
       </Space>
     </section>

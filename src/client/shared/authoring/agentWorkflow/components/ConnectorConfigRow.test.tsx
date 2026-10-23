@@ -71,5 +71,5 @@ it('shows a revoked binding and removes only its reference from the draft', asyn
   fireEvent.click(screen.getByRole('button', { name: '移除连接器 http-request' }));
   fireEvent.click(screen.getByRole('button', { name: '确认' }));
   expect(JSON.parse(screen.getByTestId('draft').textContent!).connectorBindings).toBeUndefined();
-  expect(JSON.parse(screen.getByTestId('draft').textContent!).metadata.name).toBe('Review');
+  expect(JSON.parse(screen.getByTestId('draft').textContent!).metadata.name).toEqual({ zh: 'Review' });
 });

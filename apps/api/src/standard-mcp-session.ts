@@ -50,7 +50,7 @@ export class StandardMcpSession {
         (row) =>
           row.installation.observedState !== 'tombstoned' &&
           row.revision.components.length &&
-          row.revision.components.every((c) => c.kind === 'mcp-server')
+          row.revision.components.some((c) => c.kind === 'mcp-server')
       )
       .map((row) => {
         const components = ready.filter(

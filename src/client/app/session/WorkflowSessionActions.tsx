@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
@@ -34,6 +35,8 @@ export default function WorkflowSessionActions({
   readOnly: boolean;
   onSettled: () => Promise<unknown>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const execution = useRuntimeExecution(executionId, {
     refetchInterval: (query) =>
       terminalStatuses.has(query.state.data?.status ?? '') ? false : 2000
@@ -55,13 +58,13 @@ export default function WorkflowSessionActions({
   if (execution.isError || (ownsExecution && observation.isError))
     return (
       <div role="alert" className="sess-notice">
-        工作流状态读取失败。
+        {interfaceCopy('工作流状态读取失败。')}
         <ControlButton
           htmlType="button"
           className="sess-chip-button"
           onClick={() => void refresh()}
         >
-          重试
+          {interfaceCopy('重试')}
         </ControlButton>
       </div>
     );
@@ -81,16 +84,22 @@ export default function WorkflowSessionActions({
     (task) => approvalStatuses[task.status] || (task.status === 'pending' && task.decisionCount > 0)
   );
   return (
-    <section aria-label="工作流待办" style={{ marginBlock: 12 }}>
+    <section aria-label={interfaceCopy('工作流待办')} style={{ marginBlock: 12 }}>
       {data.nodeRuns.length ? (
         <Disclosure className="sess-notice">
-          <Disclosure.Summary>工作流步骤 · {data.nodeRuns.length} 项记录</Disclosure.Summary>
-          <ol aria-label="已记录的工作流步骤">
+          <Disclosure.Summary>
+            {interfaceCopy('工作流步骤 · ')}
+            {data.nodeRuns.length}
+            {interfaceCopy(' 项记录')}
+          </Disclosure.Summary>
+          <ol aria-label={interfaceCopy('已记录的工作流步骤')}>
             {data.nodeRuns.map((node) => (
               <li key={node.id}>
                 {nodeLabels.byRunId.get(node.id)}：
                 {workflowNodeRuntimePresentation(node.status).label}
-                {node.attemptNumber > 1 ? `（第 ${node.attemptNumber} 次尝试）` : ''}
+                {node.attemptNumber > 1
+                  ? interfaceCopy('（第 {{v0}} 次尝试）', { v0: node.attemptNumber })
+                  : ''}
               </li>
             ))}
           </ol>
@@ -109,24 +118,37 @@ export default function WorkflowSessionActions({
       {answered.map((wait) => (
         <div key={wait.id} className="sess-notice">
           {wait.question ? <p>{wait.question}</p> : null}
-          <p>已回答：{wait.answer}</p>
+          <p>
+            {interfaceCopy('已回答：')}
+            {wait.answer}
+          </p>
         </div>
       ))}
       {approvals.map((task) => (
         <div key={task.id} className="sess-notice">
           <p>
-            {task.displayName || nodeLabels.byRunId.get(task.nodeRunId) || '人工审批'}：
-            {approvalStatuses[task.status] ?? '等待其他审批人'}
+            {task.displayName ||
+              nodeLabels.byRunId.get(task.nodeRunId) ||
+              interfaceCopy('人工审批')}
+            ：{approvalStatuses[task.status] ?? interfaceCopy('等待其他审批人')}
           </p>
-          {task.decisionCount > 0 ? <p>已提交 {task.decisionCount} 项决定</p> : null}
+          {task.decisionCount > 0 ? (
+            <p>
+              {interfaceCopy('已提交 ')}
+              {task.decisionCount}
+              {interfaceCopy(' 项决定')}
+            </p>
+          ) : null}
         </div>
       ))}
       {terminal && execution.data?.status !== 'succeeded' ? (
         <p role="status" className="sess-notice">
           {execution.data?.status === 'failed' &&
           data.humanTasks.some((task) => task.status === 'rejected')
-            ? '审批已拒绝，工作流已停止'
-            : `工作流${workflowExecutionStatusPresentation(execution.data?.status ?? '').label}`}
+            ? interfaceCopy('审批已拒绝，工作流已停止')
+            : interfaceCopy('工作流{{v0}}', {
+                v0: workflowExecutionStatusPresentation(execution.data?.status ?? '').label
+              })}
         </p>
       ) : null}
     </section>

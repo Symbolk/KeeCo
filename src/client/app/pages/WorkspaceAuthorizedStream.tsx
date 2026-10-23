@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Button, Flex, Tag, Typography } from '@keeco/components/basic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ResolvedExperienceSurface } from '@keeco/shared/agent';
@@ -31,6 +32,8 @@ export function WorkspaceAuthorizedStream({
   onActivity,
   onRetry
 }: WorkspaceAuthorizedStreamProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<StreamPhase>('connecting');
   const [lines, setLines] = useState<string[]>([]);
@@ -122,12 +125,12 @@ export function WorkspaceAuthorizedStream({
         type="error"
         showIcon
         role="alert"
-        title={`${title} 流连接不可用`}
+        title={interfaceCopy('{{v0}} 流连接不可用', { v0: title })}
         description={error}
         action={
           onRetry ? (
             <Button size="small" onClick={onRetry}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           ) : null
         }
@@ -148,7 +151,11 @@ export function WorkspaceAuthorizedStream({
       <Flex align="center" gap="small" wrap>
         <Text strong>{title}</Text>
         <Tag color={phase === 'open' ? 'green' : 'default'}>
-          {phase === 'open' ? '已连接' : phase === 'connecting' ? '连接中' : '已断开'}
+          {phase === 'open'
+            ? interfaceCopy('已连接')
+            : phase === 'connecting'
+              ? interfaceCopy('连接中')
+              : interfaceCopy('已断开')}
         </Tag>
         <Text type="secondary">
           ServiceRoute <Text code>{surface.serviceName}</Text>
@@ -157,7 +164,7 @@ export function WorkspaceAuthorizedStream({
       <pre
         ref={outputRef}
         role="log"
-        aria-label={`${title} 输出`}
+        aria-label={interfaceCopy('{{v0}} 输出', { v0: title })}
         aria-live="polite"
         data-workspace-stream-output="true"
         style={{
@@ -176,11 +183,11 @@ export function WorkspaceAuthorizedStream({
           wordBreak: 'break-word'
         }}
       >
-        {lines.length > 0 ? lines.join('\n') : '等待输出…'}
+        {lines.length > 0 ? lines.join('\n') : interfaceCopy('等待输出…')}
       </pre>
       {phase !== 'open' && lines.length === 0 ? (
         <Paragraph type="secondary" style={{ margin: 0 }}>
-          尚未收到输出。连接建立后此处显示实时内容。
+          {interfaceCopy('尚未收到输出。连接建立后此处显示实时内容。')}
         </Paragraph>
       ) : null}
     </Flex>

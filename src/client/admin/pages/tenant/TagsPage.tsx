@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetLocalization, localizedText } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
@@ -366,7 +367,7 @@ export default function TagsPage() {
                 impact: [
                   '标签会从全局标签库移除，后续无法继续被模型、智能体或运营配置选择。',
                   record.usageCount > 0
-                    ? `当前已有 ${record.usageCount.toLocaleString('zh-CN')} 处引用，相关业务数据会回退为默认文本标签展示。`
+                    ? `当前已有 ${record.usageCount.toLocaleString(interfaceLocale())} 处引用，相关业务数据会回退为默认文本标签展示。`
                     : '当前引用数为 0，不会影响现有业务对象的标签展示。'
                 ],
                 recoverability: '删除后不可恢复，需要重新创建标签并重新配置展示样式。',

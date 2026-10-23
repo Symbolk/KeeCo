@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ArrowUp, LoaderCircle, Square } from 'lucide-react';
 import { collaborationInteractionAnchor } from './CollaborationRunMessages';
@@ -26,6 +27,8 @@ export function PendingInteractionBar({
   stopPending?: boolean;
   stopDisabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const label =
     kind === 'approval'
       ? '等待你的批准'
@@ -43,16 +46,18 @@ export function PendingInteractionBar({
       <ControlButton
         htmlType="button"
         onClick={() => jumpToInteraction(interactionId)}
-        aria-label={`${label}，定位到对应消息`}
+        aria-label={interfaceCopy('{{v0}}，定位到对应消息', { v0: label })}
       >
         <ArrowUp size={13} aria-hidden />
-        定位
+        {interfaceCopy('定位')}
       </ControlButton>
       {onStop ? (
         <ControlButton
           htmlType="button"
           className="agent-pending-interaction-stop"
-          aria-label={stopPending ? '正在停止当前执行' : '停止当前执行'}
+          aria-label={
+            stopPending ? interfaceCopy('正在停止当前执行') : interfaceCopy('停止当前执行')
+          }
           disabled={stopDisabled || stopPending}
           onClick={onStop}
         >
@@ -61,7 +66,7 @@ export function PendingInteractionBar({
           ) : (
             <Square size={12} aria-hidden />
           )}
-          {stopPending ? '正在停止' : '停止'}
+          {stopPending ? interfaceCopy('正在停止') : interfaceCopy('停止')}
         </ControlButton>
       ) : null}
     </div>

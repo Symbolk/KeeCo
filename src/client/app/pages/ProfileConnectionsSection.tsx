@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@keeco/shared/api/client';
@@ -54,6 +55,8 @@ function statusWord(status: ConnectionStatus, scopes: readonly string[]): string
 }
 
 function PeerIcon({ kind }: { kind: PeerKind }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Icon = PEER_ICON[kind];
   return <Icon size={22} strokeWidth={1.5} aria-hidden />;
 }
@@ -66,6 +69,8 @@ function PeerIcon({ kind }: { kind: PeerKind }) {
  * inferred, and no scope is invented for a device credential that carries none.
  */
 export default function ProfileConnectionsSection() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const query = useConnections(true);
   const client = useQueryClient();
   const [connectOpen, setConnectOpen] = useState(false);
@@ -95,29 +100,37 @@ export default function ProfileConnectionsSection() {
   const { message } = App.useApp();
 
   return (
-    <section className="connection-sources" aria-label="连接来源">
+    <section className="connection-sources" aria-label={interfaceCopy('连接来源')}>
       <header className="connection-sources-heading">
-        <h1>连接来源</h1>
+        <h1>{interfaceCopy('连接来源')}</h1>
         <div className="connection-sources-actions">
-          {catalog.data?.connectors.some((item) => ['http-request', 'github', 'gitee'].includes(item.connectorId)) && (
+          {catalog.data?.connectors.some((item) =>
+            ['http-request', 'github', 'gitee'].includes(item.connectorId)
+          ) && (
             <Button type="text" icon={<Link2 size={16} />} onClick={() => setConnectOpen(true)}>
-              连接服务
+              {interfaceCopy('连接服务')}
             </Button>
           )}
-          {catalog.data?.connectors.some((item) => ['github', 'gitee'].includes(item.connectorId)) && <Button type="text" onClick={() => setRepositoriesOpen(true)}>代码仓库</Button>}
+          {catalog.data?.connectors.some((item) =>
+            ['github', 'gitee'].includes(item.connectorId)
+          ) && (
+            <Button type="text" onClick={() => setRepositoriesOpen(true)}>
+              {interfaceCopy('代码仓库')}
+            </Button>
+          )}
           <Button
             type="text"
             icon={<RefreshCw size={16} />}
             loading={query.isFetching}
             onClick={() => void query.refetch()}
           >
-            刷新
+            {interfaceCopy('刷新')}
           </Button>
         </div>
       </header>
       <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} />
       <Modal
-        title="连接服务"
+        title={interfaceCopy('连接服务')}
         open={connectOpen}
         onCancel={() => setConnectOpen(false)}
         footer={null}
@@ -127,17 +140,19 @@ export default function ProfileConnectionsSection() {
         <ConnectServiceForm onConnected={() => setConnectOpen(false)} />
       </Modal>
       <p className="connection-sources-intro">
-        这里统一列出已连接的服务账号和设备。连接成功后，智能体仍需获得对应操作的授权；断开一项连接不会影响其他连接和本机数据。
+        {interfaceCopy(
+          '这里统一列出已连接的服务账号和设备。连接成功后，智能体仍需获得对应操作的授权；断开一项连接不会影响其他连接和本机数据。'
+        )}
       </p>
       {query.isError && (
         <Alert
           type="error"
           showIcon
-          title="连接来源暂时无法加载"
+          title={interfaceCopy('连接来源暂时无法加载')}
           description={query.error.message}
           action={
             <Button type="text" onClick={() => void query.refetch()}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />
@@ -151,10 +166,13 @@ export default function ProfileConnectionsSection() {
             <div className="connection-sources-summary" role="status">
               <span>
                 <Wifi size={16} aria-hidden />
-                <b>{display.activeCount}</b> 个来源可用
+                <b>{display.activeCount}</b>
+                {interfaceCopy(' 个来源可用')}
               </span>
               <span>
-                共 <b>{display.total}</b> 个来源
+                {interfaceCopy('共 ')}
+                <b>{display.total}</b>
+                {interfaceCopy(' 个来源')}
               </span>
             </div>
             {degradedCount > 0 && (
@@ -162,22 +180,22 @@ export default function ProfileConnectionsSection() {
                 className="connection-sources-failure"
                 type="warning"
                 showIcon
-                title={`${degradedCount} 个当前来源连接不稳定`}
-                description="仅影响对应来源；其他连接和本机使用不受影响。"
+                title={interfaceCopy('{{v0}} 个当前来源连接不稳定', { v0: degradedCount })}
+                description={interfaceCopy('仅影响对应来源；其他连接和本机使用不受影响。')}
               />
             )}
             <ul className="connection-sources-list">
-              <li className="connection-source" aria-label="本机">
+              <li className="connection-source" aria-label={interfaceCopy('本机')}>
                 <span className="connection-source-icon">
                   <ShieldCheck size={22} strokeWidth={1.5} aria-hidden />
                 </span>
                 <div className="connection-source-body">
-                  <strong>本机（当前设备）</strong>
-                  <small>本机来源 · 数据保存在本机，不依赖任何已配对来源</small>
+                  <strong>{interfaceCopy('本机（当前设备）')}</strong>
+                  <small>{interfaceCopy('本机来源 · 数据保存在本机，不依赖任何已配对来源')}</small>
                 </div>
                 <span className="connection-source-status" data-tone="ready">
                   <i aria-hidden />
-                  可用
+                  {interfaceCopy('可用')}
                 </span>
               </li>
               {display.rows
@@ -204,12 +222,12 @@ export default function ProfileConnectionsSection() {
                     {row.view.peerKind === 'service' && row.status !== 'revoked' && (
                       <ConfirmActionButton
                         type="text"
-                        aria-label={`断开 ${row.view.peerLabel}`}
+                        aria-label={interfaceCopy('断开 {{v0}}', { v0: row.view.peerLabel })}
                         confirmTitle={`断开「${row.view.peerLabel}」？`}
                         confirmContent="之后的任务将无法使用这项服务连接。其他连接和本机数据不受影响。"
                         onConfirm={() => disconnect(row.id)}
                       >
-                        断开连接
+                        {interfaceCopy('断开连接')}
                       </ConfirmActionButton>
                     )}
                   </li>
@@ -222,14 +240,16 @@ export default function ProfileConnectionsSection() {
                 aria-expanded={showHistory}
                 onClick={() => setShowHistory(!showHistory)}
               >
-                {showHistory ? '收起历史来源' : `查看已过期或撤销的来源 · ${historyCount}`}
+                {showHistory
+                  ? interfaceCopy('收起历史来源')
+                  : interfaceCopy('查看已过期或撤销的来源 · {{v0}}', { v0: historyCount })}
               </Button>
             )}
             {display.total === 0 && (
               <div className="connection-sources-empty">
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="还没有连接其他服务或设备；本机使用不受影响"
+                  description={interfaceCopy('还没有连接其他服务或设备；本机使用不受影响')}
                 />
               </div>
             )}

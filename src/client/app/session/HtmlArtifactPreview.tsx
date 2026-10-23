@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 // HTML is opened only from an authorized, pinned file revision, never from prose.
@@ -27,6 +28,8 @@ export function HtmlArtifactFrame({
   name: string;
   onFailure?: (message: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [runtimeError, setRuntimeError] = useState('');
   const frame = useRef<HTMLIFrameElement>(null);
   const srcDoc = useMemo(() => htmlArtifactDocument(source), [source]);
@@ -53,13 +56,14 @@ export function HtmlArtifactFrame({
     <div className="sess-artifact-frame">
       {runtimeError ? (
         <p role="alert" className="sess-artifact-frame-error">
-          网页运行出错：{runtimeError}
+          {interfaceCopy('网页运行出错：')}
+          {runtimeError}
         </p>
       ) : null}
       <iframe
         key={source}
         ref={frame}
-        title={`网页预览：${name}`}
+        title={interfaceCopy('网页预览：{{v0}}', { v0: name })}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         src="/api/self/v1/files/render-html"

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { IconButton } from './Controls';
@@ -24,6 +25,7 @@ export function TreeRow({
   onKeyDown,
   ...props
 }: TreeRowProps) {
+  useInterfaceLanguage();
   return (
     <div
       {...props}
@@ -50,7 +52,7 @@ export function TreeRow({
     >
       {onToggle ? (
         <IconButton
-          label={toggleLabel ?? (expanded ? '折叠' : '展开')}
+          label={toggleLabel ?? (expanded ? interfaceCopy('折叠') : interfaceCopy('展开'))}
           icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           aria-expanded={expanded}
           onClick={(event) => {

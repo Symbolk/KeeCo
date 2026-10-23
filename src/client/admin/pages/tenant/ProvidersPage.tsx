@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { CheckCard, ProDescriptions } from '@keeco/components/advanced/ProControls';
 import {
@@ -683,7 +684,9 @@ export default function ProvidersPage() {
                   span: 2,
                   render: () => (
                     <Button type="link" size="small" onClick={() => manageModels(editingProvider)}>
-                      {(modelCountsByProvider.get(editingProvider.id) ?? 0).toLocaleString('zh-CN')}{' '}
+                      {(modelCountsByProvider.get(editingProvider.id) ?? 0).toLocaleString(
+                        interfaceLocale()
+                      )}{' '}
                       个
                     </Button>
                   )
@@ -905,7 +908,7 @@ function ProviderCard({
             <Layers size={14} />
             <span>已配置</span>
           </div>
-          <strong>{linkedModels.toLocaleString('zh-CN')}</strong>
+          <strong>{linkedModels.toLocaleString(interfaceLocale())}</strong>
         </section>
       </div>
 
@@ -1325,7 +1328,7 @@ export function ModelListCheckModal({
 }
 
 function rateLabel(value: number) {
-  return value > 0 ? value.toLocaleString('zh-CN') : '不限';
+  return value > 0 ? value.toLocaleString(interfaceLocale()) : '不限';
 }
 
 function isFormValidationError(error: unknown) {

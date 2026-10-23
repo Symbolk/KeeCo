@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ButtonProps, MenuProps } from 'antd';
 import { Alert, Dropdown, Space, Tooltip, Typography } from 'antd';
 import { Button } from './Controls';
@@ -35,6 +36,7 @@ export function HighImpactConfirmModal({
   onCancel,
   onConfirm
 }: HighImpactConfirmModalProps) {
+  useInterfaceLanguage();
   const tone = confirm.tone ?? 'danger';
 
   return (
@@ -43,7 +45,7 @@ export function HighImpactConfirmModal({
       title={confirm.title}
       open={open}
       okText={confirm.okText}
-      cancelText={confirm.cancelText ?? '取消'}
+      cancelText={confirm.cancelText ?? interfaceCopy('取消')}
       okButtonProps={{
         danger: tone === 'danger',
         loading: confirmLoading,
@@ -56,29 +58,29 @@ export function HighImpactConfirmModal({
         <Alert
           showIcon
           type={tone === 'danger' ? 'error' : 'warning'}
-          title="高影响操作确认"
-          description="请确认对象、影响范围、可恢复性和审计记录后再执行。"
+          title={interfaceCopy('高影响操作确认')}
+          description={interfaceCopy('请确认对象、影响范围、可恢复性和审计记录后再执行。')}
         />
         <dl className="tm-high-impact-confirm-detail">
           {confirm.subject ? (
             <div>
-              <dt>操作对象</dt>
+              <dt>{interfaceCopy('操作对象')}</dt>
               <dd>{confirm.subject}</dd>
             </div>
           ) : null}
           <div>
-            <dt>影响范围</dt>
+            <dt>{interfaceCopy('影响范围')}</dt>
             <dd>{renderConfirmContent(confirm.impact)}</dd>
           </div>
           {confirm.recoverability ? (
             <div>
-              <dt>可恢复性</dt>
+              <dt>{interfaceCopy('可恢复性')}</dt>
               <dd>{confirm.recoverability}</dd>
             </div>
           ) : null}
           {confirm.auditNote ? (
             <div>
-              <dt>审计记录</dt>
+              <dt>{interfaceCopy('审计记录')}</dt>
               <dd>{confirm.auditNote}</dd>
             </div>
           ) : null}
@@ -101,6 +103,7 @@ export interface HighImpactConfirmController {
 }
 
 export function useHighImpactConfirm(): HighImpactConfirmController {
+  useInterfaceLanguage();
   const [pending, setPending] = useState<{
     config: HighImpactConfirmConfig;
     onConfirm: () => void | Promise<void>;
@@ -152,6 +155,7 @@ export function HighImpactActionButton({
   onConfirm,
   ...buttonProps
 }: HighImpactActionButtonProps) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
   const tone = confirm.tone ?? 'danger';
@@ -243,10 +247,11 @@ export interface TableActionGroupProps {
 export function TableActionGroup({
   actions,
   maxVisible = 3,
-  moreLabel = '更多操作',
+  moreLabel = interfaceCopy('更多操作'),
   size = 'small',
   className
 }: TableActionGroupProps) {
+  useInterfaceLanguage();
   const [confirmAction, setConfirmAction] = useState<TableActionItem | null>(null);
   const [loadingKey, setLoadingKey] = useState<string>();
   const safeActions = actions.map((action) =>
@@ -254,9 +259,14 @@ export function TableActionGroup({
       ? {
           ...action,
           confirm: {
-            title: <>确认{action.label}？</>,
+            title: (
+              <>
+                {interfaceCopy('确认')}
+                {action.label}？
+              </>
+            ),
             okText: action.label,
-            impact: '此操作将修改当前对象，请确认后继续。',
+            impact: interfaceCopy('此操作将修改当前对象，请确认后继续。'),
             tone: 'danger' as const
           }
         }

@@ -479,8 +479,8 @@ it('shows only native agent icons, names and installation state in the local cat
     renderPage('/market/workflows?create=workflow');
 
     const dialog = await screen.findByRole('dialog', { name: '新建工作流' });
-    expect(within(dialog).getByLabelText('名称')).toBeTruthy();
-    expect(within(dialog).getByLabelText('描述')).toBeTruthy();
+    expect(within(dialog).getByLabelText('名称 · 简体中文')).toBeTruthy();
+    expect(within(dialog).getByLabelText('描述 · 简体中文')).toBeTruthy();
     expect(within(dialog).getByLabelText('标签')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/market/workflows?create=workflow');
   });

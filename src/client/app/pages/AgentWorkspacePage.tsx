@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Flex, Tabs } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -19,6 +20,8 @@ import StartingView from './states/StartingView';
 import { useManagedWorkspaceRuntime } from './useManagedWorkspaceRuntime';
 
 export default function AgentWorkspacePage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const legacySegments = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
@@ -43,7 +46,7 @@ export default function AgentWorkspacePage() {
   if (installationsQuery.isLoading) {
     return (
       <ProPageContainer workspace>
-        <ContentState layout="fill" busy title="正在加载工作区…" />
+        <ContentState layout="fill" busy title={interfaceCopy('正在加载工作区…')} />
       </ProPageContainer>
     );
   }
@@ -54,10 +57,10 @@ export default function AgentWorkspacePage() {
         <ContentState
           layout="fill"
           tone="error"
-          title="无法加载智能体安装信息"
+          title={interfaceCopy('无法加载智能体安装信息')}
           actions={
             <Button type="text" onClick={() => void installationsQuery.refetch()}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />
@@ -70,9 +73,9 @@ export default function AgentWorkspacePage() {
       <ProPageContainer workspace>
         <ContentState
           layout="fill"
-          title="工作区不可用"
-          description="未找到可见的安装记录，或当前账号无权访问该智能体。"
-          actions={<Link to="/market/agents">返回智能体目录</Link>}
+          title={interfaceCopy('工作区不可用')}
+          description={interfaceCopy('未找到可见的安装记录，或当前账号无权访问该智能体。')}
+          actions={<Link to="/market/agents">{interfaceCopy('返回智能体目录')}</Link>}
         />
       </ProPageContainer>
     );
@@ -100,6 +103,8 @@ export default function AgentWorkspacePage() {
 }
 
 function ExperienceSpecErrorBoundary({ result }: { result: ExperienceResolutionResult }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (result.ok) return null;
   const preferredMissing = result.code === 'preferred_surface_missing';
   return (
@@ -107,13 +112,13 @@ function ExperienceSpecErrorBoundary({ result }: { result: ExperienceResolutionR
       <ContentState
         layout="fill"
         tone="warning"
-        title={preferredMissing ? '所选页面不可用' : '工作区配置有误'}
+        title={preferredMissing ? interfaceCopy('所选页面不可用') : interfaceCopy('工作区配置有误')}
         description={
           preferredMissing
             ? '这个智能体未提供所选页面，请返回目录选择其他入口。'
             : '无法打开这个智能体的工作区，请联系发布者检查配置。'
         }
-        actions={<Link to="/market/agents">返回智能体目录</Link>}
+        actions={<Link to="/market/agents">{interfaceCopy('返回智能体目录')}</Link>}
       />
     </ProPageContainer>
   );
@@ -128,6 +133,8 @@ function AgentWorkspaceRuntime({
   resolution: ExperienceResolution;
   hasCompletedLaunchContext: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [activeSurfaceId, setActiveSurfaceId] = useState(resolution.active.id);
   const activeSurface =
     resolution.surfaces.find((item) => item.id === activeSurfaceId) ?? resolution.active;

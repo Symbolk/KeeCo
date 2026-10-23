@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { credentialAudienceFor, MANAGEMENT_SESSION_EXPIRED } from './credentialAudience';
 import { CLIENT_APP_HEADER, getClientApp, type ClientApp } from './clientApp';
 import { ApiError, readErrorMessage } from './errors';
@@ -73,7 +74,7 @@ export function apiURL(
 ): string {
   const separator = path.indexOf('?');
   if (separator >= 0) {
-    throw new ApiError(500, `POST API 路径不得内嵌查询参数: ${path}`, {
+    throw new ApiError(500, interfaceCopy('POST API 路径不得内嵌查询参数: {{v0}}', { v0: path }), {
       code: 'embedded_post_api_query',
       path
     });
@@ -130,12 +131,12 @@ export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
 
 function publicHTTPErrorMessage(status: number, statusText: string): string {
   if (status === 502 || status === 503 || status === 504) {
-    return '服务暂时不可用，请稍后重试';
+    return interfaceCopy('服务暂时不可用，请稍后重试');
   }
   if (status >= 500) {
-    return '服务暂时异常，请稍后重试';
+    return interfaceCopy('服务暂时异常，请稍后重试');
   }
-  return statusText || `请求失败 (${status})`;
+  return statusText || interfaceCopy('请求失败 ({{v0}})', { v0: status });
 }
 
 function shouldHideResponseBody(status: number, body: unknown): boolean {
@@ -229,7 +230,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     }
   } catch {
     init.signal?.throwIfAborted();
-    throw new ApiError(0, '网络请求失败，请检查后端服务是否可用', undefined);
+    throw new ApiError(0, interfaceCopy('网络请求失败，请检查后端服务是否可用'), undefined);
   }
 
   if (

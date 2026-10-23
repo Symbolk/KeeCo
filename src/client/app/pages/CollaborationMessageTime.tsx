@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 /** A recorded message clock, never the age or duration of its parent run. */
 export function CollaborationMessageTime({ value }: { value?: string }) {
   if (!value) return null;
@@ -6,10 +7,14 @@ export function CollaborationMessageTime({ value }: { value?: string }) {
   return (
     <time
       dateTime={value}
-      title={date.toLocaleString('zh-CN', { hour12: false })}
+      title={date.toLocaleString(interfaceLocale(), { hour12: false })}
       className="collaboration-message-time"
     >
-      {date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+      {date.toLocaleTimeString(interfaceLocale(), {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      })}
     </time>
   );
 }

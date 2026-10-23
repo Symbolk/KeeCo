@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChevronRight, Cpu, Plug } from 'lucide-react';
@@ -18,6 +19,8 @@ export function CollaborationRuntimeProcess({
   showProgress?: boolean;
   onOpenPlugins?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const activities = (run?.activities ?? []).filter((item) => item.process);
   if (!activities.length || !run) return null;
   const latest = activities.findLast((item) => item.status === 'running') ?? activities.at(-1)!;
@@ -26,23 +29,23 @@ export function CollaborationRuntimeProcess({
   const progress = latest.process?.progress;
   const visible = activities.slice(-12);
   return (
-    <Disclosure className="collaboration-runtime-process" aria-label="运行与能力">
+    <Disclosure className="collaboration-runtime-process" aria-label={interfaceCopy('运行与能力')}>
       <Disclosure.Summary>
         <span className="collaboration-runtime-process-heading">
           <Cpu size={15} aria-hidden />
-          <strong>运行与能力</strong>
+          <strong>{interfaceCopy('运行与能力')}</strong>
           <span>{live ? latest.process!.attribution.name : run.presentation.label}</span>
           <ChevronRight size={14} aria-hidden />
         </span>
         {live && showProgress ? (
           <CollaborationActivityProgress
-            label="当前运行进度"
+            label={interfaceCopy('当前运行进度')}
             completed={progress?.completed}
             total={progress?.total}
           />
         ) : null}
       </Disclosure.Summary>
-      <ol aria-label="运行记录">
+      <ol aria-label={interfaceCopy('运行记录')}>
         {visible.map((activity) => {
           const presentation = presentCollaborationRunActivity(activity);
           const counters = activity.process!.progress;
@@ -64,7 +67,8 @@ export function CollaborationRuntimeProcess({
               />
               {counters && counters.total > 0 ? (
                 <small className="collaboration-runtime-work-count">
-                  已处理 {counters.completed} / {counters.total}
+                  {interfaceCopy('已处理 ')}
+                  {counters.completed} / {counters.total}
                 </small>
               ) : null}
             </li>
@@ -72,11 +76,15 @@ export function CollaborationRuntimeProcess({
         })}
       </ol>
       <footer>
-        <span>{activities.length > 12 ? '显示最近 12 条运行记录' : '随本轮执行更新'}</span>
+        <span>
+          {activities.length > 12
+            ? interfaceCopy('显示最近 12 条运行记录')
+            : interfaceCopy('随本轮执行更新')}
+        </span>
         {!history && onOpenPlugins ? (
           <ControlButton htmlType="button" onClick={onOpenPlugins}>
             <Plug size={13} aria-hidden />
-            查看本轮插件
+            {interfaceCopy('查看本轮插件')}
           </ControlButton>
         ) : null}
       </footer>

@@ -19,6 +19,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  getLanguage: 'keeco-host:get-language',
+  setLanguage: 'keeco-host:set-language',
   getUpdate: 'keeco-host:get-update',
   checkUpdate: 'keeco-host:check-update',
   downloadUpdate: 'keeco-host:download-update',
@@ -47,6 +49,12 @@ function sanitizePickOptions(options) {
 }
 
 const api = {
+  getLanguage: () => ipcRenderer.invoke(CHANNELS.getLanguage),
+  setLanguage: (language) => {
+    if (language !== 'zh-CN' && language !== 'en-US')
+      return Promise.reject(new Error('invalid_language'));
+    return ipcRenderer.invoke(CHANNELS.setLanguage, language);
+  },
   getUpdate: () => ipcRenderer.invoke(CHANNELS.getUpdate),
   checkUpdate: () => ipcRenderer.invoke(CHANNELS.checkUpdate),
   downloadUpdate: () => ipcRenderer.invoke(CHANNELS.downloadUpdate),

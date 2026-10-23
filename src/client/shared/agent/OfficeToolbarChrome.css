@@ -333,7 +333,11 @@
     display: none;
   }
   .office-sheet-visible-tools
-    .ant-btn:is([aria-label='表格菜单'], [aria-label='表格插入'], [aria-label='单元格边框']) {
+    .ant-btn:is(
+      [data-control='sheet-menu'],
+      [data-control='sheet-insert'],
+      [data-control='cell-border']
+    ) {
     width: 34px;
     min-width: 34px;
     gap: 2px;

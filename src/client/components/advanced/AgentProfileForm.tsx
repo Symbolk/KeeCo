@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   App,
   Empty,
@@ -78,7 +79,7 @@ const AGENT_AVATAR_SOURCES = [
 
 export const DEFAULT_AGENT_AVATARS = AGENT_AVATAR_SOURCES.map((src, index) => ({
   id: `agent-avatar-${index + 1}`,
-  label: `办公头像 ${String(index + 1).padStart(2, '0')}`,
+  label: interfaceCopy('办公头像 {{v0}}', { v0: String(index + 1).padStart(2, '0') }),
   src
 }));
 
@@ -90,6 +91,8 @@ export function AgentProfileForm({
   loadingSkills,
   showStatus = true
 }: AgentProfileFormProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const avatarUrl = Form.useWatch('avatarUrl', form);
 
@@ -130,7 +133,10 @@ export function AgentProfileForm({
             showUploadList={false}
             beforeUpload={uploadAvatar}
           >
-            <span className="agent-profile-avatar-upload-tile" aria-label="上传自定义头像">
+            <span
+              className="agent-profile-avatar-upload-tile"
+              aria-label={interfaceCopy('上传自定义头像')}
+            >
               <img src={avatarUrl || DEFAULT_AGENT_AVATARS[0].src} alt="" />
               <span className="agent-profile-avatar-upload-overlay">
                 <ImagePlus size={18} aria-hidden />
@@ -167,13 +173,13 @@ export function AgentProfileForm({
 
       <div className="agent-profile-fields">
         <div className="agent-profile-name-row">
-          <Form.Item label="Agent 名称" name="name" rules={[{ required: true }]}>
+          <Form.Item label={interfaceCopy('Agent 名称')} name="name" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
           {showStatus ? (
             <Form.Item
               className="agent-profile-status-item"
-              label="状态"
+              label={interfaceCopy('状态')}
               name="status"
               valuePropName="checked"
               getValueProps={(value) => ({ checked: value === 'enabled' })}
@@ -184,33 +190,41 @@ export function AgentProfileForm({
           ) : null}
         </div>
         <div className="agent-profile-title-fields">
-          <Form.Item label="副标题" name="subtitle">
-            <Input maxLength={80} placeholder="卡片标题下展示的一句话定位" showCount />
+          <Form.Item label={interfaceCopy('副标题')} name="subtitle">
+            <Input
+              maxLength={80}
+              placeholder={interfaceCopy('卡片标题下展示的一句话定位')}
+              showCount
+            />
           </Form.Item>
         </div>
-        <Form.Item label="描述" name="description">
+        <Form.Item label={interfaceCopy('描述')} name="description">
           <Input.TextArea rows={4} showCount maxLength={1000} />
         </Form.Item>
       </div>
 
-      <Form.Item label="标签" name="tags">
-        <GlobalTagSelect type="agent" placeholder="选择或新增 Agent 标签" allowCreate />
+      <Form.Item label={interfaceCopy('标签')} name="tags">
+        <GlobalTagSelect
+          type="agent"
+          placeholder={interfaceCopy('选择或新增 Agent 标签')}
+          allowCreate
+        />
       </Form.Item>
 
-      <Form.Item label="系统提示词" name="systemPrompt">
+      <Form.Item label={interfaceCopy('系统提示词')} name="systemPrompt">
         <Input.TextArea rows={8} showCount maxLength={8000} />
       </Form.Item>
 
       <div className="agent-profile-section">
         <AgentExtensionToggleList
-          title="可用插件列表"
+          title={interfaceCopy('可用插件列表')}
           fieldName="availablePlugins"
           options={pluginOptions}
           loading={loadingPlugins}
           form={form}
         />
         <AgentExtensionToggleList
-          title="可用技能列表"
+          title={interfaceCopy('可用技能列表')}
           fieldName="availableSkills"
           options={skillOptions}
           loading={loadingSkills}
@@ -228,6 +242,8 @@ export function AgentExtensionToggleList({
   loading,
   form
 }: AgentExtensionToggleListProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const selected = Form.useWatch(fieldName, form) ?? [];
   const selectedSet = new Set(selected);
 

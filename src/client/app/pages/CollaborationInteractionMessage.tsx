@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, ChevronRight, MessageCircle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type {
@@ -60,11 +62,17 @@ export function CollaborationInteractionMessage({
   onInputResult?: (answer: string, result: HumanInputResult) => void;
   onDecide?: (action: ApprovalDecisionAction, approved: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const who = agentName?.trim() || '智能体';
   return (
     <section
       className="collaboration-interaction-message"
-      aria-label={item.interactionKind === 'approval' ? '授权卡片' : '信息收集卡片'}
+      aria-label={
+        item.interactionKind === 'approval'
+          ? interfaceCopy('授权卡片')
+          : interfaceCopy('信息收集卡片')
+      }
       data-interaction-kind={item.interactionKind}
       data-interaction-state={item.state}
       data-interaction-id={item.interactionId}
@@ -120,6 +128,8 @@ function InputInteractionBody({
   onInputSubmitAnswer?: (answer: string) => void;
   onInputResult?: (answer: string, result: import('@keeco/shared/api').HumanInputResult) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (item.state === 'pending') {
     const request = item.request as CollaborationRunInputRequestView | undefined;
     if (!request) return null;
@@ -163,12 +173,14 @@ function InputHistoryCard({
   history: CollaborationInputHistoryView;
   who: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const answered = history.state === 'submitted';
   const parsed = parseAskHumanHelpReply(history.answer);
   return (
     <section
       className="collaboration-interaction-history"
-      aria-label="信息收集结果"
+      aria-label={interfaceCopy('信息收集结果')}
       data-interaction-id={history.interactionId}
       data-interaction-state={history.state}
     >
@@ -187,7 +199,10 @@ function InputHistoryCard({
               <p className="collaboration-interaction-question">{history.prompt}</p>
             ) : null}
             {history.options.length ? (
-              <ul className="collaboration-interaction-options" aria-label="当时的可选项">
+              <ul
+                className="collaboration-interaction-options"
+                aria-label={interfaceCopy('当时的可选项')}
+              >
                 {history.options.map((option) => (
                   <li key={option} data-selected={answered && option === history.answer}>
                     {option}
@@ -213,10 +228,12 @@ function InputResultCard({
   who: string;
   state: CollaborationInteractionDisplayState;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section
       className="collaboration-interaction-history"
-      aria-label="信息收集结果"
+      aria-label={interfaceCopy('信息收集结果')}
       data-interaction-id={result.interactionId}
       data-interaction-state={state}
     >
@@ -259,6 +276,8 @@ function ApprovedInteractionBody({
   approvalPlanSteps?: Parameters<typeof AgentApprovalCard>[0]['steps'];
   onDecide?: (action: ApprovalDecisionAction, approved: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (item.state === 'pending') {
     const request = item.request as CollaborationRunApprovalRequestView | undefined;
     if (!request || !onDecide) return null;
@@ -280,11 +299,13 @@ function ApprovedInteractionBody({
 
 /** Readonly decided approval: the exact ask that was answered plus the decision facts. */
 function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHistoryView }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const details = decision.details ?? [];
   return (
     <section
       className="collaboration-interaction-history is-approval"
-      aria-label="授权决定记录"
+      aria-label={interfaceCopy('授权决定记录')}
       data-interaction-id={decision.interactionId}
       data-interaction-state={decision.status}
     >
@@ -293,8 +314,8 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
         <div>
           <p className="collaboration-interaction-history-eyebrow">
             {decision.scope === 'run' && !decision.review
-              ? '运行授权 · 已处理'
-              : '操作授权 · 已处理'}
+              ? interfaceCopy('运行授权 · 已处理')
+              : interfaceCopy('操作授权 · 已处理')}
           </p>
           <h4>{decision.title}</h4>
           {decision.description && decision.description !== decision.title ? (
@@ -305,14 +326,14 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
           className={`collaboration-interaction-decision is-${decision.status}`}
           data-approved={decision.approved}
         >
-          {decision.status === 'approved' ? '已批准' : '已拒绝'}
+          {decision.status === 'approved' ? interfaceCopy('已批准') : interfaceCopy('已拒绝')}
         </span>
       </header>
       {decision.review ? (
         <Disclosure className="collaboration-interaction-review">
           <Disclosure.Summary>
             <ChevronRight size={13} aria-hidden />
-            查看当时的具体变更
+            {interfaceCopy('查看当时的具体变更')}
           </Disclosure.Summary>
           <p>
             {decision.review.operation}
@@ -334,13 +355,13 @@ function ApprovalHistoryCard({ decision }: { decision: CollaborationApprovalHist
       <footer>
         {decision.decidedAt ? (
           <time dateTime={decision.decidedAt}>
-            {new Date(decision.decidedAt).toLocaleString('zh-CN', { hour12: false })}
+            {new Date(decision.decidedAt).toLocaleString(interfaceLocale(), { hour12: false })}
           </time>
         ) : null}
         {decision.status === 'approved' ? (
           <span className="collaboration-interaction-note">
             <Check size={12} aria-hidden />
-            批准仅确认本次操作，执行结果以实际发生为准。
+            {interfaceCopy('批准仅确认本次操作，执行结果以实际发生为准。')}
           </span>
         ) : null}
       </footer>
@@ -359,6 +380,8 @@ function InteractionHeader({
   state: CollaborationInteractionDisplayState;
   time?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const label =
     kind === 'input' ? (state === 'pending' ? '需要补充信息' : '信息收集结果') : '需要你的授权';
   return (

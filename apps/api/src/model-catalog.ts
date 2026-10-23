@@ -38,7 +38,7 @@ export interface ModelCatalogRouteOptions {
     defaultView(actor: CatalogActor): Promise<{
       defaultModelId: string;
       effectiveModelId: string | null;
-      displayName: string | null;
+      displayName: import('@keeco/contracts').AssetText | null;
       available: boolean;
     }>;
     saveDefault(actor: CatalogActor, identifier: string): Promise<void>;

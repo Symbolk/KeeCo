@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { Alert, Button, Input, Modal, Skeleton, Space } from '@keeco/components/basic';
@@ -23,6 +24,8 @@ const messageOf = (error: unknown) =>
 type SavedRequest = { request: ConversionJobRequest; jobId?: string };
 
 export function ExperienceSkillDraft({ matterId }: { matterId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const user = useCurrentUser();
   if (!user?.tenantId) return null;
   return (
@@ -44,6 +47,8 @@ function ScopedExperienceSkillDraft({
   tenantId: string;
   userId: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -219,11 +224,11 @@ function ScopedExperienceSkillDraft({
   return (
     <>
       <Button icon={<BookOpen size={14} />} onClick={() => void preview()}>
-        生成技能草稿
+        {interfaceCopy('生成技能草稿')}
       </Button>
       <Modal
         open={open}
-        title="从已验收事项生成技能草稿"
+        title={interfaceCopy('从已验收事项生成技能草稿')}
         overlaySize="standard"
         onCancel={() => {
           if (!saving) setOpen(false);
@@ -231,16 +236,16 @@ function ScopedExperienceSkillDraft({
         footer={
           <Space>
             <Button disabled={saving} onClick={() => setOpen(false)}>
-              关闭
+              {interfaceCopy('关闭')}
             </Button>
             {!job && snapshot ? (
               <Button type="primary" loading={saving} onClick={() => void create()}>
-                {pending ? '重试同一份内容' : '生成草稿'}
+                {pending ? interfaceCopy('重试同一份内容') : interfaceCopy('生成草稿')}
               </Button>
             ) : null}
             {editing ? (
               <SaveButton loading={saving} onClick={() => void saveDraft()}>
-                保存修改
+                {interfaceCopy('保存修改')}
               </SaveButton>
             ) : null}
           </Space>
@@ -250,11 +255,11 @@ function ScopedExperienceSkillDraft({
           <Alert
             type="error"
             showIcon
-            title="操作尚未完成"
+            title={interfaceCopy('操作尚未完成')}
             description={error}
             action={
               !snapshot && !loading ? (
-                <Button onClick={() => void preview()}>重新核对来源</Button>
+                <Button onClick={() => void preview()}>{interfaceCopy('重新核对来源')}</Button>
               ) : undefined
             }
           />
@@ -264,7 +269,7 @@ function ScopedExperienceSkillDraft({
         ) : snapshot ? (
           <>
             <p>
-              来源：
+              {interfaceCopy('来源：')}
               <a href={`/matter?matterId=${encodeURIComponent(snapshot.matterId)}`}>
                 {snapshot.title}
               </a>
@@ -272,13 +277,15 @@ function ScopedExperienceSkillDraft({
             <Alert
               type="info"
               showIcon
-              title="已完成人工验收"
+              title={interfaceCopy('已完成人工验收')}
               description={snapshot.acceptance.summary}
             />
             <Disclosure style={{ margin: '16px 0' }}>
-              <Disclosure.Summary>查看来源、目标与记忆</Disclosure.Summary>
+              <Disclosure.Summary>{interfaceCopy('查看来源、目标与记忆')}</Disclosure.Summary>
               <p>{snapshot.description}</p>
-              <p style={{ whiteSpace: 'pre-wrap' }}>{snapshot.memory || '没有额外记忆。'}</p>
+              <p style={{ whiteSpace: 'pre-wrap' }}>
+                {snapshot.memory || interfaceCopy('没有额外记忆。')}
+              </p>
               <ul>
                 {snapshot.goals.flatMap((goal) =>
                   goal.criteria.map((criterion, index) => (
@@ -286,11 +293,14 @@ function ScopedExperienceSkillDraft({
                   ))
                 )}
               </ul>
-              <p>人工提供的验收引用：{snapshot.acceptance.evidenceRefs?.join('、') || '无'}</p>
+              <p>
+                {interfaceCopy('人工提供的验收引用：')}
+                {snapshot.acceptance.evidenceRefs?.join('、') || interfaceCopy('无')}
+              </p>
             </Disclosure>
             {!job ? (
               <label>
-                复用范围与限制
+                {interfaceCopy('复用范围与限制')}
                 <Input.TextArea
                   rows={4}
                   value={prompt}
@@ -305,12 +315,12 @@ function ScopedExperienceSkillDraft({
                 showIcon
                 title={
                   draft
-                    ? '技能草稿已保存，等待核对'
+                    ? interfaceCopy('技能草稿已保存，等待核对')
                     : job.status === 'failed'
-                      ? '生成失败'
+                      ? interfaceCopy('生成失败')
                       : job.status === 'cancelled'
-                        ? '转化已取消'
-                        : '转化任务已创建'
+                        ? interfaceCopy('转化已取消')
+                        : interfaceCopy('转化任务已创建')
                 }
                 description={
                   job.lastError ||
@@ -319,12 +329,15 @@ function ScopedExperienceSkillDraft({
               />
             )}
             {draft ? (
-              <section style={{ marginTop: 16 }} aria-label="技能草稿">
+              <section style={{ marginTop: 16 }} aria-label={interfaceCopy('技能草稿')}>
                 <Space>
-                  <strong>草稿内容</strong>
-                  <span>版本 {draft.revision}</span>
+                  <strong>{interfaceCopy('草稿内容')}</strong>
+                  <span>
+                    {interfaceCopy('版本 ')}
+                    {draft.revision}
+                  </span>
                   <Button type="text" onClick={() => setEditing((value) => !value)}>
-                    {editing ? '预览' : '编辑'}
+                    {editing ? interfaceCopy('预览') : interfaceCopy('编辑')}
                   </Button>
                 </Space>
                 {editing ? (

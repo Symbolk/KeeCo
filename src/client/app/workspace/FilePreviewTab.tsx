@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useState } from 'react';
 import type { FileEntry } from './FileEntries';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
@@ -19,6 +20,7 @@ export function FilePreviewTab({
   actionsContainer: HTMLElement | null;
   registerGuard?: RegisterFileGuard;
 }) {
+  useInterfaceLanguage();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const presentation = filePreviewPresentation(entry);
@@ -44,7 +46,7 @@ export function FilePreviewTab({
                 setAttempt((value) => value + 1);
               }}
             >
-              重试文件预览
+              {interfaceCopy('重试文件预览')}
             </Button>
           )}
         </div>

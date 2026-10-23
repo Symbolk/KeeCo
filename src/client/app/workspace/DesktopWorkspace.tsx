@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Activity, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Link,
@@ -38,6 +39,7 @@ function RouteContent({ routes, location }: { routes: RouteObject[]; location: L
 
 /** Stable application shell. The legacy filename is retained for route imports. */
 export default function DesktopWorkspace(props: { routes: RouteObject[]; uxReview?: boolean }) {
+  useInterfaceLanguage();
   const { user } = useAuth();
   const location = useLocation();
   const managementEnabled = hasManagementSurface(user);
@@ -47,8 +49,8 @@ export default function DesktopWorkspace(props: { routes: RouteObject[]; uxRevie
       <main className="workspace-entry-state">
         <ContentState
           layout="fill"
-          title="当前入口不可用。"
-          actions={<Link to="/">返回首页</Link>}
+          title={interfaceCopy('当前入口不可用。')}
+          actions={<Link to="/">{interfaceCopy('返回首页')}</Link>}
         />
       </main>
     );
@@ -68,6 +70,7 @@ function WorkspaceHost({
   routes: RouteObject[];
   uxReview?: boolean;
 }) {
+  useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -147,6 +150,7 @@ function SurfacePanel({
   activateApplication: (id: string, fallback: string) => void;
   onWarning: (warning: string | undefined) => void;
 }) {
+  useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
   const home = surface.id === 'home';
   const resources = ['files', 'knowledge', 'highlights'].includes(surface.id);
@@ -154,7 +158,7 @@ function SurfacePanel({
     <section
       className="unified-surface"
       hidden={!active}
-      aria-label={home ? '会话' : surface.application?.name}
+      aria-label={home ? interfaceCopy('会话') : surface.application?.name}
     >
       <Activity mode={active ? 'visible' : 'hidden'}>
         <DesktopWindowProvider
@@ -173,10 +177,10 @@ function SurfacePanel({
           }}
         >
           {resources && (
-            <nav className="unified-resource-nav" aria-label="资料分类">
+            <nav className="unified-resource-nav" aria-label={interfaceCopy('资料分类')}>
               {[
-                ['files', '/files', '文件与资料'],
-                ['highlights', '/highlights', '收藏夹']
+                ['files', '/files', interfaceCopy('文件与资料')],
+                ['highlights', '/highlights', interfaceCopy('收藏夹')]
               ].map(([id, href, label]) => (
                 <Link key={id} to={href} aria-current={surface.id === id ? 'page' : undefined}>
                   {label}
@@ -187,12 +191,16 @@ function SurfacePanel({
           {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
           <div className="unified-surface-content">
             <PageErrorBoundary
-              pageLabel={home ? '会话' : (surface.application?.name ?? '当前页面')}
+              pageLabel={
+                home
+                  ? interfaceCopy('会话')
+                  : (surface.application?.name ?? interfaceCopy('当前页面'))
+              }
             >
               <Suspense
                 fallback={
                   <p className="unified-loading" role="status">
-                    正在打开…
+                    {interfaceCopy('正在打开…')}
                   </p>
                 }
               >

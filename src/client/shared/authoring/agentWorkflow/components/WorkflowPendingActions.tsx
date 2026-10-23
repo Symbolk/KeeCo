@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import {
   Alert,
@@ -91,6 +92,8 @@ export function WorkflowPendingActions({
   readOnly = false,
   onActionSettled
 }: WorkflowPendingActionsProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const signalMutation = useSignalRuntimeExecution();
   const decisionMutation = useDecideRuntimeHumanTask();
@@ -183,16 +186,20 @@ export function WorkflowPendingActions({
       size="small"
       title={
         <Space size={8}>
-          <span>待你处理</span>
-          <Tag color="warning">{pendingWaits.length + pendingHumanTasks.length} 项</Tag>
+          <span>{interfaceCopy('待你处理')}</span>
+          <Tag color="warning">
+            {pendingWaits.length + pendingHumanTasks.length} {interfaceCopy(' 项')}
+          </Tag>
         </Space>
       }
     >
       <Alert
         type="warning"
         showIcon
-        title="工作流正在等待外部事件或人工决定"
-        description="处理完成后，执行会从对应节点继续。审批须由这一步指定的审批人决定。"
+        title={interfaceCopy('工作流正在等待外部事件或人工决定')}
+        description={interfaceCopy(
+          '处理完成后，执行会从对应节点继续。审批须由这一步指定的审批人决定。'
+        )}
         style={{ marginBottom: 12 }}
       />
       {actionError ? (
@@ -235,7 +242,11 @@ export function WorkflowPendingActions({
               <Space orientation="vertical" size={3} style={{ minWidth: 0 }}>
                 <Space size={[6, 6]} wrap>
                   <Tag color={isTimer ? 'blue' : isQuestion ? 'orange' : 'geekblue'}>
-                    {isTimer ? '定时等待' : isQuestion ? '人机问答' : '事件等待'}
+                    {isTimer
+                      ? interfaceCopy('定时等待')
+                      : isQuestion
+                        ? interfaceCopy('人机问答')
+                        : interfaceCopy('事件等待')}
                   </Tag>
                   <Text strong>{nodeName}</Text>
                   {wait.subscriptionKey && !isQuestion ? (
@@ -246,30 +257,39 @@ export function WorkflowPendingActions({
                   <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{wait.question}</p>
                 ) : null}
                 {isQuestion && wait.options?.length ? (
-                  <Text type="secondary">可选回答：{wait.options.join('、')}</Text>
+                  <Text type="secondary">
+                    {interfaceCopy('可选回答：')}
+                    {wait.options.join('、')}
+                  </Text>
                 ) : null}
                 <Text type="secondary">
                   {isTimer
-                    ? `预计于 ${formatFullDateTime(wait.notBefore)} 自动继续`
-                    : `截止时间 ${formatFullDateTime(wait.deadline)}`}
+                    ? interfaceCopy('预计于 {{v0}} 自动继续', {
+                        v0: formatFullDateTime(wait.notBefore)
+                      })
+                    : interfaceCopy('截止时间 {{v0}}', { v0: formatFullDateTime(wait.deadline) })}
                 </Text>
               </Space>
               {readOnly ? (
-                <Text type="secondary">当前会话只读</Text>
+                <Text type="secondary">{interfaceCopy('当前会话只读')}</Text>
               ) : isTimer ? (
                 <Tag color={expired ? 'default' : 'processing'}>
-                  {expired ? '等待状态即将刷新' : '到时自动继续'}
+                  {expired ? interfaceCopy('等待状态即将刷新') : interfaceCopy('到时自动继续')}
                 </Tag>
               ) : isQuestion ? (
                 expired || tooEarly ? (
                   <Button disabled>
-                    {expired ? '问答已超时' : `可于 ${formatFullDateTime(wait.notBefore)} 回答`}
+                    {expired
+                      ? interfaceCopy('问答已超时')
+                      : interfaceCopy('可于 {{v0}} 回答', {
+                          v0: formatFullDateTime(wait.notBefore)
+                        })}
                   </Button>
                 ) : (
                   <Space wrap>
                     <Input
-                      aria-label="问答回答"
-                      placeholder="输入回答内容"
+                      aria-label={interfaceCopy('问答回答')}
+                      placeholder={interfaceCopy('输入回答内容')}
                       maxLength={8192}
                       value={answerDrafts[wait.id] ?? ''}
                       onChange={({ target: { value } }) =>
@@ -279,29 +299,37 @@ export function WorkflowPendingActions({
                       onPressEnter={() => answerQuestion(wait)}
                     />
                     <PrimaryActionButton loading={answering} onClick={() => answerQuestion(wait)}>
-                      提交回答
+                      {interfaceCopy('提交回答')}
                     </PrimaryActionButton>
                   </Space>
                 )
               ) : expired || tooEarly ? (
                 <Button disabled>
-                  {expired ? '等待已过期' : `可于 ${formatFullDateTime(wait.notBefore)} 发送`}
+                  {expired
+                    ? interfaceCopy('等待已过期')
+                    : interfaceCopy('可于 {{v0}} 发送', { v0: formatFullDateTime(wait.notBefore) })}
                 </Button>
               ) : !wait.subscriptionKey ? (
                 <Space orientation="vertical" size={4} align="end">
-                  <Text type="warning">事件等待信息不完整，请刷新执行详情后重试</Text>
-                  <PrimaryActionButton disabled>发送事件并继续</PrimaryActionButton>
+                  <Text type="warning">
+                    {interfaceCopy('事件等待信息不完整，请刷新执行详情后重试')}
+                  </Text>
+                  <PrimaryActionButton disabled>
+                    {interfaceCopy('发送事件并继续')}
+                  </PrimaryActionButton>
                 </Space>
               ) : (
                 <Popconfirm
-                  title="发送事件并继续？"
-                  description="工作流将从这个节点恢复，后续步骤可能调用模型或外部能力。"
-                  okText="确认发送"
-                  cancelText="暂不发送"
+                  title={interfaceCopy('发送事件并继续？')}
+                  description={interfaceCopy(
+                    '工作流将从这个节点恢复，后续步骤可能调用模型或外部能力。'
+                  )}
+                  okText={interfaceCopy('确认发送')}
+                  cancelText={interfaceCopy('暂不发送')}
                   onConfirm={() => signalEvent(wait)}
                 >
                   <PrimaryActionButton loading={signalling} disabled={!wait.subscriptionKey}>
-                    发送事件并继续
+                    {interfaceCopy('发送事件并继续')}
                   </PrimaryActionButton>
                 </Popconfirm>
               )}
@@ -330,41 +358,47 @@ export function WorkflowPendingActions({
             >
               <Space orientation="vertical" size={3} style={{ minWidth: 0 }}>
                 <Space size={[6, 6]} wrap>
-                  <Tag color="purple">人工审批</Tag>
+                  <Tag color="purple">{interfaceCopy('人工审批')}</Tag>
                   <Text strong>{nodeName}</Text>
                   <Text type="secondary">
-                    {task.approvalMode === 'all' ? '全部审批人同意后继续' : '任一审批人决定'}
+                    {task.approvalMode === 'all'
+                      ? interfaceCopy('全部审批人同意后继续')
+                      : interfaceCopy('任一审批人决定')}
                   </Text>
                 </Space>
-                <Text type="secondary">请于 {formatFullDateTime(task.deadline)} 前完成决定</Text>
+                <Text type="secondary">
+                  {interfaceCopy('请于 ')}
+                  {formatFullDateTime(task.deadline)}
+                  {interfaceCopy(' 前完成决定')}
+                </Text>
               </Space>
               {readOnly ? (
-                <Text type="secondary">当前会话只读</Text>
+                <Text type="secondary">{interfaceCopy('当前会话只读')}</Text>
               ) : expired ? (
-                <Button disabled>审批已过期</Button>
+                <Button disabled>{interfaceCopy('审批已过期')}</Button>
               ) : (
                 <Space wrap>
                   <Popconfirm
-                    title="拒绝这次执行？"
-                    description="工作流会按这个节点的拒绝处理规则继续或结束。"
-                    okText="确认拒绝"
-                    cancelText="取消"
+                    title={interfaceCopy('拒绝这次执行？')}
+                    description={interfaceCopy('工作流会按这个节点的拒绝处理规则继续或结束。')}
+                    okText={interfaceCopy('确认拒绝')}
+                    cancelText={interfaceCopy('取消')}
                     okButtonProps={{ danger: true }}
                     onConfirm={() => decideHumanTask(task, false)}
                   >
-                    <Button aria-label="拒绝" danger loading={deciding}>
-                      拒绝
+                    <Button aria-label={interfaceCopy('拒绝')} danger loading={deciding}>
+                      {interfaceCopy('拒绝')}
                     </Button>
                   </Popconfirm>
                   <Popconfirm
-                    title="通过并继续执行？"
-                    description="工作流将从这个审批节点继续运行。"
-                    okText="确认通过"
-                    cancelText="取消"
+                    title={interfaceCopy('通过并继续执行？')}
+                    description={interfaceCopy('工作流将从这个审批节点继续运行。')}
+                    okText={interfaceCopy('确认通过')}
+                    cancelText={interfaceCopy('取消')}
                     onConfirm={() => decideHumanTask(task, true)}
                   >
-                    <PrimaryActionButton aria-label="通过" loading={deciding}>
-                      通过
+                    <PrimaryActionButton aria-label={interfaceCopy('通过')} loading={deciding}>
+                      {interfaceCopy('通过')}
                     </PrimaryActionButton>
                   </Popconfirm>
                 </Space>

@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { readProjectFile } from '../session/projectApi';
 import type { ProjectFileRead, ProjectFileView } from '@keeco/contracts';
 
@@ -27,12 +28,13 @@ export async function readProjectFileContent(
       page.file.version !== first.file.version ||
       page.offset !== offset
     )
-      throw new Error('文件在读取期间发生变化，请重新打开。');
+      throw new Error(interfaceCopy('文件在读取期间发生变化，请重新打开。'));
     if (page.nextOffset !== null && page.nextOffset <= offset)
-      throw new Error('文件分页无效，未启用编辑。');
+      throw new Error(interfaceCopy('文件分页无效，未启用编辑。'));
     text += page.text;
     offset = page.nextOffset;
   }
-  if (text.length !== first.totalCharacters) throw new Error('文件尚未读取完整，未启用编辑。');
+  if (text.length !== first.totalCharacters)
+    throw new Error(interfaceCopy('文件尚未读取完整，未启用编辑。'));
   return { ...first, text, nextOffset: null };
 }

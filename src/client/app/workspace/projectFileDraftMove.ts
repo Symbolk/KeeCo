@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { editorDraftKey } from '../../shared/agent/editorDraftStorage';
 
 /** Copy recovery drafts before moving their owner; keep originals until the server succeeds. */
@@ -23,7 +24,7 @@ export function prepareProjectDraftMove(
         const nextPath = destination + path.slice(source.length);
         const nextKey = editorDraftKey(scope, resource + nextPath);
         if (localStorage.getItem(nextKey))
-          throw new Error('目标路径还有未保存草稿，请先打开并处理该文件的草稿。');
+          throw new Error(interfaceCopy('目标路径还有未保存草稿，请先打开并处理该文件的草稿。'));
         const copied = JSON.stringify({
           ...record,
           data: { ...record.data, file: { ...record.data.file, path: nextPath } }
@@ -34,7 +35,9 @@ export function prepareProjectDraftMove(
     } catch (error) {
       for (const copy of copies)
         if (localStorage.getItem(copy.newKey) === copy.copied) localStorage.removeItem(copy.newKey);
-      throw error instanceof Error ? error : new Error('无法保留未保存草稿，请先保存文件。');
+      throw error instanceof Error
+        ? error
+        : new Error(interfaceCopy('无法保留未保存草稿，请先保存文件。'));
     }
   }
   return {

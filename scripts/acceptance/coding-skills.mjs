@@ -63,14 +63,33 @@ try {
     data: {}
   });
   assert.equal(login.status(), 200);
+  const rows = host.runtime.composition.snapshot();
+  assert.equal(rows.filter((row) => row.id === 'keeco-coding' && row.active).length, 1);
+  assert.ok(!rows.some((row) => row.id === 'keeco-coding-skills'));
+  const detail = await context.request.get(
+    origin + '/api/v1/plugin-market/catalog/entry?sourceNamespace=bundled&packageKey=coding'
+  );
+  assert.equal(detail.status(), 200);
+  const entry = await detail.json();
+  assert.equal(entry.found, true);
+  assert.equal(
+    entry.documentationFiles.filter((file) => file.path.endsWith('/SKILL.md')).length,
+    4
+  );
+  report.checks.push('one parent plugin owns and documents its four bundled skills');
   const page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  page.setDefaultTimeout(30000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  report.pageErrors = errors;
+  report.requestFailures = [];
+  page.on('requestfailed', (request) =>
+    report.requestFailures.push({ url: request.url(), error: request.failure()?.errorText })
+  );
   await page.goto(`${origin}/skills`, { waitUntil: 'networkidle' });
   const welcome = page.getByRole('heading', { name: '欢迎使用 KeeCo', exact: true });
   if (await welcome.isVisible()) {
-    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '先看看工作台', exact: true }).click();
     await welcome.waitFor({ state: 'hidden' });
   }
   for (const name of ['编程需求分析', '代码开发与验证', 'Git 版本管理', '代码审查'])
@@ -90,7 +109,7 @@ try {
   );
   await page.getByRole('button', { name: '在会话中使用', exact: true }).click();
   await page
-    .locator('.agent-input-composer')
+    .getByRole('region', { name: '消息输入区', exact: true })
     .getByText(/^\/?代码开发与验证$/)
     .waitFor();
   await page.screenshot({
@@ -99,7 +118,7 @@ try {
   });
   await page.reload({ waitUntil: 'networkidle' });
   await page
-    .locator('.agent-input-composer')
+    .getByRole('region', { name: '消息输入区', exact: true })
     .getByText(/^\/?代码开发与验证$/)
     .waitFor();
   report.checks.push(

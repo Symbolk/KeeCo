@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -74,8 +75,8 @@ function reference(
   return {
     kind: 'agent',
     entityId: id,
-    name: localizedAsset(spec.metadata, 'zh-CN').name,
-    summary: localizedAsset(spec.metadata, 'zh-CN').description,
+    name: assetLocalization(spec.metadata).name ?? {},
+    summary: assetLocalization(spec.metadata).description ?? {},
     version,
     digest: creatorDigest({ specDigest: canonicalizeSpec(spec).digest, authoring }),
     authoring

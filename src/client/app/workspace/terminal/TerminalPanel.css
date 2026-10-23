@@ -1,0 +1,42 @@
+.workspace-terminal {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 220px;
+  overflow: hidden;
+}
+.workspace-terminal-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 12px;
+}
+.workspace-terminal-toolbar > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 80px;
+}
+.workspace-terminal-toolbar form {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+}
+.workspace-terminal-directory {
+  padding: 0 12px 8px;
+  color: var(--ant-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.workspace-terminal-screen {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow: hidden;
+}
+.workspace-terminal p[role='alert'] {
+  margin: 0;
+  padding: 4px 12px;
+  color: var(--ant-color-error);
+}

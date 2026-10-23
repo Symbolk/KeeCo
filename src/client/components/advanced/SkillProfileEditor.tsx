@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { App, Button, Form, Modal } from '@keeco/components/basic';
 import { useState } from 'react';
@@ -7,6 +8,8 @@ import type { TenantSkillView } from '@keeco/shared/api';
 import { AssetLocalizationFields } from './AssetLocalizationFields';
 
 export function SkillProfileEditor({ skill }: { skill: TenantSkillView }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<AssetLocalization>();
   const update = useUpdateTenantSkillProfile();
@@ -41,11 +44,11 @@ export function SkillProfileEditor({ skill }: { skill: TenantSkillView }) {
           setOpen(true);
         }}
       >
-        {en ? 'Edit names and descriptions' : '编辑名称与描述'}
+        {en ? 'Edit names and descriptions' : interfaceCopy('编辑名称与描述')}
       </Button>
       <Modal
         open={open}
-        title={en ? 'Asset information' : '资产信息'}
+        title={en ? 'Asset information' : interfaceCopy('资产信息')}
         overlaySize="standard"
         confirmLoading={update.isPending}
         onOk={() => void save()}

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { Button as TextButton, OutlineButton, Dropdown } from '@keeco/components/basic';
 import {
@@ -94,6 +95,7 @@ export function OfficeWordTools({
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
 }) {
+  useInterfaceLanguage();
   const active = useContext(OfficeViewActive);
   const [ribbonTab, setRibbonTab] = useState('开始');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -131,46 +133,50 @@ export function OfficeWordTools({
     const document = session.document;
     if (!document || !query || !matchCount || locked) return;
     if (session.dirty) {
-      setNotice('请先保存当前段落草稿，再执行整篇替换。');
+      setNotice(interfaceCopy('请先保存当前段落草稿，再执行整篇替换。'));
       return;
     }
     if (unsafeMatch) {
-      setNotice('命中包含不可安全替换或未完整读取的段落，请缩小范围。');
+      setNotice(interfaceCopy('命中包含不可安全替换或未完整读取的段落，请缩小范围。'));
       return;
     }
-    setNotice('正在核对命中并保存…');
+    setNotice(interfaceCopy('正在核对命中并保存…'));
     const saved = await session.run('transact', {
       baseVersion: document.version,
       baseDigest: document.digest,
       commands: [{ type: 'replaceAllText', find: query, replacement, expectedMatches: matchCount }]
     });
-    setNotice(saved ? `已保存替换 ${matchCount} 处` : '替换未保存，请核对文档状态后重试。');
+    setNotice(
+      saved
+        ? interfaceCopy('已保存替换 {{v0}} 处', { v0: matchCount })
+        : interfaceCopy('替换未保存，请核对文档状态后重试。')
+    );
   };
   const wordMenu: { items: WordMenuItem[]; onClick: (event: { key: string }) => void } = {
     items: [
       {
         key: 'insert',
-        label: '插入',
+        label: interfaceCopy('插入'),
         children: wordInsertItems({ pictureTool, tableTool, linkTool: linkTools, pageBreakTool })
       },
       {
         key: 'page',
-        label: '页面',
+        label: interfaceCopy('页面'),
         children: [
           {
             key: 'margin',
-            label: '页边距',
+            label: interfaceCopy('页边距'),
             icon: ScanLine,
             disabled: locked,
             children: [
-              { key: 'margin:72', label: '常规 · 上下 2.54 / 左右 3.18 cm' },
-              { key: 'margin:36', label: '窄 · 1.27 cm' },
-              { key: 'margin:108', label: '宽 · 3.81 cm' }
+              { key: 'margin:72', label: interfaceCopy('常规 · 上下 2.54 / 左右 3.18 cm') },
+              { key: 'margin:36', label: interfaceCopy('窄 · 1.27 cm') },
+              { key: 'margin:108', label: interfaceCopy('宽 · 3.81 cm') }
             ]
           },
           {
             key: 'size',
-            label: '页面大小',
+            label: interfaceCopy('页面大小'),
             icon: File,
             disabled: locked,
             children: ['A4', 'Letter'].map((value) => ({
@@ -180,29 +186,46 @@ export function OfficeWordTools({
           },
           {
             key: 'orientation',
-            label: '页面方向',
+            label: interfaceCopy('页面方向'),
             icon: RectangleHorizontal,
             disabled: locked,
             children: [
-              { key: 'orientation:portrait', label: '纵向' },
-              { key: 'orientation:landscape', label: '横向' }
+              { key: 'orientation:portrait', label: interfaceCopy('纵向') },
+              { key: 'orientation:landscape', label: interfaceCopy('横向') }
             ]
           },
-          { key: 'page-number', label: '页码', icon: Hash, disabled: true, groupStart: true },
-          { key: 'header-footer', label: '页眉页脚', icon: PanelTop, disabled: true },
+          {
+            key: 'page-number',
+            label: interfaceCopy('页码'),
+            icon: Hash,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'header-footer',
+            label: interfaceCopy('页眉页脚'),
+            icon: PanelTop,
+            disabled: true
+          },
           {
             key: 'breaks',
-            label: '分隔符',
+            label: interfaceCopy('分隔符'),
             icon: SeparatorHorizontal,
             children: wordBreakItems(pageBreakTool)
           },
-          { key: 'outline', label: '大纲', icon: ListTree, groupStart: true },
-          { key: 'bookmark', label: '书签', icon: Bookmark, disabled: true },
-          { key: 'ruler', label: '标尺', icon: Ruler, disabled: true },
-          { key: 'columns', label: '分栏', icon: Columns3, disabled: true, groupStart: true },
+          { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
+          { key: 'bookmark', label: interfaceCopy('书签'), icon: Bookmark, disabled: true },
+          { key: 'ruler', label: interfaceCopy('标尺'), icon: Ruler, disabled: true },
+          {
+            key: 'columns',
+            label: interfaceCopy('分栏'),
+            icon: Columns3,
+            disabled: true,
+            groupStart: true
+          },
           {
             key: 'page-settings',
-            label: '页面设置',
+            label: interfaceCopy('页面设置'),
             icon: Settings2,
             groupStart: true
           }
@@ -210,37 +233,96 @@ export function OfficeWordTools({
       },
       {
         key: 'reference',
-        label: '引用',
+        label: interfaceCopy('引用'),
         children: [
-          { key: 'toc', label: '目录', icon: List, disabled: true },
-          { key: 'update-toc', label: '更新目录', icon: ListTree, disabled: true },
-          { key: 'toc-settings', label: '设置目录', icon: Settings2, disabled: true },
-          { key: 'footnote', label: '插入脚注', icon: FileText, disabled: true, groupStart: true },
-          { key: 'previous-footnote', label: '上一条脚注', icon: ArrowUp, disabled: true },
-          { key: 'next-footnote', label: '下一条脚注', icon: ArrowDown, disabled: true },
-          { key: 'endnote', label: '插入尾注', icon: FileText, disabled: true, groupStart: true },
-          { key: 'previous-endnote', label: '上一条尾注', icon: ArrowUp, disabled: true },
-          { key: 'next-endnote', label: '下一条尾注', icon: ArrowDown, disabled: true },
-          { key: 'split-line', label: '分隔线', icon: Minus, disabled: true, groupStart: true },
-          { key: 'caption', label: '题注', icon: AlignLeft, disabled: true }
+          { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+          { key: 'update-toc', label: interfaceCopy('更新目录'), icon: ListTree, disabled: true },
+          {
+            key: 'toc-settings',
+            label: interfaceCopy('设置目录'),
+            icon: Settings2,
+            disabled: true
+          },
+          {
+            key: 'footnote',
+            label: interfaceCopy('插入脚注'),
+            icon: FileText,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'previous-footnote',
+            label: interfaceCopy('上一条脚注'),
+            icon: ArrowUp,
+            disabled: true
+          },
+          {
+            key: 'next-footnote',
+            label: interfaceCopy('下一条脚注'),
+            icon: ArrowDown,
+            disabled: true
+          },
+          {
+            key: 'endnote',
+            label: interfaceCopy('插入尾注'),
+            icon: FileText,
+            disabled: true,
+            groupStart: true
+          },
+          {
+            key: 'previous-endnote',
+            label: interfaceCopy('上一条尾注'),
+            icon: ArrowUp,
+            disabled: true
+          },
+          {
+            key: 'next-endnote',
+            label: interfaceCopy('下一条尾注'),
+            icon: ArrowDown,
+            disabled: true
+          },
+          {
+            key: 'split-line',
+            label: interfaceCopy('分隔线'),
+            icon: Minus,
+            disabled: true,
+            groupStart: true
+          },
+          { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true }
         ]
       },
       {
         key: 'view',
-        label: '视图',
+        label: interfaceCopy('视图'),
         children: [
-          { key: 'fullscreen', label: '全屏模式', icon: Maximize, disabled: true },
-          { key: 'web-layout', label: 'Web版式', icon: Globe, disabled: true },
-          { key: 'continuous', label: '连页视图', icon: Files, disabled: true },
-          { key: 'paged', label: '分页视图', icon: File, disabled: true },
+          { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+          { key: 'web-layout', label: interfaceCopy('Web版式'), icon: Globe, disabled: true },
+          { key: 'continuous', label: interfaceCopy('连页视图'), icon: Files, disabled: true },
+          { key: 'paged', label: interfaceCopy('分页视图'), icon: File, disabled: true },
           {
             key: 'outline',
-            label: expanded ? '大纲' : panel === 'outline' ? '隐藏大纲' : '显示大纲',
+            label: expanded
+              ? interfaceCopy('大纲')
+              : panel === 'outline'
+                ? interfaceCopy('隐藏大纲')
+                : interfaceCopy('显示大纲'),
             icon: ListTree
           },
-          { key: 'scale', label: '显示比例', icon: ZoomIn, disabled: true, groupStart: true },
-          { key: 'scale-100', label: '显示100%', icon: Percent, disabled: true },
-          { key: 'presentation', label: '开始演示', icon: Play, disabled: true, groupStart: true }
+          {
+            key: 'scale',
+            label: interfaceCopy('显示比例'),
+            icon: ZoomIn,
+            disabled: true,
+            groupStart: true
+          },
+          { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: true },
+          {
+            key: 'presentation',
+            label: interfaceCopy('开始演示'),
+            icon: Play,
+            disabled: true,
+            groupStart: true
+          }
         ]
       }
     ],
@@ -278,33 +360,57 @@ export function OfficeWordTools({
     wordMenu.items[0]!,
     {
       key: 'page',
-      label: '页面',
+      label: interfaceCopy('页面'),
       children: [
-        { key: 'outline', label: panel === 'outline' ? '隐藏大纲' : '显示大纲', icon: ListTree },
-        { key: 'ruler', label: '显示标尺', icon: Ruler, disabled: true },
-        { key: 'comments', label: '显示批注', icon: MessageSquarePlus, disabled: true },
-        { key: 'fullscreen', label: '全屏模式', icon: Maximize, disabled: true },
-        { key: 'bookmarks', label: '查看全部书签', icon: Bookmark, disabled: true },
+        {
+          key: 'outline',
+          label: panel === 'outline' ? interfaceCopy('隐藏大纲') : interfaceCopy('显示大纲'),
+          icon: ListTree
+        },
+        { key: 'ruler', label: interfaceCopy('显示标尺'), icon: Ruler, disabled: true },
+        {
+          key: 'comments',
+          label: interfaceCopy('显示批注'),
+          icon: MessageSquarePlus,
+          disabled: true
+        },
+        { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+        { key: 'bookmarks', label: interfaceCopy('查看全部书签'), icon: Bookmark, disabled: true },
         {
           key: 'page-settings',
-          label: '页面设置',
+          label: interfaceCopy('页面设置'),
           icon: Settings2,
           groupStart: true
         },
-        { key: 'columns', label: '分栏', icon: Columns3, disabled: true },
-        { key: 'page-number', label: '页码', icon: Hash, children: wordPageNumberItems },
-        { key: 'header-footer', label: '页眉页脚', icon: PanelTop, children: wordHeaderFooterItems }
+        { key: 'columns', label: interfaceCopy('分栏'), icon: Columns3, disabled: true },
+        {
+          key: 'page-number',
+          label: interfaceCopy('页码'),
+          icon: Hash,
+          children: wordPageNumberItems
+        },
+        {
+          key: 'header-footer',
+          label: interfaceCopy('页眉页脚'),
+          icon: PanelTop,
+          children: wordHeaderFooterItems
+        }
       ]
     },
     {
       key: 'reference',
-      label: '引用',
+      label: interfaceCopy('引用'),
       children: [
-        { key: 'toc', label: '目录', icon: List, disabled: true },
-        { key: 'footnote', label: '插入脚注', icon: FileText, disabled: true },
-        { key: 'endnote', label: '插入尾注', icon: FileText, disabled: true },
-        { key: 'caption', label: '题注', icon: AlignLeft, disabled: true },
-        { key: 'locate-note', label: '定位到脚注尾注', disabled: true, groupStart: true }
+        { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+        { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
+        { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
+        { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },
+        {
+          key: 'locate-note',
+          label: interfaceCopy('定位到脚注尾注'),
+          disabled: true,
+          groupStart: true
+        }
       ]
     },
     {
@@ -317,8 +423,8 @@ export function OfficeWordTools({
       <TextButton
         type="text"
         size="small"
-        aria-label="查找替换"
-        title="查找和替换"
+        aria-label={interfaceCopy('查找替换')}
+        title={interfaceCopy('查找和替换')}
         icon={<Search size={14} />}
         aria-pressed={panel === 'find'}
         onClick={() => setPanel(panel === 'find' ? undefined : 'find')}
@@ -326,33 +432,34 @@ export function OfficeWordTools({
       {toolbarToggle}
     </>
   );
-  const ribbonItems = wordMenu.items.find((item) => item.label === ribbonTab)?.children ?? [];
+  const ribbonItems =
+    wordMenu.items.find((item) => item.label === interfaceCopy(ribbonTab))?.children ?? [];
   return (
     <>
       {statusActionsContainer
         ? createPortal(
             <TextButton
               type="text"
-              aria-label="大纲"
+              aria-label={interfaceCopy('大纲')}
               aria-pressed={panel === 'outline'}
               onClick={() => setPanel(panel === 'outline' ? undefined : 'outline')}
             >
               <ListTree size={14} />
-              大纲
+              {interfaceCopy('大纲')}
             </TextButton>,
             statusActionsContainer
           )
         : null}
       {active ? (
-        <section className="office-word-chrome" aria-label="Word 工具栏">
+        <section className="office-word-chrome" aria-label={interfaceCopy('Word 工具栏')}>
           {hidden ? (
-            <div className="office-word-hidden-toolbar" aria-label="已隐藏工具栏">
+            <div className="office-word-hidden-toolbar" aria-label={interfaceCopy('已隐藏工具栏')}>
               {toolbarToggle}
             </div>
           ) : expanded ? (
             <div className="office-word-full-toolbar" id={expandedPanelId}>
               <OfficeToolbarTabs
-                label="Word 完整工具栏"
+                label={interfaceCopy('Word 完整工具栏')}
                 tabs={['开始', '插入', '页面', '引用', '视图']}
                 active={ribbonTab}
                 onChange={setRibbonTab}
@@ -362,7 +469,7 @@ export function OfficeWordTools({
                     <div
                       className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
                       role="toolbar"
-                      aria-label="开始编辑工具"
+                      aria-label={interfaceCopy('开始编辑工具')}
                     >
                       {toolbar}
                     </div>
@@ -372,7 +479,7 @@ export function OfficeWordTools({
                   <div
                     className="office-word-ribbon-commands"
                     role="toolbar"
-                    aria-label={`${ribbonTab}工具`}
+                    aria-label={interfaceCopy('{{v0}}工具', { v0: interfaceCopy(ribbonTab) })}
                   >
                     {ribbonItems.map((item) => (
                       <div
@@ -403,7 +510,7 @@ export function OfficeWordTools({
                             ref={item.key === 'page-settings' ? pageSettingsTrigger : undefined}
                             aria-haspopup={item.key === 'page-settings' ? 'dialog' : undefined}
                             disabled={item.disabled}
-                            title={item.disabled ? '此功能暂未接入' : item.label}
+                            title={item.disabled ? interfaceCopy('此功能暂未接入') : item.label}
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => wordMenu.onClick({ key: item.key })}
                           >
@@ -423,7 +530,7 @@ export function OfficeWordTools({
           ) : (
             <div
               className="office-edit-toolbar office-word-navigation office-context-actions office-hover-actions"
-              aria-label="文档导航与页面布局"
+              aria-label={interfaceCopy('文档导航与页面布局')}
               role="toolbar"
             >
               <Dropdown
@@ -447,14 +554,14 @@ export function OfficeWordTools({
                   type="text"
                   size="small"
                   ref={menuTrigger}
-                  aria-label="菜单"
+                  aria-label={interfaceCopy('菜单')}
                   aria-expanded={menuOpen}
-                  title="菜单"
+                  title={interfaceCopy('菜单')}
                   className="office-toolbar-menu-trigger"
                   onMouseDown={(event) => event.preventDefault()}
                 >
                   <Menu size={14} />
-                  <span className="office-toolbar-command-label">菜单</span>
+                  <span className="office-toolbar-command-label">{interfaceCopy('菜单')}</span>
                   <ChevronDown size={12} />
                 </TextButton>
               </Dropdown>
@@ -481,14 +588,14 @@ export function OfficeWordTools({
       {toolbarNotice}
       <div className="office-word-workspace">
         {panel === 'outline' ? (
-          <nav className="office-word-outline" aria-label="文档大纲">
-            <strong>目录</strong>
+          <nav className="office-word-outline" aria-label={interfaceCopy('文档大纲')}>
+            <strong>{interfaceCopy('目录')}</strong>
             {!blocks.some((block) =>
               block.outlineLevel !== undefined
                 ? block.outlineLevel < 9
                 : /^(Title|Heading[1-6])$/i.test(block.style ?? '')
             ) ? (
-              <p>暂无目录。将段落设为标题样式后，会在这里显示。</p>
+              <p>{interfaceCopy('暂无目录。将段落设为标题样式后，会在这里显示。')}</p>
             ) : null}
             {blocks
               .filter((block) =>
@@ -509,16 +616,20 @@ export function OfficeWordTools({
                   onClick={() => onFocusBlock(block.blockId)}
                   type="text"
                 >
-                  {textOf(block) || '空标题'}
+                  {textOf(block) || interfaceCopy('空标题')}
                 </OutlineButton>
               ))}
           </nav>
         ) : null}
         {panel === 'find' ? (
-          <div className="office-word-find" role="search" aria-label="查找替换文档文字">
+          <div
+            className="office-word-find"
+            role="search"
+            aria-label={interfaceCopy('查找替换文档文字')}
+          >
             <TextInput
-              aria-label="查找内容"
-              placeholder="查找文档文字"
+              aria-label={interfaceCopy('查找内容')}
+              placeholder={interfaceCopy('查找文档文字')}
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
@@ -526,8 +637,8 @@ export function OfficeWordTools({
               }}
             />
             <TextInput
-              aria-label="替换内容"
-              placeholder="替换为"
+              aria-label={interfaceCopy('替换内容')}
+              placeholder={interfaceCopy('替换为')}
               value={replacement}
               onChange={(event) => setReplacement(event.target.value)}
             />
@@ -538,7 +649,8 @@ export function OfficeWordTools({
               onClick={() => onFocusBlock(matches[0]!.blockId)}
               type="text"
             >
-              定位结果 · {matches.length}
+              {interfaceCopy('定位结果 · ')}
+              {matches.length}
             </TextButton>
             <TextButton
               autoInsertSpace={false}
@@ -550,10 +662,15 @@ export function OfficeWordTools({
               type="text"
             >
               <Replace size={14} />
-              全部替换 · {matchCount}
+              {interfaceCopy('全部替换 · ')}
+              {matchCount}
             </TextButton>
-            {session.dirty ? <span role="status">请先保存当前段落草稿</span> : null}
-            {unsafeMatch ? <span role="status">包含不可安全替换或未完整读取的段落</span> : null}
+            {session.dirty ? (
+              <span role="status">{interfaceCopy('请先保存当前段落草稿')}</span>
+            ) : null}
+            {unsafeMatch ? (
+              <span role="status">{interfaceCopy('包含不可安全替换或未完整读取的段落')}</span>
+            ) : null}
             {notice ? <span role="status">{notice}</span> : null}
             {matches.map((block) => (
               <TextButton

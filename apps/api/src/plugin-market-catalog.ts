@@ -137,7 +137,9 @@ function catalogDisplay(
   if (
     revision &&
     (!revision.components.length ||
-      revision.components.some((component) => component.kind !== 'mcp-server'))
+      revision.components.some(
+        (component) => !['mcp-server', 'agent-skill'].includes(component.kind)
+      ))
   )
     revision = null;
   if (!revision) {

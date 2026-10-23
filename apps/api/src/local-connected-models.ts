@@ -1,3 +1,4 @@
+import { assetLocalization, compatibleTextSchema, localizedText } from '@keeco/contracts';
 import { guardSpeechStream, type SpeechModelView } from './speech-models.js';
 import { dialSpeechRelay } from './speech-relay-client.js';
 import { z } from 'zod';
@@ -31,10 +32,10 @@ import { DEVICE_MODEL_STREAM_TYPE, readDeviceModelResponse } from './device-mode
 
 const resource = z.object({
   id: z.string(),
-  name: z.string(),
+  name: compatibleTextSchema(200),
   modelId: z.string(),
   upstreamModelId: z.string().optional(),
-  providerName: z.string().nullable(),
+  providerName: compatibleTextSchema(200).nullable(),
   providerId: z.string().optional(),
   source: z.object({ id: z.string(), name: z.string(), kind: z.string() }),
   preferred: z.boolean().optional(),
@@ -489,9 +490,9 @@ export class LocalConnectedModels {
         upstreamModelId: model.modelId,
         upstreamModelName: null,
         baseModelName: null,
-        displayName: model.name,
+        name: assetLocalization(model).name ?? {},
         modelVendor: null,
-        providerName: model.providerName || model.source.name,
+        providerName: localizedText(model.providerName ?? undefined) || model.source.name,
         modelTypes: model.modelTypes ?? ['text'],
         modelFeatures: [],
         // This transport currently carries text/tool turns; provider generation
@@ -517,8 +518,8 @@ export class LocalConnectedModels {
         providerId: item.providerId ?? decodeURIComponent(item.modelId.split('/')[1]!),
         ownerUserId: null,
         modelId: item.modelId,
-        name: { zh: item.name },
-        providerName: item.source,
+        name: assetLocalization({ name: item.name }).name ?? {},
+        providerName: localizedText(item.source),
         legacyModelIds: [],
         upstreamModelId: item.upstreamModelId ?? item.modelId,
         upstreamModelName: null,
@@ -559,7 +560,12 @@ export class LocalConnectedModels {
       defaultModelId: local.defaultModelId,
       effectiveModelId: chosen?.identifier ?? null,
       displayName: chosen
-        ? `${chosen.resource.name} · ${chosen.resource.source.name}`
+        ? Object.fromEntries(
+            ['zh', 'en'].map((language) => [
+              language,
+              `${localizedText(chosen.resource.name, language)} · ${chosen.resource.source.name}`
+            ])
+          )
         : local.displayName,
       available: Boolean(chosen)
     };

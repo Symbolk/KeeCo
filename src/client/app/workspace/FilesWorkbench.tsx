@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
 import { EditorTabMenu } from '@keeco/components/advanced';
 import { approvedTabCloses } from './workspaceTabActions';
@@ -27,6 +28,7 @@ export function FilesWorkbench({
   children: ReactNode;
   navigation?: ReactNode;
 }) {
+  useInterfaceLanguage();
   const { user } = useAuth();
   const tabs = useWorkspaceTabs(`${user?.tenantId}:${user?.id}:files`, Boolean(user));
   const { open, closeMany } = tabs;
@@ -134,7 +136,13 @@ export function FilesWorkbench({
                 trigger={['contextMenu']}
                 menu={{
                   items: tabs.lastClosed
-                    ? [{ key: 'reopen', label: '重新打开已关闭的标签页', onClick: reopen }]
+                    ? [
+                        {
+                          key: 'reopen',
+                          label: interfaceCopy('重新打开已关闭的标签页'),
+                          onClick: reopen
+                        }
+                      ]
                     : []
                 }}
               >
@@ -155,7 +163,7 @@ export function FilesWorkbench({
                 onCloseMany={closeFiles}
                 onOpen={tabs.hide}
                 onHide={tabs.hide}
-                hideLabel="返回文件列表"
+                hideLabel={interfaceCopy('返回文件列表')}
                 documentPane={null}
                 renderTab={(tab, actionsContainer) =>
                   tab.kind === 'file' ? (
@@ -174,7 +182,7 @@ export function FilesWorkbench({
                   htmlType="button"
                   onClick={() => tabs.select(tabs.tabs.at(-1)!.key)}
                 >
-                  返回已打开的文件
+                  {interfaceCopy('返回已打开的文件')}
                 </ControlButton>
               )}
             </div>

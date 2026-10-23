@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { App, Button, Menu } from '@keeco/components/basic';
 import { PanelLeft, Plus } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -25,6 +26,7 @@ export function AppSidebar({
   embedded?: boolean;
   onNavigate?: () => void;
 }) {
+  useInterfaceLanguage();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,14 +72,14 @@ export function AppSidebar({
       className={`app-app-sidebar${collapsed ? ' is-collapsed' : ''}${
         mobileOpen ? ' is-mobile-open' : ''
       }`}
-      aria-label="业务导航"
+      aria-label={interfaceCopy('业务导航')}
     >
       <div className={`app-app-sidebar-brand${embedded ? ' is-window-local' : ''}`}>
         <div className="app-app-sidebar-brand-lead">
           <Link
             to="/"
             className="app-app-sidebar-logo"
-            aria-label="返回桌面"
+            aria-label={interfaceCopy('返回桌面')}
             onClick={() => onNavigate?.()}
           >
             {collapsed ? (
@@ -105,7 +107,7 @@ export function AppSidebar({
             <Button
               className="app-app-sidebar-toggle"
               type="text"
-              aria-label="展开侧栏"
+              aria-label={interfaceCopy('展开侧栏')}
               aria-expanded={false}
               icon={<PanelLeft size={18} aria-hidden />}
               onClick={onToggle}
@@ -117,7 +119,7 @@ export function AppSidebar({
           <Button
             className="app-app-sidebar-toggle app-app-sidebar-toggle-end"
             type="text"
-            aria-label={mobileOpen ? '收起侧栏' : '折叠侧栏'}
+            aria-label={mobileOpen ? interfaceCopy('收起侧栏') : interfaceCopy('折叠侧栏')}
             aria-expanded={!collapsed || mobileOpen}
             icon={<PanelLeft size={18} aria-hidden />}
             onClick={() => {
@@ -134,7 +136,7 @@ export function AppSidebar({
       {collapsed ? <AppSearchButton onClick={() => setSearchOpen(true)} /> : null}
 
       {!embedded && (
-        <nav className="app-app-sidebar-nav" aria-label="主要功能入口">
+        <nav className="app-app-sidebar-nav" aria-label={interfaceCopy('主要功能入口')}>
           <Menu
             className="app-app-sidebar-menu"
             mode="inline"
@@ -153,13 +155,13 @@ export function AppSidebar({
       {frame?.collaborationRail && !collapsed ? (
         <div className="app-app-sidebar-collaborations">
           <div className="app-app-sidebar-collaborations-heading">
-            <h2 id="agent-home-recents">最近会话</h2>
+            <h2 id="agent-home-recents">{interfaceCopy('最近会话')}</h2>
             <div className="app-app-sidebar-collaborations-heading-actions">
               {frame.collaborationRailHeadingActions}
               <Button
                 className="app-app-sidebar-collaborations-icon"
                 type="text"
-                aria-label="新会话"
+                aria-label={interfaceCopy('新会话')}
                 icon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
                 onClick={() => {
                   const item = appNavItems.find((entry) => entry.key === 'session');

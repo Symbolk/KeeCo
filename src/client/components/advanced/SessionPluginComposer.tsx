@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -42,6 +43,8 @@ export function SessionPluginComposer({
   error?: string;
   onReload: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [draft, setDraft] = useState(selected);
   const [query, setQuery] = useState('');
   const [failure, setFailure] = useState<string>();
@@ -141,26 +144,28 @@ export function SessionPluginComposer({
     <Modal
       open={open}
       onCancel={onClose}
-      title="会话插件组合"
+      title={interfaceCopy('会话插件组合')}
       overlaySize="wide"
       footer={
         <footer className="session-plugin-composer__footer">
           <Button type="text" onClick={onClose}>
-            取消
+            {interfaceCopy('取消')}
           </Button>
           <SaveButton
             loading={checking}
             disabled={Boolean(error) || loading || Object.values(configErrors).some(Boolean)}
             onClick={() => void save()}
           >
-            保存组合
+            {interfaceCopy('保存组合')}
           </SaveButton>
         </footer>
       }
       destroyOnHidden
     >
       <p className="session-plugin-composer__hint">
-        将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。
+        {interfaceCopy(
+          '将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。'
+        )}
       </p>
       {error ? (
         <Alert
@@ -168,17 +173,17 @@ export function SessionPluginComposer({
           title={error}
           action={
             <Button type="text" onClick={onReload}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           }
         />
       ) : null}
       {failure ? <Alert type="error" title={failure} /> : null}
       <div className="session-plugin-composer">
-        <section aria-label="插件目录">
+        <section aria-label={interfaceCopy('插件目录')}>
           <SearchInput
-            aria-label="搜索插件"
-            placeholder="搜索插件"
+            aria-label={interfaceCopy('搜索插件')}
+            placeholder={interfaceCopy('搜索插件')}
             value={query}
             onChange={setQuery}
           />
@@ -198,7 +203,7 @@ export function SessionPluginComposer({
                       <p>{item.summary}</p>
                       {item.cordisDocument?.product.documentation ? (
                         <details>
-                          <summary>插件说明与配置逻辑</summary>
+                          <summary>{interfaceCopy('插件说明与配置逻辑')}</summary>
                           <PluginDocumentation
                             files={item.documentationFiles ?? []}
                             markdown={item.cordisDocument.product.documentation}
@@ -228,21 +233,26 @@ export function SessionPluginComposer({
                         onClick={() => void manage(item)}
                       >
                         {item.lifecycle.action === 'install'
-                          ? '安装并启用'
+                          ? interfaceCopy('安装并启用')
                           : item.lifecycle.action === 'enable'
-                            ? '启用'
-                            : '停用'}
+                            ? interfaceCopy('启用')
+                            : interfaceCopy('停用')}
                       </Button>
                     ) : null}
                   </article>
                 );
               })}
-            {!loading && !items.length ? <Empty description="暂无插件" /> : null}
+            {!loading && !items.length ? <Empty description={interfaceCopy('暂无插件')} /> : null}
           </div>
         </section>
-        <section aria-label="当前会话组合">
-          <h3>当前组合 · {draft.length}</h3>
-          {!draft.length ? <Empty description="从左侧加入插件，组成当前会话的能力" /> : null}
+        <section aria-label={interfaceCopy('当前会话组合')}>
+          <h3>
+            {interfaceCopy('当前组合 · ')}
+            {draft.length}
+          </h3>
+          {!draft.length ? (
+            <Empty description={interfaceCopy('从左侧加入插件，组成当前会话的能力')} />
+          ) : null}
           <ol className="session-plugin-composer__list">
             {draft.map((value, index) => {
               const item = find(value);
@@ -256,22 +266,28 @@ export function SessionPluginComposer({
                         item?.cordisDocument?.product.distributionSource === 'enterprise'
                       }
                     />
-                    <strong>{item?.name ?? '不可用插件'}</strong>
+                    <strong>{item?.name ?? interfaceCopy('不可用插件')}</strong>
                     <span className="session-plugin-composer__actions">
                       <IconButton
-                        label={`上移 ${item?.name ?? '不可用插件'}`}
+                        label={interfaceCopy('上移 {{v0}}', {
+                          v0: item?.name ?? interfaceCopy('不可用插件')
+                        })}
                         icon={<ArrowUp size={16} />}
                         disabled={index === 0}
                         onClick={() => move(index, -1)}
                       />
                       <IconButton
-                        label={`下移 ${item?.name ?? '不可用插件'}`}
+                        label={interfaceCopy('下移 {{v0}}', {
+                          v0: item?.name ?? interfaceCopy('不可用插件')
+                        })}
                         icon={<ArrowDown size={16} />}
                         disabled={index === draft.length - 1}
                         onClick={() => move(index, 1)}
                       />
                       <ConfirmActionButton
-                        aria-label={`移除 ${item?.name ?? '不可用插件'}`}
+                        aria-label={interfaceCopy('移除 {{v0}}', {
+                          v0: item?.name ?? interfaceCopy('不可用插件')
+                        })}
                         icon={<X size={16} />}
                         confirmTitle={`确认移除 ${item?.name ?? '不可用插件'}？`}
                         confirmContent="从当前组合中移除，保存组合后对后续任务生效。"
@@ -286,18 +302,21 @@ export function SessionPluginComposer({
                   </div>
                   {item?.composition?.inject.length ? (
                     <p>
-                      依赖：
+                      {interfaceCopy('依赖：')}
                       {item.composition.inject
                         .filter((name) => name !== 'sessionCapabilities')
-                        .join('、') || '会话运行环境'}
+                        .join('、') || interfaceCopy('会话运行环境')}
                     </p>
                   ) : null}
                   {item?.composition?.provide.length ? (
-                    <p>提供：{item.composition.provide.join('、')}</p>
+                    <p>
+                      {interfaceCopy('提供：')}
+                      {item.composition.provide.join('、')}
+                    </p>
                   ) : null}
                   {'cordis' in value && item?.composition?.configurable ? (
                     <details>
-                      <summary>会话配置</summary>
+                      <summary>{interfaceCopy('会话配置')}</summary>
                       <PluginConfigEditor
                         name={item.name}
                         schema={item.composition.configSchema}

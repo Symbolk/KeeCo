@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 const documentationKeys = JSON.parse(
@@ -17,37 +17,59 @@ const packages: Readonly<Record<string, string>> = {
   'agent-optimizer': 'agent-optimizer',
   'skill-optimizer': 'skill-optimizer'
 };
+const builtinSkills: Readonly<Record<string, readonly string[]>> = {
+  meeting: ['meeting-review', 'meeting-requirements', 'meeting-issues', 'meeting-actions'],
+  coding: ['coding-requirements', 'coding-development', 'coding-git', 'coding-review']
+};
 export function bundledPluginDocumentation(packageKey: string): PluginDocumentationFile[] {
   const key = /^harness\.core\.host-adapter:\d+$/.test(packageKey)
     ? 'harness.host-adapter'
     : packageKey;
   const name = Object.hasOwn(packages, key) ? packages[key] : undefined;
-  if (!name && !documentationKeys.includes(key)) return [];
-  const files = name
+  const skills = Object.hasOwn(builtinSkills, key) ? builtinSkills[key] : undefined;
+  if (!name && !skills && !documentationKeys.includes(key)) return [];
+  const base = name
+    ? `../../../packages/plugins/src/builtin/authoring/${name}/`
+    : skills
+      ? `../../../packages/plugins/src/builtin/${key}/`
+      : `../../../packages/plugins/documentation/${key}/`;
+  const files = skills
     ? [
         { path: 'README.md', title: '插件说明' },
-        { path: `skills/${name}/SKILL.md`, title: '技能指令' },
-        { path: `skills/${name}/references/workflow.md`, title: '工作流程与结果解读' },
-        { path: `skills/${name}/references/limits.md`, title: '权限、预算与限制' },
-        { path: 'plugin.json', title: '插件清单' },
-        { path: 'configuration.md', title: '配置逻辑与表单' }
+        { path: 'configuration.md', title: '配置逻辑与表单' },
+        ...(key === 'meeting' ? [{ path: 'skills/README.md', title: '技能指令' }] : []),
+        ...skills.map((skill) => ({ path: `skills/${skill}/SKILL.md`, title: '技能指令' }))
       ]
-    : [
-        { path: 'README.md', title: '插件说明' },
-        { path: 'configuration.md', title: '配置逻辑与表单' }
-      ];
-  return files.map(({ path, title }) => {
-    const bytes = readFileSync(
-      new URL(
-        name
-          ? `../../../packages/plugins/src/builtin/authoring/${name}/${path}`
-          : `../../../packages/plugins/documentation/${key}/${path}`,
-        import.meta.url
-      )
-    );
+    : name
+      ? [
+          { path: 'README.md', title: '插件说明' },
+          { path: `skills/${name}/SKILL.md`, title: '技能指令' },
+          { path: `skills/${name}/references/workflow.md`, title: '工作流程与结果解读' },
+          { path: `skills/${name}/references/limits.md`, title: '权限、预算与限制' },
+          { path: 'plugin.json', title: '插件清单' },
+          { path: 'configuration.md', title: '配置逻辑与表单' }
+        ]
+      : [
+          { path: 'README.md', title: '插件说明' },
+          { path: 'configuration.md', title: '配置逻辑与表单' }
+        ];
+  const entries = files.flatMap((file) => {
+    const englishPath = 'en/' + file.path;
+    const englishUrl = new URL(base + englishPath, import.meta.url);
+    return [
+      { ...file, documentPath: file.path, language: 'zh' as const },
+      ...(existsSync(englishUrl)
+        ? [{ ...file, path: englishPath, documentPath: file.path, language: 'en' as const }]
+        : [])
+    ];
+  });
+  return entries.map(({ path, title, language, documentPath }) => {
+    const bytes = readFileSync(new URL(base + path, import.meta.url));
     if (bytes.byteLength > 128 * 1024) throw new Error('bundled_plugin_documentation_too_large');
     return {
       path,
+      language,
+      documentPath,
       title: {
         zh: title,
         en:

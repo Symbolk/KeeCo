@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type ReactNode } from 'react';
 import { Button, Checkbox, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, List, ListOrdered } from 'lucide-react';
@@ -17,6 +18,7 @@ function SplitMenu({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
+  useInterfaceLanguage();
   return (
     <span className="office-word-split-command">
       {action}
@@ -29,8 +31,8 @@ function SplitMenu({
             type="text"
             size="small"
             className="office-word-split-arrow"
-            aria-label={`${label} 更多选项`}
-            title={`${label} 更多选项`}
+            aria-label={interfaceCopy('{{v0}} 更多选项', { v0: interfaceCopy(label) })}
+            title={interfaceCopy('{{v0}} 更多选项', { v0: label })}
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}
           >
@@ -56,6 +58,7 @@ const underlineStyles = [
 ] as const;
 
 function UnderlinePreview({ lineStyle }: { lineStyle: (typeof underlineStyles)[number][0] }) {
+  useInterfaceLanguage();
   const dashes = { dotted: '1 3', dashed: '6 3', dotDash: '1 3 6 3', dotDotDash: '1 3 1 3 6 3' };
   return (
     <svg viewBox="0 0 140 12" width="140" height="12" aria-hidden>
@@ -93,19 +96,26 @@ export function OfficeWordUnderlineMenu({
   underlined: boolean | 'mixed';
   onSingle: () => void;
 }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
-    <SplitMenu label="下划线" action={action} open={open} onOpenChange={setOpen}>
-      <div className="office-word-underline-options" role="group" aria-label="下划线样式">
+    <SplitMenu label={interfaceCopy('下划线')} action={action} open={open} onOpenChange={setOpen}>
+      <div
+        className="office-word-underline-options"
+        role="group"
+        aria-label={interfaceCopy('下划线样式')}
+      >
         {underlineStyles.map(([style, label]) => {
           const pending = style !== 'single';
-          const title = pending ? `${label} · 此功能暂未接入` : label;
+          const title = pending
+            ? interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })
+            : interfaceCopy(label);
           return (
             <Tooltip title={title} key={style}>
               <span tabIndex={pending ? 0 : undefined} aria-label={pending ? title : undefined}>
                 <Button
                   type="text"
-                  aria-label={label}
+                  aria-label={interfaceCopy(label)}
                   aria-pressed={!pending && underlined === true}
                   disabled={pending || disabled}
                   onMouseDown={(event) => event.preventDefault()}
@@ -127,29 +137,131 @@ export function OfficeWordUnderlineMenu({
 
 type ListSample = { label: string; markers?: string[]; indented?: boolean };
 const bullets: ListSample[] = [
-  { label: '无项目符号' },
-  { label: '圆点、空心圆、方块', markers: ['●', '○', '▪', '●'], indented: true },
-  { label: '箭头、空心圆、方块', markers: ['➢', '○', '▪', '➢'], indented: true },
-  { label: '勾选、圆点、菱形', markers: ['✓', '●', '◆', '✓'], indented: true },
-  { label: '空心圆、方块、菱形', markers: ['○', '▪', '◆', '○'], indented: true },
-  { label: '星形、箭头、方块', markers: ['✧', '➢', '▪', '✧'], indented: true }
+  {
+    get label() {
+      return interfaceCopy('无项目符号');
+    }
+  },
+  {
+    get label() {
+      return interfaceCopy('圆点、空心圆、方块');
+    },
+    markers: ['●', '○', '▪', '●'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('箭头、空心圆、方块');
+    },
+    markers: ['➢', '○', '▪', '➢'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('勾选、圆点、菱形');
+    },
+    markers: ['✓', '●', '◆', '✓'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('空心圆、方块、菱形');
+    },
+    markers: ['○', '▪', '◆', '○'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('星形、箭头、方块');
+    },
+    markers: ['✧', '➢', '▪', '✧'],
+    indented: true
+  }
 ];
 const numbering: ListSample[] = [
-  { label: '无编号' },
-  { label: '数字、字母、罗马数字（缩进）', markers: ['1.', 'a.', 'i.', '2.'], indented: true },
-  { label: '数字、字母、罗马数字（齐头）', markers: ['1.', 'a.', 'i.', '2.'] },
-  { label: '多级数字（缩进）', markers: ['1.', '1.1.', '1.1.1.', '2.'], indented: true },
-  { label: '多级数字（齐头）', markers: ['1.', '1.1.', '1.1.1.', '2.'] },
-  { label: '括号数字（缩进）', markers: ['(1)', 'a.', 'i.', '(2)'], indented: true },
-  { label: '括号数字（齐头）', markers: ['(1)', 'a.', 'i.', '(2)'] },
-  { label: '顿号数字', markers: ['1、', 'a)', 'i)', '2、'], indented: true },
-  { label: '右括号数字', markers: ['1)', 'a)', 'i)', '2)'], indented: true },
-  { label: '中文数字', markers: ['一、', '1、', 'a)', '二、'], indented: true },
-  { label: '括号中文数字', markers: ['(一)', '1、', 'a)', '(二)'], indented: true },
-  { label: '大写字母', markers: ['A.', 'a.', 'i.', 'B.'], indented: true }
+  {
+    get label() {
+      return interfaceCopy('无编号');
+    }
+  },
+  {
+    get label() {
+      return interfaceCopy('数字、字母、罗马数字（缩进）');
+    },
+    markers: ['1.', 'a.', 'i.', '2.'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('数字、字母、罗马数字（齐头）');
+    },
+    markers: ['1.', 'a.', 'i.', '2.']
+  },
+  {
+    get label() {
+      return interfaceCopy('多级数字（缩进）');
+    },
+    markers: ['1.', '1.1.', '1.1.1.', '2.'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('多级数字（齐头）');
+    },
+    markers: ['1.', '1.1.', '1.1.1.', '2.']
+  },
+  {
+    get label() {
+      return interfaceCopy('括号数字（缩进）');
+    },
+    markers: ['(1)', 'a.', 'i.', '(2)'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('括号数字（齐头）');
+    },
+    markers: ['(1)', 'a.', 'i.', '(2)']
+  },
+  {
+    get label() {
+      return interfaceCopy('顿号数字');
+    },
+    markers: ['1、', 'a)', 'i)', '2、'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('右括号数字');
+    },
+    markers: ['1)', 'a)', 'i)', '2)'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('中文数字');
+    },
+    markers: ['一、', '1、', 'a)', '二、'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('括号中文数字');
+    },
+    markers: ['(一)', '1、', 'a)', '(二)'],
+    indented: true
+  },
+  {
+    get label() {
+      return interfaceCopy('大写字母');
+    },
+    markers: ['A.', 'a.', 'i.', 'B.'],
+    indented: true
+  }
 ];
 
 function ListPreview({ sample }: { sample: ListSample }) {
+  useInterfaceLanguage();
   return (
     <svg viewBox="0 0 72 82" width="72" height="82" fill="currentColor" aria-hidden>
       <rect
@@ -163,7 +275,7 @@ function ListPreview({ sample }: { sample: ListSample }) {
       />
       {!sample.markers ? (
         <text x="36" y="45" textAnchor="middle" fontSize="12">
-          无
+          {interfaceCopy('无')}
         </text>
       ) : (
         sample.markers.map((marker, index) => {
@@ -190,18 +302,29 @@ function ListPreview({ sample }: { sample: ListSample }) {
 }
 
 export function OfficeWordListMenu({ kind }: { kind: 'bullet' | 'number' }) {
+  useInterfaceLanguage();
   const numbered = kind === 'number';
-  const label = numbered ? '数字编号' : '项目符号';
+  const label = numbered ? interfaceCopy('数字编号') : interfaceCopy('项目符号');
   return (
     <SplitMenu
       label={label}
       action={<OfficePendingCommand label={label} icon={numbered ? ListOrdered : List} compact />}
     >
-      <div className="office-word-list-options" role="group" aria-label={`${label}样式`}>
+      <div
+        className="office-word-list-options"
+        role="group"
+        aria-label={interfaceCopy('{{v0}}样式', { v0: label })}
+      >
         <div className="office-word-list-gallery">
           {(numbered ? numbering : bullets).map((sample) => (
-            <Tooltip title={`${sample.label} · 此功能暂未接入`} key={sample.label}>
-              <span tabIndex={0} aria-label={`${sample.label} · 此功能暂未接入`}>
+            <Tooltip
+              title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: sample.label })}
+              key={sample.label}
+            >
+              <span
+                tabIndex={0}
+                aria-label={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: sample.label })}
+              >
                 <Button type="text" aria-label={sample.label} disabled>
                   <ListPreview sample={sample} />
                 </Button>
@@ -210,9 +333,9 @@ export function OfficeWordListMenu({ kind }: { kind: 'bullet' | 'number' }) {
           ))}
         </div>
         {numbered ? (
-          <Tooltip title="自动编号列表 · 此功能暂未接入">
+          <Tooltip title={interfaceCopy('自动编号列表 · 此功能暂未接入')}>
             <div className="office-word-auto-number" tabIndex={0}>
-              <Checkbox disabled>自动编号列表</Checkbox>
+              <Checkbox disabled>{interfaceCopy('自动编号列表')}</Checkbox>
             </div>
           </Tooltip>
         ) : null}

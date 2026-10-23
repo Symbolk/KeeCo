@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   OfficeWordText,
   restoreWordRange,
@@ -190,6 +191,8 @@ function ColorTrigger({
   disabled?: boolean;
   kind?: 'text' | 'fill';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <TextButton
       autoInsertSpace={false}
@@ -243,6 +246,8 @@ export function OfficeTextEditor({
   statusActionsContainer,
   fitWidth = false
 }: Props & { fitWidth?: boolean; statusActionsContainer?: HTMLElement | null }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
     session.document?.documentId,
     'word',
@@ -539,7 +544,7 @@ export function OfficeTextEditor({
         reading.range &&
         reading.range.text === selectedText &&
         validTextRange &&
-        !window.document.activeElement?.closest('[aria-label="消息输入区"]')
+        !window.document.activeElement?.closest('[data-agent-composer]')
       ) {
         editor.focus({ preventScroll: true });
         restoreWordRange(editor, {
@@ -1401,7 +1406,7 @@ export function OfficeTextEditor({
             <OfficeInlineProposalReview
               key={`${inlineProposal.proposalId}:${block.blockId}`}
               changeKey={`word:${block.blockId}`}
-              label="此段落"
+              label={interfaceCopy('此段落')}
               proposal={inlineProposal}
             />
           ) : null}
@@ -1462,7 +1467,10 @@ export function OfficeTextEditor({
                         setSelection({ blockId: block.blockId });
                         onSelection({
                           blockId: block.blockId,
-                          label: `${wordParagraphLabel(block.blockId, blocks)} · 图片 ${image.alt}`
+                          label: interfaceCopy('{{v0}} · 图片 {{v1}}', {
+                            v0: wordParagraphLabel(block.blockId, blocks),
+                            v1: image.alt
+                          })
                         });
                       }
                     : undefined
@@ -1549,7 +1557,7 @@ export function OfficeTextEditor({
   const compactFormatSelectors = (
     <div className="office-edit-toolbar-group">
       <AntSelect
-        aria-label="段落样式"
+        aria-label={interfaceCopy('段落样式')}
         size="small"
         variant="borderless"
         disabled={formatLocked}
@@ -1560,7 +1568,7 @@ export function OfficeTextEditor({
         }
         onChange={(selectedValue) => setFormat({ style: selectedValue })}
         options={[
-          { value: '', label: <>混合样式</>, disabled: true },
+          { value: '', label: <>{interfaceCopy('混合样式')}</>, disabled: true },
           ...(styles.length
             ? styles
             : [
@@ -1607,7 +1615,7 @@ export function OfficeTextEditor({
         ]}
       />
       <AntSelect
-        aria-label="中文字体"
+        aria-label={interfaceCopy('中文字体')}
         size="small"
         variant="borderless"
         disabled={formatLocked}
@@ -1619,7 +1627,13 @@ export function OfficeTextEditor({
         options={[
           {
             value: '',
-            label: <>{selectionStyle.mixed.has('fontEa') ? '混合字体' : '中文字体'}</>,
+            label: (
+              <>
+                {selectionStyle.mixed.has('fontEa')
+                  ? interfaceCopy('混合字体')
+                  : interfaceCopy('中文字体')}
+              </>
+            ),
             disabled: true
           },
           ...[
@@ -1632,8 +1646,9 @@ export function OfficeTextEditor({
       />
       <TextInput
         type="number"
-        aria-label="字号"
-        placeholder={selectionStyle.mixed.has('fontSizePt') ? '混合' : undefined}
+        data-control="font-size"
+        aria-label={interfaceCopy('字号')}
+        placeholder={selectionStyle.mixed.has('fontSizePt') ? interfaceCopy('混合') : undefined}
         size="small"
         variant="borderless"
         min={1}
@@ -1660,8 +1675,9 @@ export function OfficeTextEditor({
     <>
       <TextButton
         type="text"
-        aria-label="增大字号"
-        title="增大字号"
+        data-control="font-size-increase"
+        aria-label={interfaceCopy('增大字号')}
+        title={interfaceCopy('增大字号')}
         disabled={formatLocked || Number(format.fontSizePt || 10.5) >= 400}
         onClick={() => setRun({ fontSizePt: Math.min(400, Number(format.fontSizePt || 10.5) + 1) })}
       >
@@ -1669,8 +1685,9 @@ export function OfficeTextEditor({
       </TextButton>
       <TextButton
         type="text"
-        aria-label="减小字号"
-        title="减小字号"
+        data-control="font-size-decrease"
+        aria-label={interfaceCopy('减小字号')}
+        title={interfaceCopy('减小字号')}
         disabled={formatLocked || Number(format.fontSizePt || 10.5) <= 1}
         onClick={() => setRun({ fontSizePt: Math.max(1, Number(format.fontSizePt || 10.5) - 1) })}
       >
@@ -1703,8 +1720,9 @@ export function OfficeTextEditor({
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
-        aria-label="加粗"
-        title={`加粗 · ${formatScope} · Ctrl/⌘+B`}
+        data-control="font-bold"
+        aria-label={interfaceCopy('加粗')}
+        title={interfaceCopy('加粗 · {{v0}} · Ctrl/⌘+B', { v0: formatScope })}
         aria-keyshortcuts="Control+B Meta+B"
         aria-pressed={selectionStyle.mixed.has('bold') ? 'mixed' : Boolean(format.bold)}
         disabled={formatLocked}
@@ -1716,8 +1734,8 @@ export function OfficeTextEditor({
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
-        aria-label="斜体"
-        title={`斜体 · ${formatScope} · Ctrl/⌘+I`}
+        aria-label={interfaceCopy('斜体')}
+        title={interfaceCopy('斜体 · {{v0}} · Ctrl/⌘+I', { v0: formatScope })}
         aria-keyshortcuts="Control+I Meta+I"
         aria-pressed={selectionStyle.mixed.has('italic') ? 'mixed' : Boolean(format.italic)}
         disabled={formatLocked}
@@ -1734,8 +1752,8 @@ export function OfficeTextEditor({
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
-            aria-label="下划线"
-            title={`下划线 · ${formatScope} · Ctrl/⌘+U`}
+            aria-label={interfaceCopy('下划线')}
+            title={interfaceCopy('下划线 · {{v0}} · Ctrl/⌘+U', { v0: formatScope })}
             aria-keyshortcuts="Control+U Meta+U"
             aria-pressed={
               selectionStyle.mixed.has('underline') ? 'mixed' : Boolean(format.underline)
@@ -1778,10 +1796,14 @@ export function OfficeTextEditor({
       }}
       beforeHighlight={
         <>
-          <OfficePendingCommand label="字符间距" icon={BetweenHorizontalStart} compact />
-          <OfficePendingCommand label="字符缩放" icon={Scaling} compact />
-          <OfficePendingCommand label="带圈字符" icon={Circle} compact />
-          <OfficePendingCommand label="拼音指南" icon={Languages} compact />
+          <OfficePendingCommand
+            label={interfaceCopy('字符间距')}
+            icon={BetweenHorizontalStart}
+            compact
+          />
+          <OfficePendingCommand label={interfaceCopy('字符缩放')} icon={Scaling} compact />
+          <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
+          <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
         </>
       }
     />
@@ -1790,9 +1812,9 @@ export function OfficeTextEditor({
     <>
       <OfficeWordListMenu kind="bullet" />
       <OfficeWordListMenu kind="number" />
-      <OfficePendingCommand label="待办事项" icon={ListTodo} compact />
-      <OfficePendingCommand label="减少缩进" icon={IndentDecrease} compact />
-      <OfficePendingCommand label="增加缩进" icon={IndentIncrease} compact />
+      <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
+      <OfficePendingCommand label={interfaceCopy('减少缩进')} icon={IndentDecrease} compact />
+      <OfficePendingCommand label={interfaceCopy('增加缩进')} icon={IndentIncrease} compact />
     </>
   );
   const formatPanel = (
@@ -1800,7 +1822,7 @@ export function OfficeTextEditor({
       className={toolbarView.expanded ? 'office-word-expanded-panel' : 'office-word-more-panel'}
       id={toolbarView.expanded ? undefined : formatPanelId}
       role={toolbarView.expanded ? 'toolbar' : undefined}
-      aria-label={toolbarView.expanded ? '展开的格式工具栏' : undefined}
+      aria-label={toolbarView.expanded ? interfaceCopy('展开的格式工具栏') : undefined}
       onMouseDown={(event) => {
         if ((event.target as HTMLElement).closest('button')) event.preventDefault();
       }}
@@ -1808,16 +1830,17 @@ export function OfficeTextEditor({
       {!toolbarView.expanded && compactFormatsInMenu ? (
         <div className="office-word-overflow-selectors">{compactFormatSelectors}</div>
       ) : null}
-      <section className="office-word-format-section" aria-label="文字格式">
+      <section className="office-word-format-section" aria-label={interfaceCopy('文字格式')}>
         <div className="office-format-section-heading">
-          <strong>文字格式</strong>
+          <strong>{interfaceCopy('文字格式')}</strong>
           <span>{formatScope}</span>
         </div>
         <div className="office-edit-toolbar-group office-word-text-options">
           <TextButton
             type="text"
-            aria-label="增大字号"
-            title="增大字号"
+            data-control="font-size-increase"
+            aria-label={interfaceCopy('增大字号')}
+            title={interfaceCopy('增大字号')}
             disabled={formatLocked || Number(format.fontSizePt || 10.5) >= 400}
             onClick={() =>
               setRun({ fontSizePt: Math.min(400, Number(format.fontSizePt || 10.5) + 1) })
@@ -1827,8 +1850,9 @@ export function OfficeTextEditor({
           </TextButton>
           <TextButton
             type="text"
-            aria-label="减小字号"
-            title="减小字号"
+            data-control="font-size-decrease"
+            aria-label={interfaceCopy('减小字号')}
+            title={interfaceCopy('减小字号')}
             disabled={formatLocked || Number(format.fontSizePt || 10.5) <= 1}
             onClick={() =>
               setRun({ fontSizePt: Math.max(1, Number(format.fontSizePt || 10.5) - 1) })
@@ -1839,7 +1863,7 @@ export function OfficeTextEditor({
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
-            aria-label="西文字体"
+            aria-label={interfaceCopy('西文字体')}
             disabled={formatLocked}
             value={String(format.fontLatin || '')}
             onChange={(selectedValue) => {
@@ -1849,7 +1873,13 @@ export function OfficeTextEditor({
             options={[
               {
                 value: '',
-                label: <>{selectionStyle.mixed.has('fontLatin') ? '混合字体' : '西文字体'}</>,
+                label: (
+                  <>
+                    {selectionStyle.mixed.has('fontLatin')
+                      ? interfaceCopy('混合字体')
+                      : interfaceCopy('西文字体')}
+                  </>
+                ),
                 disabled: true
               },
               ...[
@@ -1874,17 +1904,21 @@ export function OfficeTextEditor({
           ) : null}
         </div>
       </section>
-      <section className="office-word-format-section" aria-label="段落格式">
+      <section className="office-word-format-section" aria-label={interfaceCopy('段落格式')}>
         <div className="office-format-section-heading">
-          <strong>段落格式</strong>
-          <span>{multiValid ? `应用于所选 ${multiSelection.length} 段` : '应用于所在段落'}</span>
+          <strong>{interfaceCopy('段落格式')}</strong>
+          <span>
+            {multiValid
+              ? interfaceCopy('应用于所选 {{v0}} 段', { v0: multiSelection.length })
+              : interfaceCopy('应用于所在段落')}
+          </span>
         </div>
         <div className="office-edit-toolbar-group office-word-paragraph-options">
           {!showCompactParagraph ? compactParagraphTools : null}
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
-            aria-label="段落行距"
+            aria-label={interfaceCopy('段落行距')}
             disabled={formatLocked}
             value={
               selectionStyle.mixed.has('lineSpacingPercent')
@@ -1893,7 +1927,7 @@ export function OfficeTextEditor({
             }
             onChange={(selectedValue) => setFormat({ lineSpacingPercent: Number(selectedValue) })}
             options={[
-              { value: '', label: <>混合行距</>, disabled: true },
+              { value: '', label: <>{interfaceCopy('混合行距')}</>, disabled: true },
               ...LINE_SPACING.map((value) => ({
                 value: String(value),
                 label: <>{value} %</>
@@ -1903,35 +1937,39 @@ export function OfficeTextEditor({
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
-            aria-label="首行缩进"
+            aria-label={interfaceCopy('首行缩进')}
             disabled={formatLocked}
             value={
               selectionStyle.mixed.has('firstLineChars') ? '' : String(format.firstLineChars || 0)
             }
             onChange={(selectedValue) => setFormat({ firstLineChars: Number(selectedValue) })}
             options={[
-              { value: '', label: <>混合缩进</>, disabled: true },
-              { value: String(0), label: <>无首行缩进</> },
-              { value: String(2), label: <>首行缩进 2 字</> }
+              { value: '', label: <>{interfaceCopy('混合缩进')}</>, disabled: true },
+              { value: String(0), label: <>{interfaceCopy('无首行缩进')}</> },
+              { value: String(2), label: <>{interfaceCopy('首行缩进 2 字')}</> }
             ]}
           />
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
-            aria-label="段落对齐"
+            aria-label={interfaceCopy('段落对齐')}
             disabled={formatLocked}
             value={selectionStyle.mixed.has('align') ? '' : String(format.align || 'left')}
             onChange={(selectedValue) => setFormat({ align: selectedValue })}
             options={[
-              { value: '', label: <>混合对齐</>, disabled: true },
-              { value: 'left', label: <>左对齐</> },
-              { value: 'center', label: <>居中</> },
-              { value: 'right', label: <>右对齐</> },
-              { value: 'justify', label: <>两端对齐</> }
+              { value: '', label: <>{interfaceCopy('混合对齐')}</>, disabled: true },
+              { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
+              { value: 'center', label: <>{interfaceCopy('居中')}</> },
+              { value: 'right', label: <>{interfaceCopy('右对齐')}</> },
+              { value: 'justify', label: <>{interfaceCopy('两端对齐')}</> }
             ]}
           />
         </div>
-        <div className="office-word-alignment-buttons" role="group" aria-label="段落对齐按钮">
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('段落对齐按钮')}
+        >
           {(
             [
               ['left', '左对齐', AlignLeft],
@@ -1952,11 +1990,11 @@ export function OfficeTextEditor({
               <Icon size={14} />
             </TextButton>
           ))}
-          <OfficePendingCommand label="分散对齐" icon={AlignJustify} compact />
+          <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={AlignJustify} compact />
           {settingsButton('paragraph')}
         </div>
       </section>
-      <section className="office-word-style-gallery" aria-label="样式库">
+      <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">
           {[
             '标题 1',
@@ -1981,13 +2019,18 @@ export function OfficeTextEditor({
             '书籍标题',
             '列表样式'
           ].map((label) => (
-            <TextButton type="text" key={label} disabled title={`${label} · 此功能暂未接入`}>
+            <TextButton
+              type="text"
+              key={label}
+              disabled
+              title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
+            >
               {label}
             </TextButton>
           ))}
         </div>
-        <OfficePendingCommand label="样式窗格" icon={PanelRight} compact />
-        <OfficePendingCommand label="打印" icon={Printer} compact />
+        <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
+        <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
       </section>
       <div className="office-word-format-footer">
         {onReferenceSelection && !multiSelection.length ? (
@@ -2029,7 +2072,7 @@ export function OfficeTextEditor({
             }}
           >
             <Sparkles size={14} aria-hidden />
-            {textRange.count ? '引用选中文字' : '交给 AI · 当前段落'}
+            {textRange.count ? interfaceCopy('引用选中文字') : interfaceCopy('交给 AI · 当前段落')}
           </TextButton>
         ) : null}
 
@@ -2043,7 +2086,7 @@ export function OfficeTextEditor({
             }}
           >
             <PanelTop size={14} aria-hidden />
-            展开工具栏
+            {interfaceCopy('展开工具栏')}
           </TextButton>
         ) : null}
       </div>
@@ -2061,7 +2104,7 @@ export function OfficeTextEditor({
   ) : (
     <TextButton type="text" disabled>
       <ImagePlus size={14} />
-      图片
+      {interfaceCopy('图片')}
     </TextButton>
   );
   const tableTool = (
@@ -2069,12 +2112,16 @@ export function OfficeTextEditor({
       trigger="click"
       placement="bottomLeft"
       content={
-        <div className="office-word-table-popover" role="group" aria-label="插入表格设置">
+        <div
+          className="office-word-table-popover"
+          role="group"
+          aria-label={interfaceCopy('插入表格设置')}
+        >
           <label>
-            行
+            {interfaceCopy('行')}
             <TextInput
               type="number"
-              aria-label="插入表格行数"
+              aria-label={interfaceCopy('插入表格行数')}
               min={1}
               max={20}
               value={tableRows}
@@ -2082,10 +2129,10 @@ export function OfficeTextEditor({
             />
           </label>
           <label>
-            列
+            {interfaceCopy('列')}
             <TextInput
               type="number"
-              aria-label="插入表格列数"
+              aria-label={interfaceCopy('插入表格列数')}
               min={1}
               max={10}
               value={tableColumns}
@@ -2120,14 +2167,14 @@ export function OfficeTextEditor({
             }
             type="text"
           >
-            插入表格
+            {interfaceCopy('插入表格')}
           </TextButton>
         </div>
       }
     >
       <TextButton type="text" onMouseDown={(event) => event.preventDefault()}>
         <Table2 size={14} />
-        表格
+        {interfaceCopy('表格')}
         <ChevronDown size={12} />
       </TextButton>
     </Popover>
@@ -2145,7 +2192,7 @@ export function OfficeTextEditor({
             onClick={openLink}
           >
             <Link2 size={15} />
-            链接
+            {interfaceCopy('链接')}
           </TextButton>
         ),
         pageBreakTool: (
@@ -2155,7 +2202,7 @@ export function OfficeTextEditor({
             onMouseDown={(event) => event.preventDefault()}
             onClick={insertPageBreak}
           >
-            分页符
+            {interfaceCopy('分页符')}
           </TextButton>
         )
       })}
@@ -2327,27 +2374,27 @@ export function OfficeTextEditor({
             type="text"
             title={
               pageBreakUnavailable
-                ? '请将光标放在可编辑的正文段落中'
-                : '在当前位置分页 · Ctrl/⌘+Enter'
+                ? interfaceCopy('请将光标放在可编辑的正文段落中')
+                : interfaceCopy('在当前位置分页 · Ctrl/⌘+Enter')
             }
             disabled={pageBreakUnavailable}
             onMouseDown={(event) => event.preventDefault()}
             onClick={insertPageBreak}
           >
             <FileText size={15} />
-            分页符
+            {interfaceCopy('分页符')}
           </TextButton>
         }
         linkTools={
           <TextButton
             type="text"
-            title="插入或编辑链接 · Ctrl/⌘+K"
+            title={interfaceCopy('插入或编辑链接 · Ctrl/⌘+K')}
             disabled={formatLocked || Boolean(selectedImage) || multiSelection.length > 1}
             onMouseDown={(event) => event.preventDefault()}
             onClick={openLink}
           >
             <Link2 size={15} />
-            链接
+            {interfaceCopy('链接')}
           </TextButton>
         }
         toolbarToggle={
@@ -2372,9 +2419,9 @@ export function OfficeTextEditor({
                 toolbarView.hidden ? 'hidden' : toolbarView.expanded ? 'professional' : 'simple'
               ],
               items: [
-                { key: 'simple', label: '简约工具栏' },
-                { key: 'professional', label: '专业工具栏' },
-                { key: 'hidden', label: '隐藏工具栏' }
+                { key: 'simple', label: interfaceCopy('简约工具栏') },
+                { key: 'professional', label: interfaceCopy('专业工具栏') },
+                { key: 'hidden', label: interfaceCopy('隐藏工具栏') }
               ],
               onClick: ({ key }) => {
                 focusFormatToggle.current = true;
@@ -2387,8 +2434,8 @@ export function OfficeTextEditor({
               type="text"
               size="small"
               ref={formatToggle}
-              aria-label="工具栏切换"
-              title="工具栏切换"
+              aria-label={interfaceCopy('工具栏切换')}
+              title={interfaceCopy('工具栏切换')}
               aria-controls={toolbarView.expanded ? formatPanelId : undefined}
               onMouseDown={(event) => event.preventDefault()}
             >
@@ -2399,7 +2446,8 @@ export function OfficeTextEditor({
         toolbarNotice={
           formatPainter ? (
             <span role="status" className="office-format-painter-notice">
-              {formatPainter.repeat ? '连续格式刷' : '格式刷'}：选择目标文字应用 · Esc 取消
+              {formatPainter.repeat ? interfaceCopy('连续格式刷') : interfaceCopy('格式刷')}
+              {interfaceCopy('：选择目标文字应用 · Esc 取消')}
               <TextButton
                 type="text"
                 size="small"
@@ -2413,7 +2461,7 @@ export function OfficeTextEditor({
                   setFormatPainter(next);
                 }}
               >
-                连续使用
+                {interfaceCopy('连续使用')}
               </TextButton>
               <TextButton
                 type="text"
@@ -2421,7 +2469,7 @@ export function OfficeTextEditor({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={cancelPainter}
               >
-                取消
+                {interfaceCopy('取消')}
               </TextButton>
             </span>
           ) : undefined
@@ -2441,8 +2489,8 @@ export function OfficeTextEditor({
                 <TextButton
                   type="text"
                   size="small"
-                  aria-label="更多段落格式"
-                  title="更多功能"
+                  aria-label={interfaceCopy('更多段落格式')}
+                  title={interfaceCopy('更多功能')}
                   aria-expanded={open}
                   aria-controls={open ? formatPanelId : undefined}
                   onMouseDown={(event) => event.preventDefault()}
@@ -2489,7 +2537,7 @@ export function OfficeTextEditor({
             {!selectedImage ? (
               <div
                 className="office-edit-toolbar office-context-actions office-word-format-actions office-hover-actions"
-                aria-label="文档编辑工具"
+                aria-label={interfaceCopy('文档编辑工具')}
                 role="toolbar"
                 onMouseDown={(event) => {
                   if ((event.target as HTMLElement).closest('button')) event.preventDefault();
@@ -2504,12 +2552,12 @@ export function OfficeTextEditor({
                 <TextButton
                   type="text"
                   size="small"
-                  aria-label="格式刷"
+                  aria-label={interfaceCopy('格式刷')}
                   aria-pressed={Boolean(formatPainter)}
                   title={
                     formatPainter
-                      ? '格式刷已开启 · 选择目标文字应用，Esc 取消'
-                      : '格式刷 · 复制起始文字格式，单击刷一次，双击连续刷'
+                      ? interfaceCopy('格式刷已开启 · 选择目标文字应用，Esc 取消')
+                      : interfaceCopy('格式刷 · 复制起始文字格式，单击刷一次，双击连续刷')
                   }
                   disabled={!formatPainter && (formatLocked || Boolean(selectedImage))}
                   onMouseDown={(event) => event.preventDefault()}
@@ -2525,8 +2573,8 @@ export function OfficeTextEditor({
                 <TextButton
                   type="text"
                   htmlType="button"
-                  aria-label="清除格式"
-                  title={`清除文字格式 · ${formatScope} · 保留段落布局`}
+                  aria-label={interfaceCopy('清除格式')}
+                  title={interfaceCopy('清除文字格式 · {{v0}} · 保留段落布局', { v0: formatScope })}
                   disabled={formatLocked}
                   onClick={() => setRun({ clearFormatting: true })}
                 >
@@ -2538,13 +2586,13 @@ export function OfficeTextEditor({
                     <TextButton
                       type="text"
                       size="small"
-                      aria-label="插入"
+                      aria-label={interfaceCopy('插入')}
                       aria-expanded={open}
-                      title="插入"
+                      title={interfaceCopy('插入')}
                       className="office-toolbar-menu-trigger"
                     >
                       <Plus size={14} />
-                      <span className="office-toolbar-command-label">插入</span>
+                      <span className="office-toolbar-command-label">{interfaceCopy('插入')}</span>
                       <ChevronDown size={12} />
                     </TextButton>
                   )}
@@ -2590,7 +2638,7 @@ export function OfficeTextEditor({
             <article
               key={pageIndex}
               className="office-word-paper"
-              aria-label={`文档第 ${pageIndex + 1} 页`}
+              aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
               style={{
                 width: inspectWordWidth(session),
                 minHeight: `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
@@ -2701,6 +2749,8 @@ export function OfficeSheetEditor({
   onReferenceSelections,
   focusRequest
 }: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
     session.document?.documentId,
     'xlsx',
@@ -2899,7 +2949,7 @@ export function OfficeSheetEditor({
     draggingCells.current = undefined;
     setEditingCell(undefined);
   }, [active, sheet?.sheetId]);
-  if (!sheet) return <p>暂无工作表</p>;
+  if (!sheet) return <p>{interfaceCopy('暂无工作表')}</p>;
   const selectedCellCount = range
     ? (range.right - range.left + 1) * (range.bottom - range.top + 1)
     : 0;
@@ -3138,14 +3188,14 @@ export function OfficeSheetEditor({
           <>
             <div className="office-sheet-font-actions">
               <AntSelect
-                aria-label="单元格字体"
+                aria-label={interfaceCopy('单元格字体')}
                 size="small"
                 variant="borderless"
                 value={String(format.fontName || '')}
                 disabled={cellLocked || styleLocked}
                 onChange={(selectedValue) => setFormat({ fontName: selectedValue })}
                 options={[
-                  { value: '', label: <>字体</>, disabled: true },
+                  { value: '', label: <>{interfaceCopy('字体')}</>, disabled: true },
                   ...[
                     format.fontName && ![...EA_FONTS, ...LATIN_FONTS].includes(format.fontName)
                       ? { value: String(format.fontName), label: <>{format.fontName}</> }
@@ -3162,7 +3212,7 @@ export function OfficeSheetEditor({
                 size="small"
                 variant="borderless"
                 step={0.5}
-                aria-label="单元格字号"
+                aria-label={interfaceCopy('单元格字号')}
                 min={1}
                 max={409}
                 value={format.fontSizePt || 11}
@@ -3180,15 +3230,15 @@ export function OfficeSheetEditor({
             </div>
             <div className="office-sheet-format-strip">
               <div className="office-sheet-format-color">
-                <span>文字颜色</span>
+                <span>{interfaceCopy('文字颜色')}</span>
                 <OfficeColorPicker
-                  label="单元格文字颜色"
+                  label={interfaceCopy('单元格文字颜色')}
                   value={format.textColor || '#263445'}
                   disabled={cellLocked || styleLocked}
                   onChange={(color) => setFormat({ textColor: color || '#263445' })}
                 >
                   <ColorTrigger
-                    label="单元格文字颜色"
+                    label={interfaceCopy('单元格文字颜色')}
                     kind="text"
                     value={format.textColor}
                     fallback="#263445"
@@ -3197,16 +3247,16 @@ export function OfficeSheetEditor({
                 </OfficeColorPicker>
               </div>
               <div className="office-sheet-format-color">
-                <span>填充颜色</span>
+                <span>{interfaceCopy('填充颜色')}</span>
                 <OfficeColorPicker
-                  label="单元格填充颜色"
+                  label={interfaceCopy('单元格填充颜色')}
                   value={format.fillColor}
                   allowTransparent
                   disabled={cellLocked || styleLocked}
                   onChange={(color) => setFormat({ fillColor: color || 'transparent' })}
                 >
                   <ColorTrigger
-                    label="单元格填充颜色"
+                    label={interfaceCopy('单元格填充颜色')}
                     kind="fill"
                     value={format.fillColor}
                     fallback="#ffffff"
@@ -3220,8 +3270,8 @@ export function OfficeSheetEditor({
                   selectable: true,
                   selectedKeys: [format.border || 'none'],
                   items: [
-                    { key: 'none', label: '无边框' },
-                    { key: 'thin', label: '细边框' }
+                    { key: 'none', label: interfaceCopy('无边框') },
+                    { key: 'thin', label: interfaceCopy('细边框') }
                   ],
                   onClick: ({ key }) => setFormat({ border: key === 'none' ? '' : key })
                 }}
@@ -3229,8 +3279,9 @@ export function OfficeSheetEditor({
                 <TextButton
                   type="text"
                   size="small"
-                  aria-label="单元格边框"
-                  title="边框"
+                  data-control="cell-border"
+                  aria-label={interfaceCopy('单元格边框')}
+                  title={interfaceCopy('边框')}
                   disabled={cellLocked || styleLocked}
                 >
                   <Grid2X2 size={16} />
@@ -3248,9 +3299,9 @@ export function OfficeSheetEditor({
               selectable: true,
               selectedKeys: [format.align || 'left'],
               items: [
-                { key: 'left', label: '左对齐', icon: <AlignLeft size={14} /> },
-                { key: 'center', label: '居中', icon: <AlignCenter size={14} /> },
-                { key: 'right', label: '右对齐', icon: <AlignRight size={14} /> }
+                { key: 'left', label: interfaceCopy('左对齐'), icon: <AlignLeft size={14} /> },
+                { key: 'center', label: interfaceCopy('居中'), icon: <AlignCenter size={14} /> },
+                { key: 'right', label: interfaceCopy('右对齐'), icon: <AlignRight size={14} /> }
               ],
               onClick: ({ key }) => setFormat({ align: key })
             }}
@@ -3258,8 +3309,8 @@ export function OfficeSheetEditor({
             <TextButton
               type="text"
               size="small"
-              aria-label="单元格对齐"
-              title="水平对齐"
+              aria-label={interfaceCopy('单元格对齐')}
+              title={interfaceCopy('水平对齐')}
               disabled={cellLocked || styleLocked}
             >
               {format.align === 'center' ? (
@@ -3276,7 +3327,7 @@ export function OfficeSheetEditor({
         wrapAction={
           <TextButton
             type="text"
-            aria-label="单元格自动换行"
+            aria-label={interfaceCopy('单元格自动换行')}
             aria-pressed={Boolean(format.wrapText)}
             disabled={cellLocked || styleLocked}
             onClick={() => setFormat({ wrapText: !format.wrapText })}
@@ -3288,17 +3339,17 @@ export function OfficeSheetEditor({
           <AntSelect
             size="small"
             variant="borderless"
-            aria-label="单元格数字格式"
+            aria-label={interfaceCopy('单元格数字格式')}
             value={String(numberFormat)}
             disabled={cellLocked || styleLocked}
             onChange={(selectedValue) => setFormat({ numberFormat: selectedValue })}
             options={[
-              { value: '', label: <>常规</> },
-              { value: '0', label: <>整数</> },
-              { value: '0.00', label: <>两位小数</> },
-              { value: '0%', label: <>百分比</> },
-              { value: '0.00%', label: <>百分比 · 两位小数</> },
-              { value: 'yyyy-mm-dd', label: <>日期</> },
+              { value: '', label: <>{interfaceCopy('常规')}</> },
+              { value: '0', label: <>{interfaceCopy('整数')}</> },
+              { value: '0.00', label: <>{interfaceCopy('两位小数')}</> },
+              { value: '0%', label: <>{interfaceCopy('百分比')}</> },
+              { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
+              { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
                 !['', '0', '0.00', '0%', '0.00%', 'yyyy-mm-dd'].includes(numberFormat)
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
@@ -3338,15 +3389,15 @@ export function OfficeSheetEditor({
           }}
         >
           <TextInput
-            aria-label="跳转到单元格"
-            title="输入单元格地址或区域，按回车跳转或选择"
+            aria-label={interfaceCopy('跳转到单元格')}
+            title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
             value={address}
             onChange={(event) => setAddress(event.target.value)}
           />
         </form>
         <span aria-hidden>fx</span>
         <MultilineInput
-          aria-label="单元格值或公式"
+          aria-label={interfaceCopy('单元格值或公式')}
           autoSize={{ minRows: 1, maxRows: 3 }}
           value={valueOf(activeCell)}
           disabled={cellLocked}
@@ -3368,17 +3419,23 @@ export function OfficeSheetEditor({
         {(onReferenceSelection || onReferenceSelections) && hasCellSelection ? (
           <TextButton
             type="text"
-            aria-label="引用选中单元格"
-            title={`引用 ${range?.address ?? '选区'}${selectedCellCount > 1 ? ` · ${selectedCellCount} 格` : ''}`}
+            aria-label={interfaceCopy('引用选中单元格')}
+            title={interfaceCopy('引用 {{v0}}{{v1}}', {
+              v0: range?.address ?? interfaceCopy('选区'),
+              v1:
+                selectedCellCount > 1
+                  ? interfaceCopy(' · {{v0}} 格', { v0: selectedCellCount })
+                  : ''
+            })}
             disabled={locked || !range}
             onClick={() => void referenceSelectedCells()}
           >
             <Link2 size={14} aria-hidden />
-            引用选区
+            {interfaceCopy('引用选区')}
           </TextButton>
         ) : null}
         {cells.get(activeCell)?.formula && cells.get(activeCell)?.calculation === 'deferred' ? (
-          <small>公式已保留，结果需在 Excel 中重算</small>
+          <small>{interfaceCopy('公式已保留，结果需在 Excel 中重算')}</small>
         ) : null}
         <OfficeAnnotationChrome
           active={active && hasCellSelection}
@@ -3412,16 +3469,22 @@ export function OfficeSheetEditor({
         >
           {clipboard.state.kind === 'loading' ? (
             <>
-              正在复制 {clipboard.state.label} · {clipboard.state.progress.completed}/
+              {interfaceCopy('正在复制 ')}
+              {clipboard.state.label} · {clipboard.state.progress.completed}/
               {clipboard.state.progress.total}
               <TextButton type="text" size="small" onClick={clipboard.cancel}>
-                取消复制
+                {interfaceCopy('取消复制')}
               </TextButton>
             </>
           ) : clipboard.state.kind === 'ready' ? (
-            `${clipboard.state.label} 已准备好，请再次按 Ctrl/⌘ C 复制。`
+            interfaceCopy('{{v0}} 已准备好，请再次按 Ctrl/⌘ C 复制。', {
+              v0: clipboard.state.label
+            })
           ) : clipboard.state.kind === 'copied' ? (
-            `已复制 ${clipboard.state.label} · ${clipboard.state.count} 格`
+            interfaceCopy('已复制 {{v0}} · {{v1}} 格', {
+              v0: clipboard.state.label,
+              v1: clipboard.state.count
+            })
           ) : (
             clipboard.state.message
           )}
@@ -3434,7 +3497,7 @@ export function OfficeSheetEditor({
       ) : null}
       {sheetWindow.loading ? (
         <p className="office-grid-status" role="status">
-          正在加载此区域…
+          {interfaceCopy('正在加载此区域…')}
         </p>
       ) : null}
       {sheetWindow.error ? (
@@ -3446,7 +3509,7 @@ export function OfficeSheetEditor({
             onClick={sheetWindow.retry}
             type="text"
           >
-            重试加载此区域
+            {interfaceCopy('重试加载此区域')}
           </TextButton>
         </div>
       ) : null}
@@ -3496,7 +3559,7 @@ export function OfficeSheetEditor({
         <table
           className="office-grid-table"
           role="grid"
-          aria-label={`${sheet.name} 工作表`}
+          aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
           aria-multiselectable="true"
         >
           <colgroup>
@@ -3576,7 +3639,10 @@ export function OfficeSheetEditor({
                         key={cell}
                         tabIndex={activeCell === cell ? 0 : -1}
                         role="gridcell"
-                        aria-label={`${sheet.name} ${cell} 单元格`}
+                        aria-label={interfaceCopy('{{v0}} {{v1}} 单元格', {
+                          v0: sheet.name,
+                          v1: cell
+                        })}
                         aria-selected={hasCellSelection && inRange(cell)}
                         data-focus-cell={cell}
                         data-editing={
@@ -3667,7 +3733,10 @@ export function OfficeSheetEditor({
                           <OfficeInlineProposalReview
                             key={`${inlineProposal.proposalId}:${cellKey}`}
                             changeKey={cellKey}
-                            label={`${sheet.name} ${cell} 单元格`}
+                            label={interfaceCopy('{{v0}} {{v1}} 单元格', {
+                              v0: sheet.name,
+                              v1: cell
+                            })}
                             compact
                             proposal={inlineProposal}
                           />
@@ -3750,7 +3819,11 @@ export function OfficeSheetEditor({
           </tbody>
         </table>
       </div>
-      <div className="office-sheet-tabs tm-option-switch" role="tablist" aria-label="工作表">
+      <div
+        className="office-sheet-tabs tm-option-switch"
+        role="tablist"
+        aria-label={interfaceCopy('工作表')}
+      >
         {sheets.map((item) => (
           <TextButton
             autoInsertSpace={false}
@@ -3770,8 +3843,8 @@ export function OfficeSheetEditor({
         <TextButton
           autoInsertSpace={false}
           htmlType="button"
-          aria-label="添加工作表"
-          title="新增空白工作表"
+          aria-label={interfaceCopy('添加工作表')}
+          title={interfaceCopy('新增空白工作表')}
           disabled={locked || session.dirty}
           onClick={() => {
             let number = sheets.length + 1;
@@ -3801,11 +3874,12 @@ export function OfficeSheetEditor({
             onClick={() => navigate(Math.max(0, start - 50), columnStart)}
             type="text"
           >
-            上一段
+            {interfaceCopy('上一段')}
           </TextButton>
         ) : null}
         <span>
-          {start + 1}–{start + rows} 行
+          {start + 1}–{start + rows}
+          {interfaceCopy(' 行')}
         </span>
         {start + 50 < 1048576 ? (
           <TextButton
@@ -3815,7 +3889,7 @@ export function OfficeSheetEditor({
             onClick={() => navigate(start + 50, columnStart)}
             type="text"
           >
-            下一段
+            {interfaceCopy('下一段')}
           </TextButton>
         ) : null}
         {columnStart > 0 ? (
@@ -3826,11 +3900,12 @@ export function OfficeSheetEditor({
             onClick={() => navigate(start, Math.max(0, columnStart - 20))}
             type="text"
           >
-            前一组列
+            {interfaceCopy('前一组列')}
           </TextButton>
         ) : null}
         <span>
-          {columnName(columnStart)}–{columnName(columnStart + columns - 1)} 列
+          {columnName(columnStart)}–{columnName(columnStart + columns - 1)}
+          {interfaceCopy(' 列')}
         </span>
         {columnStart + 20 < 16384 ? (
           <TextButton
@@ -3840,7 +3915,7 @@ export function OfficeSheetEditor({
             onClick={() => navigate(start, columnStart + 20)}
             type="text"
           >
-            后一组列
+            {interfaceCopy('后一组列')}
           </TextButton>
         ) : null}
       </div>

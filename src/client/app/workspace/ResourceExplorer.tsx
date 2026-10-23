@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -39,6 +40,7 @@ export function ResourceExplorer<T extends string>({
   footer?: ReactNode;
   className?: string;
 }) {
+  useInterfaceLanguage();
   const embedded = useDesktopWindow()?.embedded === true && !compact;
   const active = sections.find((item) => item.value === section);
   const Icon = active?.icon;
@@ -49,7 +51,7 @@ export function ResourceExplorer<T extends string>({
       {showNavigation && (
         <aside className="resource-sidebar">
           {!embedded && <div className="resource-sidebar-title">{title}</div>}
-          <nav aria-label={`${title}分类`}>
+          <nav aria-label={interfaceCopy('{{v0}}分类', { v0: title })}>
             {sections.map((item) => (
               <ControlButton
                 htmlType="button"
@@ -70,11 +72,11 @@ export function ResourceExplorer<T extends string>({
       <div className="resource-main">
         <WindowToolbar as="header" className="resource-toolbar" disabled={compact}>
           {(!embedded || path) && (
-            <nav className="resource-path" aria-label={`${title}路径`}>
+            <nav className="resource-path" aria-label={interfaceCopy('{{v0}}路径', { v0: title })}>
               {Icon && <Icon size={16} aria-hidden="true" />}
               <ControlButton
                 htmlType="button"
-                aria-label={(active?.label ?? title) + '，返回根目录'}
+                aria-label={(active?.label ?? title) + interfaceCopy('，返回根目录')}
                 onClick={() => onChange(section)}
               >
                 {active?.label ?? title}
@@ -89,7 +91,10 @@ export function ResourceExplorer<T extends string>({
           )}
           {actions && <div className="resource-actions">{actions}</div>}
         </WindowToolbar>
-        <section className="resource-content" aria-label={`${title}内容`}>
+        <section
+          className="resource-content"
+          aria-label={interfaceCopy('{{v0}}内容', { v0: title })}
+        >
           {children}
         </section>
         {footer && <footer className="resource-status">{footer}</footer>}
@@ -105,12 +110,13 @@ export function ExplorerLayoutSwitch({
   value: 'grid' | 'list';
   onChange: (value: 'grid' | 'list') => void;
 }) {
+  useInterfaceLanguage();
   return (
-    <div className="resource-layout-switch tm-option-switch" aria-label="显示方式">
+    <div className="resource-layout-switch tm-option-switch" aria-label={interfaceCopy('显示方式')}>
       <ControlButton
         htmlType="button"
-        aria-label="平铺视图"
-        title="平铺视图"
+        aria-label={interfaceCopy('平铺视图')}
+        title={interfaceCopy('平铺视图')}
         aria-pressed={value === 'grid'}
         onClick={() => onChange('grid')}
       >
@@ -118,8 +124,8 @@ export function ExplorerLayoutSwitch({
       </ControlButton>
       <ControlButton
         htmlType="button"
-        aria-label="列表视图"
-        title="列表视图"
+        aria-label={interfaceCopy('列表视图')}
+        title={interfaceCopy('列表视图')}
         aria-pressed={value === 'list'}
         onClick={() => onChange('list')}
       >

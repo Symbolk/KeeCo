@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -49,7 +50,7 @@ const CAPABILITY_ICONS = [Sparkles, Brain, FileText, ScanSearch, ListTodo, Calen
  * "test-id"，自动生成的 aria-labelledby 会解析到页面上先出现的同名 id。
  */
 const DRAWER_TITLE_ID = 'collaboration-member-drawer-title';
-const DRAWER_TITLE = <span id={DRAWER_TITLE_ID}>成员详情</span>;
+const DRAWER_TITLE = <span id={DRAWER_TITLE_ID}>{interfaceCopy('成员详情')}</span>;
 
 export function CollaborationMemberDetailDrawer({
   member,
@@ -75,12 +76,14 @@ export function CollaborationMemberDetailDrawer({
   onRemove: () => void;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!member) {
     return (
       <Drawer
         className="collaboration-member-drawer"
         title={DRAWER_TITLE}
-        aria-label="成员详情"
+        aria-label={interfaceCopy('成员详情')}
         aria-labelledby={DRAWER_TITLE_ID}
         overlaySize="standard"
         open={open}
@@ -108,7 +111,7 @@ export function CollaborationMemberDetailDrawer({
       onClose={onClose}
       destroyOnHidden
       title={DRAWER_TITLE}
-      aria-label="成员详情"
+      aria-label={interfaceCopy('成员详情')}
       aria-labelledby={DRAWER_TITLE_ID}
       extra={
         <Dropdown
@@ -119,12 +122,12 @@ export function CollaborationMemberDetailDrawer({
                   {
                     key: 'remove',
                     icon: <Trash2 size={14} aria-hidden />,
-                    label: removing ? '移除中…' : '移除成员',
+                    label: removing ? interfaceCopy('移除中…') : interfaceCopy('移除成员'),
                     danger: true,
                     disabled: removing
                   }
                 ]
-              : [{ key: 'empty', label: '暂无可执行的操作', disabled: true }],
+              : [{ key: 'empty', label: interfaceCopy('暂无可执行的操作'), disabled: true }],
             onClick: ({ key }) => {
               if (key === 'remove') onRemove();
             }
@@ -132,7 +135,7 @@ export function CollaborationMemberDetailDrawer({
         >
           <IconButton
             htmlType="button"
-            label="更多操作"
+            label={interfaceCopy('更多操作')}
             size="small"
             icon={<MoreHorizontal size={16} aria-hidden />}
           />
@@ -163,18 +166,21 @@ export function CollaborationMemberDetailDrawer({
           items={[
             {
               key: 'overview',
-              label: '概览',
+              label: interfaceCopy('概览'),
               children: (
                 <div className="collaboration-member-drawer-sections">
-                  <section className="collaboration-member-drawer-card" aria-label="基本信息">
-                    <h4>基本信息</h4>
+                  <section
+                    className="collaboration-member-drawer-card"
+                    aria-label={interfaceCopy('基本信息')}
+                  >
+                    <h4>{interfaceCopy('基本信息')}</h4>
                     <dl>
                       <div>
-                        <dt>类型</dt>
+                        <dt>{interfaceCopy('类型')}</dt>
                         <dd>{typeLabel(member.type)}</dd>
                       </div>
                       <div>
-                        <dt>角色</dt>
+                        <dt>{interfaceCopy('角色')}</dt>
                         <dd>
                           <span className={`collaboration-member-role is-${member.roleView}`}>
                             {member.roleLabel}
@@ -182,12 +188,12 @@ export function CollaborationMemberDetailDrawer({
                         </dd>
                       </div>
                       <div>
-                        <dt>加入时间</dt>
+                        <dt>{interfaceCopy('加入时间')}</dt>
                         <dd>{member.joinedAtLabel || '—'}</dd>
                       </div>
                       {member.type === 'agent' ? (
                         <div>
-                          <dt>创建者</dt>
+                          <dt>{interfaceCopy('创建者')}</dt>
                           <dd>
                             {creator ? (
                               <span className="collaboration-member-drawer-owner">
@@ -202,7 +208,7 @@ export function CollaborationMemberDetailDrawer({
                       ) : null}
                       {member.expertise.length > 0 ? (
                         <div>
-                          <dt>擅长领域</dt>
+                          <dt>{interfaceCopy('擅长领域')}</dt>
                           <dd className="collaboration-member-drawer-tags">
                             {member.expertise.map((tag) => (
                               <span key={tag} className="collaboration-member-tag">
@@ -213,13 +219,16 @@ export function CollaborationMemberDetailDrawer({
                         </div>
                       ) : null}
                       <div>
-                        <dt>简介</dt>
+                        <dt>{interfaceCopy('简介')}</dt>
                         <dd>{member.bio || '—'}</dd>
                       </div>
                     </dl>
                   </section>
-                  <section className="collaboration-member-drawer-card" aria-label="当前状态">
-                    <h4>当前状态</h4>
+                  <section
+                    className="collaboration-member-drawer-card"
+                    aria-label={interfaceCopy('当前状态')}
+                  >
+                    <h4>{interfaceCopy('当前状态')}</h4>
                     <p className="collaboration-member-drawer-status-line">
                       <span
                         className={`collaboration-member-presence is-${member.presence}`}
@@ -231,29 +240,35 @@ export function CollaborationMemberDetailDrawer({
                       {lastActive ? (
                         <div>
                           <dt>
-                            <Clock3 size={13} aria-hidden /> 最近活跃
+                            <Clock3 size={13} aria-hidden />
+                            {interfaceCopy(' 最近活跃')}
                           </dt>
                           <dd>{lastActive.replace('最近活跃 ', '')}</dd>
                         </div>
                       ) : (
                         <div>
                           <dt>
-                            <Clock3 size={13} aria-hidden /> 最近活跃
+                            <Clock3 size={13} aria-hidden />
+                            {interfaceCopy(' 最近活跃')}
                           </dt>
                           <dd>—</dd>
                         </div>
                       )}
                       <div>
                         <dt>
-                          <CalendarDays size={13} aria-hidden /> 添加说明
+                          <CalendarDays size={13} aria-hidden />
+                          {interfaceCopy(' 添加说明')}
                         </dt>
                         <dd>{member.member.reason || '—'}</dd>
                       </div>
                     </dl>
                   </section>
                   {capabilities.length > 0 ? (
-                    <section className="collaboration-member-drawer-card" aria-label="核心能力">
-                      <h4>核心能力</h4>
+                    <section
+                      className="collaboration-member-drawer-card"
+                      aria-label={interfaceCopy('核心能力')}
+                    >
+                      <h4>{interfaceCopy('核心能力')}</h4>
                       <div className="collaboration-member-capability-grid">
                         {capabilities.slice(0, 4).map((capability, index) => {
                           const Icon = CAPABILITY_ICONS[index % CAPABILITY_ICONS.length];
@@ -276,7 +291,7 @@ export function CollaborationMemberDetailDrawer({
             },
             {
               key: 'capabilities',
-              label: '能力',
+              label: interfaceCopy('能力'),
               children:
                 capabilities.length > 0 ? (
                   <div className="collaboration-member-capability-grid">
@@ -300,7 +315,7 @@ export function CollaborationMemberDetailDrawer({
             },
             {
               key: 'matters',
-              label: '参与的事项',
+              label: interfaceCopy('参与的事项'),
               children:
                 ledMatters.length > 0 ? (
                   <CatalogLayout
@@ -326,17 +341,17 @@ export function CollaborationMemberDetailDrawer({
                     </div>
                   </CatalogLayout>
                 ) : (
-                  <Empty description="暂无由该成员负责的事项" />
+                  <Empty description={interfaceCopy('暂无由该成员负责的事项')} />
                 )
             },
             {
               key: 'artifacts',
-              label: '成果',
+              label: interfaceCopy('成果'),
               children:
                 references.length > 0 ? (
                   <>
                     <p className="collaboration-member-drawer-note">
-                      该成员在当前会话中产出的近期成果。
+                      {interfaceCopy('该成员在当前会话中产出的近期成果。')}
                     </p>
                     <CatalogLayout
                       layout="list"
@@ -364,7 +379,7 @@ export function CollaborationMemberDetailDrawer({
                                   className="collaboration-member-item-open"
                                   onClick={() => onPreviewReference(item)}
                                 >
-                                  查看
+                                  {interfaceCopy('查看')}
                                 </ControlButton>
                               ) : undefined
                             }
@@ -374,7 +389,7 @@ export function CollaborationMemberDetailDrawer({
                     </CatalogLayout>
                   </>
                 ) : (
-                  <Empty description="当前会话暂无相关成果" />
+                  <Empty description={interfaceCopy('当前会话暂无相关成果')} />
                 )
             }
           ]}
@@ -389,6 +404,8 @@ function typeLabel(type: CollaborationMemberDisplay['type']): string {
 }
 
 function MemberDetailAvatar({ member }: { member: CollaborationMemberDisplay }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (member.type === 'agent') {
     return (
       <span className="collaboration-member-avatar is-agent is-primary is-large" aria-hidden>

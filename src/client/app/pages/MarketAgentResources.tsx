@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect } from 'react';
@@ -18,6 +19,7 @@ import {
 import './MarketAgentResources.css';
 
 export function MarketAgentResources({ plugins, skills }: { plugins: string[]; skills: string[] }) {
+  useInterfaceLanguage();
   const { user } = useAuth();
   const skillsQuery = useSelfSkills({ enabled: skills.length > 0 });
   const pluginsQuery = useSelfAgentPlugins({ enabled: plugins.length > 0 });
@@ -47,7 +49,7 @@ export function MarketAgentResources({ plugins, skills }: { plugins: string[]; s
     <div className="market-agent-resources">
       <ResourceSection
         kind="plugin"
-        label="插件"
+        label={interfaceCopy('插件')}
         ids={plugins}
         loading={pluginLoading}
         error={Boolean(pluginsQuery.error || catalog.error)}
@@ -66,7 +68,7 @@ export function MarketAgentResources({ plugins, skills }: { plugins: string[]; s
       />
       <ResourceSection
         kind="skill"
-        label="技能"
+        label={interfaceCopy('技能')}
         ids={skills}
         loading={skillsQuery.isLoading}
         error={Boolean(skillsQuery.error)}
@@ -94,6 +96,7 @@ function ResourceSection({
   onRetry: () => void;
   resolve: (id: string) => AgentResourceRow | undefined;
 }) {
+  useInterfaceLanguage();
   const location = useLocation();
   const uniqueIds = [...new Set(ids)];
   const Icon = kind === 'plugin' ? Plug : BookOpen;
@@ -101,26 +104,35 @@ function ResourceSection({
     marketReturnTo: { pathname: location.pathname, search: location.search, state: location.state }
   };
   return (
-    <section className="market-agent-resource-section" aria-label={`关联${label}`}>
+    <section
+      className="market-agent-resource-section"
+      aria-label={interfaceCopy('关联{{v0}}', { v0: label })}
+    >
       <header>
         <h2>
           {label}
           <span>{uniqueIds.length}</span>
         </h2>
         <Link to={`/market/${kind === 'plugin' ? 'plugins' : 'skills'}`} state={returnState}>
-          浏览全部{label}
+          {interfaceCopy('浏览全部')}
+          {label}
           <ChevronRight size={14} aria-hidden />
         </Link>
       </header>
       {uniqueIds.length === 0 ? (
-        <p className="market-agent-resource-empty">未关联{label}</p>
+        <p className="market-agent-resource-empty">
+          {interfaceCopy('未关联')}
+          {label}
+        </p>
       ) : (
         <>
           {error && (
             <p className="market-agent-resource-empty" role="alert">
-              暂时无法读取{label}目录{' '}
+              {interfaceCopy('暂时无法读取')}
+              {label}
+              {interfaceCopy('目录')}{' '}
               <ControlButton htmlType="button" onClick={onRetry}>
-                重试
+                {interfaceCopy('重试')}
               </ControlButton>
             </p>
           )}
@@ -139,10 +151,15 @@ function ResourceSection({
                   iconTone="muted"
                   item={{
                     title:
-                      resource?.name || (loading ? '正在读取…' : `未找到${label} ${index + 1}`),
+                      resource?.name ||
+                      (loading
+                        ? interfaceCopy('正在读取…')
+                        : interfaceCopy('未找到{{v0}} {{v1}}', { v0: label, v1: index + 1 })),
                     description:
                       resource?.description ||
-                      (loading ? '正在读取资源信息' : '当前可见目录中暂无此资源的详情'),
+                      (loading
+                        ? interfaceCopy('正在读取资源信息')
+                        : interfaceCopy('当前可见目录中暂无此资源的详情')),
                     icon: <Icon size={20} strokeWidth={1.65} />,
                     source: resource?.source || '',
                     status: resource?.status
@@ -157,7 +174,7 @@ function ResourceSection({
                       className="market-agent-resource-link"
                       to={href}
                       state={returnState}
-                      aria-label={`查看${resource?.name}`}
+                      aria-label={interfaceCopy('查看{{v0}}', { v0: resource?.name })}
                     >
                       {row}
                     </Link>
@@ -166,7 +183,7 @@ function ResourceSection({
                   )}
                   {!resource && !loading && (
                     <Disclosure className="market-agent-resource-reference">
-                      <Disclosure.Summary>资源引用</Disclosure.Summary>
+                      <Disclosure.Summary>{interfaceCopy('资源引用')}</Disclosure.Summary>
                       <code>{id}</code>
                     </Disclosure>
                   )}

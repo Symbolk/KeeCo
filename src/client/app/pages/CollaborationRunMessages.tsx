@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -261,6 +263,8 @@ export function CollaborationRunMessages({
   stoppingWait?: boolean;
   nestedAfter?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [replyFeedback, setReplyFeedback] = useState<Record<string, 'up' | 'down'>>({});
   const toggleReplyFeedback = (id: string, value: 'up' | 'down') => {
     setReplyFeedback((current) => {
@@ -282,7 +286,11 @@ export function CollaborationRunMessages({
   const reply = taskReplies.map((item) => item.content).join('\n\n');
   const officeWarning = run ? officeResultEvidenceWarning(run, reply) : null;
   const officeWarningNotice = officeWarning ? (
-    <div className="collaboration-office-evidence-warning" role="note" aria-label="Office 回执核验">
+    <div
+      className="collaboration-office-evidence-warning"
+      role="note"
+      aria-label={interfaceCopy('Office 回执核验')}
+    >
       <CircleAlert size={16} aria-hidden />
       <span>{officeWarning}</span>
     </div>
@@ -343,10 +351,10 @@ export function CollaborationRunMessages({
     ) : null;
   const actions = (reference?: ComposerMessageReference) =>
     reference && (onCopy || onToggleReference) ? (
-      <div className="agent-home-reply-actions" aria-label="回复操作">
+      <div className="agent-home-reply-actions" aria-label={interfaceCopy('回复操作')}>
         <ControlButton
           htmlType="button"
-          aria-label="赞同回复"
+          aria-label={interfaceCopy('赞同回复')}
           aria-pressed={replyFeedback[reference.id] === 'up'}
           className={replyFeedback[reference.id] === 'up' ? 'is-selected' : undefined}
           onClick={() => toggleReplyFeedback(reference.id, 'up')}
@@ -355,7 +363,7 @@ export function CollaborationRunMessages({
         </ControlButton>
         <ControlButton
           htmlType="button"
-          aria-label="不赞同回复"
+          aria-label={interfaceCopy('不赞同回复')}
           aria-pressed={replyFeedback[reference.id] === 'down'}
           className={replyFeedback[reference.id] === 'down' ? 'is-selected' : undefined}
           onClick={() => toggleReplyFeedback(reference.id, 'down')}
@@ -365,7 +373,7 @@ export function CollaborationRunMessages({
         {onCopy ? (
           <ControlButton
             htmlType="button"
-            aria-label="复制回复"
+            aria-label={interfaceCopy('复制回复')}
             onClick={() => void onCopy(reference.content)}
           >
             <Copy size={15} aria-hidden />
@@ -374,7 +382,11 @@ export function CollaborationRunMessages({
         {onToggleReference ? (
           <ControlButton
             htmlType="button"
-            aria-label={selectedReferenceIds.includes(reference.id) ? '取消引用消息' : '引用消息'}
+            aria-label={
+              selectedReferenceIds.includes(reference.id)
+                ? interfaceCopy('取消引用消息')
+                : interfaceCopy('引用消息')
+            }
             aria-pressed={selectedReferenceIds.includes(reference.id)}
             onClick={() => onToggleReference(reference)}
           >
@@ -403,21 +415,28 @@ export function CollaborationRunMessages({
         <div id={collaborationProcessAnchor(run.runId)}>
           {completedWaitHasReply ? (
             <Disclosure>
-              <Disclosure.Summary>等待记录</Disclosure.Summary>
+              <Disclosure.Summary>{interfaceCopy('等待记录')}</Disclosure.Summary>
               <CollaborationEventWaitTrace run={run} />
             </Disclosure>
           ) : null}
         </div>
         {workingSteps.length > 1 ? (
-          <div className="collaboration-parallel-progress" role="group" aria-label="并行任务进度">
+          <div
+            className="collaboration-parallel-progress"
+            role="group"
+            aria-label={interfaceCopy('并行任务进度')}
+          >
             <span className="collaboration-parallel-label">
-              {workingSteps.length} 位智能体并行处理
+              {workingSteps.length}
+              {interfaceCopy(' 位智能体并行处理')}
             </span>
             {workingSteps.map((step) => (
               <ControlButton
                 htmlType="button"
                 key={step.id}
-                aria-label={`查看${step.agentName || '智能体'}的进展`}
+                aria-label={interfaceCopy('查看{{v0}}的进展', {
+                  v0: step.agentName || interfaceCopy('智能体')
+                })}
                 onClick={() =>
                   document
                     .getElementById(collaborationStepAnchor(run.runId, step.id))
@@ -425,7 +444,7 @@ export function CollaborationRunMessages({
                 }
               >
                 <span aria-hidden className="collaboration-parallel-dot" />
-                {step.agentName || '智能体'}
+                {step.agentName || interfaceCopy('智能体')}
               </ControlButton>
             ))}
           </div>
@@ -544,16 +563,20 @@ export function CollaborationRunMessages({
               {revisedPublishedProse || active || content ? (
                 <div className={active ? 'collaboration-live-prose' : undefined}>
                   {revisedPublishedProse ? (
-                    <Disclosure className="collaboration-answer-process" aria-label="处理过程">
-                      <Disclosure.Summary aria-label="处理过程">
-                        <span>处理过程</span>
+                    <Disclosure
+                      className="collaboration-answer-process"
+                      aria-label={interfaceCopy('处理过程')}
+                    >
+                      <Disclosure.Summary aria-label={interfaceCopy('处理过程')}>
+                        <span>{interfaceCopy('处理过程')}</span>
                         <span className="collaboration-answer-process-preview" aria-hidden>
                           ·{' '}
                           {prose.match(/^#{1,3}\s+(.+)$/mu)?.[1] ||
                             prose.split('\n').find((line) => line.trim())}
                         </span>
                         <span className="collaboration-answer-process-count">
-                          {Array.from(prose).length.toLocaleString()} 字
+                          {Array.from(prose).length.toLocaleString(interfaceLocale())}
+                          {interfaceCopy(' 字')}
                         </span>
                         <ChevronRight
                           size={14}
@@ -577,7 +600,7 @@ export function CollaborationRunMessages({
                     <div
                       className={published ? 'collaboration-task-result' : undefined}
                       role={published ? 'group' : undefined}
-                      aria-label={published ? '任务结果' : undefined}
+                      aria-label={published ? interfaceCopy('任务结果') : undefined}
                     >
                       {published && index === lastResult ? officeWarningNotice : null}
                       <Reply
@@ -630,7 +653,10 @@ export function CollaborationRunMessages({
           )
           .map((step) => (
             <div className="collaboration-failed-step-output" key={step.id}>
-              <p className="collaboration-task-result-source">{step.agentName || '智能体'}的产出</p>
+              <p className="collaboration-task-result-source">
+                {step.agentName || interfaceCopy('智能体')}
+                {interfaceCopy('的产出')}
+              </p>
               <Reply
                 content={resultText(step.output)}
                 hideAskHumanHelp={hideAskHumanHelp}
@@ -670,7 +696,11 @@ export function CollaborationRunMessages({
           onOpenPlugins={onOpenPlugins}
         />
         {hasDelivery ? (
-          <div className="collaboration-task-result" role="group" aria-label="任务结果">
+          <div
+            className="collaboration-task-result"
+            role="group"
+            aria-label={interfaceCopy('任务结果')}
+          >
             {officeWarningNotice}
             {taskReplies.map((item) => (
               <div className="collaboration-task-result-part" key={item.stepId || 'host'}>
@@ -720,10 +750,10 @@ function collaborationRunUserInputPresentation(input: RunUserInput): {
       : undefined;
   return {
     label: meeting
-      ? `会议转写${transcript?.[1] ? ` · ${transcript[1]}` : ''}`
+      ? interfaceCopy('会议转写{{v0}}', { v0: transcript?.[1] ? ` · ${transcript[1]}` : '' })
       : input.source === 'meeting_end'
-        ? '会议结束'
-        : '用户消息',
+        ? interfaceCopy('会议结束')
+        : interfaceCopy('用户消息'),
     content: transcript?.[2]?.trim() || formBody || input.content
   };
 }
@@ -795,6 +825,8 @@ function RunUserInputMessage({
   renderMatterTags?: (messageId: string) => ReactNode;
   history: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { content, label } = collaborationRunUserInputPresentation(input);
   const { rest } = extractComposerTaggedPrompt(content);
   const anchor = collaborationRunUserInputAnchor(runId, input.id);
@@ -807,7 +839,7 @@ function RunUserInputMessage({
     >
       <div>
         <div className="collaboration-message-heading is-user">
-          <span>{label === '用户消息' ? '你' : label}</span>
+          <span>{label === '用户消息' ? interfaceCopy('你') : label}</span>
           <MessageTime value={input.createdAt} />
           {renderMatterTags ? renderMatterTags(input.id) : null}
         </div>
@@ -824,6 +856,8 @@ function RunUserInputMessage({
 }
 
 function MessageHeading({ name, time, host }: { name: string; time?: string; host: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="collaboration-message-heading">
       {host ? (
@@ -846,10 +880,15 @@ function MessageHeading({ name, time, host }: { name: string; time?: string; hos
 
 /** Compact live status for an author still working; details live in the trace panel. */
 function AuthorRunningStatus({ name }: { name: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="collaboration-author-running" role="status">
       <LoaderCircle className="agent-home-spin" size={14} aria-hidden />
-      <span>{name}正在处理</span>
+      <span>
+        {name}
+        {interfaceCopy('正在处理')}
+      </span>
     </div>
   );
 }
@@ -871,6 +910,8 @@ function AgentStream({
   compactAuthor?: boolean;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const body = (
     <>
       {contextLabel ? <p className="collaboration-run-context">{contextLabel}</p> : null}
@@ -891,7 +932,7 @@ function AgentStream({
   return (
     <section
       className={`agent-home-run-message agent-home-agent-message collaboration-run-stream${compactAuthor ? ' collaboration-author-continuation' : ''}${author ? ' collaboration-timeline-message' : ''}${history ? ' agent-home-message-history' : ''}`}
-      aria-label="助手回复"
+      aria-label={interfaceCopy('助手回复')}
       data-surface="message"
       data-agent-message-id={id}
       data-message-author={author?.name}
@@ -917,6 +958,8 @@ function Reply({
   onHumanHelpSubmit?: (answer: string) => void;
   onSuggestionSelect?: (suggestion: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const visible = agentVisibleText(useCollaborationTypewriter(content, streaming));
   if (!visible.trim()) return null;
   return (

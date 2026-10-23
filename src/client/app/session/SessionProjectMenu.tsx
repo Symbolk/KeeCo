@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -24,6 +25,7 @@ export function SessionProjectMenu({
   session: { id: string; title: string; projectId?: string | null };
   children: ReactNode;
 }) {
+  useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState<'context' | 'button' | false>(false);
   const [action, setAction] = useState<'choose' | 'remove' | 'rename'>();
   const [error, setError] = useState('');
@@ -31,10 +33,16 @@ export function SessionProjectMenu({
   const drag = useSidebarDragSource({ kind: 'session', id: session.id, identity: pins.identity });
   const menu = {
     items: [
-      { key: 'pin', label: pins.ids.includes(session.id) ? '取消置顶' : '置顶会话' },
-      { key: 'rename', label: '重命名会话' },
-      { key: 'choose', label: session.projectId ? '移动到其他项目' : '添加到项目' },
-      ...(session.projectId ? [{ key: 'remove', label: '移出项目' }] : [])
+      {
+        key: 'pin',
+        label: pins.ids.includes(session.id) ? interfaceCopy('取消置顶') : interfaceCopy('置顶会话')
+      },
+      { key: 'rename', label: interfaceCopy('重命名会话') },
+      {
+        key: 'choose',
+        label: session.projectId ? interfaceCopy('移动到其他项目') : interfaceCopy('添加到项目')
+      },
+      ...(session.projectId ? [{ key: 'remove', label: interfaceCopy('移出项目') }] : [])
     ],
     onClick: ({ key }: { key: string }) => {
       setMenuOpen(false);
@@ -93,7 +101,9 @@ export function SessionProjectMenu({
               reveal
               htmlType="button"
               className="sess-icon-button sess-history-more"
-              aria-label={`${session.title || '未命名会话'} 的更多操作`}
+              aria-label={interfaceCopy('{{v0}} 的更多操作', {
+                v0: session.title || interfaceCopy('未命名会话')
+              })}
               aria-haspopup="menu"
               aria-expanded={!!menuOpen}
             >
@@ -131,6 +141,7 @@ export function SessionProjectDialog({
   onClose: () => void;
   onChanged?: () => void;
 }) {
+  useInterfaceLanguage();
   const catalog = useProjectsCatalog();
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
@@ -148,8 +159,8 @@ export function SessionProjectDialog({
         new CustomEvent('keeco-session-project-moved', {
           detail: {
             text: project
-              ? `会话已移至「${project.name}」`
-              : '会话已移出项目，可在“未归入项目”中找到。'
+              ? interfaceCopy('会话已移至「{{v0}}」', { v0: project.name })
+              : interfaceCopy('会话已移出项目，可在“未归入项目”中找到。')
           }
         })
       );
@@ -172,56 +183,62 @@ export function SessionProjectDialog({
     <>
       <Modal
         open={!creating}
-        title={remove ? '移出项目' : session.projectId ? '移动到其他项目' : '添加到项目'}
+        title={
+          remove
+            ? interfaceCopy('移出项目')
+            : session.projectId
+              ? interfaceCopy('移动到其他项目')
+              : interfaceCopy('添加到项目')
+        }
         onCancel={() => {
           if (!working.current) onClose();
         }}
         footer={remove ? undefined : null}
         onOk={() => void assign(null)}
-        okText="移出项目"
-        cancelText="取消"
+        okText={interfaceCopy('移出项目')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         closable={!busy}
         keyboard={!busy}
         cancelButtonProps={{ disabled: busy }}
       >
-        <p className="sess-muted">{session.title || '未命名会话'}</p>
+        <p className="sess-muted">{session.title || interfaceCopy('未命名会话')}</p>
         {session.projectId ? (
           <p className="sess-muted">
-            当前项目：
+            {interfaceCopy('当前项目：')}
             {catalog.projects.find((project) => project.id === session.projectId)?.name ??
-              '读取中…'}
+              interfaceCopy('读取中…')}
           </p>
         ) : null}
         {remove ? (
-          <p>会话会保留在“未归入项目”中，消息、草稿和附件保持不变。</p>
+          <p>{interfaceCopy('会话会保留在“未归入项目”中，消息、草稿和附件保持不变。')}</p>
         ) : (
           <div className="sess-project-destination">
             <label className="sess-project-search">
               <Search size={15} />
               <UnifiedSearchInput
                 autoFocus
-                aria-label="搜索目标项目"
-                placeholder="搜索项目"
+                aria-label={interfaceCopy('搜索目标项目')}
+                placeholder={interfaceCopy('搜索项目')}
                 value={search}
                 disabled={busy}
                 onChange={(value) => setSearch(value)}
               />
             </label>
-            {catalog.loading ? <p role="status">读取项目…</p> : null}
+            {catalog.loading ? <p role="status">{interfaceCopy('读取项目…')}</p> : null}
             {catalog.error ? (
               <p role="alert">
                 {catalog.error}
                 <ControlButton className="sess-text-button" onClick={catalog.retry}>
-                  重试
+                  {interfaceCopy('重试')}
                 </ControlButton>
               </p>
             ) : null}
             {!catalog.loading && !catalog.error && !catalog.available ? (
               <p role="status">
                 {catalog.unavailableReason === 'identity_unavailable'
-                  ? '暂时无法验证项目权限，请检查登录状态。'
-                  : '项目暂不可用，请稍后重试。'}
+                  ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
+                  : interfaceCopy('项目暂不可用，请稍后重试。')}
               </p>
             ) : null}
             <div className="sess-project-picker-list">
@@ -240,7 +257,9 @@ export function SessionProjectDialog({
             </div>
             {!catalog.loading && catalog.available && !candidates.length ? (
               <p className="sess-muted">
-                {search ? '没有匹配的项目' : '暂无其他可用项目，可以直接新建。'}
+                {search
+                  ? interfaceCopy('没有匹配的项目')
+                  : interfaceCopy('暂无其他可用项目，可以直接新建。')}
               </p>
             ) : null}
             <ControlButton
@@ -250,14 +269,16 @@ export function SessionProjectDialog({
               onClick={() => setCreating(true)}
             >
               <Plus size={15} />
-              {session.projectId ? '新建项目并移动' : '新建项目并添加'}
+              {session.projectId
+                ? interfaceCopy('新建项目并移动')
+                : interfaceCopy('新建项目并添加')}
             </ControlButton>
             <p className="sess-muted">
-              移动后消息、草稿和附件保持不变，后续输入将使用目标项目的上下文。
+              {interfaceCopy('移动后消息、草稿和附件保持不变，后续输入将使用目标项目的上下文。')}
             </p>
           </div>
         )}
-        {busy ? <p role="status">正在更新项目归属…</p> : null}
+        {busy ? <p role="status">{interfaceCopy('正在更新项目归属…')}</p> : null}
         {error ? <p role="alert">{error}</p> : null}
       </Modal>
       <CreateProjectDialog
@@ -280,6 +301,7 @@ function RenameSessionDialog({
   session: { id: string; title: string };
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const [title, setTitle] = useState(session.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -307,19 +329,19 @@ function RenameSessionDialog({
   return (
     <Modal
       open
-      title="重命名会话"
+      title={interfaceCopy('重命名会话')}
       onCancel={() => {
         if (!busy) onClose();
       }}
       onOk={() => void save()}
-      okText="保存"
-      cancelText="取消"
+      okText={interfaceCopy('保存')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={busy}
       okButtonProps={{ disabled: !title.trim() }}
     >
       <div className="sess-project-form">
         <label>
-          会话名称
+          {interfaceCopy('会话名称')}
           <TextInput
             autoFocus
             value={title}

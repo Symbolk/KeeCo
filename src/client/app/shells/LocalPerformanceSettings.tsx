@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button } from '@keeco/components/basic';
@@ -15,11 +17,12 @@ interface Measurements {
   disk: { freeBytes: number; totalBytes: number; warned: boolean } | null;
 }
 function bytes(value: number | null | undefined) {
-  if (value === null || value === undefined) return '暂不可用';
+  if (value === null || value === undefined) return interfaceCopy('暂不可用');
   const unit = value >= 1024 ** 3 ? 'GB' : 'MB';
   return `${(value / (unit === 'GB' ? 1024 ** 3 : 1024 ** 2)).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
 }
 export function LocalPerformanceSettings() {
+  useInterfaceLanguage();
   const { user } = useAuth();
   const bridge = readHostBridge();
   const desktop = useQuery({
@@ -39,30 +42,31 @@ export function LocalPerformanceSettings() {
     refetchInterval: 10_000,
     refetchIntervalInBackground: false
   });
-  if (query.isPending) return <ContentState layout="fill" busy title="正在读取本机用量…" />;
+  if (query.isPending)
+    return <ContentState layout="fill" busy title={interfaceCopy('正在读取本机用量…')} />;
   if (query.isError)
     return (
       <ContentState
         layout="fill"
-        title="本机用量暂不可用"
-        description="请在运行本地服务的 KeeCo 应用中查看。"
+        title={interfaceCopy('本机用量暂不可用')}
+        description={interfaceCopy('请在运行本地服务的 KeeCo 应用中查看。')}
         actions={
           <Button type="text" onClick={() => void query.refetch()}>
-            重新读取
+            {interfaceCopy('重新读取')}
           </Button>
         }
       />
     );
   const data = query.data;
   return (
-    <section className="local-performance" aria-label="性能与存储">
+    <section className="local-performance" aria-label={interfaceCopy('性能与存储')}>
       {desktop.isError && (
         <Alert
           type="info"
-          title="桌面进程用量暂不可用"
+          title={interfaceCopy('桌面进程用量暂不可用')}
           action={
             <Button type="text" onClick={() => void desktop.refetch()}>
-              重新读取
+              {interfaceCopy('重新读取')}
             </Button>
           }
         />
@@ -70,8 +74,10 @@ export function LocalPerformanceSettings() {
       {desktop.data && (
         <>
           <div className="local-performance-heading">
-            <h3>桌面界面</h3>
-            <span>{desktop.data.processCount} 个进程</span>
+            <h3>{interfaceCopy('桌面界面')}</h3>
+            <span>
+              {desktop.data.processCount} {interfaceCopy(' 个进程')}
+            </span>
           </div>
           <dl className="local-performance-metrics">
             <div>
@@ -79,66 +85,71 @@ export function LocalPerformanceSettings() {
               <dd>{desktop.data.cpuPercent.toFixed(1)}%</dd>
             </div>
             <div>
-              <dt>内存</dt>
+              <dt>{interfaceCopy('内存')}</dt>
               <dd>{bytes(desktop.data.memoryBytes)}</dd>
             </div>
           </dl>
-          <p>包含窗口、渲染和图形进程，内存可能包含进程间共享页。</p>
+          <p>{interfaceCopy('包含窗口、渲染和图形进程，内存可能包含进程间共享页。')}</p>
         </>
       )}
       <div className="local-performance-heading">
-        <h3>本地服务</h3>
-        <span>每 10 秒更新</span>
+        <h3>{interfaceCopy('本地服务')}</h3>
+        <span>{interfaceCopy('每 10 秒更新')}</span>
       </div>
       <dl className="local-performance-metrics">
         <div>
           <dt>CPU</dt>
-          <dd>{data.cpuPercent === null ? '采样中…' : `${data.cpuPercent.toFixed(1)}%`}</dd>
+          <dd>
+            {data.cpuPercent === null ? interfaceCopy('采样中…') : `${data.cpuPercent.toFixed(1)}%`}
+          </dd>
         </div>
         <div>
-          <dt>内存</dt>
+          <dt>{interfaceCopy('内存')}</dt>
           <dd>{bytes(data.memoryBytes)}</dd>
         </div>
       </dl>
-      <p>统计本地后端进程；CPU 单核满载为 100%。</p>
+      <p>{interfaceCopy('统计本地后端进程；CPU 单核满载为 100%。')}</p>
       <div className="local-performance-heading">
-        <h3>存储空间</h3>
+        <h3>{interfaceCopy('存储空间')}</h3>
         {readHostBridge()?.revealDataRoot && (
           <Button type="text" onClick={() => void readHostBridge()?.revealDataRoot?.()}>
-            打开数据目录
+            {interfaceCopy('打开数据目录')}
           </Button>
         )}
       </div>
       <dl className="local-performance-metrics">
         <div>
-          <dt>KeeCo 数据</dt>
+          <dt>{interfaceCopy('KeeCo 数据')}</dt>
           <dd>{bytes(data.storage?.bytes)}</dd>
         </div>
         <div>
-          <dt>磁盘可用</dt>
+          <dt>{interfaceCopy('磁盘可用')}</dt>
           <dd>{bytes(data.disk?.freeBytes)}</dd>
         </div>
       </dl>
       {data.disk && (
         <meter
-          aria-label="磁盘已用空间"
+          aria-label={interfaceCopy('磁盘已用空间')}
           min={0}
           max={data.disk.totalBytes}
           value={data.disk.totalBytes - data.disk.freeBytes}
         />
       )}
-      <p>数据包含会话、附件、缓存、日志和本机备份，每分钟采样一次。</p>
+      <p>{interfaceCopy('数据包含会话、附件、缓存、日志和本机备份，每分钟采样一次。')}</p>
       {data.storage?.incomplete && (
-        <p role="status">数据目录较大或暂时无法完整读取，未显示估算值。</p>
+        <p role="status">{interfaceCopy('数据目录较大或暂时无法完整读取，未显示估算值。')}</p>
       )}
       {data.disk?.warned && (
         <Alert
           type="warning"
-          title="磁盘空间不足"
-          description="请释放磁盘空间，避免影响文件保存和本地备份。"
+          title={interfaceCopy('磁盘空间不足')}
+          description={interfaceCopy('请释放磁盘空间，避免影响文件保存和本地备份。')}
         />
       )}
-      <small>最近更新 {new Date(data.sampledAt).toLocaleTimeString()}</small>
+      <small>
+        {interfaceCopy('最近更新 ')}
+        {new Date(data.sampledAt).toLocaleTimeString(interfaceLocale())}
+      </small>
     </section>
   );
 }

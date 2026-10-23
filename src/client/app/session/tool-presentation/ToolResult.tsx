@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 /** Results share one bounded scroll surface in the parent execution card. */
 import type { ReactNode } from 'react';
 
@@ -48,9 +49,11 @@ export default function ToolResult({
   error?: boolean;
   label?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section
-      aria-label={error ? '错误' : label}
+      aria-label={error ? interfaceCopy('错误') : label}
       className="sess-tool-result"
       data-error={error || undefined}
     >

@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -747,7 +748,7 @@ function quotaProgressColor(value: number): string {
 }
 
 function formatCountLimit(value: number): string {
-  return value > 0 ? value.toLocaleString('zh-CN') : '无上限';
+  return value > 0 ? value.toLocaleString(interfaceLocale()) : '无上限';
 }
 
 function formatTokenLimit(value: number): string {

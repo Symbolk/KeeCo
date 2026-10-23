@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import { useEffect, useRef, useState } from 'react';
@@ -47,6 +49,8 @@ function pendingGoal(value: unknown): value is CreateSessionGoalRequest {
 
 /** Goal state belongs to one account/session, including in-flight retry receipts. */
 export default function GoalPane(props: GoalPaneProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   return (
     <GoalPaneContent
@@ -64,6 +68,8 @@ function GoalPaneContent({
   paused,
   userId
 }: GoalPaneProps & { userId: string | undefined }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [goals, setGoals] = useState<SessionGoalView[]>([]);
   const [objective, setObjective] = useState('');
   const [maxWakes, setMaxWakes] = useState(3);
@@ -259,85 +265,103 @@ function GoalPaneContent({
   };
 
   return (
-    <section className="sess-goal-pane" aria-label="目标续行">
+    <section className="sess-goal-pane" aria-label={interfaceCopy('目标续行')}>
       <header className="sess-goal-heading">
         <div>
-          <h3>目标</h3>
-          <p>按设定的预算继续推进，忙碌时等待当前任务结束。</p>
+          <h3>{interfaceCopy('目标')}</h3>
+          <p>{interfaceCopy('按设定的预算继续推进，忙碌时等待当前任务结束。')}</p>
         </div>
         <ControlButton
           htmlType="button"
           disabled={busy || loading}
           onClick={() => void reload(true).catch(() => setError('无法刷新目标状态。'))}
         >
-          刷新状态
+          {interfaceCopy('刷新状态')}
         </ControlButton>
       </header>
-      {loading ? <p role="status">正在读取目标…</p> : null}
+      {loading ? <p role="status">{interfaceCopy('正在读取目标…')}</p> : null}
       {!loading && !goals.length && !error ? (
-        <p className="sess-goal-empty">还没有持续目标。写下结果要求，再设置续行预算。</p>
+        <p className="sess-goal-empty">
+          {interfaceCopy('还没有持续目标。写下结果要求，再设置续行预算。')}
+        </p>
       ) : null}
       {goals.map((goal) => (
         <article key={goal.id} className="sess-goal-card">
           <div className="sess-goal-card-heading">
             <strong>{goal.objective}</strong>
             <span className="sess-goal-status" data-status={goal.status}>
-              {goal.status === 'complete' && goal.completion?.kind === 'agent_reported' ? '智能体报告完成' : goal.status === 'paused' && goalAttentionText(goal.attention) ? '等待处理' : statusLabels[goal.status]}
+              {goal.status === 'complete' && goal.completion?.kind === 'agent_reported'
+                ? interfaceCopy('智能体报告完成')
+                : goal.status === 'paused' && goalAttentionText(goal.attention)
+                  ? interfaceCopy('等待处理')
+                  : statusLabels[goal.status]}
             </span>
           </div>
           <p className="sess-goal-schedule">
             {goal.status === 'active' && goal.nextWake
-              ? `下次检查 ${new Date(goal.nextWake).toLocaleString()}`
+              ? interfaceCopy('下次检查 {{v0}}', {
+                  v0: new Date(goal.nextWake).toLocaleString(interfaceLocale())
+                })
               : null}
-            {goal.status === 'budget_exhausted' ? '预算限制已停止继续推进，目标尚未完成。' : null}
+            {goal.status === 'budget_exhausted'
+              ? interfaceCopy('预算限制已停止继续推进，目标尚未完成。')
+              : null}
           </p>
           {goal.status === 'paused' && goalAttentionText(goal.attention) ? (
-            <p className="sess-goal-attention" role="status">{goalAttentionText(goal.attention)}</p>
+            <p className="sess-goal-attention" role="status">
+              {goalAttentionText(goal.attention)}
+            </p>
           ) : null}
           {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
           <dl className="sess-goal-limits">
             <div>
-              <dt>最多续行</dt>
-              <dd>{goal.quota?.maxWakes ?? 1} 次</dd>
+              <dt>{interfaceCopy('最多续行')}</dt>
+              <dd>
+                {goal.quota?.maxWakes ?? 1}
+                {interfaceCopy(' 次')}
+              </dd>
             </div>
             {goal.quota?.maxElapsedMs ? (
               <div>
-                <dt>有效时长</dt>
-                <dd>{Math.round(goal.quota.maxElapsedMs / 60_000)} 分钟</dd>
+                <dt>{interfaceCopy('有效时长')}</dt>
+                <dd>
+                  {Math.round(goal.quota.maxElapsedMs / 60_000)}
+                  {interfaceCopy(' 分钟')}
+                </dd>
               </div>
             ) : null}
             {goal.quota?.maxTokens !== undefined ? (
               <div>
-                <dt>模型 Token 上限</dt>
-                <dd>{goal.quota.maxTokens.toLocaleString()}</dd>
+                <dt>{interfaceCopy('模型 Token 上限')}</dt>
+                <dd>{goal.quota.maxTokens.toLocaleString(interfaceLocale())}</dd>
               </div>
             ) : null}
           </dl>
           {goal.quota?.maxTokens !== undefined ? (
-            <div className="sess-goal-budget" aria-label="模型 Token 额度">
+            <div className="sess-goal-budget" aria-label={interfaceCopy('模型 Token 额度')}>
               {goal.tokenUsage?.status === 'available' ? (
                 <>
                   <dl className="sess-goal-limits">
                     <div>
-                      <dt>已计入</dt>
-                      <dd>{goal.tokenUsage.charged.toLocaleString()}</dd>
+                      <dt>{interfaceCopy('已计入')}</dt>
+                      <dd>{goal.tokenUsage.charged.toLocaleString(interfaceLocale())}</dd>
                     </div>
                     <div>
-                      <dt>待结算预留</dt>
-                      <dd>{goal.tokenUsage.reserved.toLocaleString()}</dd>
+                      <dt>{interfaceCopy('待结算预留')}</dt>
+                      <dd>{goal.tokenUsage.reserved.toLocaleString(interfaceLocale())}</dd>
                     </div>
                     <div>
-                      <dt>可用额度</dt>
-                      <dd>{goal.tokenUsage.remaining.toLocaleString()}</dd>
+                      <dt>{interfaceCopy('可用额度')}</dt>
+                      <dd>{goal.tokenUsage.remaining.toLocaleString(interfaceLocale())}</dd>
                     </div>
                   </dl>
                   {goal.tokenUsage.reserved > 0 ? (
-                    <p>预留包含进行中或缺少用量回执的调用，不能当作实际消耗。</p>
+                    <p>{interfaceCopy('预留包含进行中或缺少用量回执的调用，不能当作实际消耗。')}</p>
                   ) : null}
-                  <p>下一次调用须有足够的输入与输出预留额度。</p>
+                  <p>{interfaceCopy('下一次调用须有足够的输入与输出预留额度。')}</p>
                 </>
               ) : (
-                <p role="status">用量暂不可用，请刷新重试。</p>
+                <p role="status">{interfaceCopy('用量暂不可用，请刷新重试。')}</p>
               )}
             </div>
           ) : null}
@@ -349,7 +373,7 @@ function GoalPaneContent({
                   disabled={busy}
                   onClick={() => void control(goal, 'paused')}
                 >
-                  暂停
+                  {interfaceCopy('暂停')}
                 </ControlButton>
               ) : goal.status === 'paused' ? (
                 <ControlButton
@@ -357,7 +381,9 @@ function GoalPaneContent({
                   disabled={busy || paused || goal.authorization?.principalId !== userId}
                   onClick={() => void control(goal, 'active')}
                 >
-                  {goalAttentionText(goal.attention) ? '重试续行' : '继续'}
+                  {goalAttentionText(goal.attention)
+                    ? interfaceCopy('重试续行')
+                    : interfaceCopy('继续')}
                 </ControlButton>
               ) : null}
               <ControlButton
@@ -365,7 +391,7 @@ function GoalPaneContent({
                 disabled={busy}
                 onClick={() => void control(goal, 'complete')}
               >
-                标记完成
+                {interfaceCopy('标记完成')}
               </ControlButton>
               {goal.status !== 'budget_exhausted' ? (
                 <ControlButton
@@ -373,7 +399,7 @@ function GoalPaneContent({
                   disabled={busy}
                   onClick={() => void control(goal, 'stopped')}
                 >
-                  停止目标
+                  {interfaceCopy('停止目标')}
                 </ControlButton>
               ) : null}
             </div>
@@ -388,10 +414,12 @@ function GoalPaneContent({
             void create();
           }}
         >
-          <h4>新目标</h4>
-          {paused ? <p role="status">会话已暂停，继续会话后可开启目标。</p> : null}
+          <h4>{interfaceCopy('新目标')}</h4>
+          {paused ? (
+            <p role="status">{interfaceCopy('会话已暂停，继续会话后可开启目标。')}</p>
+          ) : null}
           <label>
-            目标内容
+            {interfaceCopy('目标内容')}
             <MultilineInput
               autoSize={{ minRows: 2, maxRows: 6 }}
               required
@@ -403,7 +431,7 @@ function GoalPaneContent({
           </label>
           <div className="sess-goal-fields">
             <label>
-              最多续行次数
+              {interfaceCopy('最多续行次数')}
               <TextInput
                 type="number"
                 required
@@ -416,7 +444,7 @@ function GoalPaneContent({
               />
             </label>
             <label>
-              续行有效时长（分钟，含暂停）
+              {interfaceCopy('续行有效时长（分钟，含暂停）')}
               <TextInput
                 type="number"
                 required
@@ -429,7 +457,7 @@ function GoalPaneContent({
               />
             </label>
             <label>
-              间隔（分钟）
+              {interfaceCopy('间隔（分钟）')}
               <TextInput
                 type="number"
                 required
@@ -442,13 +470,13 @@ function GoalPaneContent({
               />
             </label>
             <label>
-              模型 Token 上限（可选）
+              {interfaceCopy('模型 Token 上限（可选）')}
               <TextInput
                 type="number"
                 min={1}
                 max={1_000_000_000}
                 step={1}
-                placeholder="不额外限制"
+                placeholder={interfaceCopy('不额外限制')}
                 value={maxTokens}
                 disabled={busy || Boolean(pending.current)}
                 onChange={(event) => setMaxTokens(event.target.value)}
@@ -456,11 +484,12 @@ function GoalPaneContent({
             </label>
           </div>
           <p className="sess-goal-help">
-            时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo
-            管理的模型调用，不包含外部智能体的自有调用。
+            {interfaceCopy(
+              '时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo 管理的模型调用，不包含外部智能体的自有调用。'
+            )}
           </p>
           <ControlButton htmlType="submit" disabled={busy || paused || !objective.trim()}>
-            {pending.current ? '重试原配置' : '开启目标'}
+            {pending.current ? interfaceCopy('重试原配置') : interfaceCopy('开启目标')}
           </ControlButton>
         </form>
       ) : null}

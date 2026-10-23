@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Form, Switch, Typography } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 
@@ -18,24 +19,26 @@ export function RuntimeConfigSection({
   sandboxLocked,
   children
 }: RuntimeConfigSectionProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <section className="agent-runtime-config" aria-label="运行配置">
+    <section className="agent-runtime-config" aria-label={interfaceCopy('运行配置')}>
       <header className="agent-runtime-config-header">
-        <Text strong>运行配置</Text>
+        <Text strong>{interfaceCopy('运行配置')}</Text>
       </header>
 
       <div className="agent-runtime-row">
         <div className="agent-runtime-row-copy">
-          <strong>沙箱安全运行</strong>
+          <strong>{interfaceCopy('沙箱安全运行')}</strong>
           <Text type="secondary">
             {sandboxLocked
-              ? '沙箱包固定开启'
-              : '要求运行环境支持沙箱；可用性在调试和发布时校验，网络权限仍单独受控'}
+              ? interfaceCopy('沙箱包固定开启')
+              : interfaceCopy('要求运行环境支持沙箱；可用性在调试和发布时校验，网络权限仍单独受控')}
           </Text>
         </div>
         <Form.Item name="sandbox" valuePropName="checked" className="agent-runtime-sandbox-item">
           <Switch
-            aria-label="沙箱安全运行"
+            aria-label={interfaceCopy('沙箱安全运行')}
             disabled={disabled || sandboxLocked}
             checkedChildren="开"
             unCheckedChildren="关"
@@ -46,11 +49,11 @@ export function RuntimeConfigSection({
       {showA2A ? (
         <div className="agent-runtime-row">
           <div className="agent-runtime-row-copy">
-            <strong>A2A 智能体调用</strong>
+            <strong>{interfaceCopy('A2A 智能体调用')}</strong>
           </div>
           <Form.Item name="a2a" valuePropName="checked" className="agent-runtime-sandbox-item">
             <Switch
-              aria-label="允许 A2A 发现与调用"
+              aria-label={interfaceCopy('允许 A2A 发现与调用')}
               disabled={disabled}
               checkedChildren="开"
               unCheckedChildren="关"

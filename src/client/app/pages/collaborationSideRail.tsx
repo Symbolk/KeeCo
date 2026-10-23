@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button, Empty, List } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 import type { CollaboratorView } from '@keeco/shared/api';
@@ -99,6 +101,8 @@ export function CollaborationSideRail({
   statusContent: ReactNode;
   onPreviewReference: (item: CollaborationReferenceItem) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (collapsed) return null;
 
   return (
@@ -113,19 +117,28 @@ export function CollaborationSideRail({
 }
 
 export function CollaborationMemorySection({ items }: { items: CollaborationMemoryItem[] }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const latest = items.reduce<string | undefined>((current, item) => {
     if (!item.occurredAt) return current;
     return !current || item.occurredAt > current ? item.occurredAt : current;
   }, undefined);
 
   return (
-    <section className="agent-home-memory-announcement" aria-label="会话记忆">
+    <section
+      className="agent-home-memory-announcement"
+      data-control="session-memory"
+      aria-label={interfaceCopy('会话记忆')}
+    >
       <header className="agent-home-memory-announcement-head">
-        <h2>会话记忆</h2>
+        <h2>{interfaceCopy('会话记忆')}</h2>
         <small>
           {items.length
-            ? `${items.length} 条${latest ? ` · ${formatMemoryUpdatedAt(latest)}` : ''}`
-            : '尚未写入'}
+            ? interfaceCopy('{{v0}} 条{{v1}}', {
+                v0: items.length,
+                v1: latest ? ` · ${formatMemoryUpdatedAt(latest)}` : ''
+              })
+            : interfaceCopy('尚未写入')}
         </small>
       </header>
       {items.length ? (
@@ -145,7 +158,7 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
       ) : (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="查看当前会话检索和保存的记忆，了解任务使用了哪些上下文。"
+          description={interfaceCopy('查看当前会话检索和保存的记忆，了解任务使用了哪些上下文。')}
         />
       )}
     </section>
@@ -159,18 +172,20 @@ export function CollaborationReferenceSection({
   items: CollaborationReferenceItem[];
   onPreview: (item: CollaborationReferenceItem) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!items.length) {
     return (
       <Empty
         image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description="上传的文件、引用的消息，以及执行过程产生的文件会汇总在这里。"
+        description={interfaceCopy('上传的文件、引用的消息，以及执行过程产生的文件会汇总在这里。')}
       />
     );
   }
   return (
     <List
       size="small"
-      aria-label="引用与附件"
+      aria-label={interfaceCopy('引用与附件')}
       dataSource={items}
       rowKey={(item) => item.id}
       renderItem={(item) => (
@@ -179,10 +194,13 @@ export function CollaborationReferenceSection({
             <Button
               type="link"
               size="small"
-              aria-label={`查看${referenceKindLabel(item.kind)} ${item.title}`}
+              aria-label={interfaceCopy('查看{{v0}} {{v1}}', {
+                v0: referenceKindLabel(item.kind),
+                v1: item.title
+              })}
               onClick={() => onPreview(item)}
             >
-              查看
+              {interfaceCopy('查看')}
             </Button>
           }
         >
@@ -230,7 +248,7 @@ function referenceKindLabel(kind: CollaborationReferenceItem['kind']): string {
 function formatMemoryUpdatedAt(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return `最近更新 ${date.toLocaleString('zh-CN', {
+  return `最近更新 ${date.toLocaleString(interfaceLocale(), {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',

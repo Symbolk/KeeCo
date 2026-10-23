@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -8,7 +9,7 @@ export function QueryMessage({
   loading,
   error,
   empty,
-  emptyDescription = '开始一个任务，文件与成果会保存在工作空间中。',
+  emptyDescription = interfaceCopy('开始一个任务，文件与成果会保存在工作空间中。'),
   children,
   count,
   retry
@@ -22,20 +23,22 @@ export function QueryMessage({
   count: number;
   retry: () => unknown;
 }) {
+  useInterfaceLanguage();
   const { requestLogin } = useAuthChallenge();
   if (!signedIn)
     return (
       <div className="os-empty">
-        <span>登录后，工作在这里接续</span>
+        <span>{interfaceCopy('登录后，工作在这里接续')}</span>
         <ControlButton onClick={() => requestLogin('manual')}>
-          登录 KeeCo <ArrowRight size={14} />
+          {interfaceCopy('登录 KeeCo ')}
+          <ArrowRight size={14} />
         </ControlButton>
       </div>
     );
   if (loading)
     return (
       <div className="os-loading" role="status">
-        正在加载…
+        {interfaceCopy('正在加载…')}
         <i />
         <i />
         <i />
@@ -44,8 +47,8 @@ export function QueryMessage({
   if (error)
     return (
       <div className="os-empty" role="status">
-        <span>暂时无法加载</span>
-        <ControlButton onClick={() => void retry()}>重新加载</ControlButton>
+        <span>{interfaceCopy('暂时无法加载')}</span>
+        <ControlButton onClick={() => void retry()}>{interfaceCopy('重新加载')}</ControlButton>
       </div>
     );
   if (!count)
@@ -71,6 +74,7 @@ export function WidgetSections<T extends string>({
   onChange: (value: T) => void;
   className: string;
 }) {
+  useInterfaceLanguage();
   return (
     <nav aria-label={label} className={`${className} tm-option-switch`}>
       {options.map(({ value: key, label: name, icon: Icon }) => (
@@ -99,6 +103,7 @@ export function WidgetResourceList({
   items: { id: string; title: string; description?: string; to: string }[];
   empty: string;
 }) {
+  useInterfaceLanguage();
   return (
     <QueryMessage
       signedIn={signedIn}

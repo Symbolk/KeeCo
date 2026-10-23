@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, type PointerEvent } from 'react';
 import { resizeWindow, type ResizeEdge, type WindowRect } from './windowGeometry';
 import './WindowResize.css';
@@ -28,6 +29,7 @@ export function WindowResize({
   y: number;
   onResize: (size: WindowSize) => void;
 }) {
+  useInterfaceLanguage();
   const gesture = useRef<{
     edge: ResizeEdge;
     pointer: number;
@@ -79,8 +81,8 @@ export function WindowResize({
     <button
       key={edge}
       className={`desktop-window-resize desktop-window-resize-${edge}`}
-      aria-label={`调整窗口${name}边缘`}
-      title={`拖动调整${name}边缘 · 方向键微调`}
+      aria-label={interfaceCopy('调整窗口{{v0}}边缘', { v0: interfaceCopy(name) })}
+      title={interfaceCopy('拖动调整{{v0}}边缘 · 方向键微调', { v0: interfaceCopy(name) })}
       onPointerDown={(event) => begin(event, edge)}
       onPointerMove={(event) => {
         const current = gesture.current;

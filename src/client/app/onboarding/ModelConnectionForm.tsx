@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
@@ -43,6 +44,8 @@ export function ModelSetupWizard({
   onConnected?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const ConnectionSubmitButton = embedded ? SaveButton : PrimaryActionButton;
   const hub = useCommunityModelHub();
   const services: Array<{
@@ -159,14 +162,14 @@ export function ModelSetupWizard({
           <span className="model-setup-icon">
             <Sparkles size={24} />
           </span>
-          <Typography.Text type="secondary">开始使用 KeeCo</Typography.Text>
+          <Typography.Text type="secondary">{interfaceCopy('开始使用 KeeCo')}</Typography.Text>
           <Typography.Title level={2}>
-            {complete ? '模型已准备好' : '连接你的第一个模型'}
+            {complete ? interfaceCopy('模型已准备好') : interfaceCopy('连接你的第一个模型')}
           </Typography.Title>
           <Typography.Paragraph type="secondary">
             {complete
-              ? '已保存为你的默认模型，可以开始对话和任务了。'
-              : '接入自己的模型服务，让 KeeCo 开始帮你处理工作。'}
+              ? interfaceCopy('已保存为你的默认模型，可以开始对话和任务了。')
+              : interfaceCopy('接入自己的模型服务，让 KeeCo 开始帮你处理工作。')}
           </Typography.Paragraph>
         </div>
       )}
@@ -174,7 +177,11 @@ export function ModelSetupWizard({
         <Steps
           size="small"
           current={complete ? 2 : busy ? 1 : 0}
-          items={[{ title: '连接模型' }, { title: '测试与保存' }, { title: '开始使用' }]}
+          items={[
+            { title: interfaceCopy('连接模型') },
+            { title: interfaceCopy('测试与保存') },
+            { title: interfaceCopy('开始使用') }
+          ]}
         />
       )}
       {complete ? (
@@ -182,11 +189,11 @@ export function ModelSetupWizard({
           <Alert
             type="success"
             showIcon
-            title="连接测试通过，默认模型已设置"
-            description="以后可以在「个人中心 → 模型接入」更换模型或添加连接。"
+            title={interfaceCopy('连接测试通过，默认模型已设置')}
+            description={interfaceCopy('以后可以在「个人中心 → 模型接入」更换模型或添加连接。')}
           />
           <PrimaryActionButton size="large" block onClick={onClose}>
-            开始使用
+            {interfaceCopy('开始使用')}
           </PrimaryActionButton>
         </div>
       ) : (
@@ -205,16 +212,19 @@ export function ModelSetupWizard({
           className="model-setup-form"
         >
           {!!providers.data?.data.length && (
-            <Form.Item label="连接方式">
+            <Form.Item label={interfaceCopy('连接方式')}>
               <Select
-                aria-label="连接方式"
+                aria-label={interfaceCopy('连接方式')}
                 value={selectedProvider ?? 'new'}
                 disabled={busy || !canConfigure || Boolean(progress.providerId)}
                 options={[
-                  { value: 'new', label: '添加新连接' },
+                  { value: 'new', label: interfaceCopy('添加新连接') },
                   ...providers.data.data
                     .filter((p) => p.status === 'active')
-                    .map((p) => ({ value: p.id, label: `使用已有连接 · ${p.name}` }))
+                    .map((p) => ({
+                      value: p.id,
+                      label: interfaceCopy('使用已有连接 · {{v0}}', { v0: p.name })
+                    }))
                 ]}
                 onChange={(id) => {
                   const provider = providers.data?.data.find((p) => p.id === id);
@@ -234,10 +244,10 @@ export function ModelSetupWizard({
             </Form.Item>
           )}
           {!selectedProvider && (
-            <Form.Item label="模型服务">
+            <Form.Item label={interfaceCopy('模型服务')}>
               {hub.isError && (
                 <Typography.Paragraph type="secondary" className="model-setup-note">
-                  暂时无法加载服务预设，仍可使用自定义服务。
+                  {interfaceCopy('暂时无法加载服务预设，仍可使用自定义服务。')}
                 </Typography.Paragraph>
               )}
               <div className="model-setup-services">
@@ -260,10 +270,10 @@ export function ModelSetupWizard({
                     <strong>{service.name}</strong>
                     <span>
                       {service.id === 'custom'
-                        ? '兼容服务或自定义地址'
+                        ? interfaceCopy('兼容服务或自定义地址')
                         : service.model
-                          ? '已预填地址与模型'
-                          : '已预填服务地址'}
+                          ? interfaceCopy('已预填地址与模型')
+                          : interfaceCopy('已预填服务地址')}
                     </span>
                     {serviceId === service.id && (
                       <Check className="model-setup-provider-check" size={14} aria-hidden />
@@ -278,18 +288,20 @@ export function ModelSetupWizard({
                   disabled={busy || !canConfigure}
                   onClick={() => setShowAllServices((value) => !value)}
                 >
-                  {showAllServices ? '收起服务列表' : `查看全部 ${services.length - 1} 个服务`}
+                  {showAllServices
+                    ? interfaceCopy('收起服务列表')
+                    : interfaceCopy('查看全部 {{v0}} 个服务', { v0: services.length - 1 })}
                 </Button>
               )}
             </Form.Item>
           )}
           <Form.Item
             name="name"
-            label="连接名称"
+            label={interfaceCopy('连接名称')}
             hidden={serviceId !== 'custom'}
             rules={[{ required: true, whitespace: true, max: 256 }]}
           >
-            <Input placeholder="例如：我的模型服务" />
+            <Input placeholder={interfaceCopy('例如：我的模型服务')} />
           </Form.Item>
           <Form.Item
             name="apiKey"
@@ -303,12 +315,16 @@ export function ModelSetupWizard({
           >
             <Input.Password
               autoComplete="new-password"
-              placeholder={selectedProvider ? '保留已有密钥' : '粘贴模型服务提供的 API Key'}
+              placeholder={
+                selectedProvider
+                  ? interfaceCopy('保留已有密钥')
+                  : interfaceCopy('粘贴模型服务提供的 API Key')
+              }
             />
           </Form.Item>
           <Form.Item
             name="upstreamModelId"
-            label="模型名称"
+            label={interfaceCopy('模型名称')}
             rules={[
               { required: true, whitespace: true, max: 256, message: '请填写服务商提供的模型名称' }
             ]}
@@ -319,7 +335,7 @@ export function ModelSetupWizard({
                 Boolean(option?.value.toLowerCase().includes(input.toLowerCase()))
               }
             >
-              <Input placeholder="选择或填写服务商的模型 ID" />
+              <Input placeholder={interfaceCopy('选择或填写服务商的模型 ID')} />
             </AutoComplete>
           </Form.Item>
           <Collapse
@@ -329,13 +345,13 @@ export function ModelSetupWizard({
             items={[
               {
                 key: 'advanced',
-                label: '服务地址与接口格式',
+                label: interfaceCopy('服务地址与接口格式'),
                 forceRender: true,
                 children: (
                   <>
                     <Form.Item
                       name="baseUrl"
-                      label="服务地址"
+                      label={interfaceCopy('服务地址')}
                       rules={[
                         { required: true, message: '请填写服务地址' },
                         {
@@ -362,10 +378,10 @@ export function ModelSetupWizard({
                     >
                       <Input placeholder="https://your-provider.example/v1" autoComplete="off" />
                     </Form.Item>
-                    <Form.Item name="protocol" label="接口格式">
+                    <Form.Item name="protocol" label={interfaceCopy('接口格式')}>
                       <Select
                         options={[
-                          { value: 'openai.chat', label: 'OpenAI 兼容' },
+                          { value: 'openai.chat', label: interfaceCopy('OpenAI 兼容') },
                           { value: 'anthropic.messages', label: 'Anthropic Messages' }
                         ]}
                       />
@@ -376,22 +392,33 @@ export function ModelSetupWizard({
             ]}
           />
           <Typography.Paragraph type="secondary" className="model-setup-note">
-            测试会向所选模型发送一条简短请求，可能产生少量用量。连接仅供你使用。
+            {interfaceCopy('测试会向所选模型发送一条简短请求，可能产生少量用量。连接仅供你使用。')}
           </Typography.Paragraph>
-          {error && <Alert type="error" showIcon title="配置尚未完成" description={error} />}
+          {error && (
+            <Alert
+              type="error"
+              showIcon
+              title={interfaceCopy('配置尚未完成')}
+              description={error}
+            />
+          )}
           <div className="model-setup-actions">
             {!embedded && (
               <Button disabled={busy} onClick={onClose}>
-                稍后配置
+                {interfaceCopy('稍后配置')}
               </Button>
             )}
             <ConnectionSubmitButton htmlType="submit" loading={busy}>
-              {busy ? stage : embedded ? '测试并保存连接' : '测试并开始使用'}
+              {busy
+                ? stage
+                : embedded
+                  ? interfaceCopy('测试并保存连接')
+                  : interfaceCopy('测试并开始使用')}
             </ConnectionSubmitButton>
           </div>
           {!embedded && (
             <Typography.Paragraph type="secondary" className="model-setup-note">
-              稍后可从「个人中心 → 模型接入 → 配置引导」继续。
+              {interfaceCopy('稍后可从「个人中心 → 模型接入 → 配置引导」继续。')}
             </Typography.Paragraph>
           )}
         </Form>
@@ -403,7 +430,7 @@ export function ModelSetupWizard({
   ) : (
     <Modal
       open
-      title={<span className="model-setup-accessible-title">模型配置引导</span>}
+      title={<span className="model-setup-accessible-title">{interfaceCopy('模型配置引导')}</span>}
       footer={null}
       overlaySize="standard"
 

@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
@@ -35,6 +37,8 @@ export function ToolDraftCard({
   itemId: string;
   items: readonly SessionItemView[];
 }): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const view = draftView(state, itemId, items);
   const Icon = toolIcon(view.category);
   const tail = useMemo(
@@ -59,7 +63,8 @@ export function ToolDraftCard({
         {view.target ? <span className="sess-tool-subject">{view.target}</span> : null}
         {view.size ? (
           <span className="sess-draft-meta">
-            {view.size} · {view.lines} 行
+            {view.size} · {view.lines}
+            {interfaceCopy(' 行')}
           </span>
         ) : null}
       </div>
@@ -81,6 +86,8 @@ export function elapsedLabel(ms: number): string {
 }
 
 function useNow(intervalMs: number): number {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), intervalMs);
@@ -92,15 +99,15 @@ function useNow(intervalMs: number): number {
 export function liveLabel(live: LiveActivity): { label: string } {
   switch (live.kind) {
     case 'approval':
-      return { label: '等待确认' };
+      return { label: interfaceCopy('等待确认') };
     case 'draft':
-      return { label: '正在准备' };
+      return { label: interfaceCopy('正在准备') };
     case 'call':
-      return { label: '正在执行' };
+      return { label: interfaceCopy('正在执行') };
     case 'reply':
-      return { label: '正在回复' };
+      return { label: interfaceCopy('正在回复') };
     case 'thinking':
-      return { label: '正在思考' };
+      return { label: interfaceCopy('正在思考') };
   }
 }
 
@@ -149,18 +156,26 @@ export function TurnTokenUsage({
   inputTokens?: number;
   outputTokens?: number;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (inputTokens === undefined && outputTokens === undefined) return null;
-  const input = inputTokens?.toLocaleString('en-US');
-  const output = outputTokens?.toLocaleString('en-US');
+  const input = inputTokens?.toLocaleString(interfaceLocale());
+  const output = outputTokens?.toLocaleString(interfaceLocale());
   return (
     <span className="sess-live-tokens">
       {input !== undefined ? (
-        <span aria-label={`输入 ${input} tokens`} title={`输入 ${input} tokens`}>
+        <span
+          aria-label={interfaceCopy('输入 {{v0}} tokens', { v0: input })}
+          title={interfaceCopy('输入 {{v0}} tokens', { v0: input })}
+        >
           ↑ {input}
         </span>
       ) : null}
       {output !== undefined ? (
-        <span aria-label={`输出 ${output} tokens`} title={`输出 ${output} tokens`}>
+        <span
+          aria-label={interfaceCopy('输出 {{v0}} tokens', { v0: output })}
+          title={interfaceCopy('输出 {{v0}} tokens', { v0: output })}
+        >
           ↓ {output}
         </span>
       ) : null}
@@ -183,6 +198,8 @@ export function TurnLiveStatus({
   state: SessionViewState;
   items: readonly SessionItemView[];
 }): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [mountedAt] = useState(() => Date.now());
   const now = useNow(1000);
   // A reply that stopped growing has moved on, usually to a tool call whose
@@ -192,7 +209,7 @@ export function TurnLiveStatus({
   const [changedAt, setChangedAt] = useState(() => Date.now());
   useEffect(() => setChangedAt(Date.now()), [progress]);
   const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
-  const { label } = stalled ? { label: '正在准备下一步' } : liveLabel(live);
+  const { label } = stalled ? { label: interfaceCopy('正在准备下一步') } : liveLabel(live);
   const { modelName, enterpriseProvided, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])

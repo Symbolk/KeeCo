@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
@@ -155,128 +156,208 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
   {
     code: 'model_dlp_input_denied',
     message: /^(?:model_dlp_input_denied|Model content policy denied the input)$/,
-    text: '本次输入未通过所用模型资源的内容检查，尚未发送给模型。'
+    get text() {
+      return interfaceCopy('本次输入未通过所用模型资源的内容检查，尚未发送给模型。');
+    }
   },
   {
     code: 'model_dlp_output_denied',
     message: /^(?:model_dlp_output_denied|Model content policy denied the output)$/,
-    text: '模型响应未通过内容检查，未展示或作为后续工具输入。'
+    get text() {
+      return interfaceCopy('模型响应未通过内容检查，未展示或作为后续工具输入。');
+    }
   },
   {
     code: 'model_dlp_transport_unsupported',
     message:
       /^(?:model_dlp_transport_unsupported|Model content policy requires inspectable text input and output)$/,
-    text: '所用模型资源启用了内容检查，当前音频或媒体通道尚不能完成该检查，已拒绝本次调用。'
+    get text() {
+      return interfaceCopy(
+        '所用模型资源启用了内容检查，当前音频或媒体通道尚不能完成该检查，已拒绝本次调用。'
+      );
+    }
   },
   {
     code: 'model_dlp_policy_unavailable',
     message: /^(?:model_dlp_policy_unavailable|Model content policy unavailable)$/,
-    text: '无法读取所用模型资源的内容规则，已暂停本次调用。请稍后重试。'
+    get text() {
+      return interfaceCopy('无法读取所用模型资源的内容规则，已暂停本次调用。请稍后重试。');
+    }
   },
   {
     code: 'provider_authentication_failed',
     message: /^(?:provider_authentication_failed|model provider HTTP 401)$/i,
-    text: '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key；如果使用企业提供的模型，请联系管理员更新凭据。也可以在输入框选择其他可用模型后重新发送。'
+    get text() {
+      return interfaceCopy(
+        '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key；如果使用企业提供的模型，请联系管理员更新凭据。也可以在输入框选择其他可用模型后重新发送。'
+      );
+    }
   },
   {
     code: 'provider_permission_denied',
     message: /^(?:provider_permission_denied|model provider HTTP 403)$/i,
-    text: '模型服务拒绝了访问。请检查该服务账号是否有权使用所选模型；企业提供的模型请联系管理员处理，或选择其他可用模型后重新发送。'
+    get text() {
+      return interfaceCopy(
+        '模型服务拒绝了访问。请检查该服务账号是否有权使用所选模型；企业提供的模型请联系管理员处理，或选择其他可用模型后重新发送。'
+      );
+    }
   },
   {
     code: 'provider_rate_limited',
     message: /^(?:provider_rate_limited|model provider HTTP 429)$/i,
-    text: '模型服务限制了本次请求。请稍后重新发送，或选择其他可用模型；若持续发生，请检查该服务的额度与调用限制。'
+    get text() {
+      return interfaceCopy(
+        '模型服务限制了本次请求。请稍后重新发送，或选择其他可用模型；若持续发生，请检查该服务的额度与调用限制。'
+      );
+    }
   },
   {
     code: 'provider_service_unavailable',
     message: /^(?:provider_service_unavailable|model provider HTTP 5\d\d)$/i,
-    text: '模型服务返回了服务端错误。请稍后重新发送，或在输入框选择其他可用模型。'
+    get text() {
+      return interfaceCopy(
+        '模型服务返回了服务端错误。请稍后重新发送，或在输入框选择其他可用模型。'
+      );
+    }
   },
   {
     code: 'provider_http_error',
     message: /^(?:provider_http_error|model provider HTTP \d{3})$/i,
-    text: '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'
+    get text() {
+      return interfaceCopy(
+        '模型服务未接受本次请求，当前记录没有更具体的原因。请换一个可用模型，或请模型配置负责人检查服务端调用日志。'
+      );
+    }
   },
   {
     code: 'provider_unreachable',
     message: /^(?:provider_unreachable|Model provider request failed)$/i,
-    text: '无法连接模型服务。请检查网络与服务地址后重新发送，或选择其他可用模型。'
+    get text() {
+      return interfaceCopy(
+        '无法连接模型服务。请检查网络与服务地址后重新发送，或选择其他可用模型。'
+      );
+    }
   },
   {
     code: 'provider_subscription_invalid',
     message: /^provider_subscription_invalid$/,
-    text: '模型服务的订阅或额度不可用。请由该模型配置负责人检查订阅状态，或选择其他可用模型后重新发送。'
+    get text() {
+      return interfaceCopy(
+        '模型服务的订阅或额度不可用。请由该模型配置负责人检查订阅状态，或选择其他可用模型后重新发送。'
+      );
+    }
   },
   {
     code: 'provider_context_exceeded',
     message: /^provider_context_exceeded$/,
-    text: '本次请求超出了模型的上下文容量。请减少附件或内容，或选择支持更长上下文的模型。'
+    get text() {
+      return interfaceCopy(
+        '本次请求超出了模型的上下文容量。请减少附件或内容，或选择支持更长上下文的模型。'
+      );
+    }
   },
   {
     code: 'device_access_revoked',
     message: /device_access_revoked/,
-    text: '此设备的企业授权已撤销。已有聊天保留，请重新连接账号或选择其他模型后发送。'
+    get text() {
+      return interfaceCopy(
+        '此设备的企业授权已撤销。已有聊天保留，请重新连接账号或选择其他模型后发送。'
+      );
+    }
   },
   {
     code: 'connected_model_not_authorized',
     message: /connected_model_not_authorized/,
-    text: '此企业模型已停止授权，请检查企业连接或选择其他模型。'
+    get text() {
+      return interfaceCopy('此企业模型已停止授权，请检查企业连接或选择其他模型。');
+    }
   },
   {
     code: 'connected_model_invalid_response',
     message: /^connected_model_invalid_response$/,
-    text: '模型连接返回了无法识别的响应。请检查连接服务是否正常，或选择其他可用模型后重新发送。'
+    get text() {
+      return interfaceCopy(
+        '模型连接返回了无法识别的响应。请检查连接服务是否正常，或选择其他可用模型后重新发送。'
+      );
+    }
   },
   {
     code: 'connected_model_unavailable',
     message: /connected_model_unavailable/,
-    text: '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
+    get text() {
+      return interfaceCopy(
+        '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
+      );
+    }
   },
   {
     code: 'connected_model_request_too_large',
     message: /connected_model_request_too_large/,
-    text: '当前消息与工具说明超出了企业服务的接收限额，请减少附件或工具后重新发送。'
+    get text() {
+      return interfaceCopy(
+        '当前消息与工具说明超出了企业服务的接收限额，请减少附件或工具后重新发送。'
+      );
+    }
   },
   {
     code: 'connected_model_media_unsupported',
     message: /connected_model_media_unsupported/,
-    text: '此企业连接暂不支持媒体附件，请使用文字或选择支持附件的模型。'
+    get text() {
+      return interfaceCopy('此企业连接暂不支持媒体附件，请使用文字或选择支持附件的模型。');
+    }
   },
   {
     code: '企业模型暂时无法响应，请稍后重试。',
     message: /^企业模型暂时无法响应/,
-    text: '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
+    get text() {
+      return interfaceCopy(
+        '未能生成回复，当前记录没有具体失败原因。请在输入框选择其他可用模型后重新发送；若仍失败，请联系支持人员检查调用日志。'
+      );
+    }
   },
   {
     code: 'provider_timeout',
     message: /model provider timed out after \d+ms/,
-    text: '模型响应超时，请重新发送。'
+    get text() {
+      return interfaceCopy('模型响应超时，请重新发送。');
+    }
   },
   {
     code: 'provider_empty_completion',
     message: /model provider finished without an answer or tool call/,
-    text: '模型没有返回回复或工具调用。请重新发送，或换一个模型。'
+    get text() {
+      return interfaceCopy('模型没有返回回复或工具调用。请重新发送，或换一个模型。');
+    }
   },
   {
     code: 'provider_invalid_response',
     message: /model provider response carried no message/,
-    text: '模型返回的内容无法解析为有效回复或工具调用。请重新发送，或换一个模型。'
+    get text() {
+      return interfaceCopy(
+        '模型返回的内容无法解析为有效回复或工具调用。请重新发送，或换一个模型。'
+      );
+    }
   },
   {
     code: 'provider_stream_interrupted',
     message: /model provider stream ended before the completion finished/,
-    text: '模型的输出在完成前中断。请重新发送。'
+    get text() {
+      return interfaceCopy('模型的输出在完成前中断。请重新发送。');
+    }
   },
   {
     code: 'provider_truncated',
     message: /model provider truncated the completion/,
-    text: '模型输出达到长度上限，回复不完整。'
+    get text() {
+      return interfaceCopy('模型输出达到长度上限，回复不完整。');
+    }
   },
   {
     code: 'provider_refused',
     message: /model provider refused the completion/,
-    text: '模型拒绝了这次请求。'
+    get text() {
+      return interfaceCopy('模型拒绝了这次请求。');
+    }
   }
 ];
 
@@ -298,12 +379,18 @@ function failureText(payload: ItemPayload, enterpriseProvided?: boolean): string
   const known = providerFailure(payload);
   if (known?.code === 'provider_authentication_failed' && enterpriseProvided !== undefined)
     return enterpriseProvided
-      ? '企业提供的模型认证失败，未能生成回复。请联系管理员检查模型服务凭据，或在输入框选择其他可用模型后重新发送。'
-      : '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key，或在输入框选择其他可用模型后重新发送。';
+      ? interfaceCopy(
+          '企业提供的模型认证失败，未能生成回复。请联系管理员检查模型服务凭据，或在输入框选择其他可用模型后重新发送。'
+        )
+      : interfaceCopy(
+          '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key，或在输入框选择其他可用模型后重新发送。'
+        );
   return (
     known?.text ??
     ((message !== 'Execution ended without a successful receipt' && message) ||
-      '本次执行未完成，记录中没有具体失败原因。请联系支持人员检查调用日志后再决定是否重试。')
+      interfaceCopy(
+        '本次执行未完成，记录中没有具体失败原因。请联系支持人员检查调用日志后再决定是否重试。'
+      ))
   );
 }
 
@@ -314,6 +401,7 @@ function FailureMessage({
   item: SessionItemView;
   items: readonly SessionItemView[];
 }): JSX.Element {
+  useInterfaceLanguage();
   const [copyFailed, setCopyFailed] = useState(false);
   const payload = payloadOf(item);
   // Use only this run's model binding, never the current selector or the
@@ -330,17 +418,21 @@ function FailureMessage({
   const text = failureText(payload, enterpriseProvided);
   const code = providerFailure(payload)?.code ?? payload.failure?.code;
   const authenticationFailed = code === 'provider_authentication_failed';
-  const title = authenticationFailed ? '模型服务认证失败' : '这次回复未完成';
+  const title = authenticationFailed
+    ? interfaceCopy('模型服务认证失败')
+    : interfaceCopy('这次回复未完成');
   const description = authenticationFailed
     ? enterpriseProvided === true
-      ? '企业模型的服务凭据需要检查，请联系管理员处理。'
+      ? interfaceCopy('企业模型的服务凭据需要检查，请联系管理员处理。')
       : enterpriseProvided === false
-        ? '请检查这个模型配置的 API Key 是否有效。'
-        : '请检查模型服务凭据；企业提供的模型请联系管理员处理。'
+        ? interfaceCopy('请检查这个模型配置的 API Key 是否有效。')
+        : interfaceCopy('请检查模型服务凭据；企业提供的模型请联系管理员处理。')
     : text;
   const diagnostic = [
-    `错误标识：${code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : '未记录'}`,
-    ...(payload.runId ? [`运行 ID：${payload.runId}`] : [])
+    interfaceCopy('错误标识：{{v0}}', {
+      v0: code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : interfaceCopy('未记录')
+    }),
+    ...(payload.runId ? [interfaceCopy('运行 ID：{{v0}}', { v0: payload.runId })] : [])
   ].join('\n');
   return (
     <div className="sess-failure">
@@ -351,7 +443,7 @@ function FailureMessage({
         </div>
         <p className="sess-failure-description">{description}</p>
         {authenticationFailed ? (
-          <p className="sess-failure-hint">你也可以在下方换个模型，重新发送。</p>
+          <p className="sess-failure-hint">{interfaceCopy('你也可以在下方换个模型，重新发送。')}</p>
         ) : null}
       </div>
       <CopyTextButton
@@ -360,7 +452,7 @@ function FailureMessage({
         onCopied={() => setCopyFailed(false)}
         onCopyError={() => setCopyFailed(true)}
       >
-        {copyFailed ? '复制失败，再试一次' : '复制问题信息'}
+        {copyFailed ? interfaceCopy('复制失败，再试一次') : interfaceCopy('复制问题信息')}
       </CopyTextButton>
     </div>
   );
@@ -368,17 +460,23 @@ function FailureMessage({
 
 const messageTextOf = (item: SessionItemView): string | undefined =>
   payloadOf(item).origin === 'goal-continuation'
-    ? '目标自动续行'
+    ? interfaceCopy('目标自动续行')
     : (payloadOf(item).text ?? payloadOf(item).excerpt);
 
 function CopyButton({ text, label }: { text: string; label: string }): JSX.Element {
+  useInterfaceLanguage();
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copied === 'idle') return;
     const timer = setTimeout(() => setCopied('idle'), 1600);
     return () => clearTimeout(timer);
   }, [copied]);
-  const name = copied === 'copied' ? '已复制' : copied === 'failed' ? '复制失败' : label;
+  const name =
+    copied === 'copied'
+      ? interfaceCopy('已复制')
+      : copied === 'failed'
+        ? interfaceCopy('复制失败')
+        : label;
   return (
     <MessageActionButton
       htmlType="button"
@@ -387,7 +485,7 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
       data-state={copied}
       onClick={async () => {
         try {
-          if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
+          if (!(await copyTextToClipboard(text))) throw new Error(interfaceCopy('复制失败'));
           setCopied('copied');
         } catch {
           setCopied('failed');
@@ -408,23 +506,26 @@ function UserMessageItem({
   text?: string;
   actions?: ReactNode;
 }): JSX.Element {
+  useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
-        {payload.rejected ? '目标续行未执行' : '目标自动续行'}
+        {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
       </p>
     );
   return (
     <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
       <span className="sess-message-role">
-        <User size={12} aria-hidden /> 我
+        <User size={12} aria-hidden /> {interfaceCopy(' 我')}
       </span>
       <div className="sess-message-bubble">
-        {text ?? (item ? messageTextOf(item) : undefined) ?? `输入 #${payload.inputSeq ?? '—'}`}
+        {text ??
+          (item ? messageTextOf(item) : undefined) ??
+          interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
       </div>
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
-        <div className="sess-attachments" aria-label="消息附件">
+        <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
           {payload.attachmentVersionIds
             .filter((id) => typeof id === 'string')
             .map((id) => (
@@ -435,8 +536,8 @@ function UserMessageItem({
       {payload.rejected ? (
         <span className="sess-item-flag" role="note">
           {payload.reason === 'steer_not_supported'
-            ? '当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。'
-            : '该输入未被接纳'}
+            ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
+            : interfaceCopy('该输入未被接纳')}
         </span>
       ) : null}
       {actions}
@@ -460,6 +561,7 @@ function TimelineRound({
   showPin: boolean;
   children: ReactNode;
 }): JSX.Element {
+  useInterfaceLanguage();
   const messageRef = useRef<HTMLDivElement>(null);
   const pinTextRef = useRef<HTMLSpanElement>(null);
   const [overflow, setOverflow] = useState(false);
@@ -487,8 +589,8 @@ function TimelineRound({
                 <ConversationContentButton
                   kind="pinned-message"
                   className="sess-round-pin-bar"
-                  title="回到这条消息"
-                  aria-label={`回到这条消息：${text}`}
+                  title={interfaceCopy('回到这条消息')}
+                  aria-label={interfaceCopy('回到这条消息：{{v0}}', { v0: text })}
                   onClick={() =>
                     messageRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
                   }
@@ -522,12 +624,13 @@ function ForkOrigin({
   origin: NonNullable<SessionView['forkOrigin']>;
   onOpenSession?: (sessionId: string) => void;
 }): JSX.Element {
+  useInterfaceLanguage();
   const source = origin.sourceSessionId;
-  const name = origin.sourceTitle?.trim() || '未命名会话';
+  const name = origin.sourceTitle?.trim() || interfaceCopy('未命名会话');
   return (
-    <div className="sess-fork-origin" role="separator" aria-label="分支来源">
+    <div className="sess-fork-origin" role="separator" aria-label={interfaceCopy('分支来源')}>
       <span>
-        分支来自{' '}
+        {interfaceCopy('分支来自')}{' '}
         {source && onOpenSession ? (
           <ConversationContentButton
             kind="source-link"
@@ -540,7 +643,7 @@ function ForkOrigin({
         ) : source ? (
           name
         ) : (
-          '一个你无法查看的会话'
+          interfaceCopy('一个你无法查看的会话')
         )}
       </span>
     </div>
@@ -550,6 +653,7 @@ function ForkOrigin({
 function AgentHeading({
   profile
 }: { profile?: { name: string; avatarUrl?: string } } = {}): JSX.Element {
+  useInterfaceLanguage();
   const { profile: branding } = useBranding();
   return (
     <div className="sess-turn-head">
@@ -578,11 +682,12 @@ function AgentMessageItem({
   phase?: ReturnType<typeof previewPhase>;
   actions?: ReactNode;
 }): JSX.Element {
+  useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
-        {payload.rejected ? '目标续行未执行' : '目标自动续行'}
+        {payload.rejected ? interfaceCopy('目标续行未执行') : interfaceCopy('目标自动续行')}
       </p>
     );
   const text = savedText ?? preview ?? payload.text ?? payload.summary;
@@ -596,7 +701,7 @@ function AgentMessageItem({
         <Disclosure className="sess-reasoning" open={streaming && !text ? true : undefined}>
           <Disclosure.Summary>
             <Lightbulb size={14} aria-hidden />
-            <span>思考过程</span>
+            <span>{interfaceCopy('思考过程')}</span>
           </Disclosure.Summary>
           <SessionMessageText text={reasoning} streaming={streaming} />
         </Disclosure>
@@ -605,50 +710,50 @@ function AgentMessageItem({
         {text ? (
           <SessionMessageText text={text} streaming={streaming} />
         ) : reasoning ? null : preview !== undefined ? (
-          '正在同步回复…'
+          interfaceCopy('正在同步回复…')
         ) : payload.status === 'failed' ? (
           failureText(payload)
         ) : payload.status === 'canceled' ? (
-          '已停止。'
+          interfaceCopy('已停止。')
         ) : (
-          '本轮没有文本回复。'
+          interfaceCopy('本轮没有文本回复。')
         )}
       </div>
       {payload.externalActivity && payload.status === 'unknown' ? (
         <span className="sess-item-flag" role="note">
-          结果待核对，以上为已保存的部分内容。
+          {interfaceCopy('结果待核对，以上为已保存的部分内容。')}
         </span>
       ) : null}
       {payload.externalActivity && payload.interrupted && payload.status !== 'unknown' ? (
         <span className="sess-item-flag" role="note">
           {payload.status === 'canceled'
-            ? '已停止，以上为部分内容。'
-            : '回复中断，以上为部分内容。'}
+            ? interfaceCopy('已停止，以上为部分内容。')
+            : interfaceCopy('回复中断，以上为部分内容。')}
         </span>
       ) : null}
       {payload.truncated ? (
         <span className="sess-item-flag" role="note">
-          内容超出展示上限，记录不完整。
+          {interfaceCopy('内容超出展示上限，记录不完整。')}
         </span>
       ) : null}
       {preview !== undefined && phase !== 'streaming' ? (
         <span className="sess-item-flag" role="note">
           {phase === 'recovering'
-            ? '流式片段不完整，完成后将同步已保存的回复。'
+            ? interfaceCopy('流式片段不完整，完成后将同步已保存的回复。')
             : phase === 'uncertain'
-              ? '结果待核对，以上为未确认内容。'
+              ? interfaceCopy('结果待核对，以上为未确认内容。')
               : phase === 'interrupted'
-                ? '输出已中断，以上为未确认内容。'
+                ? interfaceCopy('输出已中断，以上为未确认内容。')
                 : phase === 'offline'
-                  ? '连接已断开，重新连接后核对内容。'
-                  : '正在读取已保存的回复。'}
+                  ? interfaceCopy('连接已断开，重新连接后核对内容。')
+                  : interfaceCopy('正在读取已保存的回复。')}
         </span>
       ) : null}
       {payload.interrupted ? (
         <span className="sess-item-flag" role="note">
           {payload.status === 'cancelled'
-            ? '已停止，以上为部分内容。'
-            : '回复中断，以上为部分内容。'}
+            ? interfaceCopy('已停止，以上为部分内容。')
+            : interfaceCopy('回复中断，以上为部分内容。')}
         </span>
       ) : null}
       {actions}
@@ -657,33 +762,43 @@ function AgentMessageItem({
 }
 
 const PLAN_STATUS: Record<string, string> = {
-  completed: '已完成',
-  in_progress: '进行中'
+  get completed() {
+    return interfaceCopy('已完成');
+  },
+  get in_progress() {
+    return interfaceCopy('进行中');
+  }
 };
 
 /** `live`: the plan of the running turn, kept above its status line. */
 function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JSX.Element {
+  useInterfaceLanguage();
   const payload = payloadOf(item);
   if (payload.goalId)
     return (
-      <section className="sess-plan" data-status={payload.status ?? 'active'} aria-label="目标">
+      <section
+        className="sess-plan"
+        data-status={payload.status ?? 'active'}
+        aria-label={interfaceCopy('目标')}
+      >
         <div className="sess-plan-head">
           <Target size={15} aria-hidden />
-          <strong>目标</strong>
+          <strong>{interfaceCopy('目标')}</strong>
           <span className="sess-plan-progress">
             {payload.status === 'complete' && payload.completion?.kind === 'agent_reported'
-              ? '智能体报告完成'
+              ? interfaceCopy('智能体报告完成')
               : payload.status === 'paused' && goalAttentionText(payload.attention)
-                ? '等待处理'
+                ? interfaceCopy('等待处理')
                 : (goalStatusLabels[payload.status as keyof typeof goalStatusLabels] ??
-                  '状态待更新')}
+                  interfaceCopy('状态待更新'))}
           </span>
         </div>
         {payload.status === 'complete' ? <GoalCompletion completion={payload.completion} /> : null}
         {payload.objective ? <p className="sess-plan-objective">{payload.objective}</p> : null}
         {payload.status === 'paused' && goalAttentionText(payload.attention) ? (
           <p className="sess-goal-attention">
-            {goalAttentionText(payload.attention)} 在“会话操作 → 目标与续行”中重试。
+            {goalAttentionText(payload.attention)}{' '}
+            {interfaceCopy(' 在“会话操作 → 目标与续行”中重试。')}
           </p>
         ) : null}
       </section>
@@ -696,11 +811,11 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
       className="sess-plan"
       data-status={payload.status ?? 'active'}
       data-live={live || undefined}
-      aria-label="计划"
+      aria-label={interfaceCopy('计划')}
     >
       <div className="sess-plan-head">
         <ListChecks size={15} aria-hidden />
-        <strong>计划</strong>
+        <strong>{interfaceCopy('计划')}</strong>
         {steps.length ? (
           <span className="sess-plan-progress">
             {done}/{steps.length}
@@ -715,13 +830,13 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
       {objective ? <p className="sess-plan-objective">{objective}</p> : null}
       {payload.externalActivity ? (
         <p className="sess-notice-item">
-          {externalActivityName(payload)} 报告的步骤
+          {externalActivityName(payload)} {interfaceCopy(' 报告的步骤')}
           {payload.status === 'unknown'
-            ? ' · 当前进度待核对'
+            ? interfaceCopy(' · 当前进度待核对')
             : payload.status === 'canceled'
-              ? ' · 已停止'
+              ? interfaceCopy(' · 已停止')
               : payload.status === 'failed'
-                ? ' · 本轮未完成'
+                ? interfaceCopy(' · 本轮未完成')
                 : ''}
         </p>
       ) : null}
@@ -736,7 +851,9 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
                   <Loader2 size={11} strokeWidth={2.5} className="sess-spinner" />
                 ) : null}
               </span>
-              <span className="sess-sr-only">{PLAN_STATUS[step.status] ?? '待处理'}</span>
+              <span className="sess-sr-only">
+                {PLAN_STATUS[step.status] ?? interfaceCopy('待处理')}
+              </span>
               <span className="sess-plan-text">{step.text}</span>
             </li>
           ))}
@@ -766,6 +883,7 @@ function AgentTurn({
   actions?: ReactNode;
   latest?: boolean;
 }): JSX.Element {
+  useInterfaceLanguage();
   const answer = turn.answer ? renderEntry(turn.answer) : null;
   const body =
     !!turn.process ||
@@ -779,7 +897,7 @@ function AgentTurn({
   return (
     <article
       className="sess-turn"
-      aria-label={`${profile?.name || 'KeeCo'} 的回复`}
+      aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
       data-latest={latest || undefined}
     >
@@ -795,7 +913,7 @@ function AgentTurn({
       {answer}
       {turn.surfaces.map(renderEntry)}
       {turn.files.length ? (
-        <div className="sess-turn-files" aria-label="本轮文件">
+        <div className="sess-turn-files" aria-label={interfaceCopy('本轮文件')}>
           {turn.files.map(renderEntry)}
         </div>
       ) : null}
@@ -836,6 +954,7 @@ export default function SessionTimeline({
   onOpenSession,
   children
 }: SessionTimelineProps): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
@@ -1102,7 +1221,7 @@ export default function SessionTimeline({
       ? []
       : inheritedRounds.map((round) => ({
           key: round.key,
-          question: round.head?.text || '历史回复',
+          question: round.head?.text || interfaceCopy('历史回复'),
           answer: round.replies.map((reply) => reply.text).join('\n')
         }));
     for (const round of rounds) {
@@ -1117,7 +1236,9 @@ export default function SessionTimeline({
       if (!round.head && !answer) continue;
       result.push({
         key: round.key,
-        question: round.head ? messageTextOf(round.head) || '附件消息' : '会话回复',
+        question: round.head
+          ? messageTextOf(round.head) || interfaceCopy('附件消息')
+          : interfaceCopy('会话回复'),
         answer,
         item:
           round.head &&
@@ -1129,7 +1250,7 @@ export default function SessionTimeline({
       });
     }
     return result;
-  }, [draft, inheritedRounds, rounds, state]);
+  }, [draft, inheritedRounds, rounds, state, interfaceLanguage]);
   const questionKeys = JSON.stringify(
     [...inheritedRounds, ...rounds].filter((round) => round.head).map((round) => round.key)
   );
@@ -1171,7 +1292,7 @@ export default function SessionTimeline({
     return (
       <MessageActionButton
         htmlType="button"
-        aria-label={busy ? `${label}中` : label}
+        aria-label={busy ? interfaceCopy('{{v0}}中', { v0: label }) : label}
         title={hint}
         disabled={!!branching || restoring !== undefined}
         aria-busy={busy || undefined}
@@ -1197,9 +1318,11 @@ export default function SessionTimeline({
     return (
       <MessageActionButton
         htmlType="button"
-        aria-label={busy ? '正在回到检查点' : '回到此检查点'}
+        aria-label={busy ? interfaceCopy('正在回到检查点') : interfaceCopy('回到此检查点')}
         title={
-          restoreDisabled ? '请先停止当前任务并处理排队输入' : '回到这条消息发送前，恢复对话和输入'
+          restoreDisabled
+            ? interfaceCopy('请先停止当前任务并处理排队输入')
+            : interfaceCopy('回到这条消息发送前，恢复对话和输入')
         }
         disabled={restoreDisabled || !!branching || restoring !== undefined}
         aria-busy={busy || undefined}
@@ -1218,8 +1341,8 @@ export default function SessionTimeline({
     const text = messageTextOf(item);
     if (!text || payload.rejected || payload.origin === 'goal-continuation') return null;
     return (
-      <div className="sess-message-actions" role="group" aria-label="消息操作">
-        <CopyButton text={text} label="复制消息" />
+      <div className="sess-message-actions" role="group" aria-label={interfaceCopy('消息操作')}>
+        <CopyButton text={text} label={interfaceCopy('复制消息')} />
         {restoreButton(item)}
       </div>
     );
@@ -1236,8 +1359,8 @@ export default function SessionTimeline({
     if (!text && !hasUsage) return null;
     const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
-      <div className="sess-turn-actions" role="group" aria-label="回复操作">
-        {text ? <CopyButton text={text} label="复制回复" /> : null}
+      <div className="sess-turn-actions" role="group" aria-label={interfaceCopy('回复操作')}>
+        {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
         {text && !draft && turn.answer?.kind === 'item' ? (
           <ReplyFeedback
             key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
@@ -1248,12 +1371,12 @@ export default function SessionTimeline({
         {canBranch
           ? branchButton(
               { inputSeq: turn.throughInputSeq ?? turn.inputSeq!, placement: 'after' },
-              '从这里分支',
-              '新建会话，带上到这条回复为止的对话继续'
+              interfaceCopy('从这里分支'),
+              interfaceCopy('新建会话，带上到这条回复为止的对话继续')
             )
           : null}
         {hasUsage ? (
-          <span className="sess-turn-usage" aria-label="模型与 token 用量">
+          <span className="sess-turn-usage" aria-label={interfaceCopy('模型与 token 用量')}>
             <EnterpriseResourceMark enterprise={enterpriseProvided} />
             <span className="sess-live-model">{modelName ?? '—'}</span>
             <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
@@ -1301,7 +1424,7 @@ export default function SessionTimeline({
         return <FailureMessage key={item.itemId} item={item} items={items} />;
       return (
         <div key={item.itemId} className="sess-message-bubble" role="status">
-          <SessionMessageText text="已停止。" />
+          <SessionMessageText text={interfaceCopy('已停止。')} />
         </div>
       );
     }
@@ -1340,10 +1463,10 @@ export default function SessionTimeline({
             key={item.itemId}
             className="sess-question-receipt"
             data-status={answered ? 'completed' : 'waiting'}
-            aria-label={answered ? '已回应' : '等待回应'}
+            aria-label={answered ? interfaceCopy('已回应') : interfaceCopy('等待回应')}
           >
-            <small>{answered ? '已回应' : '已停止等待'}</small>
-            <strong>{payload.question ?? '需要你的回应'}</strong>
+            <small>{answered ? interfaceCopy('已回应') : interfaceCopy('已停止等待')}</small>
+            <strong>{payload.question ?? interfaceCopy('需要你的回应')}</strong>
             {answered && typeof payload.answer === 'string' ? <p>{payload.answer}</p> : null}
           </section>
         );
@@ -1364,10 +1487,12 @@ export default function SessionTimeline({
             key={item.itemId}
             className="sess-activity"
             data-status="ended"
-            aria-label="动态界面"
+            aria-label={interfaceCopy('动态界面')}
           >
             <div className="sess-activity-head">
-              <span className="sess-activity-summary">交互内容已更新，请打开最新界面查看。</span>
+              <span className="sess-activity-summary">
+                {interfaceCopy('交互内容已更新，请打开最新界面查看。')}
+              </span>
             </div>
           </section>
         );
@@ -1379,16 +1504,16 @@ export default function SessionTimeline({
         const payload = payloadOf(item);
         const statusLabel =
           payload.status === 'completed'
-            ? '已完成'
+            ? interfaceCopy('已完成')
             : payload.status === 'partial'
-              ? '部分完成'
+              ? interfaceCopy('部分完成')
               : payload.status === 'failed'
-                ? '发送失败'
+                ? interfaceCopy('发送失败')
                 : payload.status === 'executing'
-                  ? '发送中'
+                  ? interfaceCopy('发送中')
                   : payload.status === 'approved'
-                    ? '已确认，待发送'
-                    : '待确认';
+                    ? interfaceCopy('已确认，待发送')
+                    : interfaceCopy('待确认');
         const receiptsByTarget = new Map(
           (payload.receipts ?? []).map((receipt) => [receipt.targetId, receipt.outcome])
         );
@@ -1403,10 +1528,13 @@ export default function SessionTimeline({
                   ? 'error'
                   : 'waiting'
             }
-            aria-label="交付"
+            aria-label={interfaceCopy('交付')}
           >
             <div className="sess-activity-head">
-              <span className="sess-activity-summary">交付 · {statusLabel}</span>
+              <span className="sess-activity-summary">
+                {interfaceCopy('交付 · ')}
+                {statusLabel}
+              </span>
             </div>
             {(payload.items ?? []).length ? (
               <ul className="sess-delivery-items">
@@ -1437,14 +1565,14 @@ export default function SessionTimeline({
                     >
                       {target.kind} · {target.destination} ·{' '}
                       {outcome === 'succeeded'
-                        ? '已送达'
+                        ? interfaceCopy('已送达')
                         : outcome === 'failed'
-                          ? '发送失败'
+                          ? interfaceCopy('发送失败')
                           : outcome === 'unknown'
-                            ? '结果待核对'
+                            ? interfaceCopy('结果待核对')
                             : ['completed', 'failed'].includes(payload.status ?? '')
-                              ? '结果待核对'
-                              : '待发送'}
+                              ? interfaceCopy('结果待核对')
+                              : interfaceCopy('待发送')}
                     </li>
                   );
                 })}
@@ -1461,14 +1589,14 @@ export default function SessionTimeline({
         if (payload.fromContentRef || payload.relation === 'supersedes') {
           return payload.staled ? (
             <p key={item.itemId} className="sess-notice-item" data-kind="resource_notice">
-              文件已更新。 依赖旧版本的验证需要重新检查。
+              {interfaceCopy('文件已更新。 依赖旧版本的验证需要重新检查。')}
             </p>
           ) : null;
         }
         if (payload.lastEventType === 'resource.unlinked') {
           return (
             <p key={item.itemId} className="sess-notice-item" data-kind="resource_notice">
-              已移除文件引用。
+              {interfaceCopy('已移除文件引用。')}
             </p>
           );
         }
@@ -1488,7 +1616,7 @@ export default function SessionTimeline({
               resourceId={payload.resourceId}
               versionRef={payload.versionRef}
             />{' '}
-            已加入会话。
+            {interfaceCopy('已加入会话。')}
           </p>
         );
       }
@@ -1509,7 +1637,9 @@ export default function SessionTimeline({
           return payload.status === 'failed' || payload.status === 'canceled' ? (
             <div key={item.itemId} className="sess-message-bubble" role="status">
               <SessionMessageText
-                text={payload.status === 'canceled' ? '已停止。' : failureText(payload)}
+                text={
+                  payload.status === 'canceled' ? interfaceCopy('已停止。') : failureText(payload)
+                }
               />
             </div>
           ) : null;
@@ -1566,12 +1696,12 @@ export default function SessionTimeline({
         className="sess-scroll"
         ref={scrollRef}
         tabIndex={-1}
-        aria-label="会话时间线"
+        aria-label={interfaceCopy('会话时间线')}
         data-following={pinned || undefined}
       >
         {loadingOlder ? (
           <span className="sess-history-loading sess-muted" role="status">
-            正在加载历史消息…
+            {interfaceCopy('正在加载历史消息…')}
           </span>
         ) : null}
         <div
@@ -1589,10 +1719,14 @@ export default function SessionTimeline({
         >
           <CollaborationActivity items={items} hasOlder={hasOlder} />
           {state.session?.nativeHistory?.state === 'unavailable' && (
-            <p className="sess-muted" role="status">历史暂未加载，请刷新重试。</p>
+            <p className="sess-muted" role="status">
+              {interfaceCopy('历史暂未加载，请刷新重试。')}
+            </p>
           )}
           {state.session?.nativeHistory?.truncated && (
-            <p className="sess-muted" role="status">当前显示部分历史。</p>
+            <p className="sess-muted" role="status">
+              {interfaceCopy('当前显示部分历史。')}
+            </p>
           )}
           {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
           !state.session?.personalCompanion &&
@@ -1601,13 +1735,17 @@ export default function SessionTimeline({
           items.length === 0 &&
           !streamingItemIds.length ? (
             <div className="sess-empty">
-              <h2>{draft ? '从这里开始' : '暂无可展示的记录'}</h2>
-              <p>{draft ? '输入消息或任务。' : '当前没有可见消息，可以继续发送。'}</p>
+              <h2>{draft ? interfaceCopy('从这里开始') : interfaceCopy('暂无可展示的记录')}</h2>
+              <p>
+                {draft
+                  ? interfaceCopy('输入消息或任务。')
+                  : interfaceCopy('当前没有可见消息，可以继续发送。')}
+              </p>
             </div>
           ) : null}
           {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
             <p className="sess-muted" role="status">
-              正在读取会话记录…
+              {interfaceCopy('正在读取会话记录…')}
             </p>
           ) : null}
 
@@ -1623,7 +1761,10 @@ export default function SessionTimeline({
                           text: round.head.text,
                           actions: (
                             <div className="sess-message-actions">
-                              <CopyButton text={round.head.text} label="复制消息" />
+                              <CopyButton
+                                text={round.head.text}
+                                label={interfaceCopy('复制消息')}
+                              />
                             </div>
                           )
                         }
@@ -1635,7 +1776,7 @@ export default function SessionTimeline({
                       <AgentHeading profile={agentProfile} />
                       <AgentMessageItem text={message.text} />
                       <div className="sess-turn-actions">
-                        <CopyButton text={message.text} label="复制回复" />
+                        <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
                       </div>
                     </article>
                   ))}
@@ -1704,8 +1845,8 @@ export default function SessionTimeline({
             kind="scroll-hint"
             className="sess-new-content"
             data-new={newContent || undefined}
-            aria-label={newContent ? '有新内容' : '滚动到底部'}
-            title={newContent ? '有新内容，回到底部' : '滚动到底部'}
+            aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
+            title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
             onClick={() => {
               setFollowing(true);
               followBottom();
@@ -1713,7 +1854,7 @@ export default function SessionTimeline({
             }}
           >
             <ArrowDown size={15} aria-hidden />
-            {newContent ? <span>有新内容</span> : null}
+            {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
           </ConversationContentButton>
         ) : null}
       </div>

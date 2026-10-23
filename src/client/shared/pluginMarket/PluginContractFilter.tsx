@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { pluginCategoryName } from './PluginVisual';
 import './pluginContractFilter.css';
@@ -13,6 +14,7 @@ export function pluginContractSearchText(contract: string) {
 }
 
 export function PluginContractTag({ contract }: { contract: string }) {
+  useInterfaceLanguage();
   if (!contract.trim()) return null;
   return (
     <span className="plugin-contract-tag" title={contract}>
@@ -31,15 +33,20 @@ export function PluginContractFilter({
   value: string;
   onChange: (contract: string) => void;
 }) {
+  useInterfaceLanguage();
   const options = [
     ...new Set([...contracts, value].map((item) => item.trim()).filter(Boolean))
   ].sort((left, right) => left.localeCompare(right));
   return (
-    <div className="plugin-contract-filter" role="group" aria-label="按合同筛选插件">
-      <span className="plugin-contract-filter__label">合同</span>
+    <div
+      className="plugin-contract-filter"
+      role="group"
+      aria-label={interfaceCopy('按合同筛选插件')}
+    >
+      <span className="plugin-contract-filter__label">{interfaceCopy('合同')}</span>
       <div className="plugin-contract-filter__options tm-option-switch">
         <ControlButton htmlType="button" aria-pressed={!value} onClick={() => onChange('')}>
-          全部
+          {interfaceCopy('全部')}
         </ControlButton>
         {options.map((contract) => (
           <ControlButton

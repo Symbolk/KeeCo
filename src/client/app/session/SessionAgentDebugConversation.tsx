@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import HumanDecisionPanel from '../genui/HumanDecisionPanel';
 import McpInputRequests from '../genui/McpInputRequests';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -63,6 +65,8 @@ export default function SessionAgentDebugConversation({
   resolvePluginSelections,
   onClose
 }: SessionAgentDebugConversationProps): JSX.Element {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const storageKey = `keeco:agent-debug-session:${user?.id ?? 'anonymous'}:${agentId ?? 'unsaved'}`;
   const [sessionId, updateSessionId] = useState<string | null>(() => {
@@ -165,9 +169,9 @@ export default function SessionAgentDebugConversation({
   }
 
   return (
-    <div className="sess-root sess-root--embedded" aria-label="调试会话">
+    <div className="sess-root sess-root--embedded" aria-label={interfaceCopy('调试会话')}>
       {historyOpen ? (
-        <aside className="sess-history" aria-label="调试历史">
+        <aside className="sess-history" aria-label={interfaceCopy('调试历史')}>
           <div className="sess-history-tools">
             <ControlButton
               htmlType="button"
@@ -175,22 +179,22 @@ export default function SessionAgentDebugConversation({
               disabled={debugHistory.isFetching}
               onClick={() => void debugHistory.refetch()}
             >
-              刷新
+              {interfaceCopy('刷新')}
             </ControlButton>
           </div>
           <div className="sess-history-scroll">
             <section className="sess-history-group">
-              <h2>调试会话</h2>
+              <h2>{interfaceCopy('调试会话')}</h2>
               {debugHistory.isLoading ? (
                 <p className="sess-history-empty" role="status">
-                  读取中…
+                  {interfaceCopy('读取中…')}
                 </p>
               ) : debugHistory.error ? (
                 <p className="sess-history-empty" role="alert">
-                  调试历史读取失败
+                  {interfaceCopy('调试历史读取失败')}
                 </p>
               ) : !debugHistory.data?.sessions.length ? (
-                <p className="sess-history-empty">暂无调试记录</p>
+                <p className="sess-history-empty">{interfaceCopy('暂无调试记录')}</p>
               ) : (
                 <ul>
                   {debugHistory.data.sessions.map((entry) => (
@@ -199,7 +203,7 @@ export default function SessionAgentDebugConversation({
                         htmlType="button"
                         className="sess-history-entry"
                         aria-current={entry.sessionId === sessionId ? 'page' : undefined}
-                        title={entry.title || '未命名调试'}
+                        title={entry.title || interfaceCopy('未命名调试')}
                         onClick={() => {
                           if (entry.sessionId === sessionId) return;
                           setSessionId(entry.sessionId);
@@ -209,8 +213,10 @@ export default function SessionAgentDebugConversation({
                         }}
                       >
                         <MessageSquare size={14} aria-hidden />
-                        <span>{entry.title || '未命名调试'}</span>
-                        <small>{new Date(entry.updatedAt).toLocaleDateString()}</small>
+                        <span>{entry.title || interfaceCopy('未命名调试')}</span>
+                        <small>
+                          {new Date(entry.updatedAt).toLocaleDateString(interfaceLocale())}
+                        </small>
                       </ControlButton>
                     </li>
                   ))}
@@ -226,20 +232,20 @@ export default function SessionAgentDebugConversation({
             <ControlButton
               htmlType="button"
               className="sess-icon-button"
-              aria-label="返回配置"
+              aria-label={interfaceCopy('返回配置')}
               onClick={onClose}
             >
               <ArrowLeft size={17} />
             </ControlButton>
           ) : null}
           <div className="sess-header-main">
-            <h1>调试</h1>
-            <span className="sess-status">当前草稿</span>
+            <h1>{interfaceCopy('调试')}</h1>
+            <span className="sess-status">{interfaceCopy('当前草稿')}</span>
           </div>
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label={historyOpen ? '收起调试历史' : '查看调试历史'}
+            aria-label={historyOpen ? interfaceCopy('收起调试历史') : interfaceCopy('查看调试历史')}
             aria-pressed={historyOpen}
             disabled={!agentId}
             onClick={() => setHistoryOpen((current) => !current)}
@@ -257,7 +263,7 @@ export default function SessionAgentDebugConversation({
               setError(undefined);
             }}
           >
-            新建调试
+            {interfaceCopy('新建调试')}
           </ControlButton>
         </header>
         <div className="sess-conversation" data-start={showStart || undefined}>
@@ -335,7 +341,7 @@ export default function SessionAgentDebugConversation({
                 pluginControl={sessionPlugins.control}
                 onSubmit={submit}
                 submitPending={busy}
-                placeholder="输入消息，调试当前草稿…"
+                placeholder={interfaceCopy('输入消息，调试当前草稿…')}
                 inputDisabled={Boolean(unavailableReason)}
                 submitDisabled={Boolean(unavailableReason)}
                 onFilesSelected={handleFiles}

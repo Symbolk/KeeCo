@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChevronRight, FileDiff, FileText, X } from 'lucide-react';
@@ -12,17 +13,18 @@ export function SessionProgressCard({
   onOpen: (notice: SessionProgressNotice) => void;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   return (
-    <section className="sess-changes-card" aria-label="产物与进展提示">
+    <section className="sess-changes-card" aria-label={interfaceCopy('产物与进展提示')}>
       <header>
         <h2>
           <FileDiff size={17} aria-hidden />
-          产物与进展
+          {interfaceCopy('产物与进展')}
         </h2>
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="收起进展提示"
+          aria-label={interfaceCopy('收起进展提示')}
           onClick={onClose}
         >
           <X size={16} />

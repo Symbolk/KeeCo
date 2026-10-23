@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { MenuProps } from '@keeco/components/basic';
 export type TabCloseAction = 'close' | 'close-right' | 'close-others' | 'close-all';
 type Tab = { key: string };
@@ -19,10 +20,10 @@ export function tabCloseTargets(tabs: Tab[], key: string, action: TabCloseAction
 export function tabCloseMenu(tabs: Tab[], key: string): NonNullable<MenuProps['items']> {
   return (
     [
-      ['close', '关闭标签页'],
-      ['close-right', '关闭右侧标签页'],
-      ['close-others', '关闭其他标签页'],
-      ['close-all', '关闭所有标签页']
+      ['close', interfaceCopy('关闭标签页')],
+      ['close-right', interfaceCopy('关闭右侧标签页')],
+      ['close-others', interfaceCopy('关闭其他标签页')],
+      ['close-all', interfaceCopy('关闭所有标签页')]
     ] as const
   ).map(([action, label]) => ({
     key: action,

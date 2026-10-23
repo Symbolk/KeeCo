@@ -1,3 +1,5 @@
+import { i18n } from '@keeco/shared/i18n';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
 import { localizedText } from '@keeco/contracts';
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
@@ -33,7 +35,7 @@ export function externalActivityName(payload: unknown): string {
   const provider = record(record(payload)?.externalActivity)?.provider;
   return typeof provider === 'string' && Object.hasOwn(externalAgentNames, provider)
     ? externalAgentNames[provider as ExternalAgentProvider]
-    : '外部智能体';
+    : interfaceCopy('外部智能体');
 }
 export function decodeCallValue(value: unknown): unknown {
   for (let depth = 0; depth < 3 && typeof value === 'string'; depth++) {
@@ -217,35 +219,35 @@ function officeContent(value: unknown): unknown {
       .map(([key, entry]) => [key, officeContent(entry)])
   );
 }
-function officeCommands(value: unknown): unknown {
+function officeCommands(value: unknown, language: string): unknown {
   const commands = decode(value);
   if (!Array.isArray(commands)) return value;
   const actions: Record<string, string> = {
-    insertParagraph: '插入段落',
-    insertTable: '插入表格',
-    replaceAllText: '替换文字',
-    setTextBody: '设置正文',
-    patchSourceRange: '修改选定文本',
-    replaceSourceText: '替换源文本',
-    replaceText: '替换文字',
-    replaceTextRange: '替换选中文字',
-    setNotes: '设置幻灯片备注',
-    insertSlide: '新增幻灯片',
-    duplicateSlide: '复制幻灯片',
-    moveSlide: '移动幻灯片',
-    deleteSlide: '删除幻灯片',
-    addSheet: '新增工作表',
-    renameSheet: '重命名工作表',
-    deleteSheet: '删除工作表',
-    setTableCell: '写入单元格',
-    setCellFormula: '设置单元格公式',
-    setRangeValues: '写入单元格区域',
-    setColumnWidth: '设置列宽',
-    setRowHeight: '设置行高',
-    mergeCells: '合并单元格',
-    unmergeCells: '取消合并单元格',
-    setAutoFilter: '设置筛选',
-    freezePanes: '冻结行列'
+    insertParagraph: interfaceCopy('插入段落', {}, language),
+    insertTable: interfaceCopy('插入表格', {}, language),
+    replaceAllText: interfaceCopy('替换文字', {}, language),
+    setTextBody: interfaceCopy('设置正文', {}, language),
+    patchSourceRange: interfaceCopy('修改选定文本', {}, language),
+    replaceSourceText: interfaceCopy('替换源文本', {}, language),
+    replaceText: interfaceCopy('替换文字', {}, language),
+    replaceTextRange: interfaceCopy('替换选中文字', {}, language),
+    setNotes: interfaceCopy('设置幻灯片备注', {}, language),
+    insertSlide: interfaceCopy('新增幻灯片', {}, language),
+    duplicateSlide: interfaceCopy('复制幻灯片', {}, language),
+    moveSlide: interfaceCopy('移动幻灯片', {}, language),
+    deleteSlide: interfaceCopy('删除幻灯片', {}, language),
+    addSheet: interfaceCopy('新增工作表', {}, language),
+    renameSheet: interfaceCopy('重命名工作表', {}, language),
+    deleteSheet: interfaceCopy('删除工作表', {}, language),
+    setTableCell: interfaceCopy('写入单元格', {}, language),
+    setCellFormula: interfaceCopy('设置单元格公式', {}, language),
+    setRangeValues: interfaceCopy('写入单元格区域', {}, language),
+    setColumnWidth: interfaceCopy('设置列宽', {}, language),
+    setRowHeight: interfaceCopy('设置行高', {}, language),
+    mergeCells: interfaceCopy('合并单元格', {}, language),
+    unmergeCells: interfaceCopy('取消合并单元格', {}, language),
+    setAutoFilter: interfaceCopy('设置筛选', {}, language),
+    freezePanes: interfaceCopy('冻结行列', {}, language)
   };
   const fields: Record<string, string> = {
     type: '操作',
@@ -364,20 +366,22 @@ const officeActions: Record<string, string> = {
   updateoutline: '更新文档大纲',
   generatepage: '生成页面'
 };
-function readableToolName(name?: string): string | undefined {
-  if (name && names[name]) return names[name];
+function readableToolName(name: string | undefined, language: string): string | undefined {
+  if (name && names[name]) return interfaceCopy(names[name], {}, language);
   if (name === 'keeco-office' || name === 'plugin.keeco-office') return 'KeeCo Office';
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
   return name;
 }
-function fallbackToolLabel(tool?: string): string {
+function fallbackToolLabel(tool: string | undefined, language: string): string {
   const external = /^external\.([\w-]+)\.(run|status)$/.exec(tool ?? '');
   if (external && Object.hasOwn(externalAgentNames, external[1]!)) {
     const name = externalAgentNames[external[1] as ExternalAgentProvider];
-    return `${name} · ${external[2] === 'run' ? '执行任务' : '查看连接状态'}`;
+    return `${name} · ${external[2] === 'run' ? interfaceCopy('执行任务', {}, language) : interfaceCopy('查看连接状态', {}, language)}`;
   }
   // A recorded callable name is useful evidence even without display metadata.
-  return tool?.trim() ? `使用工具 · ${tool.trim()}` : '未识别的工具调用';
+  return tool?.trim()
+    ? interfaceCopy('使用工具 · {{v0}}', { v0: tool.trim() }, language)
+    : interfaceCopy('未识别的工具调用', {}, language);
 }
 // Localization follows semantic actions from the server, not provider function names.
 const activityLabels: Record<SessionActivity['action'], [string, string]> = {
@@ -423,33 +427,37 @@ function toolDisplayLabel(
   if (Object.values(externalAgentNames).includes(display.provider))
     return `${display.provider} · ${display.operation}`;
   const providers: Record<string, string> = {
-    'Agent Creator': '创建智能体',
-    'Skill Creator': '创建技能',
-    'Agent Optimizer': '优化智能体',
-    'Skill Optimizer': '优化技能',
-    'Automation Creator': '创建定时任务'
+    'Agent Creator': interfaceCopy('创建智能体', {}, language),
+    'Skill Creator': interfaceCopy('创建技能', {}, language),
+    'Agent Optimizer': interfaceCopy('优化智能体', {}, language),
+    'Skill Optimizer': interfaceCopy('优化技能', {}, language),
+    'Automation Creator': interfaceCopy('创建定时任务', {}, language)
   };
   const provider =
     providers[display.provider] ??
     (display.provider === '数据' || display.provider === '数据插件'
-      ? '灵玑 • DataMind'
+      ? interfaceCopy('灵玑 • DataMind', {}, language)
       : display.provider);
   if (Object.values(providers).includes(provider)) {
     const operations: Record<string, string> = {
-      catalog: '查看可用资源',
-      create: '保存草稿',
-      read: '读取进度',
-      'record requirements': '记录需求',
-      revise: '修订草稿',
-      test: '测试草稿',
-      prepare_publication: '准备发布确认',
-      configure: '配置优化'
+      catalog: interfaceCopy('查看可用资源', {}, language),
+      create: interfaceCopy('保存草稿', {}, language),
+      read: interfaceCopy('读取进度', {}, language),
+      'record requirements': interfaceCopy('记录需求', {}, language),
+      revise: interfaceCopy('修订草稿', {}, language),
+      test: interfaceCopy('测试草稿', {}, language),
+      prepare_publication: interfaceCopy('准备发布确认', {}, language),
+      configure: interfaceCopy('配置优化', {}, language)
     };
     return `${provider} · ${operations[display.operation] ?? display.operation}`;
   }
-  return `${provider} 调用 ${display.operation} 工具`;
+  return interfaceCopy(
+    '{{v0}} 调用 {{v1}} 工具',
+    { v0: provider, v1: display.operation },
+    language
+  );
 }
-export function presentCall(value: unknown, language = 'zh-CN') {
+export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
   const receipt = record(receiptValue);
@@ -462,7 +470,7 @@ export function presentCall(value: unknown, language = 'zh-CN') {
   const identity =
     payload.kind === 'model' || receipt?.kind === 'model'
       ? 'model.generate'
-      : (operation ?? tool ?? title ?? '调用');
+      : (operation ?? tool ?? title ?? interfaceCopy('调用', {}, language));
   const humanTitle =
     title && /[\u3400-\u9fff]/u.test(title)
       ? (names[title] ?? title.trim().slice(0, 80))
@@ -479,29 +487,37 @@ export function presentCall(value: unknown, language = 'zh-CN') {
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const office = Boolean(officeReceipt);
-  const officeLabel = office ? (officeActions[operation ?? ''] ?? '处理文档') : undefined;
+  const officeLabel = office
+    ? interfaceCopy(officeActions[operation ?? ''] ?? '处理文档', {}, language)
+    : undefined;
   const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
   const label =
-    (identity === 'model.generate' ? names[identity] : undefined) ??
+    (identity === 'model.generate'
+      ? names[identity]
+        ? interfaceCopy(names[identity], {}, language)
+        : undefined
+      : undefined) ??
     officeLabel ??
     (skillRevisionRead
-      ? names[identity]
+      ? interfaceCopy('读取技能版本', {}, language)
       : activity
         ? activity.action === 'tool'
           ? toolDisplay
             ? toolDisplayLabel(toolDisplay, language)
-            : (names[identity] ??
-              readableToolName(localizedText(activity.name, language)) ??
+            : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
+              readableToolName(localizedText(activity.name, language), language) ??
               humanTitle ??
-              fallbackToolLabel(tool))
-          : activityLabels[activity.action][0]
+              fallbackToolLabel(tool, language))
+          : interfaceCopy(activityLabels[activity.action][0], {}, language)
         : preparingPlugin
-          ? '准备可用工具'
+          ? interfaceCopy('准备可用工具', {}, language)
           : preparingSkill
-            ? '准备操作指南'
+            ? interfaceCopy('准备操作指南', {}, language)
             : toolDisplay
               ? toolDisplayLabel(toolDisplay, language)
-              : (names[identity] ?? humanTitle ?? fallbackToolLabel(tool)));
+              : ((names[identity] ? interfaceCopy(names[identity], {}, language) : undefined) ??
+                humanTitle ??
+                fallbackToolLabel(tool, language)));
   const category =
     identity === 'model.generate'
       ? 'model'
@@ -615,21 +631,24 @@ export function presentCall(value: unknown, language = 'zh-CN') {
     if (typeof args?.versionRef === 'string')
       resourceInput['版本'] = resourceVersionLabel(args.versionRef);
     if (typeof args?.offset === 'number') resourceInput['读取起点'] = args.offset;
-    if (args?.relation === 'working_set') resourceInput['用途'] = '参考资料';
-    if (args?.relation === 'artifact_delivery') resourceInput['用途'] = '产物';
+    if (args?.relation === 'working_set')
+      resourceInput['用途'] = interfaceCopy('参考资料', {}, language);
+    if (args?.relation === 'artifact_delivery')
+      resourceInput['用途'] = interfaceCopy('产物', {}, language);
     input = Object.keys(resourceInput).length ? resourceInput : undefined;
     if (identity === 'session.resource.read' && fields) {
       const contents: Record<string, unknown> = {};
       if (typeof fields.text === 'string') contents['内容'] = fields.text;
       for (const [key, label] of Object.entries({
-        contentLength: '文件大小（字节）',
-        offset: '读取起点',
-        totalCharacters: '总字符数',
-        nextOffset: '后续读取起点'
+        contentLength: interfaceCopy('文件大小（字节）', {}, language),
+        offset: interfaceCopy('读取起点', {}, language),
+        totalCharacters: interfaceCopy('总字符数', {}, language),
+        nextOffset: interfaceCopy('后续读取起点', {}, language)
       })) {
         if (typeof fields[key] === 'number') contents[label] = fields[key];
       }
-      if (fields.requiresDocumentTool === true) contents['阅读方式'] = '使用文档工具读取';
+      if (fields.requiresDocumentTool === true)
+        contents['阅读方式'] = interfaceCopy('使用文档工具读取', {}, language);
       output = Object.keys(contents).length ? contents : undefined;
     } else if (fields) {
       // The resource notice/artifact card already represents the actual link.
@@ -677,7 +696,7 @@ export function presentCall(value: unknown, language = 'zh-CN') {
       input = Object.fromEntries(
         Object.entries(fields).map(([key, value]) => [
           labels[key] ?? key,
-          key === 'commands' ? officeCommands(value) : value
+          key === 'commands' ? officeCommands(value, language) : value
         ])
       );
   }
@@ -714,9 +733,9 @@ export function presentCall(value: unknown, language = 'zh-CN') {
     }
     const statistics = record(metadata?.statistics);
     for (const [key, name] of Object.entries({
-      tables: '表格数',
-      characters: '字符数',
-      paragraphs: '段落数'
+      tables: interfaceCopy('表格数', {}, language),
+      characters: interfaceCopy('字符数', {}, language),
+      paragraphs: interfaceCopy('段落数', {}, language)
     })) {
       if (typeof statistics?.[key] === 'number') details[name] = statistics[key];
     }
@@ -785,9 +804,9 @@ export function presentCall(value: unknown, language = 'zh-CN') {
       ? (documentFacts?.['文件名'] as string | undefined)
       : activity
         ? [
-            readableToolName(localizedText(activity.name, language)) === label
+            readableToolName(localizedText(activity.name, language), language) === label
               ? undefined
-              : readableToolName(localizedText(activity.name, language)),
+              : readableToolName(localizedText(activity.name, language), language),
             resourceCall ||
             identity === 'skill.read' ||
             skillRevisionRead ||
@@ -806,15 +825,16 @@ export function presentCall(value: unknown, language = 'zh-CN') {
     identity,
     status,
     statusLabel: {
-      running: '执行中',
-      succeeded: '已完成',
-      failed: '执行失败',
-      cancelled: '已取消',
-      unknown: '结果待核对',
-      waiting: '等待回应',
-      superseded: '已由新输入接续'
+      running: interfaceCopy('执行中', {}, language),
+      succeeded: interfaceCopy('已完成', {}, language),
+      failed: interfaceCopy('执行失败', {}, language),
+      cancelled: interfaceCopy('已取消', {}, language),
+      unknown: interfaceCopy('结果待核对', {}, language),
+      waiting: interfaceCopy('等待回应', {}, language),
+      superseded: interfaceCopy('已由新输入接续', {}, language)
     }[status],
     input,
+    inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,
     documentFacts,
     documentText,
@@ -825,7 +845,7 @@ export function presentCall(value: unknown, language = 'zh-CN') {
     // receipt message stays verbatim; do not infer a cause from the inputs.
     error:
       office && receipt?.error === 'invalid_request'
-        ? '文档调用参数不符合工具要求。'
+        ? interfaceCopy('文档调用参数不符合工具要求。', {}, language)
         : (receipt?.error ?? nativeError ?? receipt?.reason),
     truncated: receipt?.truncated === true,
     technical: receiptValue
@@ -886,4 +906,28 @@ export function callFamily<T extends { itemId: string; parentItemId: string | nu
     if (size === included.size) break;
   }
   return all.filter((item) => included.has(item.itemId));
+}
+
+/** Only keys introduced by the Office presentation adapter are translated. Content stays verbatim. */
+function officeInputPresentation(input: unknown, language: string): unknown {
+  const fields = record(input);
+  if (!fields) return input;
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      interfaceCopy(key, {}, language),
+      key === '修改内容' && Array.isArray(value)
+        ? value.map((command) => {
+            const fields = record(command);
+            return fields
+              ? Object.fromEntries(
+                  Object.entries(fields).map(([label, content]) => [
+                    interfaceCopy(label, {}, language),
+                    content
+                  ])
+                )
+              : command;
+          })
+        : value
+    ])
+  );
 }

@@ -303,13 +303,16 @@ it('opens shortcuts on demand without loading runtime artifacts on the home', ()
   }
 });
 
-it('disables session-only shortcuts for drafts and omits companion participant controls', () => {
+it('hides unavailable shortcuts for drafts and companion participant controls', () => {
   const props = { onOpen: vi.fn(), onOpenFile: vi.fn() };
   const view = render(<SessionTabStart {...props} hasSession={false} />);
   expect(screen.queryByRole('button', { name: '收藏夹' })).toBeNull();
   for (const name of ['目标与续行', '会话分支', '参与与权限']) {
-    expect(screen.getByRole('button', { name })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name })).toBeNull();
   }
+  expect(screen.getAllByRole('button').every((button) => !button.hasAttribute('disabled'))).toBe(
+    true
+  );
   view.rerender(<SessionTabStart {...props} hasSession personalCompanion />);
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
   expect(props.onOpen).toHaveBeenCalledWith('goals');

@@ -1,8 +1,10 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionTab } from './useWorkspaceTabs';
 
 /** Display decorations must not hide a resource's file type. */
 export function workspaceTabFileType(tab: SessionTab) {
-  const suffix = tab.kind === 'artifact' ? ` · 快照 ${tab.versionRef}` : '';
+  const suffix =
+    tab.kind === 'artifact' ? interfaceCopy(' · 快照 {{v0}}', { v0: tab.versionRef }) : '';
   const name =
     tab.kind === 'document'
       ? tab.file.name

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import type { DocxBlock } from '../../shared/api/office';
 
@@ -17,8 +18,10 @@ export function OfficeWordTable({
   renderParagraph: (block: DocxBlock) => ReactNode;
   ancestors?: readonly string[];
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (ancestors.length > 32 || ancestors.includes(table.blockId))
-    return <p role="status">此处表格嵌套无法完整展示，请下载查看原件。</p>;
+    return <p role="status">{interfaceCopy('此处表格嵌套无法完整展示，请下载查看原件。')}</p>;
   const paragraphs = blocks.filter(
     (block) => block.type === 'cell' && block.table === table.blockId
   );
@@ -68,11 +71,13 @@ export function OfficeWordTable({
   return (
     <>
       {table.layoutWarnings?.length ? (
-        <p role="status">表格包含异常合并标记，部分单元格按独立格展示；原件会保留。</p>
+        <p role="status">
+          {interfaceCopy('表格包含异常合并标记，部分单元格按独立格展示；原件会保留。')}
+        </p>
       ) : null}
       <table
         className="office-word-table"
-        aria-label="Word 表格"
+        aria-label={interfaceCopy('Word 表格')}
         style={{ width: table.widthPt ? `${table.widthPt}pt` : undefined, maxWidth: '100%' }}
       >
         {total && table.gridWidthsPt?.length === columns ? (

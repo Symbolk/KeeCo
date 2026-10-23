@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
 import { Alert, Button, DatePicker, Empty, Spin, Typography } from '@keeco/components/basic';
@@ -78,28 +80,36 @@ type UsageCallVolumePeriodOption = {
 
 export const USAGE_CALL_VOLUME_PERIOD_OPTIONS: UsageCallVolumePeriodOption[] = [
   {
-    label: '自然日',
+    get label() {
+      return interfaceCopy('自然日');
+    },
     value: 'day',
     dimension: 'day-hour',
     picker: 'date',
     description: '按自然日查询，按小时展示'
   },
   {
-    label: '自然周',
+    get label() {
+      return interfaceCopy('自然周');
+    },
     value: 'week',
     dimension: 'week-day',
     picker: 'week',
     description: '按自然周查询，按天展示'
   },
   {
-    label: '自然月',
+    get label() {
+      return interfaceCopy('自然月');
+    },
     value: 'month',
     dimension: 'month-day',
     picker: 'month',
     description: '按自然月查询，按天展示'
   },
   {
-    label: '自然年',
+    get label() {
+      return interfaceCopy('自然年');
+    },
     value: 'year',
     dimension: 'year-month',
     picker: 'year',
@@ -108,7 +118,9 @@ export const USAGE_CALL_VOLUME_PERIOD_OPTIONS: UsageCallVolumePeriodOption[] = [
 ];
 
 const BILLING_CYCLE_PERIOD_OPTION: UsageCallVolumePeriodOption = {
-  label: '最近结算周期',
+  get label() {
+    return interfaceCopy('最近结算周期');
+  },
   value: 'billing',
   dimension: 'month-day',
   picker: 'date',
@@ -129,28 +141,36 @@ export const USAGE_CALL_VOLUME_OPTIONS: Array<{
   description: string;
 }> = [
   {
-    label: '自然日',
+    get label() {
+      return interfaceCopy('自然日');
+    },
     value: 'day-hour',
     range: 'day',
     granularity: 'hour',
     description: '按自然日查询，按小时展示'
   },
   {
-    label: '自然周',
+    get label() {
+      return interfaceCopy('自然周');
+    },
     value: 'week-day',
     range: 'week',
     granularity: 'day',
     description: '按自然周查询，按天展示'
   },
   {
-    label: '自然月',
+    get label() {
+      return interfaceCopy('自然月');
+    },
     value: 'month-day',
     range: 'month',
     granularity: 'day',
     description: '按自然月查询，按天展示'
   },
   {
-    label: '自然年',
+    get label() {
+      return interfaceCopy('自然年');
+    },
     value: 'year-month',
     range: 'year',
     granularity: 'month',
@@ -173,6 +193,8 @@ export function UsageCallVolumeChart({
   scopeLabel = '当前范围',
   billingPeriod
 }: UsageCallVolumeChartProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const themeRevision = useThemeRevision();
   const dimension = usageCallVolumeDimension(period);
   const isDrilldownEnabled = period !== 'day';
@@ -247,7 +269,10 @@ export function UsageCallVolumeChart({
       className={`usage-call-volume-chart${className ? ` ${className}` : ''}`}
       style={{ '--usage-call-volume-height': `${height}px` } as CSSProperties}
     >
-      <div className="usage-call-volume-chart-toolbar" aria-label="调用量自然时间范围">
+      <div
+        className="usage-call-volume-chart-toolbar"
+        aria-label={interfaceCopy('调用量自然时间范围')}
+      >
         <UsageNaturalPeriodControl
           anchorDate={anchorDate}
           billingPeriod={billingPeriod}
@@ -259,19 +284,19 @@ export function UsageCallVolumeChart({
       {isLoading ? (
         <div className="usage-call-volume-chart-state">
           <Spin size="small" />
-          <strong>正在加载调用量</strong>
+          <strong>{interfaceCopy('正在加载调用量')}</strong>
         </div>
       ) : error ? (
         <div className="usage-call-volume-chart-state">
           <Alert
             showIcon
             type="error"
-            title="调用量加载失败"
+            title={interfaceCopy('调用量加载失败')}
             description={normalizeChartError(error)}
             action={
               onRetry ? (
                 <Button size="small" onClick={onRetry}>
-                  重试
+                  {interfaceCopy('重试')}
                 </Button>
               ) : undefined
             }
@@ -282,7 +307,7 @@ export function UsageCallVolumeChart({
           <Empty
             description={
               <Text type="secondary" className="usage-call-volume-chart-empty-text">
-                暂无调用量趋势
+                {interfaceCopy('暂无调用量趋势')}
               </Text>
             }
             image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -328,6 +353,8 @@ export function UsageNaturalPeriodControl({
   heatTrend?: UsageTrendPoint[];
   className?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const option = usageCallVolumePeriodOption(period);
   const language = currentLanguage();
   const pickerValue = (Number.isNaN(anchorDate.getTime()) ? dayjs() : dayjs(anchorDate)).locale(
@@ -360,7 +387,7 @@ export function UsageNaturalPeriodControl({
   if (variant === 'panel') {
     return (
       <div
-        aria-label="用量自然时间范围"
+        aria-label={interfaceCopy('用量自然时间范围')}
         className={`usage-natural-period-control usage-natural-period-control-inline${
           className ? ` ${className}` : ''
         }`}
@@ -384,7 +411,7 @@ export function UsageNaturalPeriodControl({
   if (variant === 'toolbar') {
     return (
       <div
-        aria-label="用量自然时间范围"
+        aria-label={interfaceCopy('用量自然时间范围')}
         className={`usage-natural-period-control usage-natural-period-control-toolbar${
           className ? ` ${className}` : ''
         }`}
@@ -414,7 +441,7 @@ export function UsageNaturalPeriodControl({
           <>
             <div className="usage-natural-period-toolbar-picker">
               <button
-                aria-label={`上一个${copy.periodLabels[period]}`}
+                aria-label={interfaceCopy('上一个{{v0}}', { v0: copy.periodLabels[period] })}
                 className="usage-natural-period-toolbar-nav"
                 type="button"
                 onClick={() =>
@@ -452,7 +479,7 @@ export function UsageNaturalPeriodControl({
                 }}
               />
               <button
-                aria-label={`下一个${copy.periodLabels[period]}`}
+                aria-label={interfaceCopy('下一个{{v0}}', { v0: copy.periodLabels[period] })}
                 className="usage-natural-period-toolbar-nav"
                 type="button"
                 onClick={() =>
@@ -479,7 +506,7 @@ export function UsageNaturalPeriodControl({
   if (period === 'billing') {
     return (
       <div
-        aria-label="用量结算周期"
+        aria-label={interfaceCopy('用量结算周期')}
         className={`usage-natural-period-control${className ? ` ${className}` : ''}`}
       >
         <button
@@ -504,7 +531,7 @@ export function UsageNaturalPeriodControl({
 
   return (
     <div
-      aria-label="用量自然时间范围"
+      aria-label={interfaceCopy('用量自然时间范围')}
       className={`usage-natural-period-control${className ? ` ${className}` : ''}`}
     >
       <DatePicker
@@ -562,6 +589,8 @@ function NaturalPeriodPanel({
   onAnchorDateChange: (value: Date) => void;
   onPeriodChange: (value: UsageCallVolumePeriod) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const heatGranularity: 'day' | 'month' | 'year' =
     period === 'year' ? 'year' : period === 'month' ? 'month' : 'day';
   const heatMap = useMemo(
@@ -630,6 +659,8 @@ function NaturalPeriodShortcuts({
   onAnchorDateChange: (value: Date) => void;
   onPeriodChange: (value: UsageCallVolumePeriod) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <aside className="usage-natural-period-shortcuts" aria-label={copy.shortcutAriaLabel}>
       <strong>{copy.shortcutTitle}</strong>
@@ -662,14 +693,18 @@ function NaturalPeriodShortcuts({
 }
 
 function BillingPeriodPanel({ billingPeriod }: { billingPeriod?: UsageBillingPeriod }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <div className="usage-natural-period-billing-panel" aria-label="最近结算周期">
-      <span>最近结算周期</span>
+    <div className="usage-natural-period-billing-panel" aria-label={interfaceCopy('最近结算周期')}>
+      <span>{interfaceCopy('最近结算周期')}</span>
       <strong>{formatBillingPeriodRange(billingPeriod)}</strong>
       <small>
         {billingPeriod
-          ? `每月 ${billingPeriod.cycleDay} 日开始；例如 6 日的周期为上月 6 日至本月 5 日。`
-          : '正在获取租户结算周期。'}
+          ? interfaceCopy('每月 {{v0}} 日开始；例如 6 日的周期为上月 6 日至本月 5 日。', {
+              v0: billingPeriod.cycleDay
+            })
+          : interfaceCopy('正在获取租户结算周期。')}
       </small>
     </div>
   );
@@ -686,14 +721,16 @@ function NaturalMonthPanel({
   heatMetric: UsageNaturalPeriodHeatMetric;
   onAnchorDateChange: (value: Date) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const year = anchorDate.getFullYear();
 
   return (
-    <div className="usage-natural-period-inline-panel" aria-label="选择自然月">
+    <div className="usage-natural-period-inline-panel" aria-label={interfaceCopy('选择自然月')}>
       <NaturalPanelHeader
         nextLabel="下一年"
         previousLabel="上一年"
-        title={`${year}年`}
+        title={interfaceCopy('{{v0}}年', { v0: year })}
         onNext={() => onAnchorDateChange(addYears(anchorDate, 1))}
         onPrevious={() => onAnchorDateChange(addYears(anchorDate, -1))}
       />
@@ -710,7 +747,10 @@ function NaturalMonthPanel({
               type="button"
               onClick={() => onAnchorDateChange(date)}
             >
-              <span>{index + 1}月</span>
+              <span>
+                {index + 1}
+                {interfaceCopy('月')}
+              </span>
               {heat ? <span className="usage-natural-period-heat-mark" aria-hidden /> : null}
             </button>
           );
@@ -731,16 +771,18 @@ function NaturalYearPanel({
   heatMetric: UsageNaturalPeriodHeatMetric;
   onAnchorDateChange: (value: Date) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const selectedYear = anchorDate.getFullYear();
   const startYear = selectedYear - 5;
   const years = Array.from({ length: 12 }, (_, index) => startYear + index);
 
   return (
-    <div className="usage-natural-period-inline-panel" aria-label="选择自然年">
+    <div className="usage-natural-period-inline-panel" aria-label={interfaceCopy('选择自然年')}>
       <NaturalPanelHeader
         nextLabel="后 12 年"
         previousLabel="前 12 年"
-        title={`${years[0]}年 - ${years[years.length - 1]}年`}
+        title={interfaceCopy('{{v0}}年 - {{v1}}年', { v0: years[0], v1: years[years.length - 1] })}
         onNext={() => onAnchorDateChange(addYears(anchorDate, 12))}
         onPrevious={() => onAnchorDateChange(addYears(anchorDate, -12))}
       />
@@ -757,7 +799,10 @@ function NaturalYearPanel({
               type="button"
               onClick={() => onAnchorDateChange(date)}
             >
-              <span>{year}年</span>
+              <span>
+                {year}
+                {interfaceCopy('年')}
+              </span>
               {heat ? <span className="usage-natural-period-heat-mark" aria-hidden /> : null}
             </button>
           );
@@ -782,6 +827,8 @@ function NaturalDayPanel({
   period: Extract<UsageCallVolumePeriod, 'day' | 'week'>;
   onAnchorDateChange: (value: Date) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const monthStart = startOfLocalMonth(anchorDate);
   const monthEnd = addDays(addMonths(monthStart, 1), -1);
   const gridStart = startOfLocalWeek(monthStart);
@@ -796,12 +843,15 @@ function NaturalDayPanel({
   return (
     <div
       className="usage-natural-period-inline-panel usage-natural-period-inline-day-panel"
-      aria-label={period === 'week' ? '选择自然周' : '选择自然日'}
+      aria-label={period === 'week' ? interfaceCopy('选择自然周') : interfaceCopy('选择自然日')}
     >
       <NaturalPanelHeader
         nextLabel="下一月"
         previousLabel="上一月"
-        title={`${anchorDate.getFullYear()}年${anchorDate.getMonth() + 1}月`}
+        title={interfaceCopy('{{v0}}年{{v1}}月', {
+          v0: anchorDate.getFullYear(),
+          v1: anchorDate.getMonth() + 1
+        })}
         onNext={() => onAnchorDateChange(addMonths(anchorDate, 1))}
         onPrevious={() => onAnchorDateChange(addMonths(anchorDate, -1))}
       />
@@ -853,6 +903,8 @@ function NaturalPanelHeader({
   onNext: () => void;
   onPrevious: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="usage-natural-period-inline-header">
       <button aria-label={previousLabel} type="button" onClick={onPrevious}>
@@ -958,6 +1010,8 @@ function UsageEChart({
   option: EChartsCoreOption;
   onPointClick?: (point: UsageTrendPoint) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { token } = theme.useToken();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -1022,6 +1076,8 @@ function UsageCallVolumeFallback({
   dimension: UsageCallVolumeRangeGranularity;
   onPointClick?: (point: UsageTrendPoint) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const isInteractive = Boolean(onPointClick);
 
   return (
@@ -1035,7 +1091,10 @@ function UsageCallVolumeFallback({
           <>
             <Text strong>{formatUsageCallVolumeBucket(item.bucket, dimension)}</Text>
             <Text>{formatRequestCount(item.requestCount)}</Text>
-            <Text type="secondary">失败 {formatRequestCount(item.failureCount)}</Text>
+            <Text type="secondary">
+              {interfaceCopy('失败 ')}
+              {formatRequestCount(item.failureCount)}
+            </Text>
           </>
         );
 
@@ -1497,12 +1556,12 @@ function weekdayLabels(language: LanguageCode) {
 }
 
 function formatRequestCount(value: number) {
-  return `${value.toLocaleString('zh-CN')} 次`;
+  return `${value.toLocaleString(interfaceLocale())} 次`;
 }
 
 function formatCompactRequestCount(value: number) {
   if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return value.toLocaleString('zh-CN');
+  return value.toLocaleString(interfaceLocale());
 }
 
 function normalizeChartError(error: Error | string) {

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useState } from 'react';
 import { AndroidFilled, AppleFilled, LinuxOutlined } from '@ant-design/icons';
 import { ArrowDown } from 'lucide-react';
@@ -13,6 +14,8 @@ import {
 import './DesktopDownloadsPage.css';
 
 export default function DesktopDownloadsPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return readHostBridge() ? (
     <Navigate to="/settings?section=about" replace />
   ) : (
@@ -21,6 +24,8 @@ export default function DesktopDownloadsPage() {
 }
 
 function WebDownloadsPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [downloads, setDownloads] = useState<DesktopDownload[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -54,17 +59,17 @@ function WebDownloadsPage() {
   }, [attempt]);
 
   return (
-    <section className="desktop-downloads" aria-label="下载应用">
+    <section className="desktop-downloads" aria-label={interfaceCopy('下载应用')}>
       <header>
-        <h1>下载应用</h1>
+        <h1>{interfaceCopy('下载应用')}</h1>
       </header>
       {loading ? (
-        <p role="status">正在获取可用版本…</p>
+        <p role="status">{interfaceCopy('正在获取可用版本…')}</p>
       ) : failed ? (
         <div role="alert">
-          <p>暂时无法获取下载链接。</p>
+          <p>{interfaceCopy('暂时无法获取下载链接。')}</p>
           <Button type="text" onClick={() => setAttempt((value) => value + 1)}>
-            重试
+            {interfaceCopy('重试')}
           </Button>
           <a
             className="desktop-downloads-link"
@@ -72,11 +77,11 @@ function WebDownloadsPage() {
             target="_blank"
             rel="noreferrer"
           >
-            下载目录
+            {interfaceCopy('下载目录')}
           </a>
         </div>
       ) : downloads.length === 0 ? (
-        <p role="status">暂未发布安装包。</p>
+        <p role="status">{interfaceCopy('暂未发布安装包。')}</p>
       ) : (
         <div className="desktop-downloads-list">
           {(['win32', 'darwin', 'linux'] as const).map((platform) => (
@@ -88,7 +93,7 @@ function WebDownloadsPage() {
           ))}
         </div>
       )}
-      <div className="mobile-downloads-list" aria-label="手机客户端下载">
+      <div className="mobile-downloads-list" aria-label={interfaceCopy('手机客户端下载')}>
         {(['android', 'ios'] as const).map((platform) => {
           const title = platform === 'android' ? 'Android' : 'iOS';
           const url = `https://testplatform.tlaic.ac.cn/downloads/mobile/${platform}/`;
@@ -99,14 +104,22 @@ function WebDownloadsPage() {
               ) : (
                 <AppleFilled className="desktop-downloads-icon" aria-hidden />
               )}
-              <h2>{title} 客户端</h2>
-              <span className="desktop-downloads-unavailable">准备中</span>
-              <a href={url} target="_blank" rel="noreferrer" aria-label={`${title} 发布页`}>
+              <h2>
+                {title}
+                {interfaceCopy(' 客户端')}
+              </h2>
+              <span className="desktop-downloads-unavailable">{interfaceCopy('准备中')}</span>
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={interfaceCopy('{{v0}} 发布页', { v0: title })}
+              >
                 <QRCode value={url} size={132} type="svg" bordered={false} />
               </a>
-              <p>扫码查看发布状态</p>
+              <p>{interfaceCopy('扫码查看发布状态')}</p>
               <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">
-                在手机上查看
+                {interfaceCopy('在手机上查看')}
               </a>
             </article>
           );
@@ -123,6 +136,8 @@ function PlatformDownloadCard({
   platform: 'win32' | 'darwin' | 'linux';
   downloads: DesktopDownload[];
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const optionsId = useId();
   const title = platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : 'Linux';
@@ -163,7 +178,10 @@ function PlatformDownloadCard({
             <path fill="#ffb900" d="M13 13h10v10H13z" />
           </svg>
         )}
-        <span>{title} 客户端</span>
+        <span>
+          {title}
+          {interfaceCopy(' 客户端')}
+        </span>
       </button>
       <div className="desktop-downloads-options" id={optionsId} hidden={!open}>
         <span className="desktop-downloads-platform">{title}</span>
@@ -178,14 +196,14 @@ function PlatformDownloadCard({
             >
               {platform === 'darwin'
                 ? item.arch === 'arm64'
-                  ? 'Apple 芯片'
-                  : 'Intel 芯片'
+                  ? interfaceCopy('Apple 芯片')
+                  : interfaceCopy('Intel 芯片')
                 : `${title} ${item.arch}`}
               <ArrowDown size={14} aria-hidden />
             </a>
           ))
         ) : (
-          <span className="desktop-downloads-unavailable">暂未提供</span>
+          <span className="desktop-downloads-unavailable">{interfaceCopy('暂未提供')}</span>
         )}
       </div>
     </div>

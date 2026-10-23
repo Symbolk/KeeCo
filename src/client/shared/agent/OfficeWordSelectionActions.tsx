@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button } from '@keeco/components/basic';
 import { Link2 } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -98,6 +99,8 @@ type Props = OfficeCollaborationProps & {
 };
 
 export function OfficeWordSelectionActions(props: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const active = useContext(OfficeViewActive);
   const latest = useRef(props);
   latest.current = props;
@@ -356,7 +359,7 @@ export function OfficeWordSelectionActions(props: Props) {
       hidden={!visible || !active}
       className="office-word-selection-actions"
       role="toolbar"
-      aria-label="选中文字操作"
+      aria-label={interfaceCopy('选中文字操作')}
       aria-keyshortcuts="Shift+F10"
       style={{ left: context?.left, top: context?.top }}
       onKeyDown={(event) => {
@@ -396,7 +399,7 @@ export function OfficeWordSelectionActions(props: Props) {
             context.targets.length > 16 ||
             (context.targets.length > 1 && !props.onReferenceSelections)
           }
-          title={props.dirty ? '请先保存文档，再引用选中文字' : undefined}
+          title={props.dirty ? interfaceCopy('请先保存文档，再引用选中文字') : undefined}
           onClick={() => {
             if (!context || blocked) return;
             if (context.targets.length === 1 && props.onReferenceSelection)
@@ -407,8 +410,8 @@ export function OfficeWordSelectionActions(props: Props) {
         >
           <Link2 size={14} aria-hidden />
           {context && context.targets.length > 1
-            ? `引用 ${context.targets.length} 段`
-            : '引用选中文字'}
+            ? interfaceCopy('引用 {{v0}} 段', { v0: context.targets.length })
+            : interfaceCopy('引用选中文字')}
         </Button>
       ) : null}
       <OfficeAnnotationChrome

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as TextButton } from '@keeco/components/basic';
 import { ChevronLeft, ChevronRight, Link2, Save, Redo2, Undo2, Code, Eye } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -47,7 +48,7 @@ function sourceWindow(view: OfficeDocument, offset: number): SourceWindow {
     inspect.startCharacter !== offset ||
     inspect.nextCharacter > inspect.characterCount
   ) {
-    throw new Error('原文窗口不完整，请重新载入文档。');
+    throw new Error(interfaceCopy('原文窗口不完整，请重新载入文档。'));
   }
   return {
     documentId: view.documentId,
@@ -92,6 +93,7 @@ export function OfficeSourceEditor({
   onReference,
   focusRequest
 }: Props) {
+  useInterfaceLanguage();
   const document = session.document;
   const focusSequence = useRef(0);
   const [codeFocus, setCodeFocus] = useState<
@@ -156,14 +158,14 @@ export function OfficeSourceEditor({
       .then((view) => {
         if (!active) return;
         if (view.version !== baseline.version || view.digest !== baseline.digest)
-          throw new Error('原文版本已变化，请刷新后继续。');
+          throw new Error(interfaceCopy('原文版本已变化，请刷新后继续。'));
         const next = sourceWindow(view, offset);
         session.rememberSourceWindow?.(view);
         if (session.sourceRebasePending) {
           const value = session.values['source-window'] ?? latestDraft.current;
           const patch = sourceWindowPatch(next.text, value, next.start);
           if (!session.rebaseSource(next.version, next.digest, patch ? [patch] : [], value))
-            throw new Error('原文版本已变化，请重新载入后继续。');
+            throw new Error(interfaceCopy('原文版本已变化，请重新载入后继续。'));
           setWindowView(next);
           setDraft(value);
           setSelected(undefined);
@@ -176,7 +178,7 @@ export function OfficeSourceEditor({
       })
       .catch((reason) => {
         if (!active) return;
-        setError(reason instanceof Error ? reason.message : '原文读取失败。');
+        setError(reason instanceof Error ? reason.message : interfaceCopy('原文读取失败。'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -290,7 +292,7 @@ export function OfficeSourceEditor({
       session.stage('source-window', patch ? [patch] : [], value);
       setError('');
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '无法定位这处修改。');
+      setError(reason instanceof Error ? reason.message : interfaceCopy('无法定位这处修改。'));
     }
   };
   const select = (start: number, end: number) => {
@@ -304,7 +306,7 @@ export function OfficeSourceEditor({
     const selection = {
       startCharacter: range.startCharacter,
       endCharacter: range.endCharacter,
-      label: `原文选区：${range.text.replace(/\s+/g, ' ').slice(0, 28)}`
+      label: interfaceCopy('原文选区：{{v0}}', { v0: range.text.replace(/\s+/g, ' ').slice(0, 28) })
     };
     setSelected(selection);
     onSelection?.(selection);
@@ -319,8 +321,8 @@ export function OfficeSourceEditor({
         <TextButton
           htmlType="button"
           type="text"
-          aria-label={preview ? '编辑源码' : '渲染网页'}
-          title={preview ? '编辑源码' : '渲染网页'}
+          aria-label={preview ? interfaceCopy('编辑源码') : interfaceCopy('渲染网页')}
+          title={preview ? interfaceCopy('编辑源码') : interfaceCopy('渲染网页')}
           onClick={() => setPreview((value) => !value)}
         >
           {preview ? <Code size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
@@ -334,14 +336,14 @@ export function OfficeSourceEditor({
           disabled={locked || session.dirty || !selected}
           type="text"
         >
-          <Link2 size={14} aria-hidden /> 引用选区
+          <Link2 size={14} aria-hidden /> {interfaceCopy(' 引用选区')}
         </TextButton>
       ) : null}
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
-        aria-label="撤销"
-        title="撤销 · Ctrl/⌘ Z"
+        aria-label={interfaceCopy('撤销')}
+        title={interfaceCopy('撤销 · Ctrl/⌘ Z')}
         onClick={() => void session.undo()}
         disabled={locked || !session.canUndo}
         type="text"
@@ -351,8 +353,8 @@ export function OfficeSourceEditor({
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
-        aria-label="重做"
-        title="重做 · Ctrl/⌘ Shift Z"
+        aria-label={interfaceCopy('重做')}
+        title={interfaceCopy('重做 · Ctrl/⌘ Shift Z')}
         onClick={() => void session.redo()}
         disabled={locked || !session.canRedo}
         type="text"
@@ -363,8 +365,8 @@ export function OfficeSourceEditor({
         autoInsertSpace={false}
         htmlType="button"
         className="office-source-save"
-        aria-label="保存"
-        title={session.dirty ? '保存 · Ctrl/⌘ S' : '已保存'}
+        aria-label={interfaceCopy('保存')}
+        title={session.dirty ? interfaceCopy('保存 · Ctrl/⌘ S') : interfaceCopy('已保存')}
         onClick={() => void session.save()}
         disabled={locked || stale || !session.dirty}
         type="primary"
@@ -374,18 +376,22 @@ export function OfficeSourceEditor({
     </>
   );
   return (
-    <section className="office-source-editor" aria-label="文档原文编辑区">
+    <section className="office-source-editor" aria-label={interfaceCopy('文档原文编辑区')}>
       {actionsContainer !== undefined ? (
         <FileTabActions container={actionsContainer}>{actions}</FileTabActions>
       ) : (
         <header className="office-source-toolbar">{actions}</header>
       )}
       <span className="office-source-save-status" role="status">
-        {!windowView ? '正在读取原文…' : session.dirty ? '修改待保存' : '已保存'}
+        {!windowView
+          ? interfaceCopy('正在读取原文…')
+          : session.dirty
+            ? interfaceCopy('修改待保存')
+            : interfaceCopy('已保存')}
       </span>
       {stale ? (
         <p className="office-source-warning" role="alert">
-          文档已有新版本，当前草稿仍保留。请核对后再保存。
+          {interfaceCopy('文档已有新版本，当前草稿仍保留。请核对后再保存。')}
         </p>
       ) : null}
       {error ? (
@@ -394,15 +400,15 @@ export function OfficeSourceEditor({
         </p>
       ) : null}
       {proposal ? (
-        <aside className="office-source-proposal" aria-label="原文 AI 修改建议">
+        <aside className="office-source-proposal" aria-label={interfaceCopy('原文 AI 修改建议')}>
           <div className="office-source-proposal-heading">
-            <strong>AI 修改建议</strong>
+            <strong>{interfaceCopy('AI 修改建议')}</strong>
             <span>
               {proposalIndex + 1} / {proposalTotal || 1}
             </span>
           </div>
           {proposalStale ? (
-            <p role="alert">此建议基于旧版本，不能直接采纳。请重新选择范围。</p>
+            <p role="alert">{interfaceCopy('此建议基于旧版本，不能直接采纳。请重新选择范围。')}</p>
           ) : null}
           {proposalPatches.length ? (
             <>
@@ -414,7 +420,8 @@ export function OfficeSourceEditor({
                   onClick={focusProposalPatch}
                   type="text"
                 >
-                  定位第 {proposalPatchIndex + 1} 处
+                  {interfaceCopy('定位第 ')}
+                  {proposalPatchIndex + 1} {interfaceCopy(' 处')}
                 </TextButton>
                 {proposalPatches.length > 1 ? (
                   <TextButton
@@ -425,7 +432,7 @@ export function OfficeSourceEditor({
                     }
                     type="text"
                   >
-                    下一处
+                    {interfaceCopy('下一处')}
                   </TextButton>
                 ) : null}
               </div>
@@ -437,7 +444,7 @@ export function OfficeSourceEditor({
               />
             </>
           ) : (
-            <p role="alert">候选内容缺少可核对的原文修改范围，暂不能采纳。</p>
+            <p role="alert">{interfaceCopy('候选内容缺少可核对的原文修改范围，暂不能采纳。')}</p>
           )}
           <div className="office-source-proposal-actions">
             <TextButton
@@ -447,7 +454,7 @@ export function OfficeSourceEditor({
               onClick={onPreviousProposal}
               type="text"
             >
-              上一条
+              {interfaceCopy('上一条')}
             </TextButton>
             <TextButton
               autoInsertSpace={false}
@@ -456,7 +463,7 @@ export function OfficeSourceEditor({
               onClick={onNextProposal}
               type="text"
             >
-              下一条
+              {interfaceCopy('下一条')}
             </TextButton>
             <TextButton
               autoInsertSpace={false}
@@ -465,7 +472,7 @@ export function OfficeSourceEditor({
               onClick={onRejectProposal}
               type="text"
             >
-              拒绝
+              {interfaceCopy('拒绝')}
             </TextButton>
             <TextButton
               autoInsertSpace={false}
@@ -475,7 +482,7 @@ export function OfficeSourceEditor({
               onClick={() => onConfirmProposal?.()}
               type="text"
             >
-              {proposalPatches.length > 1 ? '采纳全部' : '采纳'}
+              {proposalPatches.length > 1 ? interfaceCopy('采纳全部') : interfaceCopy('采纳')}
             </TextButton>
             {proposalPatches.length > 1 ? (
               <TextButton
@@ -485,7 +492,8 @@ export function OfficeSourceEditor({
                 onClick={() => onConfirmProposal?.([proposalPatchIndex])}
                 type="text"
               >
-                仅采纳第 {proposalPatchIndex + 1} 处
+                {interfaceCopy('仅采纳第 ')}
+                {proposalPatchIndex + 1} {interfaceCopy(' 处')}
               </TextButton>
             ) : null}
           </div>
@@ -495,7 +503,11 @@ export function OfficeSourceEditor({
         <>
           <div className="office-source-content" hidden={preview}>
             <Suspense
-              fallback={<div className="office-code-editor-loading">正在载入文件编辑器…</div>}
+              fallback={
+                <div className="office-code-editor-loading">
+                  {interfaceCopy('正在载入文件编辑器…')}
+                </div>
+              }
             >
               <OfficeCodeEditor
                 key={`${windowView.documentId}:${windowView.start}`}
@@ -520,7 +532,7 @@ export function OfficeSourceEditor({
           {preview && <HtmlArtifactFrame source={draft} name={document?.name ?? 'page.html'} />}
         </>
       ) : (
-        <div className="office-code-editor-loading">正在读取文件…</div>
+        <div className="office-code-editor-loading">{interfaceCopy('正在读取文件…')}</div>
       )}
       {windowView?.partial || offsets.length > 1 ? (
         <footer className="office-source-pagination">
@@ -528,22 +540,23 @@ export function OfficeSourceEditor({
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              aria-label="上一段原文"
+              aria-label={interfaceCopy('上一段原文')}
               disabled={locked || session.dirty || loading || offsets.length === 1}
               onClick={() => setOffsets((previous) => previous.slice(0, -1))}
               type="text"
             >
-              <ChevronLeft size={15} aria-hidden /> 上一段
+              <ChevronLeft size={15} aria-hidden /> {interfaceCopy(' 上一段')}
             </TextButton>
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
-              aria-label="下一段原文"
+              aria-label={interfaceCopy('下一段原文')}
               disabled={locked || session.dirty || loading || !windowView || !windowView.partial}
               onClick={() => windowView && setOffsets((previous) => [...previous, windowView.next])}
               type="text"
             >
-              下一段 <ChevronRight size={15} aria-hidden />
+              {interfaceCopy('下一段 ')}
+              <ChevronRight size={15} aria-hidden />
             </TextButton>
           </div>
         </footer>

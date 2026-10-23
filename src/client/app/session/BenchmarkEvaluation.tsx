@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
@@ -66,6 +67,8 @@ export function BenchmarkEvaluation({
   failure?: string;
   proposing?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [now, setNow] = useState(Date.now());
   const [selected, setSelected] = useState<EvaluationEvidenceLink>();
   const [receipt, setReceipt] = useState<EvaluationEvidenceView>();
@@ -115,47 +118,74 @@ export function BenchmarkEvaluation({
     : [];
 
   return (
-    <section className="sess-benchmark" aria-label="评测过程与证据">
+    <section className="sess-benchmark" aria-label={interfaceCopy('评测过程与证据')}>
       {progress ? (
         <>
           <p role="status">
             <strong>
-              {proposing ? '正在改进技能' : interrupted ? '测试已中断' : phases[progress.phase]}
+              {proposing
+                ? interfaceCopy('正在改进技能')
+                : interrupted
+                  ? interfaceCopy('测试已中断')
+                  : phases[progress.phase]}
             </strong>
           </p>
           <p className="sess-benchmark-muted">
-            {progress.purpose === 'final' ? '最后一轮测试' : '改进过程中的测试'} ·{' '}
-            {roles[progress.role]}
+            {progress.purpose === 'final'
+              ? interfaceCopy('最后一轮测试')
+              : interfaceCopy('改进过程中的测试')}{' '}
+            · {roles[progress.role]}
           </p>
           {progress.total > 0 && (
             <>
-              <progress aria-label="本轮测试进度" max={progress.total} value={progress.completed} />
+              <progress
+                aria-label={interfaceCopy('本轮测试进度')}
+                max={progress.total}
+                value={progress.completed}
+              />
               <p>
-                已完成 {progress.completed}/{progress.total} 次测试 · 用时 {duration(elapsed)}
-                {interrupted ? '（截至中断前）' : ''}
+                {interfaceCopy('已完成 ')}
+                {progress.completed}/{progress.total}
+                {interfaceCopy(' 次测试 · 用时 ')}
+                {duration(elapsed)}
+                {interrupted ? interfaceCopy('（截至中断前）') : ''}
               </p>
             </>
           )}
           {progress.total === 0 && (
             <p>
-              用时 {duration(elapsed)}
-              {interrupted ? '（截至中断前）' : ''}
+              {interfaceCopy('用时 ')}
+              {duration(elapsed)}
+              {interrupted ? interfaceCopy('（截至中断前）') : ''}
             </p>
           )}
           {progress.phase === 'completed' && progress.passed !== undefined && (
             <p>
               {progress.passed
-                ? '本轮结果达到测试要求。'
-                : '本轮结果还未达到测试要求，可以查看结果后继续改进。'}
+                ? interfaceCopy('本轮结果达到测试要求。')
+                : interfaceCopy('本轮结果还未达到测试要求，可以查看结果后继续改进。')}
             </p>
           )}
           {code && <p className="sess-benchmark-failure">{evaluationFailure(code)}</p>}
           {code && (
             <Disclosure>
-              <Disclosure.Summary>问题详情</Disclosure.Summary>
-              {progress.stoppedAtPhase && <p>停止环节：{phases[progress.stoppedAtPhase]}</p>}
-              <p>原因代码：{code}</p>
-              {progress.taskKey && <p>任务编号：{progress.taskKey}</p>}
+              <Disclosure.Summary>{interfaceCopy('问题详情')}</Disclosure.Summary>
+              {progress.stoppedAtPhase && (
+                <p>
+                  {interfaceCopy('停止环节：')}
+                  {phases[progress.stoppedAtPhase]}
+                </p>
+              )}
+              <p>
+                {interfaceCopy('原因代码：')}
+                {code}
+              </p>
+              {progress.taskKey && (
+                <p>
+                  {interfaceCopy('任务编号：')}
+                  {progress.taskKey}
+                </p>
+              )}
             </Disclosure>
           )}
         </>
@@ -163,13 +193,16 @@ export function BenchmarkEvaluation({
       {latest && (
         <div className="sess-benchmark-evidence">
           <Button color="primary" onClick={() => setSelected(latest)}>
-            查看测试结果
+            {interfaceCopy('查看测试结果')}
           </Button>
         </div>
       )}
       {evidence.length > 1 && (
         <Disclosure>
-          <Disclosure.Summary>此前的测试（{evidence.length - 1}）</Disclosure.Summary>
+          <Disclosure.Summary>
+            {interfaceCopy('此前的测试（')}
+            {evidence.length - 1}）
+          </Disclosure.Summary>
           <div className="sess-benchmark-evidence">
             {evidence.slice(0, -1).map((item) => (
               <Button color="primary" key={item.id} onClick={() => setSelected(item)}>
@@ -181,7 +214,7 @@ export function BenchmarkEvaluation({
       )}
       <Modal
         open={Boolean(selected)}
-        title="测试结果"
+        title={interfaceCopy('测试结果')}
         overlaySize="wide"
         footer={null}
         onCancel={() => setSelected(undefined)}
@@ -189,40 +222,49 @@ export function BenchmarkEvaluation({
         {error ? (
           <p role="alert">{error}</p>
         ) : !receipt || receipt.id !== selected?.id ? (
-          <p role="status">正在读取测试结果…</p>
+          <p role="status">{interfaceCopy('正在读取测试结果…')}</p>
         ) : (
           <div className="sess-benchmark-receipt">
             <p className="sess-benchmark-muted">{resultLabel(selected?.label ?? '')}</p>
-            <h3>{receipt.passed ? '这轮测试达到要求' : '这轮测试还需要改进'}</h3>
+            <h3>
+              {receipt.passed
+                ? interfaceCopy('这轮测试达到要求')
+                : interfaceCopy('这轮测试还需要改进')}
+            </h3>
             <div className="sess-benchmark-overview">
               <div>
                 <strong>
                   {receipt.trials.filter((t) => t.passed).length}
                   <small> / {receipt.trials.length}</small>
                 </strong>
-                <span>通过的测试次数</span>
+                <span>{interfaceCopy('通过的测试次数')}</span>
               </div>
               <div>
                 <strong>
                   {duration(receipt.trials.reduce((total, t) => total + t.latencyMs, 0))}
                 </strong>
-                <span>任务执行总用时</span>
+                <span>{interfaceCopy('任务执行总用时')}</span>
               </div>
             </div>
-            <p>测试内容：{receipt.name}</p>
-            <p className="sess-benchmark-muted">
-              每次任务单独检查，重复测试也计入次数。结论仅适用于这组测试。
+            <p>
+              {interfaceCopy('测试内容：')}
+              {receipt.name}
             </p>
-            {!receipt.passed && <p>可以在会话中继续改进技能，再查看新的测试结果。</p>}
+            <p className="sess-benchmark-muted">
+              {interfaceCopy('每次任务单独检查，重复测试也计入次数。结论仅适用于这组测试。')}
+            </p>
+            {!receipt.passed && (
+              <p>{interfaceCopy('可以在会话中继续改进技能，再查看新的测试结果。')}</p>
+            )}
             {comparisons.length > 1 && (
               <>
-                <h4>同一组任务的表现</h4>
+                <h4>{interfaceCopy('同一组任务的表现')}</h4>
                 <table className="sess-benchmark-comparison">
                   <thead>
                     <tr>
-                      <th>测试对象</th>
-                      <th>通过次数</th>
-                      <th>结果</th>
+                      <th>{interfaceCopy('测试对象')}</th>
+                      <th>{interfaceCopy('通过次数')}</th>
+                      <th>{interfaceCopy('结果')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -240,78 +282,105 @@ export function BenchmarkEvaluation({
                         <td>
                           {item.passedCount} / {item.totalCount}
                         </td>
-                        <td>{item.passed ? '达到要求' : '未达到要求'}</td>
+                        <td>
+                          {item.passed ? interfaceCopy('达到要求') : interfaceCopy('未达到要求')}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </>
             )}
-            <h4>每项任务的结果</h4>
+            <h4>{interfaceCopy('每项任务的结果')}</h4>
             <p className="sess-benchmark-muted">
-              当前测试未提供任务说明；原始编号可在技术记录中查看。
+              {interfaceCopy('当前测试未提供任务说明；原始编号可在技术记录中查看。')}
             </p>
             <ol className="sess-benchmark-tasks">
               {receipt.trials.map((trial, index) => (
                 <li key={trial.id}>
-                  <span>测试任务 {index + 1}</span>
-                  <strong data-passed={trial.passed}>{trial.passed ? '通过' : '未通过'}</strong>
+                  <span>
+                    {interfaceCopy('测试任务 ')}
+                    {index + 1}
+                  </span>
+                  <strong data-passed={trial.passed}>
+                    {trial.passed ? interfaceCopy('通过') : interfaceCopy('未通过')}
+                  </strong>
                   <span>{duration(trial.latencyMs)}</span>
                 </li>
               ))}
             </ol>
             <Disclosure className="sess-benchmark-technical">
-              <Disclosure.Summary>技术记录与原始证据</Disclosure.Summary>
+              <Disclosure.Summary>{interfaceCopy('技术记录与原始证据')}</Disclosure.Summary>
               <p>
-                基准得分：{(receipt.score * 100).toFixed(1)} /
-                100。此分数按基准规则计算，不等于任务通过率。
+                {interfaceCopy('基准得分：')}
+                {(receipt.score * 100).toFixed(1)}
+                {interfaceCopy(' / 100。此分数按基准规则计算，不等于任务通过率。')}
               </p>
-              <p>回执内容校验通过。以下文件摘要记录生成时的内容，未重新核验原始文件。</p>
+              <p>
+                {interfaceCopy(
+                  '回执内容校验通过。以下文件摘要记录生成时的内容，未重新核验原始文件。'
+                )}
+              </p>
               <dl>
-                <dt>证据 ID</dt>
+                <dt>{interfaceCopy('证据 ID')}</dt>
                 <dd>{receipt.id}</dd>
-                <dt>插件版本</dt>
+                <dt>{interfaceCopy('插件版本')}</dt>
                 <dd>
                   {receipt.plugin} · {receipt.version}
                 </dd>
-                <dt>代码摘要</dt>
+                <dt>{interfaceCopy('代码摘要')}</dt>
                 <dd>{receipt.codeDigest}</dd>
-                <dt>执行器摘要</dt>
+                <dt>{interfaceCopy('执行器摘要')}</dt>
                 <dd>{receipt.runnerDigest}</dd>
-                <dt>计划摘要</dt>
+                <dt>{interfaceCopy('计划摘要')}</dt>
                 <dd>{receipt.planDigest}</dd>
-                <dt>候选摘要</dt>
+                <dt>{interfaceCopy('候选摘要')}</dt>
                 <dd>{receipt.candidateDigest}</dd>
-                <dt>环境摘要</dt>
+                <dt>{interfaceCopy('环境摘要')}</dt>
                 <dd>{receipt.environmentDigest}</dd>
-                <dt>回执摘要</dt>
+                <dt>{interfaceCopy('回执摘要')}</dt>
                 <dd>{receipt.digest}</dd>
               </dl>
               {receipt.trials.map((trial, index) => (
                 <Disclosure key={trial.id}>
                   <Disclosure.Summary>
-                    测试任务 {index + 1} · {trial.taskKey} · 第 {trial.repeat + 1} 次
+                    {interfaceCopy('测试任务 ')}
+                    {index + 1} · {trial.taskKey}
+                    {interfaceCopy(' · 第 ')}
+                    {trial.repeat + 1}
+                    {interfaceCopy(' 次')}
                   </Disclosure.Summary>
                   <p>
-                    原始得分：{trial.reward} · {trial.totalTokens} tokens · {trial.runtime}
+                    {interfaceCopy('原始得分：')}
+                    {trial.reward} · {trial.totalTokens} tokens · {trial.runtime}
                   </p>
-                  <p>模型指纹：{trial.modelFingerprint}</p>
+                  <p>
+                    {interfaceCopy('模型指纹：')}
+                    {trial.modelFingerprint}
+                  </p>
                   {Object.entries(trial.environment ?? {}).map(([key, value]) => (
                     <p key={key}>
                       {key}：{value}
                     </p>
                   ))}
-                  {trial.checks.length > 0 && <p>检查记录：{trial.checks.join('、')}</p>}
+                  {trial.checks.length > 0 && (
+                    <p>
+                      {interfaceCopy('检查记录：')}
+                      {trial.checks.join('、')}
+                    </p>
+                  )}
                   <ul>
                     {trial.artifacts.map((file, i) => (
                       <li key={`${file.digest}-${i}`}>
-                        {file.name} · {file.bytes} 字节 <code>{file.digest}</code>
+                        {file.name} · {file.bytes}
+                        {interfaceCopy(' 字节 ')}
+                        <code>{file.digest}</code>
                       </li>
                     ))}
                   </ul>
                 </Disclosure>
               ))}
-              <p>基准提供方的适用说明</p>
+              <p>{interfaceCopy('基准提供方的适用说明')}</p>
               <ul>
                 {receipt.limitations.map((text, i) => (
                   <li key={i}>{text}</li>

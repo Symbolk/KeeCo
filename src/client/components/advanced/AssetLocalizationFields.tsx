@@ -1,8 +1,11 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Form, Input } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
 
 /** Shared asset authoring fields. An absent translation remains absent, never machine-filled. */
 export function AssetLocalizationFields({ placeholderName }: { placeholderName?: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { i18n } = useTranslation();
   const en = i18n.language?.startsWith('en');
   return (
@@ -15,10 +18,10 @@ export function AssetLocalizationFields({ placeholderName }: { placeholderName?:
             language === 'zh'
               ? en
                 ? 'Name · Simplified Chinese'
-                : '名称 · 简体中文'
+                : interfaceCopy('名称 · 简体中文')
               : en
                 ? 'Name · English'
-                : '名称 · English'
+                : interfaceCopy('名称 · English')
           }
           dependencies={[['name', language === 'zh' ? 'en' : 'zh']]}
           rules={[
@@ -47,10 +50,10 @@ export function AssetLocalizationFields({ placeholderName }: { placeholderName?:
             language === 'zh'
               ? en
                 ? 'Description · Simplified Chinese'
-                : '描述 · 简体中文'
+                : interfaceCopy('描述 · 简体中文')
               : en
                 ? 'Description · English'
-                : '描述 · English'
+                : interfaceCopy('描述 · English')
           }
           rules={[{ max: 8000 }]}
         >

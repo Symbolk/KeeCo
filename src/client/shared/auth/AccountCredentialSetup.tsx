@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -11,6 +12,8 @@ const codeOf = (error: unknown) =>
 
 /** Legacy organization credentials cannot silently become account credentials. */
 export function AccountCredentialSetup() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const profile = useQuery({
     queryKey: ['account-credentials', user?.id],
@@ -50,16 +53,18 @@ export function AccountCredentialSetup() {
     }
   };
   return (
-    <section className="settings-detail-section" aria-label="账号密码">
-      <h3>账号密码</h3>
-      <p className="settings-detail-help">设置你自己的登录密码，离开企业后仍可使用账号。</p>
+    <section className="settings-detail-section" aria-label={interfaceCopy('账号密码')}>
+      <h3>{interfaceCopy('账号密码')}</h3>
+      <p className="settings-detail-help">
+        {interfaceCopy('设置你自己的登录密码，离开企业后仍可使用账号。')}
+      </p>
       <Button type="text" onClick={() => setOpen(true)}>
-        设置账号密码
+        {interfaceCopy('设置账号密码')}
       </Button>
       <Modal
         open={open}
         destroyOnHidden
-        title={existing ? '验证账号密码' : '设置账号密码'}
+        title={existing ? interfaceCopy('验证账号密码') : interfaceCopy('设置账号密码')}
         footer={null}
         closable={!busy}
         mask={{ closable: !busy }}
@@ -67,11 +72,19 @@ export function AccountCredentialSetup() {
       >
         <Form key={String(existing)} layout="vertical" onFinish={submit}>
           {!existing ? (
-            <Form.Item name="currentPassword" label="当前登录密码" rules={[{ required: true }]}>
+            <Form.Item
+              name="currentPassword"
+              label={interfaceCopy('当前登录密码')}
+              rules={[{ required: true }]}
+            >
               <Input.Password autoComplete="current-password" disabled={busy} maxLength={256} />
             </Form.Item>
           ) : null}
-          <Form.Item name="password" label="账号密码" rules={[{ required: true }, { min: 8 }]}>
+          <Form.Item
+            name="password"
+            label={interfaceCopy('账号密码')}
+            rules={[{ required: true }, { min: 8 }]}
+          >
             <Input.Password
               autoComplete={existing ? 'current-password' : 'new-password'}
               disabled={busy}
@@ -81,7 +94,7 @@ export function AccountCredentialSetup() {
           {!existing ? (
             <Form.Item
               name="confirmation"
-              label="确认账号密码"
+              label={interfaceCopy('确认账号密码')}
               dependencies={['password']}
               rules={[
                 { required: true },
@@ -98,7 +111,7 @@ export function AccountCredentialSetup() {
           ) : null}
           {error ? <p role="alert">{error}</p> : null}
           <SaveButton htmlType="submit" loading={busy}>
-            {existing ? '验证' : '保存密码'}
+            {existing ? interfaceCopy('验证') : interfaceCopy('保存密码')}
           </SaveButton>
           <Button
             type="text"
@@ -108,7 +121,7 @@ export function AccountCredentialSetup() {
               setError('');
             }}
           >
-            {existing ? '设置新的账号密码' : '已有账号密码'}
+            {existing ? interfaceCopy('设置新的账号密码') : interfaceCopy('已有账号密码')}
           </Button>
         </Form>
       </Modal>

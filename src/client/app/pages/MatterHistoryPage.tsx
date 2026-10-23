@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Button, ContentState } from '@keeco/components/basic';
@@ -13,6 +14,8 @@ import './MattersPage.css';
 
 /** Old links retain authorized history without reviving the retired workflow. */
 export default function MatterHistoryPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [search] = useSearchParams();
   const id = search.get('matterId')?.trim();
   const location = useLocation();
@@ -24,6 +27,8 @@ export default function MatterHistoryPage() {
   return <MatterHistory key={id} id={id} back={back} />;
 }
 function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { status } = useAuth();
   const [pages, setPages] = useState([0]);
   const options = { enabled: status === 'authenticated', retry: false };
@@ -36,31 +41,32 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
     return (
       <ContentState
         layout="fill"
-        title="历史记录链接不完整。"
-        actions={<Link to={back}>返回历史事项</Link>}
+        title={interfaceCopy('历史记录链接不完整。')}
+        actions={<Link to={back}>{interfaceCopy('返回历史事项')}</Link>}
       />
     );
   if (status !== 'authenticated')
     return (
       <ContentState
         layout="fill"
-        title="请登录后查看历史事项。"
-        actions={<Link to="/login">前往登录</Link>}
+        title={interfaceCopy('请登录后查看历史事项。')}
+        actions={<Link to="/login">{interfaceCopy('前往登录')}</Link>}
       />
     );
-  if (record.isLoading) return <ContentState layout="fill" busy title="正在读取历史记录…" />;
+  if (record.isLoading)
+    return <ContentState layout="fill" busy title={interfaceCopy('正在读取历史记录…')} />;
   if (record.error || !record.data)
     return (
       <ContentState
         layout="fill"
         tone="error"
-        title="历史记录不可读取，或你已没有访问权限。"
+        title={interfaceCopy('历史记录不可读取，或你已没有访问权限。')}
         actions={
           <>
             <Button type="text" onClick={() => void record.refetch()}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
-            <Link to={back}>返回历史事项</Link>
+            <Link to={back}>{interfaceCopy('返回历史事项')}</Link>
           </>
         }
       />
@@ -70,28 +76,30 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
   );
   const eventPage = events.data?.data ?? [];
   return (
-    <main className="matters-page" aria-label="历史事项详情">
-      <Link to={back}>返回历史事项</Link>
+    <main className="matters-page" aria-label={interfaceCopy('历史事项详情')}>
+      <Link to={back}>{interfaceCopy('返回历史事项')}</Link>
       <h1>{record.data.title}</h1>
-      <p>此事项已保留为只读历史。后续工作请在会话或项目中继续。</p>
+      <p>{interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}</p>
       <p>{record.data.description}</p>
-      <h2>记录正文</h2>
+      <h2>{interfaceCopy('记录正文')}</h2>
       <p style={{ whiteSpace: 'pre-wrap' }}>
-        {memory.isLoading ? '正在读取…' : memory.data?.text || '无正文'}
+        {memory.isLoading
+          ? interfaceCopy('正在读取…')
+          : memory.data?.text || interfaceCopy('无正文')}
       </p>
-      <h2>事实与决定</h2>
+      <h2>{interfaceCopy('事实与决定')}</h2>
       <ul>
         {facts.data?.data.map((fact) => (
           <li key={fact.factId}>{fact.summary || fact.key}</li>
         ))}
       </ul>
-      <h2>成员</h2>
+      <h2>{interfaceCopy('成员')}</h2>
       <ul>
         {members.data?.data.map((member) => (
           <li key={member.principal.id}>{names.get(member.principal.id) || member.principal.id}</li>
         ))}
       </ul>
-      <h2>历史事件</h2>
+      <h2>{interfaceCopy('历史事件')}</h2>
       <ul>
         {eventPage.map((event) => (
           <li key={event.eventId}>
@@ -99,13 +107,13 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
           </li>
         ))}
       </ul>
-      <nav aria-label="历史事件分页">
+      <nav aria-label={interfaceCopy('历史事件分页')}>
         <Button
           type="text"
           disabled={pages.length === 1 || events.isFetching}
           onClick={() => setPages((current) => current.slice(0, -1))}
         >
-          上一页
+          {interfaceCopy('上一页')}
         </Button>
         <Button
           type="text"
@@ -114,11 +122,11 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
             setPages((current) => [...current, eventPage[eventPage.length - 1]!.sequence])
           }
         >
-          下一页
+          {interfaceCopy('下一页')}
         </Button>
       </nav>
       {(memory.error || facts.error || members.error || events.error) && (
-        <p role="alert">部分历史内容读取失败，请刷新重试。</p>
+        <p role="alert">{interfaceCopy('部分历史内容读取失败，请刷新重试。')}</p>
       )}
     </main>
   );

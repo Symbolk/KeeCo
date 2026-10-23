@@ -450,6 +450,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         denied('credential_header_forbidden');
       for (const [name, value] of Object.entries(copy.environment ?? {}))
         if (
+          ['PLUGIN_ROOT', 'PLUGIN_DATA'].includes(name.toUpperCase()) ||
           !/^[A-Za-z_][A-Za-z0-9_]{0,255}$/.test(name) ||
           typeof value !== 'string' ||
           value.length === 0 ||
@@ -701,6 +702,11 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       // identity from the verified bytes; the composition root's host is the
       // only thing that may ever map that id to a real spawn.
       if (descriptor['type'] === 'stdio') {
+        if ('command' in descriptor) {
+          if (!this.options.standardStdio) return denied('stdio_host_missing');
+          const prepared = await this.options.standardStdio.prepare(context, descriptor, signal);
+          return { kind: 'stdio', ...prepared, digest: digest(config), asset };
+        }
         const executableId = descriptor['executableId'];
         const isolationProfile = descriptor['isolationProfile'];
         if (

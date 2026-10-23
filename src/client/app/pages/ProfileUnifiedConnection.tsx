@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,6 +20,8 @@ import {
 } from '../../shared/hooks/useAccountConnection';
 
 export function ProfileUnifiedConnection({ compact = false }: { compact?: boolean }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const query = useAccountConnection();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -48,15 +51,15 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
       })
     ]);
   };
-  if (query.isPending) return <p role="status">正在读取账号连接…</p>;
+  if (query.isPending) return <p role="status">{interfaceCopy('正在读取账号连接…')}</p>;
   if (query.isError)
     return (
       <Alert
         type="warning"
-        title="账号连接状态暂不可用"
+        title={interfaceCopy('账号连接状态暂不可用')}
         action={
           <Button type="text" onClick={() => void query.refetch()}>
-            重试
+            {interfaceCopy('重试')}
           </Button>
         }
       />
@@ -72,8 +75,16 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
             <Cloud size={20} aria-hidden />
           </span>
           <div className="connection-source-body">
-            <strong>{cloud ? connection.name || 'KeeCo 本地设备' : 'KeeCo 统一账号'}</strong>
-            <small>{cloud ? '已授权的本地应用' : '此设备可使用以下企业资源'}</small>
+            <strong>
+              {cloud
+                ? connection.name || interfaceCopy('KeeCo 本地设备')
+                : interfaceCopy('KeeCo 统一账号')}
+            </strong>
+            <small>
+              {cloud
+                ? interfaceCopy('已授权的本地应用')
+                : interfaceCopy('此设备可使用以下企业资源')}
+            </small>
           </div>
           <span
             className="connection-source-status"
@@ -85,14 +96,14 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
           >
             <i aria-hidden />
             {connection.state === 'revoked'
-              ? '已撤销'
+              ? interfaceCopy('已撤销')
               : connection.state === 'revocation_pending'
-                ? '撤销待确认'
+                ? interfaceCopy('撤销待确认')
                 : connection.state === 'connecting'
-                  ? '待完成'
+                  ? interfaceCopy('待完成')
                   : connection.availability === 'available'
-                    ? '已连接'
-                    : '暂不可用'}
+                    ? interfaceCopy('已连接')
+                    : interfaceCopy('暂不可用')}
           </span>
         </div>
       )}
@@ -101,14 +112,14 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
         <div className="account-connection-footer">
           <p role="status">
             {connection.state === 'revoked'
-              ? '设备授权已撤销，本地使用不受影响'
+              ? interfaceCopy('设备授权已撤销，本地使用不受影响')
               : connection.state === 'revocation_pending'
-                ? '本机访问已停止，等待云端确认撤销'
+                ? interfaceCopy('本机访问已停止，等待云端确认撤销')
                 : connection.state === 'connecting'
-                  ? '连接尚未完成，请撤销后重新授权'
+                  ? interfaceCopy('连接尚未完成，请撤销后重新授权')
                   : connection.availability !== 'available'
-                    ? '暂时无法核验远端授权，请检查网络或在 Web 查看设备状态'
-                    : '个人资料与聊天记录保存在本机'}
+                    ? interfaceCopy('暂时无法核验远端授权，请检查网络或在 Web 查看设备状态')
+                    : interfaceCopy('个人资料与聊天记录保存在本机')}
           </p>
           {connection.state !== 'revoked' && (
             <Button
@@ -118,20 +129,22 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
                 setRevokeId(connection.id);
               }}
             >
-              {connection.state === 'revocation_pending' ? '重试云端撤销' : '撤销此设备连接'}
+              {connection.state === 'revocation_pending'
+                ? interfaceCopy('重试云端撤销')
+                : interfaceCopy('撤销此设备连接')}
             </Button>
           )}
         </div>
       )}
       {!compact && (
         <details className="account-connection-details">
-          <summary>{cloud ? '设备详情' : '连接详情'}</summary>
+          <summary>{cloud ? interfaceCopy('设备详情') : interfaceCopy('连接详情')}</summary>
           <div className="account-connection-facts">
-            <span>账号 ID</span>
+            <span>{interfaceCopy('账号 ID')}</span>
             <code>{connection.accountId}</code>
             <Button
               type="text"
-              aria-label="复制账号 ID"
+              aria-label={interfaceCopy('复制账号 ID')}
               icon={<Copy size={14} />}
               onClick={() =>
                 void run(async () => {
@@ -143,28 +156,36 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
             />
           </div>
           <p>
-            设备 ID：<code>{connection.deviceId}</code>
+            {interfaceCopy('设备 ID：')}
+            <code>{connection.deviceId}</code>
           </p>
           <p>
-            服务地址：<span>{connection.baseUrl}</span>
+            {interfaceCopy('服务地址：')}
+            <span>{connection.baseUrl}</span>
           </p>
         </details>
       )}
     </article>
   );
   return (
-    <section className="account-connection" aria-label="统一账号连接">
+    <section className="account-connection" aria-label={interfaceCopy('统一账号连接')}>
       <header className="account-connection-heading">
-        <h3>{cloud ? '授权本地设备' : compact ? '企业连接' : '连接的账号'}</h3>
+        <h3>
+          {cloud
+            ? interfaceCopy('授权本地设备')
+            : compact
+              ? interfaceCopy('企业连接')
+              : interfaceCopy('连接的账号')}
+        </h3>
         {compact && current.length > 0 && (
           <Link className="profile-link" to="/profile/connections">
-            管理连接
+            {interfaceCopy('管理连接')}
           </Link>
         )}
         {(cloud || current.length === 0) &&
           (cloud ? (
             <Button type="text" href="/device/authorize" icon={<Link2 size={16} />}>
-              授权一台本地设备
+              {interfaceCopy('授权一台本地设备')}
             </Button>
           ) : (
             <Button
@@ -176,15 +197,19 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
                 setNotice('');
               }}
             >
-              {history.length ? '重新连接账号' : '连接统一账号'}
+              {history.length ? interfaceCopy('重新连接账号') : interfaceCopy('连接统一账号')}
             </Button>
           ))}
       </header>
       {(cloud || current.length === 0) && (
         <p className="account-connection-intro">
           {cloud
-            ? '本地应用通过你的 Web 授权使用同一账号。企业资源仍按成员授权校验，设备不会获得管理权限。'
-            : '连接后可使用账号获授权的企业资源。本机资料、会话、历史额度和用量保留原样，不自动上传或迁移。'}
+            ? interfaceCopy(
+                '本地应用通过你的 Web 授权使用同一账号。企业资源仍按成员授权校验，设备不会获得管理权限。'
+              )
+            : interfaceCopy(
+                '连接后可使用账号获授权的企业资源。本机资料、会话、历史额度和用量保留原样，不自动上传或迁移。'
+              )}
         </p>
       )}
       {error && <Alert type="error" title={error} />}
@@ -192,12 +217,15 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
       {current.map(renderConnection)}
       {history.length > 0 && (
         <details className="account-connection-history">
-          <summary>已撤销的设备 · {history.length}</summary>
+          <summary>
+            {interfaceCopy('已撤销的设备 · ')}
+            {history.length}
+          </summary>
           {history.map(renderConnection)}
         </details>
       )}
       <Modal
-        title="撤销此设备连接"
+        title={interfaceCopy('撤销此设备连接')}
         open={revokeId !== null}
         overlaySize="standard"
         footer={null}
@@ -206,7 +234,9 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
         }}
       >
         <p>
-          将停止所选设备使用该账号的远端资源，并撤销云端设备授权。本机资料、历史额度和用量保留；企业成员关系、管理员分配的权限和其他设备不受影响。
+          {interfaceCopy(
+            '将停止所选设备使用该账号的远端资源，并撤销云端设备授权。本机资料、历史额度和用量保留；企业成员关系、管理员分配的权限和其他设备不受影响。'
+          )}
         </p>
         <Button
           type="text"
@@ -222,7 +252,7 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
             })
           }
         >
-          确认撤销
+          {interfaceCopy('确认撤销')}
         </Button>
       </Modal>
       <LocalDeviceAuthorization

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '../basic';
 import { Check, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent } from 'react';
@@ -30,6 +31,7 @@ export function RuntimeModeMenu({
   onClose: () => void;
   autoFocus?: boolean;
 }) {
+  useInterfaceLanguage();
   const root = useRef<HTMLDivElement>(null);
   const refreshedOnOpen = useRef(false);
   useEffect(() => {
@@ -39,7 +41,12 @@ export function RuntimeModeMenu({
     }
   }, [control.loading, control.onReload]);
   const items = (control.catalog?.items ?? []).filter((item) =>
-    `${item.name} ${item.summary} ${item.mechanism.name} ${item.mechanism.idea} 执行机制 模式`
+    interfaceCopy('{{v0}} {{v1}} {{v2}} {{v3}} 执行机制 模式', {
+      v0: item.name,
+      v1: item.summary,
+      v2: item.mechanism.name,
+      v3: item.mechanism.idea
+    })
       .toLocaleLowerCase()
       .includes(query.toLocaleLowerCase())
   );
@@ -81,9 +88,9 @@ export function RuntimeModeMenu({
   return (
     <div className="runtime-mode-menu" ref={root} onKeyDown={onKeyDown}>
       <div className="runtime-mode-heading">
-        <b>执行机制</b>
+        <b>{interfaceCopy('执行机制')}</b>
         <IconButton
-          label="刷新执行机制"
+          label={interfaceCopy('刷新执行机制')}
           icon={<RefreshCw size={14} />}
           onClick={control.onReload}
           loading={control.loading}
@@ -91,16 +98,18 @@ export function RuntimeModeMenu({
       </div>
       <p className="runtime-mode-hint">
         {control.selected
-          ? `已选 ${control.selected.name} · `
+          ? interfaceCopy('已选 {{v0}} · ', { v0: control.selected.name })
           : defaultMode
-            ? `默认 ${defaultMode.name} · `
+            ? interfaceCopy('默认 {{v0}} · ', { v0: defaultMode.name })
             : ''}
-        下次发送生效
-        {control.active ? ` · 当前运行：${control.active.name}` : ''}
+        {interfaceCopy('下次发送生效')}
+        {control.active ? interfaceCopy(' · 当前运行：{{v0}}', { v0: control.active.name }) : ''}
       </p>
-      {control.loading && !control.catalog ? <p role="status">正在加载执行机制…</p> : null}
+      {control.loading && !control.catalog ? (
+        <p role="status">{interfaceCopy('正在加载执行机制…')}</p>
+      ) : null}
       {control.error ? <p role="alert">{control.error}</p> : null}
-      <div role="menu" aria-label="执行机制" className="runtime-mode-options">
+      <div role="menu" aria-label={interfaceCopy('执行机制')} className="runtime-mode-options">
         {items.map((item) => {
           const selected = item.id === (control.selected?.id ?? defaultMode?.id);
           return (
@@ -133,7 +142,7 @@ export function RuntimeModeMenu({
             </button>
           );
         })}
-        {!items.length && control.catalog ? <p>没有匹配的执行机制</p> : null}
+        {!items.length && control.catalog ? <p>{interfaceCopy('没有匹配的执行机制')}</p> : null}
       </div>
     </div>
   );

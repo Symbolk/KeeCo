@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { Progress, Tooltip, theme } from '@keeco/components/basic';
 import type {
@@ -137,7 +138,7 @@ export function IntroduceRow({
             <InfoCircleOutlined />
           </Tooltip>
         }
-        total={(usage?.totals.requestCount ?? 0).toLocaleString('zh-CN')}
+        total={(usage?.totals.requestCount ?? 0).toLocaleString(interfaceLocale())}
         footer={
           <span>
             成功率 <strong>{rate == null ? '—' : `${rate}%`}</strong>
@@ -165,11 +166,11 @@ export function IntroduceRow({
             <InfoCircleOutlined />
           </Tooltip>
         }
-        total={activeCallers.toLocaleString('zh-CN')}
+        total={activeCallers.toLocaleString(interfaceLocale())}
         footer={
           <span>
             {averageLabel}活跃{' '}
-            <strong>{averagePointValues(activePoints).toLocaleString('zh-CN')}</strong>
+            <strong>{averagePointValues(activePoints).toLocaleString(interfaceLocale())}</strong>
             {topCaller ? (
               <>
                 {' '}

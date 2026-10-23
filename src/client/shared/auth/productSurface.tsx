@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import type { ReactNode } from 'react';
 import { useContext } from 'react';
@@ -14,19 +15,23 @@ export function hasManagementSurface(
 }
 
 export function useManagementSurface(): boolean {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const auth = useContext(AuthContext);
   return hasManagementSurface(auth?.user);
 }
 
 export function ManagementSurfaceBoundary({ children }: { children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const auth = useContext(AuthContext);
   if (auth?.status === 'loading') return null;
   if (!hasManagementSurface(auth?.user))
     return (
       <ContentState
         layout="fill"
-        title="当前入口不可用。"
-        actions={<a href="/">返回首页</a>}
+        title={interfaceCopy('当前入口不可用。')}
+        actions={<a href="/">{interfaceCopy('返回首页')}</a>}
       />
     );
   return children;

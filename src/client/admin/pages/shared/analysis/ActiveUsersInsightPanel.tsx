@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Card, Col, Empty, Pagination, Row, theme } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import type { UsageSummary } from '@keeco/shared/api';
@@ -77,7 +78,7 @@ export function ActiveUsersInsightPanel({
               heatEncode={chartMode === 'column' || chartMode === 'both'}
               height={300}
               mode={chartMode}
-              valueFormatter={(value) => `${value.toLocaleString('zh-CN')} 位`}
+              valueFormatter={(value) => `${value.toLocaleString(interfaceLocale())} 位`}
               yDomain={yDomain}
             />
           </div>

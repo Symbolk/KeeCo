@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -273,6 +274,8 @@ function fieldComplete(field: AskHumanHelpField, answer: FieldAnswer | undefined
 }
 
 function AskHumanHelpOutline({ items }: { items: Array<{ label: string; value?: string }> }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!items.length) return null;
   return (
     <ol className="ask-human-help-list">
@@ -296,6 +299,8 @@ export function AskHumanHelpCollectedCard({
   title: string;
   items: Array<{ label: string; value: string }>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(true);
   return (
     <div className="ask-human-help-collected">
@@ -303,7 +308,7 @@ export function AskHumanHelpCollectedCard({
         htmlType="button"
         className="ask-human-help-collected-header"
         aria-expanded={open}
-        aria-label={`${title}，信息收集`}
+        aria-label={interfaceCopy('{{v0}}，信息收集', { v0: title })}
         onClick={() => setOpen((current) => !current)}
       >
         <ChevronDown
@@ -312,7 +317,7 @@ export function AskHumanHelpCollectedCard({
           aria-hidden
         />
         <h3>{title}</h3>
-        <span className="ask-human-help-collected-tag">信息收集</span>
+        <span className="ask-human-help-collected-tag">{interfaceCopy('信息收集')}</span>
       </ControlButton>
       {open ? (
         <div className="ask-human-help-collected-body">
@@ -324,10 +329,12 @@ export function AskHumanHelpCollectedCard({
 }
 
 export function AskHumanHelpNestedReply({ content }: { content: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const parsed = parseAskHumanHelpReply(content);
   if (!parsed) return null;
   return (
-    <aside className="ask-human-help-reply" aria-label="你的补充">
+    <aside className="ask-human-help-reply" aria-label={interfaceCopy('你的补充')}>
       <AskHumanHelpCollectedCard title={parsed.title} items={parsed.items} />
     </aside>
   );
@@ -354,6 +361,8 @@ function FieldControl({
   onOther: (next: string) => void;
   onNote: (next: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const groupId = useId();
   const multiple = field.type === 'multi_select';
   const fillableValue = lastFillableValue(field);
@@ -394,9 +403,9 @@ function FieldControl({
         {showNote ? (
           <TextInput
             className="ask-human-help-option-note"
-            aria-label={`${option.label}的补充说明`}
+            aria-label={interfaceCopy('{{v0}}的补充说明', { v0: option.label })}
             value={note}
-            placeholder="可选，补充文件、链接或其他说明"
+            placeholder={interfaceCopy('可选，补充文件、链接或其他说明')}
             disabled={disabled}
             onChange={(event) => onNote(event.target.value)}
           />
@@ -417,14 +426,16 @@ function FieldControl({
           aria-label={field.label}
         >
           {field.options?.map((option) => renderChoice(option))}
-          {field.allowOther ? renderChoice({ value: OTHER_OPTION_VALUE, label: '其他' }) : null}
+          {field.allowOther
+            ? renderChoice({ value: OTHER_OPTION_VALUE, label: interfaceCopy('其他') })
+            : null}
         </div>
         {otherSelected ? (
           <TextInput
             className="ask-human-help-blank ask-human-help-other"
-            aria-label={`${field.label}的其他补充`}
+            aria-label={interfaceCopy('{{v0}}的其他补充', { v0: field.label })}
             value={other}
-            placeholder="请补充具体内容"
+            placeholder={interfaceCopy('请补充具体内容')}
             disabled={disabled}
             onChange={(event) => onOther(event.target.value)}
           />
@@ -447,7 +458,7 @@ function FieldControl({
             : field.type
       }
       value={typeof answer === 'string' ? answer : ''}
-      placeholder={field.placeholder ?? '填写…'}
+      placeholder={field.placeholder ?? interfaceCopy('填写…')}
       disabled={disabled}
       onChange={(event) => onAnswer(event.target.value)}
     />
@@ -467,6 +478,8 @@ export function AskHumanHelpCard({
   onSubmit?: (answer: string) => void;
   onSubmitResult?: (answer: string, result: HumanInputResult) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const descriptionId = useId();
   const [submitted, setSubmitted] = useState(false);
   const [step, setStep] = useState(0);
@@ -587,7 +600,7 @@ export function AskHumanHelpCard({
             setUnavailable((current) => ({ ...current, [field.id]: !current[field.id] }))
           }
         >
-          暂不清楚
+          {interfaceCopy('暂不清楚')}
         </ControlButton>
         {step > 0 ? (
           <ControlButton
@@ -597,7 +610,7 @@ export function AskHumanHelpCard({
             onClick={() => setStep((current) => current - 1)}
           >
             <ChevronLeft className="ask-human-help-navigation-icon" size={14} aria-hidden />
-            上一步
+            {interfaceCopy('上一步')}
           </ControlButton>
         ) : null}
         <PrimaryActionButton
@@ -607,7 +620,7 @@ export function AskHumanHelpCard({
           disabled={interactionDisabled || !canAdvance}
           onClick={advance}
         >
-          {last ? (schema.submitLabel ?? '提交并继续') : '下一步'}
+          {last ? (schema.submitLabel ?? interfaceCopy('提交并继续')) : interfaceCopy('下一步')}
           <ChevronRight className="ask-human-help-navigation-icon" size={14} aria-hidden />
         </PrimaryActionButton>
       </footer>

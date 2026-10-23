@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Spin } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { WORKSPACE_EMBEDDED_FRAME_POLICY, type ExperiencePresentationMode } from './experience';
@@ -28,6 +29,8 @@ export function WorkspaceEmbeddedFrame({
   presentation,
   onActivity
 }: WorkspaceEmbeddedFrameProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [ready, setReady] = useState(false);
   const reported = useRef(false);
   const src = embeddedUrl || stableUrl;
@@ -44,7 +47,7 @@ export function WorkspaceEmbeddedFrame({
         type="error"
         showIcon
         role="alert"
-        title="无法打开工作区页面"
+        title={interfaceCopy('无法打开工作区页面')}
         description={`服务“${serviceName}”尚未提供可访问的页面，请联系发布者检查配置。`}
       />
     );
@@ -77,7 +80,7 @@ export function WorkspaceEmbeddedFrame({
             zIndex: 1
           }}
         >
-          <Spin description="正在连接服务…" />
+          <Spin description={interfaceCopy('正在连接服务…')} />
         </div>
       ) : null}
       <iframe

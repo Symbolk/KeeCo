@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
 import {
   Button,
@@ -81,6 +82,8 @@ export function ResourceFileBrowser({
   loading?: boolean;
   children: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Key[]>(() => parentKeys(selectedPath));
 
@@ -90,11 +93,11 @@ export function ResourceFileBrowser({
   }, [selectedPath]);
   const navigation = (
     <ConfigProvider theme={treeTheme}>
-      <nav aria-label="文档文件">
+      <nav aria-label={interfaceCopy('文档文件')}>
         {loading ? (
-          <p role="status">正在读取文件…</p>
+          <p role="status">{interfaceCopy('正在读取文件…')}</p>
         ) : files.length === 0 ? (
-          <p>暂无文件</p>
+          <p>{interfaceCopy('暂无文件')}</p>
         ) : (
           <Tree.DirectoryTree
             blockNode
@@ -123,8 +126,8 @@ export function ResourceFileBrowser({
   return (
     <div className="resource-file-browser">
       <div className="resource-file-browser-layout">
-        <aside className="resource-file-rail" aria-label="文件目录">
-          <h3>文件目录</h3>
+        <aside className="resource-file-rail" aria-label={interfaceCopy('文件目录')}>
+          <h3>{interfaceCopy('文件目录')}</h3>
           {navigation}
         </aside>
         <div className="resource-file-main">
@@ -136,7 +139,7 @@ export function ResourceFileBrowser({
             aria-expanded={open}
             onClick={() => setOpen(true)}
           >
-            <span>文件目录</span>
+            <span>{interfaceCopy('文件目录')}</span>
             <span className="resource-file-current" title={selectedPath}>
               {selectedPath?.split('/').at(-1)}
             </span>
@@ -145,7 +148,7 @@ export function ResourceFileBrowser({
         </div>
       </div>
       <Drawer
-        title="文件目录"
+        title={interfaceCopy('文件目录')}
         placement="left"
         overlaySize="compact"
         open={open}

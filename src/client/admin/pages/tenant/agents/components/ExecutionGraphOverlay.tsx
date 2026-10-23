@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Space, Tag, Typography } from '@keeco/components/basic';
 import type {
   WorkflowNodeOverlayMetrics,
@@ -181,7 +182,7 @@ function tokenUsageLabel(metrics: WorkflowNodeOverlayMetrics | undefined): strin
 function costUsageLabel(metrics: WorkflowNodeOverlayMetrics | undefined): string | null {
   if (!metrics) return null;
   const cost = finiteNonNegative(metrics.costMinorUnits);
-  if (cost !== null) return `成本 · ${cost.toLocaleString('zh-CN')} 个最小计费单位`;
+  if (cost !== null) return `成本 · ${cost.toLocaleString(interfaceLocale())} 个最小计费单位`;
   return metrics.costStatus === 'available' ? '成本已采集' : null;
 }
 
@@ -191,8 +192,8 @@ function resourceUsageLabel(metrics: WorkflowNodeOverlayMetrics | undefined): st
   const memory = finiteNonNegative(metrics.memoryMB);
   if (cpu !== null || memory !== null) {
     const values = [
-      cpu !== null ? `CPU ${cpu.toLocaleString('zh-CN')}` : null,
-      memory !== null ? `内存 ${memory.toLocaleString('zh-CN')} MB` : null
+      cpu !== null ? `CPU ${cpu.toLocaleString(interfaceLocale())}` : null,
+      memory !== null ? `内存 ${memory.toLocaleString(interfaceLocale())} MB` : null
     ].filter(Boolean);
     return `资源 · ${values.join(' · ')}`;
   }
@@ -204,7 +205,7 @@ function finiteNonNegative(value: number | undefined): number | null {
 }
 
 function formatCount(value: number | null): string {
-  return value === null ? '—' : value.toLocaleString('zh-CN');
+  return value === null ? '—' : value.toLocaleString(interfaceLocale());
 }
 
 function usageUnavailableReason(reason: string | undefined): string {

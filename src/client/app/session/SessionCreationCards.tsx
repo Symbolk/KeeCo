@@ -1,3 +1,6 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { localizedText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
 import { BenchmarkEvaluation } from './BenchmarkEvaluation';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -54,17 +57,23 @@ export function SessionCreationCards({
   onExecution?: (creation: SessionCreationView, sandbox: boolean) => void;
   onUse?: (artifact: SessionCreationView['artifacts'][number]) => void;
 }) {
+  const { i18n } = useTranslation();
   if (!creations.length) return null;
   return (
-    <section className="sess-creations" aria-label="本次对话的创建结果">
+    <section className="sess-creations" aria-label={interfaceCopy('本次对话的创建结果')}>
       {creations.map((creation) => (
         <article className="sess-creation" key={creation.id} aria-busy={busyId === creation.id}>
           <header className="sess-creation-header">
             <div className="sess-creation-heading">
               <ApplicationGlyph icon={creation.command === 'agent-creator' ? Bot : Sparkles} />
               <div>
-                <strong>{creation.artifacts.at(-1)?.name ?? '正在准备草稿'}</strong>
-                <p className="sess-creation-scope">个人库 · {creation.artifacts.length} 项产物</p>
+                <strong>
+                  {localizedText(creation.artifacts.at(-1)?.name, i18n.language) ||
+                    interfaceCopy('正在准备草稿')}
+                </strong>
+                <p className="sess-creation-scope">
+                  {interfaceCopy('个人库 · {{count}} 项产物', { count: creation.artifacts.length })}
+                </p>
               </div>
             </div>
             <span className="sess-creation-status" data-state={creation.state} role="status">
@@ -75,13 +84,14 @@ export function SessionCreationCards({
               )}
               {creation.state === 'tested' &&
               creation.artifacts.some((artifact) => artifact.publication)
-                ? '部分已发布，其余为草稿'
+                ? interfaceCopy('部分已发布，其余为草稿')
                 : creation.state === 'testing' &&
                     creation.repairs?.some((repair) =>
                       ['proposing', 'testing'].includes(repair.status)
                     )
-                  ? '正在自动优化并复测'
-                  : (creationStateLabels[creation.state] ?? '处理中')}
+                  ? interfaceCopy('正在自动优化并复测')
+                  : interfaceCopy(creationStateLabels[creation.state] ?? '') ||
+                    interfaceCopy('处理中')}
             </span>
           </header>
           <AuthoringRequirements notes={creation.requirements} />
@@ -92,24 +102,32 @@ export function SessionCreationCards({
                   <Disclosure.Summary>
                     <ApplicationGlyph icon={artifact.kind === 'agent' ? Bot : Sparkles} size={17} />
                     <span className="sess-creation-resource-name">
-                      <strong>{artifact.name}</strong>
-                      <span>{artifact.kind === 'agent' ? '智能体' : '技能'}</span>
+                      <strong>{localizedText(artifact.name, i18n.language)}</strong>
+                      <span>
+                        {artifact.kind === 'agent'
+                          ? interfaceCopy('智能体')
+                          : interfaceCopy('技能')}
+                      </span>
                     </span>
                     {artifact.publication ? (
                       <span className="sess-creation-resource-status">
                         <Check size={13} aria-hidden />
-                        {artifact.publication.activated ? '已发布' : '版本已保留，当前不可用'}
+                        {artifact.publication.activated
+                          ? interfaceCopy('已发布')
+                          : interfaceCopy('版本已保留，当前不可用')}
                       </span>
                     ) : creation.state === 'awaiting_confirmation' &&
                       creation.confirmation?.artifactKeys &&
                       !creation.confirmation.artifactKeys.includes(artifact.key) ? (
-                      <span className="sess-creation-resource-status">本次保留草稿</span>
+                      <span className="sess-creation-resource-status">
+                        {interfaceCopy('本次保留草稿')}
+                      </span>
                     ) : artifact.tests.length && artifact.tests.every((test) => test.passed) ? (
                       <span className="sess-creation-resource-status">
                         <Check size={13} aria-hidden />
                         {artifact.benchmark && !artifact.benchmark.passed
-                          ? '需求样例通过'
-                          : '测试通过'}
+                          ? interfaceCopy('需求样例通过')
+                          : interfaceCopy('测试通过')}
                       </span>
                     ) : null}
                     <ChevronRight className="sess-creation-chevron" size={15} aria-hidden />
@@ -117,9 +135,9 @@ export function SessionCreationCards({
                   <div className="sess-creation-content">
                     {artifact.kind === 'agent' && (
                       <label>
-                        运行方式{' '}
+                        {interfaceCopy('运行方式')}{' '}
                         <select
-                          aria-label="智能体运行方式"
+                          aria-label={interfaceCopy('智能体运行方式')}
                           value={artifact.sandbox ? 'sandbox' : 'host'}
                           disabled={
                             readOnly ||
@@ -134,139 +152,169 @@ export function SessionCreationCards({
                             onExecution?.(creation, event.target.value === 'sandbox')
                           }
                         >
-                          <option value="host">受控本机运行</option>
-                          <option value="sandbox">沙箱运行</option>
+                          <option value="host">{interfaceCopy('受控本机运行')}</option>
+                          <option value="sandbox">{interfaceCopy('沙箱运行')}</option>
                         </select>
-                        <p>更改后需重新测试；两种方式均遵守工具授权和审计。</p>
+                        <p>{interfaceCopy('更改后需重新测试；两种方式均遵守工具授权和审计。')}</p>
                       </label>
                     )}
-                    <p className="sess-creation-description">{artifact.summary}</p>
+                    <p className="sess-creation-description">
+                      {localizedText(artifact.summary, i18n.language)}
+                    </p>
                     {artifact.updatesExisting ? (
                       <p>
-                        更新已有{artifact.kind === 'agent' ? '智能体' : '技能'}
-                        ，确认发布后新版本生效。
+                        {interfaceCopy('更新已有')}
+                        {artifact.kind === 'agent'
+                          ? interfaceCopy('智能体')
+                          : interfaceCopy('技能')}
+                        {interfaceCopy('，确认发布后新版本生效。')}
                       </p>
                     ) : null}
                     {artifact.authoringExecution ? (
                       <div>
-                        <p className="sess-creation-caption">所需工具与测试范围</p>
+                        <p className="sess-creation-caption">
+                          {interfaceCopy('所需工具与测试范围')}
+                        </p>
                         <p>{artifact.authoringExecution.tools.join('、')}</p>
                         <p>
-                          每个样例最多 {artifact.authoringExecution.maxToolCalls} 次工具调用。
+                          {interfaceCopy('每个样例最多')}
+                          {artifact.authoringExecution.maxToolCalls} {interfaceCopy('次工具调用。')}
                           {artifact.authoringExecution.browserFixture
-                            ? ' 浏览器使用临时测试页面。'
+                            ? interfaceCopy(' 浏览器使用临时测试页面。')
                             : ''}
                           {artifact.authoringExecution.computerFixture
-                            ? ' 电脑操作使用本机专用测试窗口。'
+                            ? interfaceCopy(' 电脑操作使用本机专用测试窗口。')
                             : ''}
-                          能力声明不授予权限，实际使用时仍检查授权。
+                          {interfaceCopy('能力声明不授予权限，实际使用时仍检查授权。')}
                         </p>
                       </div>
                     ) : null}
                     {artifact.research ? (
                       <div>
-                        <p className="sess-creation-caption">研究来源范围</p>
+                        <p className="sess-creation-caption">{interfaceCopy('研究来源范围')}</p>
                         <ul>
                           {artifact.research.sources.map((source) => (
                             <li key={source.url}>
                               <a href={source.url} target="_blank" rel="noopener noreferrer">
                                 {source.url}
                               </a>{' '}
-                              · {source.scope === 'page' ? '仅此页面' : '此目录及下属页面'}
+                              ·{' '}
+                              {source.scope === 'page'
+                                ? interfaceCopy('仅此页面')
+                                : interfaceCopy('此目录及下属页面')}
                             </li>
                           ))}
                         </ul>
                         <p>
-                          HTML 报告：
-                          {artifact.research.htmlReports ? '生成可预览、下载的站内文件' : '未启用'}
-                          。来源配置不代表订阅任务。
+                          {interfaceCopy('HTML 报告：')}
+                          {artifact.research.htmlReports
+                            ? interfaceCopy('生成可预览、下载的站内文件')
+                            : interfaceCopy('未启用')}
+                          {interfaceCopy('。来源配置不代表订阅任务。')}
                         </p>
                       </div>
                     ) : null}
                     {artifact.skillBindings?.length ? (
                       <div>
-                        <p className="sess-creation-caption">关联技能 · 固定发布修订</p>
+                        <p className="sess-creation-caption">
+                          {interfaceCopy('关联技能 · 固定发布修订')}
+                        </p>
                         <ul>
                           {artifact.skillBindings.map((skill) => (
                             <li key={skill.id}>
-                              {creations
-                                .flatMap((job) => job.artifacts)
-                                .find((item) => item.entityId === skill.id)?.name ?? skill.id}
+                              {localizedText(
+                                creations
+                                  .flatMap((job) => job.artifacts)
+                                  .find((item) => item.entityId === skill.id)?.name,
+                                i18n.language
+                              ) || skill.id}
                               <small> · {skill.revisionId}</small>
                             </li>
                           ))}
                         </ul>
                       </div>
                     ) : null}
-                    <p className="sess-creation-caption">指令</p>
+                    <p className="sess-creation-caption">{interfaceCopy('指令')}</p>
                     <pre>{artifact.instruction}</pre>
                     {creation.repairs
                       ?.filter((repair) => repair.artifactKey === artifact.key)
                       .map((repair) => (
                         <div className="sess-creation-test" key={repair.id}>
                           <p className="sess-creation-test-heading">
-                            <strong>自动优化</strong>
+                            <strong>{interfaceCopy('自动优化')}</strong>
                             <span>
                               {repair.status === 'passed'
-                                ? '复测通过'
+                                ? interfaceCopy('复测通过')
                                 : repair.status === 'proposing'
-                                  ? '正在改进指令'
+                                  ? interfaceCopy('正在改进指令')
                                   : repair.status === 'testing'
-                                    ? '正在复测'
-                                    : '仍需改进'}
+                                    ? interfaceCopy('正在复测')
+                                    : interfaceCopy('仍需改进')}
                             </span>
                           </p>
                           <p className="sess-creation-test-detail">
-                            根据本次创建样例修复，发布仍需你确认。
+                            {interfaceCopy('根据本次创建样例修复，发布仍需你确认。')}
                           </p>
                           {repair.hypothesis ? <p>{repair.hypothesis}</p> : null}
-                          <p className="sess-creation-caption">优化前</p>
+                          <p className="sess-creation-caption">{interfaceCopy('优化前')}</p>
                           <pre>{repair.instructionBefore}</pre>
                           {repair.instructionAfter ? (
                             <>
-                              <p className="sess-creation-caption">优化后</p>
+                              <p className="sess-creation-caption">{interfaceCopy('优化后')}</p>
                               <pre>{repair.instructionAfter}</pre>
                             </>
                           ) : null}
                           {repair.detail ? (
                             <p className="sess-creation-test-detail">
                               {repair.detail.includes('budget_unverifiable')
-                                ? '当前模型无法可靠校验自动优化预算，已停止并保留草稿。'
+                                ? interfaceCopy(
+                                    '当前模型无法可靠校验自动优化预算，已停止并保留草稿。'
+                                  )
                                 : repair.detail === 'optimizer_disabled'
-                                  ? '优化插件已停用，已保留草稿。'
+                                  ? interfaceCopy('优化插件已停用，已保留草稿。')
                                   : repair.detail === 'creator_optimization_no_change'
-                                    ? '未生成新的改进方案，已保留原指令。'
-                                    : '本次自动优化已停止，可在会话中继续修改草稿。'}
+                                    ? interfaceCopy('未生成新的改进方案，已保留原指令。')
+                                    : interfaceCopy('本次自动优化已停止，可在会话中继续修改草稿。')}
                             </p>
                           ) : null}
                         </div>
                       ))}
                     {artifact.references?.map((reference, index) => (
                       <div key={index}>
-                        <p className="sess-creation-caption">引用材料 · {reference.title}</p>
+                        <p className="sess-creation-caption">
+                          {interfaceCopy('引用材料 ·')}
+                          {reference.title}
+                        </p>
                         <pre>{reference.content}</pre>
                       </div>
                     ))}
                     {artifact.tests.map((test, index) => (
                       <div className="sess-creation-test" key={index}>
                         <p className="sess-creation-test-heading">
-                          <strong>测试 {index + 1}</strong>
+                          <strong>
+                            {interfaceCopy('测试')}
+                            {index + 1}
+                          </strong>
                           <span data-passed={test.passed}>
-                            {test.passed === undefined ? '待执行' : test.passed ? '通过' : '未通过'}
+                            {test.passed === undefined
+                              ? interfaceCopy('待执行')
+                              : test.passed
+                                ? interfaceCopy('通过')
+                                : interfaceCopy('未通过')}
                           </span>
                         </p>
                         <dl>
                           <div>
-                            <dt>输入</dt>
+                            <dt>{interfaceCopy('输入')}</dt>
                             <dd>{test.input}</dd>
                           </div>
                           <div>
-                            <dt>预期</dt>
+                            <dt>{interfaceCopy('预期')}</dt>
                             <dd>{test.expectation}</dd>
                           </div>
                           {test.output !== undefined ? (
                             <div>
-                              <dt>实际结果</dt>
+                              <dt>{interfaceCopy('实际结果')}</dt>
                               <dd>{test.output}</dd>
                             </div>
                           ) : null}
@@ -279,8 +327,14 @@ export function SessionCreationCards({
                   </div>
                 </ConversationDisclosure>
                 {artifact.benchmark ? (
-                  <div className="sess-creation-test-detail" aria-label="开放基准评价">
-                    <p>技能测试 · {artifact.benchmark.name}</p>
+                  <div
+                    className="sess-creation-test-detail"
+                    aria-label={interfaceCopy('开放基准评价')}
+                  >
+                    <p>
+                      {interfaceCopy('技能测试 ·')}
+                      {artifact.benchmark.name}
+                    </p>
                     <BenchmarkEvaluation
                       progress={artifact.benchmark.progress}
                       evidence={artifact.benchmark.evidence}
@@ -293,9 +347,9 @@ export function SessionCreationCards({
                     {!artifact.benchmark.evidence?.length &&
                     artifact.benchmark.evidenceIds.length > 0 ? (
                       <Disclosure>
-                        <Disclosure.Summary>历史测试记录</Disclosure.Summary>
+                        <Disclosure.Summary>{interfaceCopy('历史测试记录')}</Disclosure.Summary>
                         <p>
-                          此记录尚未提供可打开的结果。记录编号：
+                          {interfaceCopy('此记录尚未提供可打开的结果。记录编号：')}
                           {artifact.benchmark.evidenceIds.join('、')}
                         </p>
                       </Disclosure>
@@ -303,11 +357,24 @@ export function SessionCreationCards({
                   </div>
                 ) : null}
                 {artifact.testProgress ? (
-                  <p className="sess-creation-test-detail" aria-label={`${artifact.name} 测试进度`}>
-                    已完成 {artifact.testProgress.completed}/{artifact.testProgress.total}{' '}
-                    个测试样例
+                  <p
+                    className="sess-creation-test-detail"
+                    aria-label={interfaceCopy('{{v0}} 测试进度', {
+                      v0: localizedText(artifact.name, i18n.language)
+                    })}
+                  >
+                    {interfaceCopy('已完成 {{done}}/{{total}} 个测试样例', {
+                      done: artifact.testProgress.completed,
+                      total: artifact.testProgress.total
+                    })}
                     {creation.state === 'testing' && artifact.testProgress.phase !== 'completed'
-                      ? ` · 正在${artifact.testProgress.phase === 'evaluating' ? '评估' : '执行'}第 ${artifact.testProgress.exampleIndex + 1} 个`
+                      ? interfaceCopy(' · 正在{{v0}}第 {{v1}} 个', {
+                          v0:
+                            artifact.testProgress.phase === 'evaluating'
+                              ? interfaceCopy('评估')
+                              : interfaceCopy('执行'),
+                          v1: artifact.testProgress.exampleIndex + 1
+                        })
                       : null}
                     {artifact.testProgress.detail ? ` · ${artifact.testProgress.detail}` : null}
                   </p>
@@ -317,13 +384,19 @@ export function SessionCreationCards({
                     className="sess-creation-use"
                     htmlType="button"
                     aria-label={
-                      artifact.kind === 'agent' ? '试用智能体' : `使用技能：${artifact.name}`
+                      artifact.kind === 'agent'
+                        ? interfaceCopy('试用智能体')
+                        : interfaceCopy('使用技能：{{v0}}', {
+                            v0: localizedText(artifact.name, i18n.language)
+                          })
                     }
                     disabled={readOnly || Boolean(busyId)}
                     onClick={() => onUse(artifact)}
                   >
                     <Play size={13} aria-hidden />
-                    {artifact.kind === 'agent' ? '试用智能体' : '使用技能'}
+                    {artifact.kind === 'agent'
+                      ? interfaceCopy('试用智能体')
+                      : interfaceCopy('使用技能')}
                   </ControlButton>
                 ) : null}
                 {onPrepare &&
@@ -339,10 +412,12 @@ export function SessionCreationCards({
                     className="sess-creation-use"
                     htmlType="button"
                     disabled={readOnly || Boolean(busyId)}
-                    aria-label={`仅准备发布技能：${artifact.name}`}
+                    aria-label={interfaceCopy('仅准备发布技能：{{v0}}', {
+                      v0: localizedText(artifact.name, i18n.language)
+                    })}
                     onClick={() => onPrepare(creation, [artifact.key])}
                   >
-                    仅发布此技能
+                    {interfaceCopy('仅发布此技能')}
                   </ControlButton>
                 ) : null}
               </div>
@@ -354,24 +429,37 @@ export function SessionCreationCards({
             </p>
           ) : null}
           {creation.confirmation?.humanText ? (
-            <p className="sess-creation-decision">你的决定：{creation.confirmation.humanText}</p>
+            <p className="sess-creation-decision">
+              {interfaceCopy('你的决定：')}
+              {creation.confirmation.humanText}
+            </p>
           ) : null}
           <footer className="sess-creation-footer">
             {creation.confirmation &&
             ['awaiting_confirmation', 'partial'].includes(creation.state) ? (
               <p>
                 {creation.state === 'partial'
-                  ? '已发布的内容会保留，继续完成本次确认范围内的内容。'
-                  : `确认后，${creation.confirmation.artifactKeys?.length ?? creation.artifacts.length} 项内容将加入你的个人库。${creation.confirmation.artifactKeys && creation.confirmation.artifactKeys.length < creation.artifacts.filter((entry) => !entry.publication).length ? '其余内容保留为草稿。' : ''}`}
+                  ? interfaceCopy('已发布的内容会保留，继续完成本次确认范围内的内容。')
+                  : interfaceCopy('确认后，{{v0}} 项内容将加入你的个人库。{{v1}}', {
+                      v0: creation.confirmation.artifactKeys?.length ?? creation.artifacts.length,
+                      v1:
+                        creation.confirmation.artifactKeys &&
+                        creation.confirmation.artifactKeys.length <
+                          creation.artifacts.filter((entry) => !entry.publication).length
+                          ? interfaceCopy('其余内容保留为草稿。')
+                          : ''
+                    })}
               </p>
             ) : null}
             {creation.state === 'tested' && onPrepare ? (
               <p role="status">
                 {creation.reviewChoice?.decision === 'continue_refining'
-                  ? '已保留当前版本。请在会话输入框说明想改进的目标或补充案例，将继续修改这份草稿。'
+                  ? interfaceCopy(
+                      '已保留当前版本。请在会话输入框说明想改进的目标或补充案例，将继续修改这份草稿。'
+                    )
                   : creation.reviewChoice?.decision === 'keep_draft'
-                    ? '已保留草稿，等待你的下一步要求。'
-                    : '草稿和测试结果已保留，准备好后可继续确认发布。'}
+                    ? interfaceCopy('已保留草稿，等待你的下一步要求。')
+                    : interfaceCopy('草稿和测试结果已保留，准备好后可继续确认发布。')}
               </p>
             ) : null}
             <div className="sess-creation-actions">
@@ -385,10 +473,10 @@ export function SessionCreationCards({
                     onClick={() => onDecision(creation, 'publish')}
                   >
                     {busyId === creation.id
-                      ? '正在处理…'
+                      ? interfaceCopy('正在处理…')
                       : creation.state === 'partial'
-                        ? '继续发布'
-                        : '确认发布'}
+                        ? interfaceCopy('继续发布')
+                        : interfaceCopy('确认发布')}
                   </ControlButton>
                   {!creation.confirmation.accepted ? (
                     <>
@@ -397,13 +485,13 @@ export function SessionCreationCards({
                         disabled={readOnly || Boolean(busyId)}
                         onClick={() => onDecision(creation, 'continue_refining')}
                       >
-                        继续优化
+                        {interfaceCopy('继续优化')}
                       </ControlButton>
                       <SaveButton
                         disabled={readOnly || Boolean(busyId)}
                         onClick={() => onDecision(creation, 'keep_draft')}
                       >
-                        仅保存草稿
+                        {interfaceCopy('仅保存草稿')}
                       </SaveButton>
                     </>
                   ) : null}
@@ -417,7 +505,7 @@ export function SessionCreationCards({
                       disabled={readOnly || Boolean(busyId)}
                       onClick={() => onPrepare(creation)}
                     >
-                      改为全部发布
+                      {interfaceCopy('改为全部发布')}
                     </ControlButton>
                   ) : null}
                 </>
@@ -430,17 +518,17 @@ export function SessionCreationCards({
                   onClick={() => onPrepare(creation)}
                 >
                   {busyId === creation.id
-                    ? '正在处理…'
+                    ? interfaceCopy('正在处理…')
                     : creation.artifacts.some((artifact) => artifact.publication)
-                      ? '准备发布剩余内容'
-                      : '准备发布'}
+                      ? interfaceCopy('准备发布剩余内容')
+                      : interfaceCopy('准备发布')}
                 </ControlButton>
               ) : null}
               {['cancelling', 'cancelled'].includes(creation.state) ? (
                 <p className="sess-creation-decision" role="status">
                   {creation.state === 'cancelling'
-                    ? '后续步骤已停止，正在等待当前步骤的结果。已发布内容不会撤回。'
-                    : '草稿与已发布内容已保留。'}
+                    ? interfaceCopy('后续步骤已停止，正在等待当前步骤的结果。已发布内容不会撤回。')
+                    : interfaceCopy('草稿与已发布内容已保留。')}
                 </p>
               ) : onCancel && creation.state !== 'published' ? (
                 <ControlButton
@@ -449,7 +537,9 @@ export function SessionCreationCards({
                   disabled={readOnly || cancelBusyId === creation.id}
                   onClick={() => onCancel(creation)}
                 >
-                  {cancelBusyId === creation.id ? '正在请求停止…' : '停止创建'}
+                  {cancelBusyId === creation.id
+                    ? interfaceCopy('正在请求停止…')
+                    : interfaceCopy('停止创建')}
                 </ControlButton>
               ) : null}
               {creation.resumable && onResume ? (
@@ -459,9 +549,13 @@ export function SessionCreationCards({
                     disabled={readOnly || Boolean(busyId)}
                     onClick={() => onResume(creation)}
                   >
-                    {busyId === creation.id ? '正在恢复…' : '继续创建'}
+                    {busyId === creation.id
+                      ? interfaceCopy('正在恢复…')
+                      : interfaceCopy('继续创建')}
                   </ControlButton>
-                  <span className="sess-creation-decision">继续后仍需重新测试并确认发布。</span>
+                  <span className="sess-creation-decision">
+                    {interfaceCopy('继续后仍需重新测试并确认发布。')}
+                  </span>
                 </>
               ) : null}
             </div>

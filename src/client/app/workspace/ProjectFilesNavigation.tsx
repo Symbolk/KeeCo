@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectFileTree } from './ProjectFileTree';
 import { useProjectReferences } from './useProjectReferences';
 import { Button } from '@keeco/components/basic';
@@ -14,6 +15,7 @@ export function ProjectFilesNavigation({
   projectId: string;
   selectedPath?: string;
 }) {
+  useInterfaceLanguage();
   const references = useProjectReferences(projectId);
   const host = useProjectOpen();
   return (
@@ -23,7 +25,7 @@ export function ProjectFilesNavigation({
       references={references.references}
       toolbar={
         <IconButton
-          label="管理项目参考"
+          label={interfaceCopy('管理项目参考')}
           icon={<Link2 size={15} />}
           onClick={() => host?.openProjectFiles?.(projectId)}
         />
@@ -31,10 +33,11 @@ export function ProjectFilesNavigation({
       notice={
         references.error ? (
           <p role="alert">
-            项目参考加载失败：{references.error} <Button onClick={references.retry}>重试</Button>
+            {interfaceCopy('项目参考加载失败：')}
+            {references.error} <Button onClick={references.retry}>{interfaceCopy('重试')}</Button>
           </p>
         ) : !references.references ? (
-          <p role="status">读取项目参考…</p>
+          <p role="status">{interfaceCopy('读取项目参考…')}</p>
         ) : undefined
       }
     />
@@ -42,15 +45,16 @@ export function ProjectFilesNavigation({
 }
 
 export function ProjectFilesHome({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const state = useProjectReferences(projectId);
   return (
     <div className="project-files-home">
       {state.error ? (
         <p role="alert">
-          {state.error} <Button onClick={state.retry}>重试</Button>
+          {state.error} <Button onClick={state.retry}>{interfaceCopy('重试')}</Button>
         </p>
       ) : !state.references ? (
-        <p role="status">读取项目文件…</p>
+        <p role="status">{interfaceCopy('读取项目文件…')}</p>
       ) : (
         <ProjectReferences key={projectId} projectId={projectId} active={state.active} />
       )}

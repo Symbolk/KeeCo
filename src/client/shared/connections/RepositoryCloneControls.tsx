@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -15,6 +16,8 @@ import {
 } from '@keeco/contracts';
 
 export function useRepositoryCloneCapability(provider?: string) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalog = useQuery({
     queryKey: ['connections-catalog'],
     retry: false,
@@ -48,6 +51,8 @@ export function RepositoryCloneControls({
   repository: RemoteRepositoryView;
   connection: ManagedConnection;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const available = useRepositoryCloneCapability(repository.provider);
   const local = available === 'local';
   const operation = local ? 'clone' : 'clone-project';
@@ -132,20 +137,20 @@ export function RepositoryCloneControls({
           }}
         >
           <Download size={16} />
-          {local ? '克隆到本机' : '克隆为项目'}
+          {local ? interfaceCopy('克隆到本机') : interfaceCopy('克隆为项目')}
         </Button>
       ) : (
         <>
-          <h4>{local ? '克隆到新文件夹' : '从仓库创建项目'}</h4>
+          <h4>{local ? interfaceCopy('克隆到新文件夹') : interfaceCopy('从仓库创建项目')}</h4>
           {local && (
             <Button disabled={busy} onClick={() => void choose()}>
               <FolderOpen size={16} />
-              {selection ? '更换保存位置' : '选择保存位置'}
+              {selection ? interfaceCopy('更换保存位置') : interfaceCopy('选择保存位置')}
             </Button>
           )}
           {local && selection && <p className="repository-clone-path">{selection.path}</p>}
           <Input
-            aria-label={local ? '仓库文件夹名称' : '项目名称'}
+            aria-label={local ? interfaceCopy('仓库文件夹名称') : interfaceCopy('项目名称')}
             aria-invalid={!validName}
             value={name}
             maxLength={local ? 100 : 120}
@@ -158,21 +163,27 @@ export function RepositoryCloneControls({
           {!validName && (
             <p role="alert">
               {local
-                ? '请输入有效的文件夹名称，以文字、数字、下划线或连字符开头，不包含路径分隔符或系统保留名称。'
-                : '请输入 1–120 个字符的项目名称。'}
+                ? interfaceCopy(
+                    '请输入有效的文件夹名称，以文字、数字、下划线或连字符开头，不包含路径分隔符或系统保留名称。'
+                  )
+                : interfaceCopy('请输入 1–120 个字符的项目名称。')}
             </p>
           )}
           {requiresGrant && (
             <p>
               {local
-                ? '将允许此连接克隆仓库到你选择的本机目录。'
-                : '将允许此连接下载仓库并创建你的项目。'}
+                ? interfaceCopy('将允许此连接克隆仓库到你选择的本机目录。')
+                : interfaceCopy('将允许此连接下载仓库并创建你的项目。')}
             </p>
           )}
           <p>
             {local
-              ? '完成后创建项目。已有同名文件夹不会被覆盖。子模块和 Git LFS 内容需另行获取。'
-              : '文件保存在当前服务的项目目录。支持最多 2000 个文件、合计 32 MiB、单文件 1 MiB；暂不导入链接和子模块，Git LFS 内容需另行获取。'}
+              ? interfaceCopy(
+                  '完成后创建项目。已有同名文件夹不会被覆盖。子模块和 Git LFS 内容需另行获取。'
+                )
+              : interfaceCopy(
+                  '文件保存在当前服务的项目目录。支持最多 2000 个文件、合计 32 MiB、单文件 1 MiB；暂不导入链接和子模块，Git LFS 内容需另行获取。'
+                )}
           </p>
           {error && <p role="alert">{error}</p>}
           <div className="repository-browser-actions">
@@ -181,15 +192,19 @@ export function RepositoryCloneControls({
               disabled={(local && !selection) || !validName}
               onClick={() => void clone()}
             >
-              {requiresGrant ? '允许并开始克隆' : '开始克隆'}
+              {requiresGrant ? interfaceCopy('允许并开始克隆') : interfaceCopy('开始克隆')}
             </PrimaryActionButton>
             <Button disabled={busy} onClick={() => setOpen(false)}>
-              取消
+              {interfaceCopy('取消')}
             </Button>
           </div>
         </>
       )}
-      {started && <p role="status">克隆任务已创建，可以在下方查看进度。关闭窗口后任务会继续。</p>}
+      {started && (
+        <p role="status">
+          {interfaceCopy('克隆任务已创建，可以在下方查看进度。关闭窗口后任务会继续。')}
+        </p>
+      )}
     </section>
   );
 }
@@ -204,6 +219,8 @@ const phases: Record<RepositoryCloneView['phase'], string> = {
   finished: '已完成'
 };
 export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => void } = {}) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const available = useRepositoryCloneCapability();
   const client = useQueryClient();
   const [error, setError] = useState('');
@@ -231,11 +248,11 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
   if (!available || (!jobs.isError && !jobs.data?.clones.length)) return null;
   return (
     <section className="repository-clone-jobs">
-      <h4>克隆任务</h4>
+      <h4>{interfaceCopy('克隆任务')}</h4>
       {(error || jobs.isError) && (
         <p role="alert">
-          {error || '无法读取克隆任务。'}{' '}
-          <Button onClick={() => void jobs.refetch()}>刷新任务</Button>
+          {error || interfaceCopy('无法读取克隆任务。')}{' '}
+          <Button onClick={() => void jobs.refetch()}>{interfaceCopy('刷新任务')}</Button>
         </p>
       )}
       {jobs.data?.clones.map((job) => (
@@ -244,13 +261,13 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
           <small className="repository-clone-path">{job.destination}</small>
           <p role="status">
             {job.status === 'canceling'
-              ? '正在停止…'
+              ? interfaceCopy('正在停止…')
               : job.status === 'failed'
-                ? '克隆失败'
+                ? interfaceCopy('克隆失败')
                 : job.status === 'canceled'
-                  ? '已停止'
+                  ? interfaceCopy('已停止')
                   : job.status === 'interrupted'
-                    ? '需要检查'
+                    ? interfaceCopy('需要检查')
                     : phases[job.phase]}
             {job.status === 'running' && job.phasePercent !== null ? ` · ${job.phasePercent}%` : ''}
           </p>
@@ -276,7 +293,7 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
                 void client.invalidateQueries({ queryKey: ['projects'] });
               }}
             >
-              打开项目
+              {interfaceCopy('打开项目')}
             </Link>
           )}
           {pending(job) && (
@@ -284,7 +301,7 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
               disabled={job.status === 'canceling' || canceling === job.id}
               onClick={() => void cancel(job.id)}
             >
-              停止克隆
+              {interfaceCopy('停止克隆')}
             </Button>
           )}
         </article>

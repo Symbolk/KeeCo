@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Button } from '../basic/Controls';
 import './DesktopWorkspace.css';
@@ -25,11 +26,12 @@ export function DesktopDock({
   account,
   overlays
 }: DesktopDockProps) {
+  useInterfaceLanguage();
   return (
     <>
       <nav
         className="desktop-application-dock"
-        aria-label="桌面应用栏"
+        aria-label={interfaceCopy('桌面应用栏')}
         inert={inert}
         aria-hidden={inert}
       >
@@ -40,14 +42,14 @@ export function DesktopDock({
         {items.map((item) => (
           <Button
             key={item.id}
-            aria-label={`打开${item.label}`}
+            aria-label={interfaceCopy('打开{{v0}}', { v0: item.label })}
             aria-pressed={item.active}
             className={item.running ? 'is-running' : ''}
             onClick={item.onActivate}
           >
             {item.icon}
             <span>{item.label}</span>
-            {item.running && <i aria-label="已打开" />}
+            {item.running && <i aria-label={interfaceCopy('已打开')} />}
           </Button>
         ))}
         <div id="keeco-desktop-dock-account" className="desktop-dock-account">

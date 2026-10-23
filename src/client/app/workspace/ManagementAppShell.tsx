@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
@@ -33,9 +34,15 @@ import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
  */
 
 const SCOPE_TITLES: Record<ManagementScope, string> = {
-  tenant: '控制台',
-  platform: '平台管理',
-  personal: '个人中心'
+  get tenant() {
+    return interfaceCopy('控制台');
+  },
+  get platform() {
+    return interfaceCopy('平台管理');
+  },
+  get personal() {
+    return interfaceCopy('个人中心');
+  }
 };
 
 export default function ManagementAppShell({
@@ -45,6 +52,7 @@ export default function ManagementAppShell({
   scope: ManagementScope;
   catalogPreview?: boolean;
 }) {
+  useInterfaceLanguage();
   const { user } = useAuth();
   const connection = useAccountConnection({
     enabled: scope === 'personal' && Boolean(user) && !catalogPreview
@@ -92,8 +100,8 @@ export default function ManagementAppShell({
   const content = previewRestricted ? (
     <ContentState
       layout="fill"
-      title={activePage?.label ?? '应用菜单'}
-      description="当前账号没有此页面的业务访问权限。"
+      title={activePage?.label ?? interfaceCopy('应用菜单')}
+      description={interfaceCopy('当前账号没有此页面的业务访问权限。')}
     />
   ) : (
     <Outlet />
@@ -120,10 +128,10 @@ export default function ManagementAppShell({
       htmlType="button"
       className="management-shell-more"
       onClick={() => navigate('/')}
-      title="返回首页"
+      title={interfaceCopy('返回首页')}
     >
       <applicationCatalog.desktop.icon size={16} aria-hidden="true" />
-      {!collapsed && <span>返回首页</span>}
+      {!collapsed && <span>{interfaceCopy('返回首页')}</span>}
     </ControlButton>
   );
   const collapseToggle = (
@@ -132,10 +140,10 @@ export default function ManagementAppShell({
       className="management-shell-collapse"
       onClick={() => setCollapsed((value) => !value)}
       aria-expanded={!collapsed}
-      title={collapsed ? '展开侧栏' : '收起侧栏'}
+      title={collapsed ? interfaceCopy('展开侧栏') : interfaceCopy('收起侧栏')}
     >
       <PanelLeftClose size={16} aria-hidden="true" />
-      {!collapsed && <span>收起侧栏</span>}
+      {!collapsed && <span>{interfaceCopy('收起侧栏')}</span>}
     </ControlButton>
   );
   const shellFoot = !windowContext?.embedded && (
@@ -176,7 +184,7 @@ export default function ManagementAppShell({
           <>
             <ControlButton
               htmlType="button"
-              aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+              aria-label={collapsed ? interfaceCopy('展开侧栏') : interfaceCopy('收起侧栏')}
               aria-expanded={!collapsed}
               onClick={() => setCollapsed((value) => !value)}
             >
@@ -189,7 +197,10 @@ export default function ManagementAppShell({
         {!windowContext?.embedded && (
           <ShellHeader scope={scope} application={application} collapsed={collapsed} />
         )}
-        <nav className="management-shell-nav" aria-label={`${application.name}菜单`}>
+        <nav
+          className="management-shell-nav"
+          aria-label={interfaceCopy('{{v0}}菜单', { v0: application.name })}
+        >
           <ul>
             {pages.map((page) => (
               <li key={page.id}>
@@ -204,8 +215,8 @@ export default function ManagementAppShell({
                 >
                   <span className="management-shell-link-label">{page.label}</span>
                   {page.pending && (
-                    <span className="management-shell-pending" aria-label="待接通">
-                      待接通
+                    <span className="management-shell-pending" aria-label={interfaceCopy('待接通')}>
+                      {interfaceCopy('待接通')}
                     </span>
                   )}
                 </NavLink>
@@ -229,6 +240,7 @@ function ShellHeader({
   application?: DesktopMenuApplication;
   collapsed: boolean;
 }) {
+  useInterfaceLanguage();
   const title = application?.name ?? SCOPE_TITLES[scope];
   return (
     <div className="management-shell-head" title={title}>

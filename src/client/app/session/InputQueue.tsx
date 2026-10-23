@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -18,6 +19,7 @@ function QueueRow({
   onWithdraw: (inputId: string) => Promise<void>;
   onEdit: (inputId: string, text: string) => Promise<void>;
 }) {
+  useInterfaceLanguage();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
@@ -29,7 +31,7 @@ function QueueRow({
       await operation();
       setEditing(false);
     } catch {
-      setError('操作未完成，消息可能已开始执行。请刷新后重试。');
+      setError(interfaceCopy('操作未完成，消息可能已开始执行。请刷新后重试。'));
     } finally {
       setPending(false);
     }
@@ -48,7 +50,7 @@ function QueueRow({
           }}
         >
           <MultilineInput
-            aria-label={`编辑排队消息 ${input.inputSeq}`}
+            aria-label={interfaceCopy('编辑排队消息 {{v0}}', { v0: input.inputSeq })}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
@@ -65,7 +67,7 @@ function QueueRow({
               disabled={pending}
               onClick={() => setEditing(false)}
             >
-              取消
+              {interfaceCopy('取消')}
             </ControlButton>
             <SaveButton
               htmlType="submit"
@@ -73,25 +75,28 @@ function QueueRow({
               data-variant="primary"
               disabled={pending || !text.trim()}
             >
-              保存
+              {interfaceCopy('保存')}
             </SaveButton>
           </div>
         </form>
       ) : (
         <>
           <div className="sess-queue-body">
-            <span className="sess-queue-text">{input.text ?? `排队输入 #${input.inputSeq}`}</span>
+            <span className="sess-queue-text">
+              {input.text ?? interfaceCopy('排队输入 #{{v0}}', { v0: input.inputSeq })}
+            </span>
             {input.attachmentVersionIds?.length ? (
               <small className="sess-queue-meta">
-                <Paperclip size={11} aria-hidden /> {input.attachmentVersionIds.length} 个附件
+                <Paperclip size={11} aria-hidden /> {input.attachmentVersionIds.length}{' '}
+                {interfaceCopy(' 个附件')}
               </small>
             ) : null}
           </div>
           <div className="sess-queue-actions">
             <IconButton
               htmlType="button"
-              label={`编辑排队消息 ${input.inputSeq}`}
-              title="编辑"
+              label={interfaceCopy('编辑排队消息 {{v0}}', { v0: input.inputSeq })}
+              title={interfaceCopy('编辑')}
               disabled={pending || input.text === undefined}
               onClick={() => {
                 setText(input.text ?? '');
@@ -103,8 +108,8 @@ function QueueRow({
             />
             <ConfirmActionButton
               htmlType="button"
-              aria-label={`删除排队消息 ${input.inputSeq}`}
-              title="删除"
+              aria-label={interfaceCopy('删除排队消息 {{v0}}', { v0: input.inputSeq })}
+              title={interfaceCopy('删除')}
               disabled={pending}
               onConfirm={() => act(() => onWithdraw(input.id))}
               size="small"
@@ -139,17 +144,22 @@ export default function InputQueue({
   onPause?: () => Promise<void>;
   onResume?: () => Promise<void>;
 }) {
+  useInterfaceLanguage();
   const [controlling, setControlling] = useState(false);
   const [controlError, setControlError] = useState('');
   const control = paused ? onResume : onPause;
   if (!queued.length) return null;
   return (
-    <section className="sess-input-queue" aria-label="消息队列">
+    <section className="sess-input-queue" aria-label={interfaceCopy('消息队列')}>
       <h3>
         <ListOrdered size={13} aria-hidden />
-        {paused ? '已暂停' : '排队中'} · {queued.length}
+        {paused ? interfaceCopy('已暂停') : interfaceCopy('排队中')} · {queued.length}
         <small>
-          {paused ? '继续后依次处理' : running ? '当前执行结束后依次处理' : '等待开始，可继续输入'}
+          {paused
+            ? interfaceCopy('继续后依次处理')
+            : running
+              ? interfaceCopy('当前执行结束后依次处理')
+              : interfaceCopy('等待开始，可继续输入')}
         </small>
         {control ? (
           <ControlButton
@@ -161,13 +171,13 @@ export default function InputQueue({
               try {
                 await control();
               } catch {
-                setControlError('操作未完成，请重试。');
+                setControlError(interfaceCopy('操作未完成，请重试。'));
               } finally {
                 setControlling(false);
               }
             }}
           >
-            {paused ? '继续处理' : '停止并暂停队列'}
+            {paused ? interfaceCopy('继续处理') : interfaceCopy('停止并暂停队列')}
           </ControlButton>
         ) : null}
       </h3>

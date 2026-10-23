@@ -1,9 +1,12 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { personalCompanionApi } from './personalCompanionApi';
 import './personalCompanion.css';
 
 export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -39,11 +42,11 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
   }, [sessionId, reload]);
   if (!error) return null;
   return (
-    <section className="personal-companion-panel" aria-label="交心">
+    <section className="personal-companion-panel" aria-label={interfaceCopy('交心')}>
       <p role="alert">
         {error}{' '}
         <ControlButton className="sess-text-button" onClick={() => setReload((value) => value + 1)}>
-          重试
+          {interfaceCopy('重试')}
         </ControlButton>
       </p>
     </section>

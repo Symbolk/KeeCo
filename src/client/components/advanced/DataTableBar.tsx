@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button, Space, Typography } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 import { TableActionGroup, type TableActionItem } from '../basic/ActionComponents';
@@ -28,6 +30,8 @@ export function DataTableBar({
   extra,
   className
 }: DataTableBarProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const hasSelection = selectedCount > 0;
   const hasHeading = title || description || typeof total === 'number';
   const hasActions = actions.length > 0 || extra;
@@ -41,7 +45,9 @@ export function DataTableBar({
             {description ? <Typography.Text type="secondary">{description}</Typography.Text> : null}
             {typeof total === 'number' ? (
               <Typography.Text className="tm-data-table-bar-total" type="secondary">
-                共 {total.toLocaleString('zh-CN')} 条
+                {interfaceCopy('共 ')}
+                {total.toLocaleString(interfaceLocale())}
+                {interfaceCopy(' 条')}
               </Typography.Text>
             ) : null}
           </div>
@@ -56,12 +62,15 @@ export function DataTableBar({
       {hasSelection ? (
         <div className="tm-data-table-bar-selection" role="status">
           <span className="tm-data-table-bar-selection-count">
-            {selectedLabel ?? `已选择 ${selectedCount.toLocaleString('zh-CN')} 项`}
+            {selectedLabel ??
+              interfaceCopy('已选择 {{v0}} 项', {
+                v0: selectedCount.toLocaleString(interfaceLocale())
+              })}
           </span>
           {batchActions.length > 0 ? <TableActionGroup actions={batchActions} /> : null}
           {onClearSelection ? (
             <Button type="link" size="small" onClick={onClearSelection}>
-              清空选择
+              {interfaceCopy('清空选择')}
             </Button>
           ) : null}
         </div>

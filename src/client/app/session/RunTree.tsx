@@ -1,5 +1,6 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { localizedText } from '@keeco/contracts';
-import { localizedAsset, assetLocalizationSchema } from '@keeco/contracts';
+import { localizedAsset } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
 import { useState, type JSX } from 'react';
@@ -52,27 +53,23 @@ export default function RunTree({
     const receipt = record(view.technical);
     const parameters = record(receipt?.parameters);
     const args = record(parameters?.arguments) ?? parameters;
-    const snapshotText = assetLocalizationSchema.safeParse(view.activity ?? receipt);
     const name =
-      (snapshotText.success
-        ? localizedAsset(snapshotText.data, i18n.language || 'zh-CN').name
-        : '') ||
-      view.activity?.name ||
+      (view.activity ? localizedAsset(view.activity, i18n.language).name : '') ||
       receipt?.skillName ||
       receipt?.name;
     const path = args?.path ?? args?.filePath ?? receipt?.skillPath ?? receipt?.entryPath;
     const status =
       view.status === 'succeeded'
         ? view.role === 'skill-context'
-          ? '已加载技能'
-          : '已读取技能'
+          ? interfaceCopy('已加载技能')
+          : interfaceCopy('已读取技能')
         : view.status === 'running'
-          ? '正在读取技能'
-          : `读取技能：${view.statusLabel}`;
+          ? interfaceCopy('正在读取技能')
+          : interfaceCopy('读取技能：{{v0}}', { v0: view.statusLabel });
     const snapshot = view.activity?.skillSnapshot;
     if (view.role === 'skill-context')
       return (
-        <div className="sess-tool-call" aria-label="本轮技能">
+        <div className="sess-tool-call" aria-label={interfaceCopy('本轮技能')}>
           <ToolSummaryRow
             enterpriseProvided={enterpriseProvided}
             label={`${status}${typeof name === 'string' ? `：${name}` : ''}`}
@@ -88,42 +85,53 @@ export default function RunTree({
             <div className="sess-tool-content">
               {view.activity?.description ? (
                 <p className="sess-notice-item">
-                  相关流程：{localizedText(view.activity.description, i18n.language)}
+                  {interfaceCopy('相关流程：')}
+                  {localizedText(view.activity.description, i18n.language)}
                 </p>
               ) : null}
               {snapshot ? (
-                <dl aria-label="技能生效快照">
-                  <dt>生效范围</dt>
-                  <dd>本次运行固定版本</dd>
-                  <dt>版本</dt>
+                <dl aria-label={interfaceCopy('技能生效快照')}>
+                  <dt>{interfaceCopy('生效范围')}</dt>
+                  <dd>{interfaceCopy('本次运行固定版本')}</dd>
+                  <dt>{interfaceCopy('版本')}</dt>
                   <dd>{snapshot.revisionId}</dd>
-                  <dt>载入位置</dt>
+                  <dt>{interfaceCopy('载入位置')}</dt>
                   <dd>
-                    {snapshot.placement === 'reference' ? '参考资料（不授予权限）' : '运行指令'}
+                    {snapshot.placement === 'reference'
+                      ? interfaceCopy('参考资料（不授予权限）')
+                      : interfaceCopy('运行指令')}
                   </dd>
-                  <dt>核验阶段</dt>
+                  <dt>{interfaceCopy('核验阶段')}</dt>
                   <dd>
-                    {snapshot.stage === 'model-input' ? '已进入模型输入' : '已载入运行上下文'}
+                    {snapshot.stage === 'model-input'
+                      ? interfaceCopy('已进入模型输入')
+                      : interfaceCopy('已载入运行上下文')}
                   </dd>
-                  <dt>内容字符数</dt>
+                  <dt>{interfaceCopy('内容字符数')}</dt>
                   <dd>{snapshot.characters}</dd>
-                  <dt>内容摘要</dt>
+                  <dt>{interfaceCopy('内容摘要')}</dt>
                   <dd style={{ overflowWrap: 'anywhere' }}>{snapshot.digest}</dd>
                 </dl>
               ) : (
-                <p className="sess-notice-item">此历史记录未保存内容快照，无法核验加载内容。</p>
+                <p className="sess-notice-item">
+                  {interfaceCopy('此历史记录未保存内容快照，无法核验加载内容。')}
+                </p>
               )}
             </div>
           ) : null}
         </div>
       );
     return (
-      <p className="sess-notice-item" aria-label="本轮技能">
+      <p className="sess-notice-item" aria-label={interfaceCopy('本轮技能')}>
         <EnterpriseResourceMark enterprise={enterpriseProvided} />
         {status}
         {typeof name === 'string' ? `：${name}` : ''}
-        {typeof path === 'string' ? `；文件：${path}` : ''}
-        {view.activity?.description ? `；相关流程：${view.activity.description}` : ''}
+        {typeof path === 'string' ? interfaceCopy('；文件：{{v0}}', { v0: path }) : ''}
+        {view.activity?.description
+          ? interfaceCopy('；相关流程：{{v0}}', {
+              v0: localizedText(view.activity.description, i18n.language)
+            })
+          : ''}
       </p>
     );
   }
@@ -133,11 +141,11 @@ export default function RunTree({
   const byPolicy = String(approval?.decidedBy ?? '').startsWith('policy:');
   const approvalState =
     approval?.status === 'approved' && !byPolicy
-      ? '已批准'
+      ? interfaceCopy('已批准')
       : approval?.status === 'rejected'
-        ? '已拒绝'
+        ? interfaceCopy('已拒绝')
         : null;
-  const statusLabel = pending ? '等待确认' : view.statusLabel;
+  const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
   const errorText =
     view.error === null || view.error === undefined ? undefined : formatCallValue(view.error);
   const outputText = view.hasOutput ? callOutputText(view.output) : undefined;
@@ -149,7 +157,11 @@ export default function RunTree({
   const hasInput =
     view.input !== undefined && (!inputFields || Object.keys(inputFields).length > 0);
   const inputText =
-    typeof command === 'string' ? command : hasInput ? formatCallValue(view.input) : undefined;
+    typeof command === 'string'
+      ? command
+      : hasInput
+        ? formatCallValue(view.inputPresentation)
+        : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
   return (
     <div className="sess-tool-call" data-status={view.status}>
@@ -180,45 +192,59 @@ export default function RunTree({
       ) : null}
       {expanded ? (
         <div className="sess-tool-content">
-          <p className="sess-notice-item" aria-label="调用工具">
-            工具：{view.identity || '未记录工具名称'}
+          <p className="sess-notice-item" aria-label={interfaceCopy('调用工具')}>
+            {interfaceCopy('工具：')}
+            {view.identity || interfaceCopy('未记录工具名称')}
           </p>
           {record(payload.externalActivity)?.evidence === 'external-agent-reported' ? (
-            <p className="sess-notice-item">{externalActivityName(payload)} 报告的工具活动</p>
+            <p className="sess-notice-item">
+              {externalActivityName(payload)} {interfaceCopy('报告的工具活动')}
+            </p>
           ) : null}
           {record(payload.externalActivity)?.evidence === 'keeco-observed' ? (
-            <p className="sess-notice-item">KeeCo 已观察到的资源操作</p>
+            <p className="sess-notice-item">{interfaceCopy('KeeCo 已观察到的资源操作')}</p>
           ) : null}
           <div className="sess-tool-card">
-            <section className="sess-tool-card-input" aria-label="输入">
+            <section className="sess-tool-card-input" aria-label={interfaceCopy('输入')}>
               <pre>
                 {inputText ??
                   (localizedText(view.activity?.description, i18n.language) || view.label)}
               </pre>
             </section>
-            <div className="sess-tool-card-output" role="region" aria-label="执行输出" tabIndex={0}>
+            <div
+              className="sess-tool-card-output"
+              role="region"
+              aria-label={interfaceCopy('执行输出')}
+              tabIndex={0}
+            >
               {errorText !== undefined ? <ToolResult text={errorText} error /> : null}
               {view.documentFacts ? (
-                <section aria-label="文档信息" className="sess-tool-file-facts">
+                <section aria-label={interfaceCopy('文档信息')} className="sess-tool-file-facts">
                   {Object.entries(view.documentFacts).map(([label, value]) => (
-                    <span key={label}>{label === '文件名' ? value : `${label} ${value}`}</span>
+                    <span key={label}>
+                      {label === '文件名' ? value : `${interfaceCopy(label)} ${value}`}
+                    </span>
                   ))}
                 </section>
               ) : null}
-              {view.documentText ? <ToolResult text={view.documentText} label="文档内容" /> : null}
+              {view.documentText ? (
+                <ToolResult text={view.documentText} label={interfaceCopy('文档内容')} />
+              ) : null}
               {outputText !== undefined ? <ToolResult text={outputText} /> : null}
               {view.surfaceActions?.length ? (
-                <section aria-label="界面操作">
+                <section aria-label={interfaceCopy('界面操作')}>
                   {view.surfaceActions.map((action, index) => (
                     <p key={index} className="sess-tool-empty">
                       {action.label}
-                      {action.ttlMs === undefined ? '' : ` · 有效期 ${action.ttlMs / 1000} 秒`}
+                      {action.ttlMs === undefined
+                        ? ''
+                        : interfaceCopy(' · 有效期 {{v0}} 秒', { v0: action.ttlMs / 1000 })}
                     </p>
                   ))}
                 </section>
               ) : null}
               {view.surfaceStreams?.map((jsonl, index) => (
-                <section key={index} aria-label="界面内容预览">
+                <section key={index} aria-label={interfaceCopy('界面内容预览')}>
                   <div inert>
                     <A2uiSurface jsonl={jsonl} onAction={() => undefined} />
                   </div>
@@ -230,14 +256,16 @@ export default function RunTree({
               !view.surfaceStreams?.length ? (
                 <p className="sess-tool-empty">
                   {pending
-                    ? '等待你在输入框上方确认'
+                    ? interfaceCopy('等待你在输入框上方确认')
                     : view.status === 'succeeded'
-                      ? '执行完成，无输出'
+                      ? interfaceCopy('执行完成，无输出')
                       : statusLabel}
                 </p>
               ) : null}
               {view.truncated ? (
-                <p className="sess-tool-empty">部分调用内容已截断，已保存记录可能不完整。</p>
+                <p className="sess-tool-empty">
+                  {interfaceCopy('部分调用内容已截断，已保存记录可能不完整。')}
+                </p>
               ) : null}
             </div>
           </div>
@@ -247,7 +275,7 @@ export default function RunTree({
         <div
           className="sess-tool-children"
           data-branch={parallel?.has(item.itemId) || undefined}
-          aria-label="子任务调用"
+          aria-label={interfaceCopy('子任务调用')}
         >
           {children.map((child) => (
             <RunTree
@@ -278,7 +306,7 @@ export function CallActivity({
 }): JSX.Element {
   const parallel = parallelDelegations(descendants);
   return (
-    <section className="sess-tool-activity" aria-label="执行过程">
+    <section className="sess-tool-activity" aria-label={interfaceCopy('执行过程')}>
       {items.map((item) => (
         <RunTree
           key={item.itemId}

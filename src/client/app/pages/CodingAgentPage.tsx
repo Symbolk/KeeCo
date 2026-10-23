@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
@@ -189,6 +190,8 @@ function normalizeCodingAgentSection(section?: string): CodingAgentDocKey {
 }
 
 export default function CodingAgentPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [routeQuery] = useSearchParams();
   const location = useLocation();
   const section =
@@ -257,12 +260,12 @@ export default function CodingAgentPage() {
           <Alert
             showIcon
             type="error"
-            title="授权模型加载失败"
+            title={interfaceCopy('授权模型加载失败')}
             description={
               <div className="coding-agent-page-error-action">
                 <span>{errorMessage}</span>
                 <Button size="small" onClick={() => void modelsQuery.refetch()}>
-                  重试
+                  {interfaceCopy('重试')}
                 </Button>
               </div>
             }
@@ -306,38 +309,40 @@ function CodingAgentMaaSRail({
   onSelectMaaSSection: (key: string) => void;
   onSelectCodingSection: (key: CodingAgentDocKey) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <aside className="maas-left-rail" aria-label="MaaS 页面菜单">
+    <aside className="maas-left-rail" aria-label={interfaceCopy('MaaS 页面菜单')}>
       <div className="maas-left-rail-menu">
         <div className="maas-rail-section">
-          <strong>模型服务</strong>
+          <strong>{interfaceCopy('模型服务')}</strong>
           <div className="maas-rail-list">
             <CodingAgentRailButton
               icon={Layers}
-              title="模型目录"
+              title={interfaceCopy('模型目录')}
               onClick={() => onSelectMaaSSection('catalog')}
             />
           </div>
         </div>
 
         <div className="maas-rail-section">
-          <strong>接入服务</strong>
+          <strong>{interfaceCopy('接入服务')}</strong>
           <div className="maas-rail-list">
             <CodingAgentRailButton
               icon={KeyRound}
-              title="调用接入"
+              title={interfaceCopy('调用接入')}
               onClick={() => onSelectMaaSSection('access')}
             />
           </div>
         </div>
 
         <div className="maas-rail-section">
-          <strong>接入AI工具</strong>
+          <strong>{interfaceCopy('接入AI工具')}</strong>
           <div className="maas-rail-list">
             <CodingAgentRailButton
               active={activeKey === 'config'}
               icon={Settings2}
-              title="API Key 与用量"
+              title={interfaceCopy('API Key 与用量')}
               onClick={() => onSelectCodingSection('config')}
             />
           </div>
@@ -362,6 +367,8 @@ function CodingAgentRailButton({
   title: string;
   variant?: 'default' | 'child';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ControlButton
       aria-label={title}
@@ -393,6 +400,8 @@ function CodingAgentRailLogo({
   logo: BrandLogoRecord;
   size: number;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [failed, setFailed] = useState(false);
   if (failed) return <Icon size={size} />;
   return (
@@ -413,11 +422,13 @@ function CodingAgentConfig({
   usage: UsageTotalsLite;
   usageLoading: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
 
   return (
     <section id={CODING_AGENT_CONFIG_ANCHOR} className="coding-agent-config-card">
-      <h1>API Key 与用量</h1>
+      <h1>{interfaceCopy('API Key 与用量')}</h1>
       <section id={CODING_AGENT_API_KEYS_ANCHOR} className="coding-agent-key-panel">
         <div className="coding-agent-key-table-head">
           <span className="maas-card-title">
@@ -430,27 +441,27 @@ function CodingAgentConfig({
               icon={<BookOpen size={14} />}
               href="/docs/app/coding-agent"
             >
-              配置文档
+              {interfaceCopy('配置文档')}
             </Button>
             <Button
               className="maas-action-button maas-action-primary"
               icon={<KeyRound size={14} />}
               onClick={() => navigate(PROFILE_API_KEYS_PATH)}
             >
-              前往个人中心
+              {interfaceCopy('前往个人中心')}
             </Button>
           </div>
         </div>
 
         <Text className="maas-card-description" type="secondary">
-          API Key 由个人中心管理，新建时选择用途「接入 Coding 工具」。
+          {interfaceCopy('API Key 由个人中心管理，新建时选择用途「接入 Coding 工具」。')}
         </Text>
       </section>
 
       <section className="coding-agent-usage-panel">
         <div>
-          <strong>本结算周期 Coding Agent 用量</strong>
-          <p>按 Coding Agent 用途单独聚合，Token 与费用可独立核算。</p>
+          <strong>{interfaceCopy('本结算周期 Coding Agent 用量')}</strong>
+          <p>{interfaceCopy('按 Coding Agent 用途单独聚合，Token 与费用可独立核算。')}</p>
         </div>
         {usageLoading ? (
           <div className="coding-agent-usage-skeleton" aria-busy="true" role="status">
@@ -462,10 +473,10 @@ function CodingAgentConfig({
           </div>
         ) : (
           <div className="coding-agent-usage-grid">
-            <Metric label="请求数" value={usage.requestCount} />
+            <Metric label={interfaceCopy('请求数')} value={usage.requestCount} />
             <Metric label="Token" value={formatTokens(usage.totalTokens)} />
             <Metric
-              label="费用"
+              label={interfaceCopy('费用')}
               value={formatCostByCurrency(usage.costByCurrency, usage.costCents)}
             />
           </div>
@@ -476,6 +487,8 @@ function CodingAgentConfig({
 }
 
 function CodingAgentToolLogo({ doc }: { doc: CodingToolDoc }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [failed, setFailed] = useState(false);
   const Icon = doc.icon;
   const logo = resolveCodingAgentLogo(doc.logoKey, doc.name, doc.key);
@@ -505,6 +518,8 @@ function CodingToolDocument({
   models: AuthorizedModel[];
   modelsLoading: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const { message } = App.useApp();
   const { profile: branding } = useBranding();
@@ -546,7 +561,8 @@ function CodingToolDocument({
       title={
         <span className="maas-card-title">
           <Layers size={17} />
-          {doc.name} 文档
+          {doc.name}
+          {interfaceCopy(' 文档')}
         </span>
       }
     >
@@ -554,14 +570,21 @@ function CodingToolDocument({
         <header className="coding-agent-doc-header">
           <CodingAgentToolLogo doc={doc} />
           <div>
-            <span className="coding-agent-doc-kicker">Coding Agent 接入文档</span>
+            <span className="coding-agent-doc-kicker">
+              {interfaceCopy('Coding Agent 接入文档')}
+            </span>
             <h2>{doc.name}</h2>
             <p>{doc.description}</p>
           </div>
         </header>
 
         {doc.protocolNote && (
-          <Alert showIcon type="info" title="接入说明" description={doc.protocolNote} />
+          <Alert
+            showIcon
+            type="info"
+            title={interfaceCopy('接入说明')}
+            description={doc.protocolNote}
+          />
         )}
 
         {doc.key === 'codex' && (
@@ -572,14 +595,14 @@ function CodingToolDocument({
         )}
 
         <div className="coding-agent-doc-toolbar">
-          <span>完整教程</span>
+          <span>{interfaceCopy('完整教程')}</span>
           <Button
             type="text"
             className="maas-api-copy-button"
             icon={<Copy size={14} />}
             onClick={() => void copySnippet()}
           >
-            复制配置示例
+            {interfaceCopy('复制配置示例')}
           </Button>
         </div>
 
@@ -625,13 +648,15 @@ function CodexModelCompatibilityAlert({
   models: AuthorizedModel[];
   loading: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (loading) {
     return (
       <Alert
         className="coding-agent-doc-model-alert"
         showIcon
         type="info"
-        title="正在读取 Codex 可用模型"
+        title={interfaceCopy('正在读取 Codex 可用模型')}
       />
     );
   }
@@ -641,8 +666,10 @@ function CodexModelCompatibilityAlert({
         className="coding-agent-doc-model-alert"
         showIcon
         type="warning"
-        title="当前没有可用于 Codex 的模型"
-        description="Codex 要求目标协议 openai.responses 同时具备 native 边与对应协议通道。仅有 pass 翻译或缺少通道的模型不会上架。请联系管理员配置协议路由图与供应商通道。"
+        title={interfaceCopy('当前没有可用于 Codex 的模型')}
+        description={interfaceCopy(
+          'Codex 要求目标协议 openai.responses 同时具备 native 边与对应协议通道。仅有 pass 翻译或缺少通道的模型不会上架。请联系管理员配置协议路由图与供应商通道。'
+        )}
       />
     );
   }
@@ -651,10 +678,12 @@ function CodexModelCompatibilityAlert({
       className="coding-agent-doc-model-alert"
       showIcon
       type="success"
-      title="当前可用于 Codex 的模型"
+      title={interfaceCopy('当前可用于 Codex 的模型')}
       description={
         <div>
-          <div>请把下面的真实模型 ID 填入 Codex 配置，不要填写模型展示名称：</div>
+          <div>
+            {interfaceCopy('请把下面的真实模型 ID 填入 Codex 配置，不要填写模型展示名称：')}
+          </div>
           <div className="coding-agent-doc-model-list">
             {models.map((model) => (
               <div key={model.modelId}>
@@ -675,13 +704,15 @@ function ClaudeModelCompatibilityAlert({
   models: AuthorizedModel[];
   loading: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (loading) {
     return (
       <Alert
         className="coding-agent-doc-model-alert"
         showIcon
         type="info"
-        title="正在读取 Claude Code 可用模型"
+        title={interfaceCopy('正在读取 Claude Code 可用模型')}
       />
     );
   }
@@ -691,8 +722,10 @@ function ClaudeModelCompatibilityAlert({
         className="coding-agent-doc-model-alert"
         showIcon
         type="warning"
-        title="当前没有可用于 Claude Code 的模型"
-        description="Claude Code 要求目标协议 anthropic.messages 同时具备 native 边与对应协议通道。请联系管理员配置协议路由图与供应商通道。"
+        title={interfaceCopy('当前没有可用于 Claude Code 的模型')}
+        description={interfaceCopy(
+          'Claude Code 要求目标协议 anthropic.messages 同时具备 native 边与对应协议通道。请联系管理员配置协议路由图与供应商通道。'
+        )}
       />
     );
   }
@@ -701,10 +734,10 @@ function ClaudeModelCompatibilityAlert({
       className="coding-agent-doc-model-alert"
       showIcon
       type="success"
-      title="当前可用于 Claude Code 的模型"
+      title={interfaceCopy('当前可用于 Claude Code 的模型')}
       description={
         <div>
-          <div>请把下面的真实模型 ID 填入 Claude Code 配置：</div>
+          <div>{interfaceCopy('请把下面的真实模型 ID 填入 Claude Code 配置：')}</div>
           <div className="coding-agent-doc-model-list">
             {models.map((model) => (
               <div key={model.modelId}>
@@ -727,6 +760,8 @@ function isClaudeMessagesModel(model: AuthorizedModel) {
 }
 
 function Metric({ label, value }: { label: string; value: string | number }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span>
       <small>{label}</small>

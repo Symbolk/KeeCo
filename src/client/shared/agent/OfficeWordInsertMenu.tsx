@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Fragment, type ReactNode } from 'react';
 import { Button, type MenuProps } from '@keeco/components/basic';
 import {
@@ -38,7 +39,9 @@ export function wordDropdownItems(items: WordMenuItem[], parent = ''): MenuProps
       key: parent + item.key,
       label:
         typeof item.label === 'string' ? (
-          <span title={item.disabled ? '此功能暂未接入' : undefined}>{item.label}</span>
+          <span title={item.disabled ? interfaceCopy('此功能暂未接入') : undefined}>
+            {typeof item.label === 'string' ? interfaceCopy(item.label) : item.label}
+          </span>
         ) : (
           item.label
         ),
@@ -54,7 +57,13 @@ export function wordDropdownItems(items: WordMenuItem[], parent = ''): MenuProps
   ]);
 }
 
-const pending = (key: string, label: string): WordMenuItem => ({ key, label, disabled: true });
+const pending = (key: string, label: string): WordMenuItem => ({
+  key,
+  get label() {
+    return interfaceCopy(label);
+  },
+  disabled: true
+});
 export const wordHeaderFooterItems = [pending('header', '插入页眉'), pending('footer', '插入页脚')];
 export const wordPageNumberItems = [
   pending('current', '当前位置'),
@@ -68,7 +77,11 @@ export const wordFootnoteItems = [
 ];
 export function wordBreakItems(pageBreakTool?: ReactNode): WordMenuItem[] {
   return [
-    { key: 'page-break', label: pageBreakTool ?? '分页符', disabled: !pageBreakTool },
+    {
+      key: 'page-break',
+      label: pageBreakTool ?? interfaceCopy('分页符'),
+      disabled: !pageBreakTool
+    },
     pending('column-break', '分栏符'),
     { ...pending('next-section', '下一页分节符'), groupStart: true },
     pending('continuous-section', '连续分节符'),
@@ -90,26 +103,36 @@ export function wordInsertItems({
   pageBreakTool?: ReactNode;
 }): WordMenuItem[] {
   return [
-    { key: 'picture', label: pictureTool ?? '图片', icon: ImagePlus, disabled: !pictureTool },
+    {
+      key: 'picture',
+      label: pictureTool ?? interfaceCopy('图片'),
+      icon: ImagePlus,
+      disabled: !pictureTool
+    },
     { ...pending('shape', '形状'), icon: Shapes },
-    { key: 'table', label: tableTool ?? '表格', icon: Table2, disabled: !tableTool },
+    { key: 'table', label: tableTool ?? interfaceCopy('表格'), icon: Table2, disabled: !tableTool },
     { ...pending('text-box', '文本框'), icon: TextCursorInput },
-    { key: 'link', label: linkTool ?? '链接', icon: Link2, disabled: !linkTool },
+    { key: 'link', label: linkTool ?? interfaceCopy('链接'), icon: Link2, disabled: !linkTool },
     { ...pending('bookmark', '书签'), icon: Bookmark },
     { ...pending('symbol', '符号'), icon: Omega },
     { ...pending('comment', '批注'), icon: MessageSquarePlus },
     { ...pending('split-line', '分隔线'), icon: Minus, groupStart: true },
-    { key: 'header-footer', label: '页眉页脚', icon: PanelTop, children: wordHeaderFooterItems },
+    {
+      key: 'header-footer',
+      label: interfaceCopy('页眉页脚'),
+      icon: PanelTop,
+      children: wordHeaderFooterItems
+    },
     {
       key: 'breaks',
-      label: '分隔符',
+      label: interfaceCopy('分隔符'),
       icon: SeparatorHorizontal,
       children: wordBreakItems(pageBreakTool)
     },
-    { ...pending('toc', '目录'), icon: List },
-    { key: 'notes', label: '尾注脚注', icon: FileText, children: wordFootnoteItems },
+    { ...pending('toc', '文档目录'), icon: List },
+    { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
     { ...pending('caption', '题注'), icon: AlignLeft },
-    { key: 'page-number', label: '页码', icon: Hash, children: wordPageNumberItems }
+    { key: 'page-number', label: interfaceCopy('页码'), icon: Hash, children: wordPageNumberItems }
   ];
 }
 
@@ -120,11 +143,13 @@ export function OfficeWordInsertPanel({
   items: WordMenuItem[];
   label?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div
       className="office-word-insert-menu"
       role="group"
-      aria-label={label}
+      aria-label={interfaceCopy(label)}
       onMouseDown={(event) => {
         if ((event.target as HTMLElement).closest('button')) event.preventDefault();
       }}
@@ -137,14 +162,21 @@ export function OfficeWordInsertPanel({
               <OfficeToolbarPopover
                 placement="rightTop"
                 trigger={(open) => (
-                  <Button type="text" aria-label={String(item.label)} aria-expanded={open}>
+                  <Button
+                    type="text"
+                    aria-label={interfaceCopy(String(item.label))}
+                    aria-expanded={open}
+                  >
                     {item.icon ? <item.icon size={15} aria-hidden /> : null}
                     <span>{item.label}</span>
                     <ChevronRight size={12} aria-hidden />
                   </Button>
                 )}
               >
-                <OfficeWordInsertPanel items={item.children} label={`${item.label}选项`} />
+                <OfficeWordInsertPanel
+                  items={item.children}
+                  label={interfaceCopy('{{v0}}选项', { v0: String(item.label) })}
+                />
               </OfficeToolbarPopover>
             ) : typeof item.label !== 'string' ? (
               item.label
@@ -152,7 +184,11 @@ export function OfficeWordInsertPanel({
               <Button
                 type="text"
                 disabled={item.disabled}
-                title={item.disabled ? `${item.label} · 此功能暂未接入` : item.label}
+                title={
+                  item.disabled
+                    ? interfaceCopy('{{v0}} · 此功能暂未接入', { v0: item.label })
+                    : item.label
+                }
               >
                 {item.icon ? <item.icon size={15} aria-hidden /> : null}
                 <span>{item.label}</span>

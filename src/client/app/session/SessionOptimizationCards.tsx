@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { BenchmarkEvaluation } from './BenchmarkEvaluation';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -43,13 +45,15 @@ const reasons: Record<string, string> = {
 };
 const percent = (value?: number) => (value === undefined ? '—' : `${Math.round(value * 100)}%`);
 const tokens = (e?: OptimizationEvidenceView) =>
-  e?.trials.reduce((s, t) => s + t.totalTokens, 0).toLocaleString() ?? '—';
+  e?.trials.reduce((s, t) => s + t.totalTokens, 0).toLocaleString(interfaceLocale()) ?? '—';
 const latency = (e: OptimizationEvidenceView | undefined, p: number) => {
   if (!e?.trials.length) return '—';
   const sorted = e.trials.map((t) => t.latencyMs).sort((a, b) => a - b);
   return `${sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)]} ms`;
 };
 function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [target, setTarget] = useState(job.baseline?.entityId ?? ''),
     [suite, setSuite] = useState(job.suite?.id ?? ''),
     [budget, setBudget] = useState(job.budget),
@@ -81,7 +85,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
       }}
     >
       <div className="sess-optimization-field">
-        <label htmlFor={`${job.id}-target`}>优化对象</label>
+        <label htmlFor={`${job.id}-target`}>{interfaceCopy('优化对象')}</label>
         <Select
           id={`${job.id}-target`}
           className="sess-optimization-select"
@@ -92,7 +96,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
             if (selected?.skillId && selected.skillId !== value) setSuite('');
           }}
           options={targets?.map((t) => ({ value: t.id, label: t.name }))}
-          placeholder="选择个人库资源"
+          placeholder={interfaceCopy('选择个人库资源')}
           showSearch={{ optionFilterProp: 'label' }}
           loading={!host.catalog}
           disabled={busy || job.cancelRequested}
@@ -101,14 +105,14 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
         />
       </div>
       <div className="sess-optimization-field">
-        <label htmlFor={`${job.id}-suite`}>评测用例</label>
+        <label htmlFor={`${job.id}-suite`}>{interfaceCopy('评测用例')}</label>
         <Select
           id={`${job.id}-suite`}
           className="sess-optimization-select"
           value={suite || undefined}
           onChange={setSuite}
           options={suites?.map((s) => ({ value: s.id, label: s.name }))}
-          placeholder="选择评测套件"
+          placeholder={interfaceCopy('选择评测套件')}
           showSearch={{ optionFilterProp: 'label' }}
           loading={!host.catalog}
           disabled={busy || job.cancelRequested}
@@ -117,24 +121,25 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
         />
       </div>
       <Disclosure className="sess-optimization-suite">
-        <Disclosure.Summary>在此会话添加评测用例</Disclosure.Summary>
+        <Disclosure.Summary>{interfaceCopy('在此会话添加评测用例')}</Disclosure.Summary>
         <p>
-          开发集用于改进；独立验证集只在最后验证一次，不会传给优化器。请使用不同的真实任务，两组各至少
-          8 个用例。支持精确匹配、包含文本、JSON 字段和数字范围检查。
+          {interfaceCopy(
+            '开发集用于改进；独立验证集只在最后验证一次，不会传给优化器。请使用不同的真实任务，两组各至少 8 个用例。支持精确匹配、包含文本、JSON 字段和数字范围检查。'
+          )}
         </p>
         <label>
-          套件名称
+          {interfaceCopy('套件名称')}
           <TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={160} />
         </label>
         <label>
-          用例 JSON
+          {interfaceCopy('用例 JSON')}
           <MultilineInput
             value={cases}
             onChange={(e) => setCases(e.target.value)}
             rows={6}
-            placeholder={
+            placeholder={interfaceCopy(
               '[{"id":"dev-1","partition":"train","prompt":"问题","checks":[{"kind":"exact","value":"期望答案"}]},{"id":"test-1","partition":"holdout","prompt":"独立问题","checks":[{"kind":"includes","value":"应有内容"}]}]'
-            }
+            )}
           />
         </label>
         <SaveButton
@@ -155,17 +160,17 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
             })();
           }}
         >
-          保存用例
+          {interfaceCopy('保存用例')}
         </SaveButton>
         {error && <p role="alert">{error}</p>}
       </Disclosure>
       <div className="sess-optimization-budget">
         {(
           [
-            { key: 'maxIterations', label: '候选数', min: 1, max: 5 },
-            { key: 'maxModelCalls', label: '调用上限', min: 1, max: 200 },
-            { key: 'maxTokens', label: 'Token 上限', min: 1000, max: 2000000 },
-            { key: 'maxWallTimeMs', label: '时长上限（分钟）', min: 1, max: 30 }
+            { key: 'maxIterations', label: interfaceCopy('候选数'), min: 1, max: 5 },
+            { key: 'maxModelCalls', label: interfaceCopy('调用上限'), min: 1, max: 200 },
+            { key: 'maxTokens', label: interfaceCopy('Token 上限'), min: 1000, max: 2000000 },
+            { key: 'maxWallTimeMs', label: interfaceCopy('时长上限（分钟）'), min: 1, max: 30 }
           ] as const
         ).map((f) => (
           <label key={f.key}>
@@ -175,7 +180,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
               min={f.min}
               max={f.max}
               value={f.key === 'maxWallTimeMs' ? budget[f.key] / 60000 : (budget[f.key] ?? '')}
-              placeholder={f.key === 'maxTokens' ? '不限' : undefined}
+              placeholder={f.key === 'maxTokens' ? interfaceCopy('不限') : undefined}
               onChange={(e) =>
                 setBudget({
                   ...budget,
@@ -192,7 +197,7 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
       </div>
       <div className="sess-optimization-actions">
         <SaveButton htmlType="submit" disabled={busy || job.cancelRequested || !canSave}>
-          {busy ? '正在保存…' : '保存设置'}
+          {busy ? interfaceCopy('正在保存…') : interfaceCopy('保存设置')}
         </SaveButton>
         <ControlButton
           className="sess-optimization-action sess-optimization-stop"
@@ -200,17 +205,19 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
           disabled={job.cancelRequested}
           onClick={() => host.action(job, 'cancel')}
         >
-          {job.cancelRequested ? '正在停止…' : '停止优化'}
+          {job.cancelRequested ? interfaceCopy('正在停止…') : interfaceCopy('停止优化')}
         </ControlButton>
       </div>
     </form>
   );
 }
 export function SessionOptimizationCards(host: Props) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [editing, setEditing] = useState<Record<string, boolean>>({});
   if (!host.jobs.length) return null;
   return (
-    <section className="sess-optimizations" aria-label="会话优化任务">
+    <section className="sess-optimizations" aria-label={interfaceCopy('会话优化任务')}>
       {host.error && <p role="alert">{host.error}</p>}
       {host.jobs.map((job) => {
         const best = job.candidates.find((c) => c.id === job.bestId),
@@ -224,9 +231,12 @@ export function SessionOptimizationCards(host: Props) {
                 <Icon size={20} aria-hidden="true" />
                 <div>
                   <strong>
-                    {job.baseline?.name ?? (job.kind === 'agent' ? '智能体优化' : '技能优化')}
+                    {job.baseline?.name ??
+                      (job.kind === 'agent'
+                        ? interfaceCopy('智能体优化')
+                        : interfaceCopy('技能优化'))}
                   </strong>
-                  <p>个人库 · 指令优化 · 固定模型与依赖</p>
+                  <p>{interfaceCopy('个人库 · 指令优化 · 固定模型与依赖')}</p>
                 </div>
               </div>
               <span className="sess-optimization-state" data-state={job.state}>
@@ -238,7 +248,8 @@ export function SessionOptimizationCards(host: Props) {
             <AuthoringRequirements notes={job.requirements} />
             {job.suite?.benchmark ? (
               <p className="sess-optimization-meta">
-                {job.suite.benchmark.name} · 使用这组任务检查技能的实际表现。
+                {job.suite.benchmark.name}
+                {interfaceCopy(' · 使用这组任务检查技能的实际表现。')}
               </p>
             ) : null}
             {job.suite?.benchmark && (
@@ -253,16 +264,21 @@ export function SessionOptimizationCards(host: Props) {
             {job.state === 'ready' && (
               <>
                 <p>
-                  评测会生成最多 {job.budget.maxIterations} 个候选，使用{' '}
-                  {job.suite?.developmentCount} 个开发用例和 {job.suite?.holdoutCount}{' '}
-                  个独立验证用例。模型调用可能计费。
+                  {interfaceCopy('评测会生成最多 ')}
+                  {job.budget.maxIterations}
+                  {interfaceCopy(' 个候选，使用')} {job.suite?.developmentCount}
+                  {interfaceCopy(' 个开发用例和 ')}
+                  {job.suite?.holdoutCount} {interfaceCopy('个独立验证用例。模型调用可能计费。')}
                 </p>
                 <p className="sess-optimization-meta">
-                  最多 {job.budget.maxModelCalls} 次调用 ·{' '}
+                  {interfaceCopy('最多 ')}
+                  {job.budget.maxModelCalls}
+                  {interfaceCopy(' 次调用 ·')}{' '}
                   {job.budget.maxTokens === null
-                    ? 'Token 不限'
-                    : `${job.budget.maxTokens.toLocaleString()} tokens`}{' '}
-                  · {job.budget.maxWallTimeMs / 60000} 分钟
+                    ? interfaceCopy('Token 不限')
+                    : `${job.budget.maxTokens.toLocaleString(interfaceLocale())} tokens`}{' '}
+                  · {job.budget.maxWallTimeMs / 60000}
+                  {interfaceCopy(' 分钟')}
                 </p>
                 <Disclosure
                   onToggle={(event) => {
@@ -270,7 +286,7 @@ export function SessionOptimizationCards(host: Props) {
                     setEditing((current) => ({ ...current, [job.id]: open }));
                   }}
                 >
-                  <Disclosure.Summary>调整设置</Disclosure.Summary>
+                  <Disclosure.Summary>{interfaceCopy('调整设置')}</Disclosure.Summary>
                   <div hidden={!editing[job.id]}>
                     <Setup job={job} host={host} />
                   </div>
@@ -279,39 +295,47 @@ export function SessionOptimizationCards(host: Props) {
             )}
             {job.baselineEvidence && (
               <Disclosure className="sess-optimization-comparison" open={!job.suite?.benchmark}>
-                <Disclosure.Summary>详细测试指标</Disclosure.Summary>
+                <Disclosure.Summary>{interfaceCopy('详细测试指标')}</Disclosure.Summary>
                 <table>
-                  <caption>基线与最佳候选对比</caption>
+                  <caption>{interfaceCopy('基线与最佳候选对比')}</caption>
                   <thead>
                     <tr>
-                      <th>指标</th>
-                      <th>原版本</th>
-                      <th>候选版本</th>
+                      <th>{interfaceCopy('指标')}</th>
+                      <th>{interfaceCopy('原版本')}</th>
+                      <th>{interfaceCopy('候选版本')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <th>{job.suite?.benchmark ? '改进测试得分' : '开发集通过率'}</th>
+                      <th>
+                        {job.suite?.benchmark
+                          ? interfaceCopy('改进测试得分')
+                          : interfaceCopy('开发集通过率')}
+                      </th>
                       <td>{percent(job.baselineEvidence.score)}</td>
                       <td>{percent(best?.development?.score)}</td>
                     </tr>
                     <tr>
-                      <th>{job.suite?.benchmark ? '最后一轮得分' : '独立验证通过率'}</th>
+                      <th>
+                        {job.suite?.benchmark
+                          ? interfaceCopy('最后一轮得分')
+                          : interfaceCopy('独立验证通过率')}
+                      </th>
                       <td>{percent(job.final?.baseline.score)}</td>
                       <td>{percent(job.final?.candidate.score)}</td>
                     </tr>
                     <tr>
-                      <th>验证关键失败</th>
+                      <th>{interfaceCopy('验证关键失败')}</th>
                       <td>{job.final?.baseline.criticalFailures ?? '—'}</td>
                       <td>{job.final?.candidate.criticalFailures ?? '—'}</td>
                     </tr>
                     <tr>
-                      <th>验证 tokens</th>
+                      <th>{interfaceCopy('验证 tokens')}</th>
                       <td>{tokens(job.final?.baseline)}</td>
                       <td>{tokens(job.final?.candidate)}</td>
                     </tr>
                     <tr>
-                      <th>验证延迟 P50 / P95</th>
+                      <th>{interfaceCopy('验证延迟 P50 / P95')}</th>
                       <td>
                         {latency(job.final?.baseline, 0.5)} / {latency(job.final?.baseline, 0.95)}
                       </td>
@@ -325,20 +349,21 @@ export function SessionOptimizationCards(host: Props) {
             )}
             {job.noSkillEvidence ? (
               <p className="sess-optimization-meta">
-                不使用技能时的测试得分：{percent(job.noSkillEvidence.score)}
+                {interfaceCopy('不使用技能时的测试得分：')}
+                {percent(job.noSkillEvidence.score)}
               </p>
             ) : null}
             {best && (
               <Disclosure className="sess-optimization-diff">
-                <Disclosure.Summary>查看指令变更</Disclosure.Summary>
+                <Disclosure.Summary>{interfaceCopy('查看指令变更')}</Disclosure.Summary>
                 <p>{best.hypothesis}</p>
                 <div>
                   <section>
-                    <h4>原版本</h4>
+                    <h4>{interfaceCopy('原版本')}</h4>
                     <pre>{job.baseline?.instruction}</pre>
                   </section>
                   <section>
-                    <h4>候选版本</h4>
+                    <h4>{interfaceCopy('候选版本')}</h4>
                     <pre>{best.instruction}</pre>
                   </section>
                 </div>
@@ -346,12 +371,15 @@ export function SessionOptimizationCards(host: Props) {
             )}
             {job.candidates.length > 0 && (
               <Disclosure>
-                <Disclosure.Summary>候选记录（{job.candidates.length}）</Disclosure.Summary>
+                <Disclosure.Summary>
+                  {interfaceCopy('候选记录（')}
+                  {job.candidates.length}）
+                </Disclosure.Summary>
                 <ol>
                   {job.candidates.map((c) => (
                     <li key={c.id}>
                       {c.hypothesis} · {percent(c.development?.score)}
-                      {c.failure ? ' · 未完成' : ''}
+                      {c.failure ? interfaceCopy(' · 未完成') : ''}
                     </li>
                   ))}
                 </ol>
@@ -359,8 +387,10 @@ export function SessionOptimizationCards(host: Props) {
             )}
             {job.final && (
               <p className="sess-optimization-meta">
-                结果仅针对本次固定用例与模型，不代表普遍收益。独立验证 {job.suite?.holdoutCount}{' '}
-                个用例，每项 {job.suite?.repeats} 次。
+                {interfaceCopy('结果仅针对本次固定用例与模型，不代表普遍收益。独立验证 ')}
+                {job.suite?.holdoutCount} {interfaceCopy('个用例，每项 ')}
+                {job.suite?.repeats}
+                {interfaceCopy(' 次。')}
               </p>
             )}
             {job.final?.reasons.map((r) => (
@@ -370,14 +400,19 @@ export function SessionOptimizationCards(host: Props) {
             ))}
             {job.failure && (
               <p role="status" className="sess-optimization-notice">
-                {reasons[job.failure] ?? '优化未完成，已有记录已保留，请检查资源与模型状态。'}
+                {reasons[job.failure] ??
+                  interfaceCopy('优化未完成，已有记录已保留，请检查资源与模型状态。')}
               </p>
             )}
             {job.state !== 'collecting' && (
               <p className="sess-optimization-meta">
-                已执行 {job.usage.calls}/{job.budget.maxModelCalls} 次调用 ·{' '}
-                {job.usage.tokens.toLocaleString()} tokens
-                {job.usage.unknownCalls > 0 ? ` · ${job.usage.unknownCalls} 次用量待核对` : ''}
+                {interfaceCopy('已执行 ')}
+                {job.usage.calls}/{job.budget.maxModelCalls}
+                {interfaceCopy(' 次调用 ·')} {job.usage.tokens.toLocaleString(interfaceLocale())}{' '}
+                tokens
+                {job.usage.unknownCalls > 0
+                  ? interfaceCopy(' · {{v0}} 次用量待核对', { v0: job.usage.unknownCalls })
+                  : ''}
               </p>
             )}
             <footer
@@ -390,7 +425,7 @@ export function SessionOptimizationCards(host: Props) {
                   disabled={busy}
                   onClick={() => host.action(job, 'run', { expectedVersion: job.version })}
                 >
-                  开始优化
+                  {interfaceCopy('开始优化')}
                 </ControlButton>
               )}
               {job.state === 'reviewing' && (
@@ -400,14 +435,14 @@ export function SessionOptimizationCards(host: Props) {
                     disabled={busy}
                     onClick={() => host.decide(job, 'adopt')}
                   >
-                    确认采用到个人库
+                    {interfaceCopy('确认采用到个人库')}
                   </ControlButton>
                   <ControlButton
                     className="sess-optimization-action"
                     disabled={busy}
                     onClick={() => host.decide(job, 'keep')}
                   >
-                    保留原版本
+                    {interfaceCopy('保留原版本')}
                   </ControlButton>
                 </>
               )}
@@ -417,7 +452,7 @@ export function SessionOptimizationCards(host: Props) {
                   disabled={busy}
                   onClick={() => host.decide(job, 'adopt')}
                 >
-                  核对采用回执
+                  {interfaceCopy('核对采用回执')}
                 </ControlButton>
               )}
               {['ready', 'running'].includes(job.state) && (
@@ -426,10 +461,12 @@ export function SessionOptimizationCards(host: Props) {
                   disabled={job.cancelRequested}
                   onClick={() => host.action(job, 'cancel')}
                 >
-                  {job.cancelRequested ? '正在停止…' : '停止优化'}
+                  {job.cancelRequested ? interfaceCopy('正在停止…') : interfaceCopy('停止优化')}
                 </ControlButton>
               )}
-              {job.receipt && <span>已生成新版本，后续任务使用新版本策略。</span>}
+              {job.receipt && (
+                <span>{interfaceCopy('已生成新版本，后续任务使用新版本策略。')}</span>
+              )}
             </footer>
           </article>
         );

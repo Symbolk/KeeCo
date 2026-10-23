@@ -322,6 +322,7 @@ export async function prepareDesktopConfig(input: {
 
 export interface DesktopSettings {
   v: 1;
+  language?: 'zh-CN' | 'en-US';
   dataRoot: string | null;
 }
 
@@ -339,10 +340,13 @@ export async function readDesktopSettings(path: string): Promise<DesktopSettings
   }
   const record = parsed as Record<string, unknown>;
   const dataRoot = record['dataRoot'];
-  if (typeof dataRoot !== 'string' || !isAbsolute(dataRoot)) {
-    return { v: 1, dataRoot: null };
-  }
-  return { v: 1, dataRoot };
+  return {
+    v: 1,
+    dataRoot: typeof dataRoot === 'string' && isAbsolute(dataRoot) ? dataRoot : null,
+    ...(record.language === 'zh-CN' || record.language === 'en-US'
+      ? { language: record.language }
+      : {})
+  };
 }
 
 export async function writeDesktopSettings(

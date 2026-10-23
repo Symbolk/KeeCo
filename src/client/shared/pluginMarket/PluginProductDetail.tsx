@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAssetDisplay } from '../assetLocalization';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { ReactNode } from 'react';
@@ -13,33 +14,87 @@ import { sessionAvailabilityLabel } from './sessionAvailability';
 import { pluginStatusLabels as stateLabels } from './statusLabels';
 
 const actionLabels: Record<string, string> = {
-  install: '安装',
-  'preview-install': '预检安装',
-  'install-and-import': '引入并安装',
-  enable: '启用',
-  manage: '管理',
-  import: '引入目录',
-  configure: '配置',
-  activate: '启用',
-  deactivate: '停用',
-  update: '更新',
-  upgrade: '升级',
-  uninstall: '卸载',
-  select: '选择',
-  view: '查看'
+  get install() {
+    return interfaceCopy('安装');
+  },
+  get 'preview-install'() {
+    return interfaceCopy('预检安装');
+  },
+  get 'install-and-import'() {
+    return interfaceCopy('引入并安装');
+  },
+  get enable() {
+    return interfaceCopy('启用');
+  },
+  get manage() {
+    return interfaceCopy('管理');
+  },
+  get import() {
+    return interfaceCopy('引入目录');
+  },
+  get configure() {
+    return interfaceCopy('配置');
+  },
+  get activate() {
+    return interfaceCopy('启用');
+  },
+  get deactivate() {
+    return interfaceCopy('停用');
+  },
+  get update() {
+    return interfaceCopy('更新');
+  },
+  get upgrade() {
+    return interfaceCopy('升级');
+  },
+  get uninstall() {
+    return interfaceCopy('卸载');
+  },
+  get select() {
+    return interfaceCopy('选择');
+  },
+  get view() {
+    return interfaceCopy('查看');
+  }
 };
-const sourceLabels = { bundled: '随平台', enterprise: '企业', community: '社区' };
+const sourceLabels = {
+  get bundled() {
+    return interfaceCopy('随平台');
+  },
+  get enterprise() {
+    return interfaceCopy('企业');
+  },
+  get community() {
+    return interfaceCopy('社区');
+  }
+};
 const deliveryLabels = {
-  'builtin-static': '平台内置',
-  remote: '远程服务',
-  'container-managed': '受管容器',
-  'deploy-authorized-local': '授权本地部署'
+  get 'builtin-static'() {
+    return interfaceCopy('平台内置');
+  },
+  get remote() {
+    return interfaceCopy('远程服务');
+  },
+  get 'container-managed'() {
+    return interfaceCopy('受管容器');
+  },
+  get 'deploy-authorized-local'() {
+    return interfaceCopy('授权本地部署');
+  }
 };
 const blockerLabels: Record<string, string> = {
-  already_installed: '已安装，可在下方管理。',
-  explicit_upgrade_required: '已安装其他版本，可在下方切换版本。',
-  permission_denied: '没有安装此插件的权限。',
-  standard_package_binding_unavailable: '此目录项尚未提供可执行的安装内容。'
+  get already_installed() {
+    return interfaceCopy('已安装，可在下方管理。');
+  },
+  get explicit_upgrade_required() {
+    return interfaceCopy('已安装其他版本，可在下方切换版本。');
+  },
+  get permission_denied() {
+    return interfaceCopy('没有安装此插件的权限。');
+  },
+  get standard_package_binding_unavailable() {
+    return interfaceCopy('此目录项尚未提供可执行的安装内容。');
+  }
 };
 
 export function PluginProductDetail({
@@ -56,6 +111,7 @@ export function PluginProductDetail({
   tabs?: TabsProps;
   documentationFiles?: PluginDocumentationFile[];
 }) {
+  useInterfaceLanguage();
   const displayAsset = useAssetDisplay();
   const { release, context } = document;
   const product = displayAsset(document.product);
@@ -79,9 +135,9 @@ export function PluginProductDetail({
       onBack={onBack}
       backLabel={backLabel}
       facts={[
-        { label: '发布者', value: product.publisher },
+        { label: interfaceCopy('发布者'), value: product.publisher },
         {
-          label: '来源',
+          label: interfaceCopy('来源'),
           value: (
             <>
               {sourceLabels[product.distributionSource]}{' '}
@@ -89,28 +145,33 @@ export function PluginProductDetail({
             </>
           )
         },
-        { label: '交付', value: deliveryLabels[product.delivery] },
+        { label: interfaceCopy('交付'), value: deliveryLabels[product.delivery] },
         {
-          label: '版本',
+          label: interfaceCopy('版本'),
           value: release
             ? `v${release.version}`
             : product.distributionSource === 'bundled'
-              ? '随平台更新'
-              : '未提供'
+              ? interfaceCopy('随平台更新')
+              : interfaceCopy('未提供')
         },
         ...(release
           ? [
-              { label: '协议', value: release.protocol },
-              { label: '发布', value: formatFullDateTime(release.publishedAt) }
+              { label: interfaceCopy('协议'), value: release.protocol },
+              { label: interfaceCopy('发布'), value: formatFullDateTime(release.publishedAt) }
             ]
           : []),
         ...(context.installation
-          ? [{ label: '安装', value: stateLabels[context.installation] ?? context.installation }]
+          ? [
+              {
+                label: interfaceCopy('安装'),
+                value: stateLabels[context.installation] ?? context.installation
+              }
+            ]
           : []),
         ...(context.health
           ? [
               {
-                label: '状态',
+                label: interfaceCopy('状态'),
                 value:
                   sessionAvailabilityLabel(document) ??
                   stateLabels[context.health] ??
@@ -143,7 +204,7 @@ export function PluginProductDetail({
           items: [
             {
               key: 'overview',
-              label: '介绍',
+              label: interfaceCopy('介绍'),
               children: (
                 <div className="market-skill-overview">
                   {documentationFiles?.length ||
@@ -157,13 +218,15 @@ export function PluginProductDetail({
                     />
                   ) : (
                     <ResourceDocument markdown="">
-                      <h2>使用方式</h2>
+                      <h2>{interfaceCopy('使用方式')}</h2>
                       <p>
                         {product.distributionSource === 'bundled'
-                          ? '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在“信息”中查看。'
+                          ? interfaceCopy(
+                              '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在“信息”中查看。'
+                            )
                           : product.delivery === 'remote'
-                            ? '安装后配置远程服务地址，并在需要的智能体中启用。'
-                            : '安装后在智能体配置中选择此插件。'}
+                            ? interfaceCopy('安装后配置远程服务地址，并在需要的智能体中启用。')
+                            : interfaceCopy('安装后在智能体配置中选择此插件。')}
                       </p>
                     </ResourceDocument>
                   )}
@@ -174,7 +237,7 @@ export function PluginProductDetail({
               ? [
                   {
                     key: 'configuration',
-                    label: '配置说明',
+                    label: interfaceCopy('配置说明'),
                     children: (
                       <PluginDocumentation
                         files={documentationFiles}
@@ -187,10 +250,10 @@ export function PluginProductDetail({
               : []),
             {
               key: 'capabilities',
-              label: '能力与权限',
+              label: interfaceCopy('能力与权限'),
               children: (
                 <ResourceDocument className="market-skill-overview" markdown="">
-                  <h2>提供的能力</h2>
+                  <h2>{interfaceCopy('提供的能力')}</h2>
                   {product.distributionSource === 'bundled' ? (
                     <p>{product.summary}</p>
                   ) : product.contracts.length ? (
@@ -200,9 +263,9 @@ export function PluginProductDetail({
                       ))}
                     </ul>
                   ) : (
-                    <p>当前目录未提供能力清单。</p>
+                    <p>{interfaceCopy('当前目录未提供能力清单。')}</p>
                   )}
-                  <h2>权限要求</h2>
+                  <h2>{interfaceCopy('权限要求')}</h2>
                   {release?.permissionSummary.length ? (
                     <ul>
                       {release.permissionSummary.map((item) => (
@@ -212,13 +275,13 @@ export function PluginProductDetail({
                   ) : (
                     <p>
                       {product.distributionSource === 'bundled'
-                        ? '访问范围由当前账号及所用功能的权限控制。'
-                        : '当前目录未提供权限清单，安装时以实际确认内容为准。'}
+                        ? interfaceCopy('访问范围由当前账号及所用功能的权限控制。')
+                        : interfaceCopy('当前目录未提供权限清单，安装时以实际确认内容为准。')}
                     </p>
                   )}
                   {release?.compatibility.platforms?.length ? (
                     <>
-                      <h2>运行环境</h2>
+                      <h2>{interfaceCopy('运行环境')}</h2>
                       <p>{release.compatibility.platforms.join('、')}</p>
                     </>
                   ) : null}

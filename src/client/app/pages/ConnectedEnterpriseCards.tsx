@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -24,6 +25,8 @@ export function ConnectedEnterpriseCards({
 }: {
   connection: AccountConnectionView['connections'][number];
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [selected, setSelected] = useState<string>();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<'models' | 'agents'>('models');
@@ -58,25 +61,29 @@ export function ConnectedEnterpriseCards({
   return (
     <div className="connected-enterprise-directory cap-page">
       <div className="enterprise-service-address">
-        <span>企业服务</span>
+        <span>{interfaceCopy('企业服务')}</span>
         <span>{connection.baseUrl}</span>
         <CapabilityStatus tone={connected ? 'success' : 'warning'}>
-          {connected ? '已连接' : connection.state === 'revoked' ? '已撤销' : '暂不可用'}
+          {connected
+            ? interfaceCopy('已连接')
+            : connection.state === 'revoked'
+              ? interfaceCopy('已撤销')
+              : interfaceCopy('暂不可用')}
         </CapabilityStatus>
       </div>
       {!enterprise ? (
-        <CapabilityEmpty title="暂无连接的企业">
+        <CapabilityEmpty title={interfaceCopy('暂无连接的企业')}>
           {connected
-            ? '账号已连接，暂无企业成员关系。个人使用不受影响。'
-            : '连接恢复后可重新核验企业资源。'}
+            ? interfaceCopy('账号已连接，暂无企业成员关系。个人使用不受影响。')
+            : interfaceCopy('连接恢复后可重新核验企业资源。')}
         </CapabilityEmpty>
       ) : (
         <div className="cap-directory">
           <aside className="cap-directory-nav">
             <div className="cap-nav-caption">
-              <span className="cap-eyebrow">连接的企业</span>
+              <span className="cap-eyebrow">{interfaceCopy('连接的企业')}</span>
             </div>
-            <nav aria-label="连接的企业">
+            <nav aria-label={interfaceCopy('连接的企业')}>
               {enterprises.map((item) => (
                 <button
                   type="button"
@@ -94,7 +101,10 @@ export function ConnectedEnterpriseCards({
               ))}
             </nav>
           </aside>
-          <section className="cap-directory-main" aria-label={`${enterprise.name}授权资源`}>
+          <section
+            className="cap-directory-main"
+            aria-label={interfaceCopy('{{v0}}授权资源', { v0: enterprise.name })}
+          >
             <header className="enterprise-resource-heading">
               <div>
                 <h3>
@@ -103,12 +113,15 @@ export function ConnectedEnterpriseCards({
                 </h3>
                 <p>
                   {!connected
-                    ? '连接暂不可用'
+                    ? interfaceCopy('连接暂不可用')
                     : catalog.isError
-                      ? '资源暂不可用'
+                      ? interfaceCopy('资源暂不可用')
                       : !resources
-                        ? '正在读取资源…'
-                        : `${scoped.models.length} 个模型 · ${scoped.agents.length} 个智能体`}
+                        ? interfaceCopy('正在读取资源…')
+                        : interfaceCopy('{{v0}} 个模型 · {{v1}} 个智能体', {
+                            v0: scoped.models.length,
+                            v1: scoped.agents.length
+                          })}
                 </p>
               </div>
               <div className="enterprise-service-actions">
@@ -119,10 +132,12 @@ export function ConnectedEnterpriseCards({
                       href={`${serviceUrl}/profile/token`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`在企业服务查看${enterprise.name}的 Token 用量`}
+                      aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', {
+                        v0: enterprise.name
+                      })}
                     >
                       <LineChart size={15} aria-hidden />
-                      Token 用量
+                      {interfaceCopy('Token 用量')}
                       <ExternalLink size={12} aria-hidden />
                     </a>
                     <a
@@ -130,17 +145,19 @@ export function ConnectedEnterpriseCards({
                       href={`${serviceUrl}/profile/billing`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`在企业服务查看${enterprise.name}的费用账单`}
+                      aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', {
+                        v0: enterprise.name
+                      })}
                     >
                       <ReceiptText size={15} aria-hidden />
-                      费用账单
+                      {interfaceCopy('费用账单')}
                       <ExternalLink size={12} aria-hidden />
                     </a>
                   </>
                 )}
                 <Button
                   type="text"
-                  aria-label={`刷新${enterprise.name}资源`}
+                  aria-label={interfaceCopy('刷新{{v0}}资源', { v0: enterprise.name })}
                   icon={<RefreshCw size={15} />}
                   loading={catalog.isFetching}
                   disabled={!connected}
@@ -149,10 +166,14 @@ export function ConnectedEnterpriseCards({
               </div>
             </header>
             <p className="enterprise-resource-hint">
-              资源按企业授权提供。Token 用量与费用账单在此企业服务中查看。
+              {interfaceCopy('资源按企业授权提供。Token 用量与费用账单在此企业服务中查看。')}
             </p>
             <div className="enterprise-resource-toolbar">
-              <div className="cap-tabs tm-option-switch" role="group" aria-label="资源类型">
+              <div
+                className="cap-tabs tm-option-switch"
+                role="group"
+                aria-label={interfaceCopy('资源类型')}
+              >
                 {(['models', 'agents'] as const).map((value) => {
                   const Icon = value === 'models' ? Cpu : Bot;
                   return (
@@ -163,35 +184,35 @@ export function ConnectedEnterpriseCards({
                       onClick={() => setKind(value)}
                     >
                       <Icon size={16} aria-hidden />
-                      {value === 'models' ? '模型' : '智能体'}
+                      {value === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')}
                       <small>{resources ? scoped[value].length : '—'}</small>
                     </button>
                   );
                 })}
               </div>
               <Input
-                aria-label={`搜索${enterprise.name}授权资源`}
+                aria-label={interfaceCopy('搜索{{v0}}授权资源', { v0: enterprise.name })}
                 prefix={<Search size={16} aria-hidden />}
-                placeholder="搜索资源名称或提供方"
+                placeholder={interfaceCopy('搜索资源名称或提供方')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 allowClear
               />
             </div>
             {!connected ? (
-              <Alert type="warning" title="连接恢复后才能核验和使用企业资源" />
+              <Alert type="warning" title={interfaceCopy('连接恢复后才能核验和使用企业资源')} />
             ) : catalog.isError ? (
               <Alert
                 type="warning"
-                title="授权资源暂时无法读取"
+                title={interfaceCopy('授权资源暂时无法读取')}
                 action={
                   <Button type="text" onClick={() => void catalog.refetch()}>
-                    重新读取
+                    {interfaceCopy('重新读取')}
                   </Button>
                 }
               />
             ) : !resources ? (
-              <p role="status">正在读取授权资源…</p>
+              <p role="status">{interfaceCopy('正在读取授权资源…')}</p>
             ) : items.length ? (
               <ul className="enterprise-resource-list">
                 {items.map((item) => {
@@ -206,7 +227,7 @@ export function ConnectedEnterpriseCards({
                         {item.providerName && <span>{item.providerName}</span>}
                         {item.description && <p>{item.description}</p>}
                       </div>
-                      <CapabilityStatus tone="success">已授权</CapabilityStatus>
+                      <CapabilityStatus tone="success">{interfaceCopy('已授权')}</CapabilityStatus>
                     </li>
                   );
                 })}
@@ -214,7 +235,11 @@ export function ConnectedEnterpriseCards({
             ) : (
               <CapabilityEmpty
                 title={
-                  search ? '没有匹配的资源' : `暂无获授权的${kind === 'models' ? '模型' : '智能体'}`
+                  search
+                    ? interfaceCopy('没有匹配的资源')
+                    : interfaceCopy('暂无获授权的{{v0}}', {
+                        v0: kind === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')
+                      })
                 }
               />
             )}

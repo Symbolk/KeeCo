@@ -1,3 +1,4 @@
+import type { AssetText } from './asset-localization.js';
 /** Serializable command contributions; UI effects never confer resource authority. */
 export type SessionCommandAction =
   | { type: 'task-mode'; mode: 'ask' | 'plan' | 'execute' }
@@ -8,8 +9,8 @@ export type SessionCommandAction =
 export interface SessionCommandDefinition {
   id: string;
   command: string;
-  name: string;
-  description: string;
+  name: AssetText;
+  description: AssetText;
   plugin: string;
   version: string;
   action: SessionCommandAction;

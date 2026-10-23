@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — ArtifactPane: the session's files, preview first (US10;
@@ -79,6 +80,8 @@ function ArtifactDetail({
   onReference?: ArtifactPaneProps['onReference'];
   onClose?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { resourceId, versionRef, sessionId } = address;
   const { description, failed } = useResourceDescription(sessionId, resourceId, versionRef);
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
@@ -110,8 +113,8 @@ function ArtifactDetail({
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label="预览"
-            title="预览"
+            aria-label={interfaceCopy('预览')}
+            title={interfaceCopy('预览')}
             aria-pressed={mode === 'preview'}
             onClick={() => setMode('preview')}
           >
@@ -120,8 +123,8 @@ function ArtifactDetail({
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label="代码"
-            title="代码"
+            aria-label={interfaceCopy('代码')}
+            title={interfaceCopy('代码')}
             aria-pressed={mode === 'source'}
             onClick={() => setMode('source')}
           >
@@ -133,8 +136,10 @@ function ArtifactDetail({
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label={pinnedOffice ? '引用此版本' : '继续修改'}
-          title={pinnedOffice ? '引用这份固定版本' : '引用这份文件继续修改'}
+          aria-label={pinnedOffice ? interfaceCopy('引用此版本') : interfaceCopy('继续修改')}
+          title={
+            pinnedOffice ? interfaceCopy('引用这份固定版本') : interfaceCopy('引用这份文件继续修改')
+          }
           onClick={() => onReference({ resourceId, versionRef })}
         >
           <MessageSquarePlus size={16} />
@@ -144,8 +149,8 @@ function ArtifactDetail({
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="在文档区打开"
-          title="在文档区打开"
+          aria-label={interfaceCopy('在文档区打开')}
+          title={interfaceCopy('在文档区打开')}
           onClick={() => openOfficePreview({ documentId: description.documentId!, name })}
         >
           <PanelLeftOpen size={16} />
@@ -155,8 +160,8 @@ function ArtifactDetail({
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="下载"
-          title="下载"
+          aria-label={interfaceCopy('下载')}
+          title={interfaceCopy('下载')}
           disabled={downloading}
           onClick={() => {
             setDownloading(true);
@@ -178,16 +183,24 @@ function ArtifactDetail({
         <FileTabActions container={actionsContainer} more={actions} />
       ) : (
         <header className="sess-artifact-detail-head">
-          <nav className="file-system-path" aria-label="文件夹路径">
-            <ControlButton htmlType="button" aria-label="返回文件列表" onClick={onBack}>
-              文件
+          <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
+            <ControlButton
+              htmlType="button"
+              aria-label={interfaceCopy('返回文件列表')}
+              onClick={onBack}
+            >
+              {interfaceCopy('文件')}
             </ControlButton>
             <span aria-hidden>›</span>
             <h3 aria-current="page" title={[name, ...meta].join(' · ')}>
               {name}
             </h3>
           </nav>
-          <div className="sess-artifact-actions" role="group" aria-label="文件工具栏">
+          <div
+            className="sess-artifact-actions"
+            role="group"
+            aria-label={interfaceCopy('文件工具栏')}
+          >
             {actions}
           </div>
         </header>
@@ -200,11 +213,11 @@ function ArtifactDetail({
       <div className="sess-artifact-stage">
         {failed ? (
           <p role="alert" className="sess-artifact-placeholder" data-tone="error">
-            无法读取这份文件，请检查资源权限后重试。
+            {interfaceCopy('无法读取这份文件，请检查资源权限后重试。')}
           </p>
         ) : !description || !resourceId || !versionRef ? (
           <p role="status" className="sess-artifact-placeholder">
-            正在读取…
+            {interfaceCopy('正在读取…')}
           </p>
         ) : (
           <ArtifactPreview
@@ -225,12 +238,14 @@ function ArtifactDetail({
 }
 
 function ArtifactCloseButton({ onClose }: { onClose: () => void }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ControlButton
       htmlType="button"
       className="sess-icon-button"
-      aria-label="关闭面板"
-      title="关闭面板"
+      aria-label={interfaceCopy('关闭面板')}
+      title={interfaceCopy('关闭面板')}
       onClick={onClose}
     >
       <X size={17} />
@@ -250,6 +265,8 @@ export default function ArtifactPane({
   onReference,
   onClose
 }: ArtifactPaneProps): JSX.Element | null {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [openResource, setOpenResource] = useState<{
     resourceId: string;
     versionRef?: string;
@@ -296,8 +313,8 @@ export default function ArtifactPane({
       : undefined;
   if (active?.versionRef && !address)
     return (
-      <section className="sess-artifacts" aria-label="文件">
-        <p role="alert">所选文件当前不可读取，请重新加载会话。</p>
+      <section className="sess-artifacts" aria-label={interfaceCopy('文件')}>
+        <p role="alert">{interfaceCopy('所选文件当前不可读取，请重新加载会话。')}</p>
         {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
       </section>
     );
@@ -336,6 +353,8 @@ function ArtifactFileList({
   onOpen: (resourceId: string) => void;
   onClose?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [descriptions, setDescriptions] = useState<Record<string, SessionResourceDescription>>({});
   const [revision, setRevision] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -362,11 +381,11 @@ function ArtifactFileList({
     };
   }, [files, revision]);
   return (
-    <section className="sess-artifacts" aria-label="文件列表">
+    <section className="sess-artifacts" aria-label={interfaceCopy('文件列表')}>
       <FileSystemExplorer
         compact
         showItemCount={false}
-        label="文件"
+        label={interfaceCopy('文件')}
         items={files.map(([id, row]) => {
           const description = descriptions[id];
           const kind = artifactKind(description?.name, description?.mediaType);

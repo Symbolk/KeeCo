@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -24,17 +25,27 @@ export function OfficePdfReadingBar({
   scale?: number;
   onPageChange: (page: number) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [address, setAddress] = useState(String(page));
   useEffect(() => setAddress(String(page)), [page]);
   return (
-    <footer className="office-pdf-reading-bar" role="toolbar" aria-label="PDF 阅读导航">
-      <OfficePendingCommand label="缩略图／目录" icon={PanelLeft} compact />
-      <div className="office-pdf-page-navigation" role="group" aria-label="PDF 翻页">
+    <footer
+      className="office-pdf-reading-bar"
+      role="toolbar"
+      aria-label={interfaceCopy('PDF 阅读导航')}
+    >
+      <OfficePendingCommand label={interfaceCopy('缩略图／目录')} icon={PanelLeft} compact />
+      <div
+        className="office-pdf-page-navigation"
+        role="group"
+        aria-label={interfaceCopy('PDF 翻页')}
+      >
         <Button
           type="text"
           size="small"
-          aria-label="PDF 第一页"
-          title="第一页"
+          aria-label={interfaceCopy('PDF 第一页')}
+          title={interfaceCopy('第一页')}
           disabled={page <= 1}
           onClick={() => onPageChange(1)}
         >
@@ -43,8 +54,8 @@ export function OfficePdfReadingBar({
         <Button
           type="text"
           size="small"
-          aria-label="PDF 上一页"
-          title="上一页"
+          aria-label={interfaceCopy('PDF 上一页')}
+          title={interfaceCopy('上一页')}
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
@@ -60,7 +71,7 @@ export function OfficePdfReadingBar({
           }}
         >
           <TextInput
-            aria-label="PDF 页码"
+            aria-label={interfaceCopy('PDF 页码')}
             size="small"
             variant="borderless"
             value={address}
@@ -68,13 +79,13 @@ export function OfficePdfReadingBar({
             onChange={(event) => setAddress(event.target.value)}
             onBlur={() => setAddress(String(page))}
           />
-          <span aria-label={`共 ${count} 页`}>/ {count}</span>
+          <span aria-label={interfaceCopy('共 {{v0}} 页', { v0: count })}>/ {count}</span>
         </form>
         <Button
           type="text"
           size="small"
-          aria-label="PDF 下一页"
-          title="下一页"
+          aria-label={interfaceCopy('PDF 下一页')}
+          title={interfaceCopy('下一页')}
           disabled={page >= count}
           onClick={() => onPageChange(page + 1)}
         >
@@ -83,20 +94,26 @@ export function OfficePdfReadingBar({
         <Button
           type="text"
           size="small"
-          aria-label="PDF 最后一页"
-          title="最后一页"
+          aria-label={interfaceCopy('PDF 最后一页')}
+          title={interfaceCopy('最后一页')}
           disabled={page >= count}
           onClick={() => onPageChange(count)}
         >
           <ChevronsRight size={14} />
         </Button>
       </div>
-      <div className="office-pdf-reading-zoom" role="group" aria-label="PDF 显示比例">
-        <OfficePendingCommand label="PDF 缩小" icon={Minus} compact />
-        <span className="office-pdf-zoom-value" title="适应页面">
-          {scale && Number.isFinite(scale) ? `${Math.round(scale * 100)}%` : '适应页面'}
+      <div
+        className="office-pdf-reading-zoom"
+        role="group"
+        aria-label={interfaceCopy('PDF 显示比例')}
+      >
+        <OfficePendingCommand label={interfaceCopy('PDF 缩小')} icon={Minus} compact />
+        <span className="office-pdf-zoom-value" title={interfaceCopy('适应页面')}>
+          {scale && Number.isFinite(scale)
+            ? `${Math.round(scale * 100)}%`
+            : interfaceCopy('适应页面')}
         </span>
-        <OfficePendingCommand label="PDF 放大" icon={Plus} compact />
+        <OfficePendingCommand label={interfaceCopy('PDF 放大')} icon={Plus} compact />
       </div>
     </footer>
   );

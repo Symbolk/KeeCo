@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSearchParams } from 'react-router-dom';
 import { Users, Home, ListTodo } from 'lucide-react';
@@ -10,6 +11,8 @@ import { useFileBrowserNavigation } from '../workspace/FileOpenContext';
 import './FilesPage.css';
 
 export default function FilesPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const signedIn = useSignedIn();
   const [params] = useSearchParams();
   const section: FilesSection =
@@ -19,9 +22,9 @@ export default function FilesPage() {
         ? 'results'
         : 'self';
   return (
-    <main className="files-page workspace-app-page" aria-label="文件与资料">
+    <main className="files-page workspace-app-page" aria-label={interfaceCopy('文件与资料')}>
       {!signedIn ? (
-        <GuestAccessEmpty description="登录后查看你的文件与资料" />
+        <GuestAccessEmpty description={interfaceCopy('登录后查看你的文件与资料')} />
       ) : (
         <FilesWorkbench navigation={<FileLocations section={section} />}>
           <section className="files-main files-directory-content">
@@ -37,16 +40,18 @@ export default function FilesPage() {
   );
 }
 function FileLocations({ section }: { section: FilesSection }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [params, setParams] = useSearchParams();
   const navigation = useFileBrowserNavigation();
   return (
     <>
-      <nav className="files-location-links" aria-label="工作空间位置">
+      <nav className="files-location-links" aria-label={interfaceCopy('工作空间位置')}>
         {(
           [
-            { value: 'self', label: '我的文件', Icon: Home },
-            { value: 'tenant', label: '共享资料', Icon: Users },
-            { value: 'results', label: '工作成果', Icon: ListTodo }
+            { value: 'self', label: interfaceCopy('我的文件'), Icon: Home },
+            { value: 'tenant', label: interfaceCopy('共享资料'), Icon: Users },
+            { value: 'results', label: interfaceCopy('工作成果'), Icon: ListTodo }
           ] as const
         ).map(({ value, label, Icon }) => (
           <ControlButton

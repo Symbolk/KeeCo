@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Background,
   BaseEdge,
@@ -137,9 +138,24 @@ export interface ProtocolRouteGraphViewProps {
 }
 
 const STRATEGY_OPTIONS: Array<{ label: string; value: ProtocolRouteStrategy }> = [
-  { label: '原生', value: 'native' },
-  { label: '通路', value: 'pass' },
-  { label: '拒绝', value: 'reject' }
+  {
+    get label() {
+      return interfaceCopy('原生');
+    },
+    value: 'native'
+  },
+  {
+    get label() {
+      return interfaceCopy('通路');
+    },
+    value: 'pass'
+  },
+  {
+    get label() {
+      return interfaceCopy('拒绝');
+    },
+    value: 'reject'
+  }
 ];
 
 function edgeKey(ingress: string, upstream: string) {
@@ -169,6 +185,8 @@ function buildPairStrategyMenuItems(options: {
 }
 
 function ProtocolNode({ data }: NodeProps<Node<ProtocolFlowNodeData>>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div
       className={`protocol-route-flow__node protocol-route-flow__node--${data.kind}`}
@@ -182,6 +200,8 @@ function ProtocolNode({ data }: NodeProps<Node<ProtocolFlowNodeData>>) {
 }
 
 function HubGroupNode({ data }: NodeProps<Node<ProtocolFlowNodeData>>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div
       className={`protocol-route-flow__hub-group protocol-route-flow__hub-group--${data.kind}`}
@@ -193,12 +213,17 @@ function HubGroupNode({ data }: NodeProps<Node<ProtocolFlowNodeData>>) {
 }
 
 function HubColumnNode({ data }: NodeProps<Node<ProtocolFlowNodeData>>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (data.kind === 'gateway') {
     const modules = data.modules ?? [];
     return (
       <div className="protocol-route-flow__gateway" data-kind="gateway">
         <div className="protocol-route-flow__gateway-title">{data.label}</div>
-        <div className="protocol-route-flow__gateway-modules" aria-label="网关内部模块">
+        <div
+          className="protocol-route-flow__gateway-modules"
+          aria-label={interfaceCopy('网关内部模块')}
+        >
           {modules.map((module, index) => (
             <div key={module} className="protocol-route-flow__gateway-step">
               {index > 0 ? (
@@ -248,6 +273,8 @@ function protocolRouteArrowMarkerId(tone: ProtocolRouteArrowTone) {
 
 /** Slim chevron markers — lighter than default filled ArrowClosed. */
 function ProtocolRouteArrowMarkers() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const tones: Array<{ tone: ProtocolRouteArrowTone; color: string }> = [
     { tone: 'native', color: '#52c41a' },
     { tone: 'pass', color: '#7c3aed' },
@@ -296,6 +323,8 @@ function StrategyEdge({
   data,
   style
 }: EdgeProps<Edge<ProtocolFlowEdgeData>>) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const strategy = data?.strategy ?? 'reject';
   const verifyStatus = data?.verifyStatus ?? 'idle';
   const showLabel = Boolean(data?.showLabel);
@@ -374,11 +403,23 @@ function StrategyEdge({
             }
             aria-label={
               isReject
-                ? `${protocolRouteProtocolLabel(ingress ?? '')} 到 ${protocolRouteProtocolLabel(upstream ?? '')}，策略 拒绝`
+                ? interfaceCopy('{{v0}} 到 {{v1}}，策略 拒绝', {
+                    v0: protocolRouteProtocolLabel(ingress ?? ''),
+                    v1: protocolRouteProtocolLabel(upstream ?? '')
+                  })
                 : showDenyMarker
-                  ? `${protocolRouteProtocolLabel(ingress ?? '')} 到 ${protocolRouteProtocolLabel(upstream ?? '')}，${protocolRouteVerifyMarkerLabel('deny')}`
+                  ? interfaceCopy('{{v0}} 到 {{v1}}，{{v2}}', {
+                      v0: protocolRouteProtocolLabel(ingress ?? ''),
+                      v1: protocolRouteProtocolLabel(upstream ?? ''),
+                      v2: protocolRouteVerifyMarkerLabel('deny')
+                    })
                   : showVerifyBubble
-                    ? `${protocolRouteProtocolLabel(ingress ?? '')} 到 ${protocolRouteProtocolLabel(upstream ?? '')}，${protocolRouteStrategyLabel(strategy)}，验证 ${verifyStatus}`
+                    ? interfaceCopy('{{v0}} 到 {{v1}}，{{v2}}，验证 {{v3}}', {
+                        v0: protocolRouteProtocolLabel(ingress ?? ''),
+                        v1: protocolRouteProtocolLabel(upstream ?? ''),
+                        v2: protocolRouteStrategyLabel(strategy),
+                        v3: verifyStatus
+                      })
                     : undefined
             }
             onContextMenu={(event) => {
@@ -415,16 +456,16 @@ function StrategyEdge({
                   <span className="protocol-route-flow__bubble-title-actions">
                     <span className="protocol-route-flow__bubble-status">
                       {verifyStatus === 'verifying'
-                        ? '验证中'
+                        ? interfaceCopy('验证中')
                         : verifyStatus === 'ok'
-                          ? '通道就绪'
-                          : '验证未通过'}
+                          ? interfaceCopy('通道就绪')
+                          : interfaceCopy('验证未通过')}
                     </span>
                     {editActions?.dismissVerification && ingress && upstream ? (
                       <button
                         type="button"
                         className="protocol-route-flow__bubble-close nodrag nopan"
-                        aria-label="关闭验证提示"
+                        aria-label={interfaceCopy('关闭验证提示')}
                         onPointerDown={(event) => {
                           // stopPropagation only — preventDefault here would suppress click.
                           event.stopPropagation();
@@ -460,13 +501,13 @@ function StrategyEdge({
                     ) : null}
                     {ingressPath ? (
                       <div className="protocol-route-flow__bubble-path">
-                        <span>网关</span>
+                        <span>{interfaceCopy('网关')}</span>
                         <code>{ingressPath}</code>
                       </div>
                     ) : null}
                     {upstreamPath ? (
                       <div className="protocol-route-flow__bubble-path">
-                        <span>上游</span>
+                        <span>{interfaceCopy('上游')}</span>
                         <code>{upstreamPath}</code>
                       </div>
                     ) : null}
@@ -534,6 +575,8 @@ const nodeTypes = { protocol: ProtocolNode, hubGroup: HubGroupNode, hubColumn: H
 const edgeTypes = { strategy: StrategyEdge };
 
 function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const {
     mode,
     graph,
@@ -862,17 +905,17 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
       {mode !== 'highlight' ? (
         <Flex gap={8} wrap className="protocol-route-graph__legend" align="center">
           <span className="protocol-route-flow__route-label protocol-route-flow__route-label--native">
-            原生
+            {interfaceCopy('原生')}
           </span>
           <span className="protocol-route-flow__route-label protocol-route-flow__route-label--pass">
-            通路
+            {interfaceCopy('通路')}
           </span>
           <span className="protocol-route-flow__route-label protocol-route-flow__route-label--reject">
-            拒绝
+            {interfaceCopy('拒绝')}
           </span>
           {verification || verifying ? (
             <>
-              <Tag color="success">验证通过</Tag>
+              <Tag color="success">{interfaceCopy('验证通过')}</Tag>
               <Tag color="error">{protocolRouteVerifyMarkerLabel('deny')}</Tag>
             </>
           ) : null}
@@ -880,15 +923,24 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
       ) : null}
 
       {highlightSummary ? (
-        <div className="protocol-route-graph__highlight-banner" aria-label="当前路由">
+        <div
+          className="protocol-route-graph__highlight-banner"
+          aria-label={interfaceCopy('当前路由')}
+        >
           <Text strong>{highlightSummary}</Text>
         </div>
       ) : null}
 
       {verification && !verifying ? (
-        <div className="protocol-route-graph__verify-banner" aria-label="通路验证结果">
+        <div
+          className="protocol-route-graph__verify-banner"
+          aria-label={interfaceCopy('通路验证结果')}
+        >
           <Text>
-            验证完成：通过 {verifyOk.length}，失败 {verifyFailed.length}
+            {interfaceCopy('验证完成：通过 ')}
+            {verifyOk.length}
+            {interfaceCopy('，失败 ')}
+            {verifyFailed.length}
           </Text>
           {verifyFailed[0]?.message ? (
             <Text type="secondary"> · {verifyFailed[0].message}</Text>
@@ -897,10 +949,13 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
       ) : null}
 
       {canEdit ? (
-        <div className="protocol-route-graph__route-editor" aria-label="配置协议通路">
+        <div
+          className="protocol-route-graph__route-editor"
+          aria-label={interfaceCopy('配置协议通路')}
+        >
           <Select
-            aria-label="客户端协议"
-            placeholder="客户端协议"
+            aria-label={interfaceCopy('客户端协议')}
+            placeholder={interfaceCopy('客户端协议')}
             value={routeIngress}
             onChange={(value) => {
               setRouteIngress(value);
@@ -913,8 +968,8 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
           />
           <span aria-hidden>→</span>
           <Select
-            aria-label="上游协议"
-            placeholder="上游协议"
+            aria-label={interfaceCopy('上游协议')}
+            placeholder={interfaceCopy('上游协议')}
             value={routeUpstream}
             onChange={(value) => {
               setRouteUpstream(value);
@@ -926,7 +981,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
             }))}
           />
           <Select
-            aria-label="通路策略"
+            aria-label={interfaceCopy('通路策略')}
             value={selectedRouteStrategy}
             onChange={setRouteStrategy}
             options={STRATEGY_OPTIONS.map((option) => ({
@@ -950,7 +1005,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
               }
             }}
           >
-            应用策略
+            {interfaceCopy('应用策略')}
           </Button>
         </div>
       ) : null}
@@ -964,29 +1019,32 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
         ]
           .filter(Boolean)
           .join(' ')}
-        aria-label="协议路由流图"
+        aria-label={interfaceCopy('协议路由流图')}
         data-no-open-routes={noOpenRoutes ? 'true' : 'false'}
         data-verifying={verifying ? 'true' : 'false'}
       >
-        <div className="protocol-route-graph__viewport-actions" aria-label="流图视图操作">
+        <div
+          className="protocol-route-graph__viewport-actions"
+          aria-label={interfaceCopy('流图视图操作')}
+        >
           <Button
             type="text"
-            aria-label="放大流图"
-            title="放大"
+            aria-label={interfaceCopy('放大流图')}
+            title={interfaceCopy('放大')}
             icon={<Plus size={16} />}
             onClick={() => void zoomIn()}
           />
           <Button
             type="text"
-            aria-label="缩小流图"
-            title="缩小"
+            aria-label={interfaceCopy('缩小流图')}
+            title={interfaceCopy('缩小')}
             icon={<Minus size={16} />}
             onClick={() => void zoomOut()}
           />
           <Button
             type="text"
-            aria-label="适应画布"
-            title="适应画布"
+            aria-label={interfaceCopy('适应画布')}
+            title={interfaceCopy('适应画布')}
             icon={<Maximize size={16} />}
             onClick={() => void fitView(FIT_VIEW_OPTIONS)}
           />
@@ -1075,7 +1133,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
             </div>
           ) : (
             <div className="protocol-route-graph__context-menu-title">
-              {contextMenu.side === 'ingress' ? '客户端' : '上游'}{' '}
+              {contextMenu.side === 'ingress' ? interfaceCopy('客户端') : interfaceCopy('上游')}{' '}
               {protocolRouteProtocolLabel(contextMenu.protocol)}
             </div>
           )}
@@ -1111,7 +1169,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
 
       {canEdit ? (
         <Space size={8} wrap className="protocol-route-graph__hint">
-          <Text type="secondary">可拖动画布或放大查看；右键线路调整策略。</Text>
+          <Text type="secondary">{interfaceCopy('可拖动画布或放大查看；右键线路调整策略。')}</Text>
         </Space>
       ) : null}
     </div>
@@ -1119,6 +1177,8 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
 }
 
 export function ProtocolRouteGraphView(props: ProtocolRouteGraphViewProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <ReactFlowProvider>
       <ProtocolRouteGraphCanvas {...props} />

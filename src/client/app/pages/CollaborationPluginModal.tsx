@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import type {
   CollaborationPluginCatalogView,
@@ -53,6 +55,8 @@ export function CollaborationPluginModal({
   onClose,
   onInspectPlugin
 }: CollaborationPluginModalProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Modal
       className="plugin-combination-modal collaboration-plugin-modal"
@@ -63,8 +67,8 @@ export function CollaborationPluginModal({
             <Plug size={19} aria-hidden />
           </span>
           <span>
-            <strong>当前任务的插件</strong>
-            <small>管理本轮执行使用的工具与能力</small>
+            <strong>{interfaceCopy('当前任务的插件')}</strong>
+            <small>{interfaceCopy('管理本轮执行使用的工具与能力')}</small>
           </span>
         </div>
       }
@@ -82,9 +86,9 @@ export function CollaborationPluginModal({
           onInspectPlugin={onInspectPlugin}
         />
         <footer className="plugin-combination-footer">
-          <span>个人配置仅供自己使用</span>
+          <span>{interfaceCopy('个人配置仅供自己使用')}</span>
           <Button type="primary" onClick={onClose}>
-            完成
+            {interfaceCopy('完成')}
           </Button>
         </footer>
       </div>
@@ -98,6 +102,8 @@ export function CollaborationPluginPanel({
   onPluginCountChange,
   onInspectPlugin
 }: CollaborationPluginPanelProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [selectedStepId, setSelectedStepId] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [undoRevision, setUndoRevision] = useState<{
@@ -268,7 +274,7 @@ export function CollaborationPluginPanel({
       {groups.length ? (
         <aside hidden={Boolean(detailPlugin)} className="plugin-combination-scope-panel is-runtime">
           <header>
-            <span>执行任务的智能体</span>
+            <span>{interfaceCopy('执行任务的智能体')}</span>
           </header>
           <AgentPicker
             groups={groups}
@@ -299,39 +305,45 @@ export function CollaborationPluginPanel({
                   }
                   onClick={() => void restorePreviousSelection()}
                 >
-                  恢复上一个组合
+                  {interfaceCopy('恢复上一个组合')}
                 </Button>
               ) : undefined
             }
           />
         ) : null}
-        {revise.error ? <Alert type="warning" showIcon title="插件列表已更新，请重试" /> : null}
-        {plugins.error ? <Alert type="warning" showIcon title="执行步骤插件加载失败" /> : null}
+        {revise.error ? (
+          <Alert type="warning" showIcon title={interfaceCopy('插件列表已更新，请重试')} />
+        ) : null}
+        {plugins.error ? (
+          <Alert type="warning" showIcon title={interfaceCopy('执行步骤插件加载失败')} />
+        ) : null}
         {catalog.error && selectedRunPluginIds.length ? (
-          <Alert type="warning" showIcon title="编排插件加载失败" />
+          <Alert type="warning" showIcon title={interfaceCopy('编排插件加载失败')} />
         ) : null}
 
         {plugins.data && (selectedGroup || pinnedOrchestrators.length || selectedTools.length) ? (
           <CatalogBrowseControls
             searchLabel="搜索本轮插件"
-            searchPlaceholder="搜索插件名称、说明或提供方"
+            searchPlaceholder={interfaceCopy('搜索插件名称、说明或提供方')}
             searchValue={catalogSearch}
             onSearchChange={setCatalogSearch}
             filterLabel="本轮插件范围"
             options={[
-              { value: 'all', label: '全部插件' },
-              { value: 'mounted', label: '已装载' },
-              ...(!readOnly ? [{ value: 'available' as const, label: '可添加' }] : [])
+              { value: 'all', label: interfaceCopy('全部插件') },
+              { value: 'mounted', label: interfaceCopy('已装载') },
+              ...(!readOnly
+                ? [{ value: 'available' as const, label: interfaceCopy('可添加') }]
+                : [])
             ]}
             value={activeCatalogFilter}
             onFilterChange={setCatalogFilter}
             searchActions={
               <CatalogViewControls
-                label="本轮插件"
+                label={interfaceCopy('本轮插件')}
                 sort={catalogSort}
                 sortOptions={[
-                  { value: 'default', label: '默认排序' },
-                  { value: 'name', label: '名称排序' }
+                  { value: 'default', label: interfaceCopy('默认排序') },
+                  { value: 'name', label: interfaceCopy('名称排序') }
                 ]}
                 onSortChange={setCatalogSort}
                 layout={catalogLayout}
@@ -350,12 +362,20 @@ export function CollaborationPluginPanel({
         ) : null}
 
         {visibleSelectedTools.length ? (
-          <section className="collaboration-plugin-group" aria-label="本轮选择的插件">
+          <section
+            className="collaboration-plugin-group"
+            aria-label={interfaceCopy('本轮选择的插件')}
+          >
             <div className="collaboration-plugin-group__section-title">
-              <strong>本轮选择的插件</strong>
-              <span>{visibleSelectedTools.length} 项</span>
+              <strong>{interfaceCopy('本轮选择的插件')}</strong>
+              <span>
+                {visibleSelectedTools.length}
+                {interfaceCopy(' 项')}
+              </span>
             </div>
-            <p className="plugin-quiet-label">随本轮任务提交，实际使用情况见调用记录。</p>
+            <p className="plugin-quiet-label">
+              {interfaceCopy('随本轮任务提交，实际使用情况见调用记录。')}
+            </p>
             <CatalogLayout
               layout={catalogLayout}
               surface="outlined"
@@ -375,11 +395,15 @@ export function CollaborationPluginPanel({
         ) : null}
 
         {loadingSelectedPlugins ? (
-          <div className="collaboration-plugin-drawer__loading">正在加载插件…</div>
+          <div className="collaboration-plugin-drawer__loading">
+            {interfaceCopy('正在加载插件…')}
+          </div>
         ) : null}
 
         {plugins.data?.preparing && !loadingSelectedPlugins && !pinnedOrchestrators.length ? (
-          <div className="collaboration-plugin-drawer__loading">正在准备编排…</div>
+          <div className="collaboration-plugin-drawer__loading">
+            {interfaceCopy('正在准备编排…')}
+          </div>
         ) : null}
 
         {plugins.data && selectedGroup ? (
@@ -399,13 +423,18 @@ export function CollaborationPluginPanel({
         ) : null}
 
         {!readOnly && activeCatalogFilter !== 'available' && currentCordisPlugins.length ? (
-          <section className="collaboration-plugin-group" aria-label="当前 插件">
+          <section className="collaboration-plugin-group" aria-label={interfaceCopy('当前 插件')}>
             <div className="collaboration-plugin-group__section-title">
-              <strong>当前 插件</strong>
-              <span>{currentCordisPlugins.length} 项</span>
+              <strong>{interfaceCopy('当前 插件')}</strong>
+              <span>
+                {currentCordisPlugins.length}
+                {interfaceCopy(' 项')}
+              </span>
             </div>
             <p className="plugin-quiet-label">
-              当前服务装配；本轮实际使用的插件见执行记录。变更插件组合用于新一轮执行。
+              {interfaceCopy(
+                '当前服务装配；本轮实际使用的插件见执行记录。变更插件组合用于新一轮执行。'
+              )}
             </p>
             <CatalogLayout
               layout={catalogLayout}
@@ -431,7 +460,7 @@ export function CollaborationPluginPanel({
         (pinnedOrchestrators.length || selectedTools.length) &&
         !visiblePinnedOrchestrators.length &&
         !visibleSelectedTools.length ? (
-          <p className="collaboration-plugin-group__empty">暂无匹配插件</p>
+          <p className="collaboration-plugin-group__empty">{interfaceCopy('暂无匹配插件')}</p>
         ) : null}
 
         {plugins.data &&
@@ -442,7 +471,11 @@ export function CollaborationPluginPanel({
         !pinnedOrchestrators.length &&
         !currentCordisPlugins.length ? (
           <div className="collaboration-plugin-drawer__empty">
-            <span>{readOnly ? '本轮没有记录到执行插件' : '暂无可调整的插件'}</span>
+            <span>
+              {readOnly
+                ? interfaceCopy('本轮没有记录到执行插件')
+                : interfaceCopy('暂无可调整的插件')}
+            </span>
           </div>
         ) : null}
       </main>
@@ -466,11 +499,17 @@ function PinnedOrchestrators({
   layout: CatalogLayoutMode;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section className="collaboration-plugin-group">
       <div className="collaboration-plugin-group__section-title">
-        <strong>编排插件</strong>
-        <span>本轮固定 · {plugins.length} 项</span>
+        <strong>{interfaceCopy('编排插件')}</strong>
+        <span>
+          {interfaceCopy('本轮固定 · ')}
+          {plugins.length}
+          {interfaceCopy(' 项')}
+        </span>
       </div>
       <CatalogLayout layout={layout} surface="outlined" iconTone="transparent" density="compact">
         <div
@@ -515,9 +554,15 @@ function AgentPicker({
   selectedStepId: string;
   onSelect: (stepId: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section className="collaboration-plugin-picker">
-      <div className="tm-option-switch" role="tablist" aria-label="执行任务的智能体">
+      <div
+        className="tm-option-switch"
+        role="tablist"
+        aria-label={interfaceCopy('执行任务的智能体')}
+      >
         {groups.map((group, index) => (
           <TextButton
             autoInsertSpace={false}
@@ -564,6 +609,8 @@ function PluginGroup({
   ) => Promise<void>;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const attached = visiblePlugins(group.catalog.items, search, sort);
   const available = visiblePlugins(group.catalog.availableItems, search, sort);
   return (
@@ -571,16 +618,19 @@ function PluginGroup({
       {filter !== 'available' ? (
         <>
           <div className="collaboration-plugin-group__section-title">
-            <strong>{readOnly ? '本轮装载的插件' : '已装载插件'}</strong>
+            <strong>
+              {readOnly ? interfaceCopy('本轮装载的插件') : interfaceCopy('已装载插件')}
+            </strong>
             <span>
               {readOnly
-                ? '执行记录'
+                ? interfaceCopy('执行记录')
                 : group.catalog.canRevise
-                  ? '可调整'
+                  ? interfaceCopy('可调整')
                   : group.catalog.revisionPolicy === 'sealed'
-                    ? '本轮已密封'
-                    : '等待安全节点'}{' '}
-              · {attached.length} 项
+                    ? interfaceCopy('本轮已密封')
+                    : interfaceCopy('等待安全节点')}{' '}
+              · {attached.length}
+              {interfaceCopy(' 项')}
             </span>
           </div>
           <CatalogLayout
@@ -606,7 +656,7 @@ function PluginGroup({
                 ))
               ) : (
                 <p className="collaboration-plugin-group__empty">
-                  {search ? '暂无匹配插件' : '暂无'}
+                  {search ? interfaceCopy('暂无匹配插件') : interfaceCopy('暂无')}
                 </p>
               )}
             </div>
@@ -617,8 +667,15 @@ function PluginGroup({
       {!readOnly && filter !== 'mounted' ? (
         <>
           <div className="collaboration-plugin-group__section-title is-available">
-            <strong>{group.catalog.canRevise ? '可添加插件' : '当前 插件目录'}</strong>
-            <span>{available.length} 项</span>
+            <strong>
+              {group.catalog.canRevise
+                ? interfaceCopy('可添加插件')
+                : interfaceCopy('当前 插件目录')}
+            </strong>
+            <span>
+              {available.length}
+              {interfaceCopy(' 项')}
+            </span>
           </div>
           <CatalogLayout
             layout={layout}
@@ -643,7 +700,7 @@ function PluginGroup({
                 ))
               ) : (
                 <p className="collaboration-plugin-group__empty">
-                  {search ? '暂无匹配插件' : '暂无'}
+                  {search ? interfaceCopy('暂无匹配插件') : interfaceCopy('暂无')}
                 </p>
               )}
             </div>
@@ -669,7 +726,7 @@ function visiblePlugins(
       )
     : plugins;
   return sort === 'name'
-    ? [...visible].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+    ? [...visible].sort((a, b) => a.name.localeCompare(b.name, interfaceLocale()))
     : visible;
 }
 
@@ -691,6 +748,8 @@ function AttachedPlugin({
   ) => Promise<void>;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const replacements = replacementCandidates(plugin, group.catalog.availableItems);
   return (
     <PluginCatalogRow
@@ -701,7 +760,7 @@ function AttachedPlugin({
         plugin.removable ? (
           <div className="collaboration-plugin-item__actions">
             <AntSelect
-              aria-label={`替换${plugin.name}`}
+              aria-label={interfaceCopy('替换{{v0}}', { v0: plugin.name })}
               value=""
               disabled={!group.catalog.canRevise || pending || replacements.length === 0}
               onChange={(selectedValue) => {
@@ -719,7 +778,13 @@ function AttachedPlugin({
                 {
                   value: '',
                   disabled: true,
-                  label: <>{replacements.length ? '替换为…' : '暂无可替换插件'}</>
+                  label: (
+                    <>
+                      {replacements.length
+                        ? interfaceCopy('替换为…')
+                        : interfaceCopy('暂无可替换插件')}
+                    </>
+                  )
                 },
                 ...replacements.map((candidate) => ({
                   value: String(candidate.id),
@@ -741,7 +806,7 @@ function AttachedPlugin({
               }
               type="text"
             >
-              移除
+              {interfaceCopy('移除')}
             </ConfirmActionButton>
           </div>
         ) : undefined
@@ -768,6 +833,8 @@ function AvailablePlugin({
   ) => Promise<void>;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const canConfigure = Boolean(onInspect && pluginSupportsConfiguration(plugin));
   return (
     <PluginCatalogRow
@@ -781,11 +848,11 @@ function AvailablePlugin({
               autoInsertSpace={false}
               htmlType="button"
               className="plugin-quiet-action"
-              aria-label={`配置插件 ${plugin.name}`}
+              aria-label={interfaceCopy('配置插件 {{v0}}', { v0: plugin.name })}
               onClick={() => onInspect?.(plugin)}
               type="text"
             >
-              配置
+              {interfaceCopy('配置')}
             </TextButton>
           ) : null}
           {plugin.selectable ? (
@@ -804,10 +871,14 @@ function AvailablePlugin({
               }
               type="text"
             >
-              添加
+              {interfaceCopy('添加')}
             </TextButton>
           ) : !canConfigure ? (
-            <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
+            <span
+              className="plugin-combination-unavailable"
+              aria-label={interfaceCopy('不可用')}
+              title={interfaceCopy('不可用')}
+            >
               <Ban size={16} aria-hidden />
             </span>
           ) : null}
@@ -828,6 +899,8 @@ function PluginCatalogRow({
   className?: string;
   actions?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <article className={`collaboration-plugin-item ${className}`.trim()}>
       <CatalogItem

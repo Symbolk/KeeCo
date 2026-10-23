@@ -1,14 +1,33 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useTranslation } from 'react-i18next';
+import { localizedText } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
 import { RepositoryComparisonWorkspace } from '../workspace/RepositoryComparisonWorkspace';
-import { repositoryComparisonTab, repositoryComparisonFromSearch } from '../workspace/repositoryComparisonTab';
+import {
+  WorkspaceResourceView,
+  WorkspaceResourceLaunchers
+} from '../workspace/WorkspaceResourceContributions';
+import { workspaceResourcePolicy } from '../workspace/workspaceResourceRegistry';
+import {
+  repositoryComparisonTab,
+  repositoryComparisonFromSearch
+} from '../workspace/repositoryComparisonTab';
 import type { RepositoryComparisonReference } from '@keeco/contracts';
 import { ProjectFileUpdates } from '../workspace/ProjectFileUpdates';
 import { RepositoryReviewWorkspace } from '../workspace/RepositoryReviewWorkspace';
 import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
 import type { RepositoryReviewReference } from '@keeco/contracts';
-import { WhiteboardDialog, WhiteboardSurface, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
+import {
+  WhiteboardDialog,
+  WhiteboardSurface,
+  useWhiteboardCommands
+} from '@keeco/plugins/builtin/whiteboard/client';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import { useUnifiedMeeting } from './useUnifiedMeeting';
-import { MeetingAgendaHandoff, useMeetingAgendaProject } from '@keeco/plugins/builtin/meeting-agenda/client';
+import {
+  MeetingAgendaHandoff,
+  useMeetingAgendaProject
+} from '@keeco/plugins/builtin/meeting-agenda/client';
 import { VoiceInputSettings } from '../shells/VoiceInputSettings';
 import {
   MeetingControls,
@@ -133,6 +152,8 @@ import { useSharedSessionLayout, type SessionLayoutContext } from './SessionLayo
 type Panel = 'participants' | 'goals' | 'fork';
 
 export default function SessionPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   return (
     <OfficePreviewProvider key={`${user?.tenantId}:${user?.id}`}>
@@ -142,6 +163,9 @@ export default function SessionPage() {
 }
 
 function SessionPageContent() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  useTranslation();
   const [lifecycleModal, lifecycleModalHolder] = Modal.useModal();
   const { user, status: authStatus } = useAuth();
   const queryClient = useQueryClient();
@@ -264,11 +288,19 @@ function SessionPageContent() {
   const whiteboard = useWhiteboardCommands({
     enabled: Boolean(user && session.state.connection !== 'revoked'),
     scope: workspaceScope,
-    onOpen: board => setDrawing({ scope: workspaceScope, id: board?.id }),
+    onOpen: (board) => setDrawing({ scope: workspaceScope, id: board?.id }),
     onError: setDocumentOpenError
   });
-  const [drawingPrefill, setDrawingPrefill] = useState<{ scope: string; text: string; files?: File[]; key: string }>();
-  useEffect(() => { setDrawing(undefined); setDrawingPrefill(previous => previous?.scope === workspaceScope ? previous : undefined); }, [workspaceScope]);
+  const [drawingPrefill, setDrawingPrefill] = useState<{
+    scope: string;
+    text: string;
+    files?: File[];
+    key: string;
+  }>();
+  useEffect(() => {
+    setDrawing(undefined);
+    setDrawingPrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
+  }, [workspaceScope]);
   const meeting = useUnifiedMeeting(
     sessionId,
     user?.accountId,
@@ -276,7 +308,7 @@ function SessionPageContent() {
     {
       open: tabs.active === 'meeting',
       setOpen: (open) => {
-        if (open) tabs.open({ key: 'meeting', kind: 'meeting', title: '会议记录' });
+        if (open) tabs.open({ key: 'meeting', kind: 'meeting', title: interfaceCopy('会议记录') });
         else tabs.hideIfActive('meeting');
       }
     }
@@ -334,8 +366,10 @@ function SessionPageContent() {
     const comparison = repositoryComparisonFromSearch(location.search);
     if (comparison) {
       openTab(repositoryComparisonTab(comparison));
-      const search = new URLSearchParams(location.search); search.delete('comparison');
-      navigate({ pathname: location.pathname, search: search.toString() }, { replace: true }); return;
+      const search = new URLSearchParams(location.search);
+      search.delete('comparison');
+      navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
+      return;
     }
     const reference = repositoryReviewFromSearch(location.search);
     if (!reference) return;
@@ -368,33 +402,90 @@ function SessionPageContent() {
             : undefined
         );
       },
-      openProjectReference: (id: string, materialId: string, title: string) => openTab({ key: `project-reference:${id}:${materialId}`, kind: 'project-reference', projectId: id, materialId, title }),
-      openProjectFiles: (id: string) => openTab({ key: `project-files:${id}`, kind: 'project-files', projectId: id, title: latestTabs.current.tabs.find((tab) => tab.kind === 'project-files' && tab.projectId === id)?.title ?? '文件' }),
+      openProjectReference: (id: string, materialId: string, title: string) =>
+        openTab({
+          key: `project-reference:${id}:${materialId}`,
+          kind: 'project-reference',
+          projectId: id,
+          materialId,
+          title
+        }),
+      openProjectFiles: (id: string) =>
+        openTab({
+          key: `project-files:${id}`,
+          kind: 'project-files',
+          projectId: id,
+          title:
+            latestTabs.current.tabs.find(
+              (tab) => tab.kind === 'project-files' && tab.projectId === id
+            )?.title ?? interfaceCopy('文件')
+        }),
       openGit: (id: string) =>
-        openTab({ key: `git:${id}`, kind: 'git', projectId: id, title: '源代码管理' }),
-      openEnvironment: (id: string) => openTab({ key: `project-environment:${id}`, kind: 'project-environment', projectId: id, title: '项目依赖' }),
-      openRepositoryComparison: (reference: RepositoryComparisonReference) => openTab(repositoryComparisonTab(reference)),
-      openRepositoryReview: (reference: RepositoryReviewReference) => openTab(repositoryReviewTab(reference)),
+        openTab({
+          key: `git:${id}`,
+          kind: 'git',
+          projectId: id,
+          title: interfaceCopy('源代码管理')
+        }),
+      openEnvironment: (id: string) =>
+        openTab({
+          key: `project-environment:${id}`,
+          kind: 'project-environment',
+          projectId: id,
+          title: interfaceCopy('项目依赖')
+        }),
+      openRepositoryComparison: (reference: RepositoryComparisonReference) =>
+        openTab(repositoryComparisonTab(reference)),
+      openRepositoryReview: (reference: RepositoryReviewReference) =>
+        openTab(repositoryReviewTab(reference)),
       beforeFileChange: async (id: string, path: string) => {
-        for (const tab of latestTabs.current.tabs) if (tab.kind === 'project-file' && tab.projectId === id && (!path || tab.path === path || tab.path.startsWith(path + '/')) && !(await workspaceGuards.canClose(tab.key))) return false;
+        for (const tab of latestTabs.current.tabs)
+          if (
+            tab.kind === 'project-file' &&
+            tab.projectId === id &&
+            (!path || tab.path === path || tab.path.startsWith(path + '/')) &&
+            !(await workspaceGuards.canClose(tab.key))
+          )
+            return false;
         return true;
       },
-      fileMoved: (id: string, source: string, destination: string) => latestTabs.current.moveProjectFiles(id, source, destination),
-      fileRemoved: (id: string, path: string) => latestTabs.current.closeMany(latestTabs.current.tabs.filter((tab) => tab.kind === 'project-file' && tab.projectId === id && (tab.path === path || tab.path.startsWith(path + '/'))).map((tab) => tab.key))
+      fileMoved: (id: string, source: string, destination: string) =>
+        latestTabs.current.moveProjectFiles(id, source, destination),
+      fileRemoved: (id: string, path: string) =>
+        latestTabs.current.closeMany(
+          latestTabs.current.tabs
+            .filter(
+              (tab) =>
+                tab.kind === 'project-file' &&
+                tab.projectId === id &&
+                (tab.path === path || tab.path.startsWith(path + '/'))
+            )
+            .map((tab) => tab.key)
+        )
     }),
     [openTab, closeTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]
   );
   const setProjectFilesOpener = layout?.setProjectFilesOpener;
   useEffect(() => {
-    setProjectFilesOpener?.((id, name) => openTab({
-      key: `project-files:${id}`, kind: 'project-files', projectId: id, title: `${name} · 文件`
-    }));
+    setProjectFilesOpener?.((id, name) =>
+      openTab({
+        key: `project-files:${id}`,
+        kind: 'project-files',
+        projectId: id,
+        title: interfaceCopy('{{v0}} · 文件', { v0: name })
+      })
+    );
     return () => setProjectFilesOpener?.(undefined);
   }, [setProjectFilesOpener, openTab]);
   const activeWorkspaceTab = tabs.tabs.find((tab) => tab.key === tabs.active);
-  const fileTreeTab = activeWorkspaceTab &&
-    (activeWorkspaceTab.kind === 'project-file' || activeWorkspaceTab.kind === 'project-files' || activeWorkspaceTab.kind === 'project-reference' || activeWorkspaceTab.kind === 'project-environment')
-    ? activeWorkspaceTab : undefined;
+  const fileTreeTab =
+    activeWorkspaceTab &&
+    (activeWorkspaceTab.kind === 'project-file' ||
+      activeWorkspaceTab.kind === 'project-files' ||
+      activeWorkspaceTab.kind === 'project-reference' ||
+      activeWorkspaceTab.kind === 'project-environment')
+      ? activeWorkspaceTab
+      : undefined;
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
     (open: boolean) => {
@@ -540,6 +631,18 @@ function SessionPageContent() {
       if (!tabs.isCurrent() || !(await workspaceGuards.canClose(key))) return false;
       if (!tabs.isCurrent()) return false;
       const closing = latestTabs.current.tabs.find((tab) => tab.key === key);
+      if (closing?.kind === 'resource') {
+        const policy = workspaceResourcePolicy(closing.provider);
+        if (!policy) return false;
+        try {
+          await policy.close(closing.resourceId);
+        } catch (error) {
+          setDocumentOpenError(
+            error instanceof Error ? error.message : '资源结束尚未确认，请重试。'
+          );
+          return false;
+        }
+      }
       return (
         closing?.kind !== 'document' ||
         (await office.canCloseOfficeDocument?.(closing.file)) !== false
@@ -582,13 +685,15 @@ function SessionPageContent() {
     sessionId: string;
     resourceReference: { resourceId: string; versionRef: string };
   }>();
-  useEffect(() => { if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined); }, [creatorPrefill, artifactPrefill]);
+  useEffect(() => {
+    if (creatorPrefill || artifactPrefill) setDrawingPrefill(undefined);
+  }, [creatorPrefill, artifactPrefill]);
   const openArtifactSnapshot = useCallback(
     async (resourceId: string, versionRef: string) => {
       openTab({
         key: 'artifact:' + resourceId + ':' + versionRef,
         kind: 'artifact',
-        title: '文件快照 · ' + versionRef,
+        title: interfaceCopy('文件快照 · ') + versionRef,
         resourceId,
         versionRef
       });
@@ -730,7 +835,7 @@ function SessionPageContent() {
   const questions = useMemo(() => openQuestions(state), [state]);
   const [waitingDecision, setWaitingDecision] = useState(false);
   useEffect(() => setWaitingDecision(false), [sessionId]);
-  const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state]);
+  const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state, i18n.language]);
   const creators = useSessionCreators({
     identity: user ? `${user.tenantId}:${user.id}` : null,
     sessionId,
@@ -879,17 +984,44 @@ function SessionPageContent() {
     tabs.hide();
   };
   const renderTab = (tab: SessionTab, actionsContainer: HTMLElement | null) => {
-    if (state.connection === 'revoked') return <p className="sess-muted">会话访问权限已失效</p>;
+    if (state.connection === 'revoked')
+      return <p className="sess-muted">{interfaceCopy('会话访问权限已失效')}</p>;
+    if (tab.kind === 'resource')
+      return <WorkspaceResourceView tab={tab} onTitle={(title) => tabs.rename(tab.key, title)} />;
     if (tab.kind === 'meeting') return <MeetingRecordPane meeting={meeting} embedded />;
-    if (tab.kind === 'whiteboard') return <WhiteboardSurface
-      boardId={tab.boardId} sessionId={sessionId} tabKey={tab.key} registerGuard={workspaceGuards.register}
-      onOpen={(id, title) => tabs.open({ key: `whiteboard:${id}`, kind: 'whiteboard', boardId: id, title })}
-      onAsk={(text, files) => { setArtifactPrefill(undefined); setCreatorPrefill(undefined); setDrawingPrefill({ scope: workspaceScope, text, files, key: `whiteboard-use-${++creatorUseSequence.current}` }); tabs.hide(); }}
-    />;
+    if (tab.kind === 'whiteboard')
+      return (
+        <WhiteboardSurface
+          boardId={tab.boardId}
+          sessionId={sessionId}
+          tabKey={tab.key}
+          registerGuard={workspaceGuards.register}
+          onOpen={(id, title) =>
+            tabs.open({ key: `whiteboard:${id}`, kind: 'whiteboard', boardId: id, title })
+          }
+          onAsk={(text, files) => {
+            setArtifactPrefill(undefined);
+            setCreatorPrefill(undefined);
+            setDrawingPrefill({
+              scope: workspaceScope,
+              text,
+              files,
+              key: `whiteboard-use-${++creatorUseSequence.current}`
+            });
+            tabs.hide();
+          }}
+        />
+      );
     if (tab.kind === 'project-files')
       return <ProjectFilesHome key={tab.projectId} projectId={tab.projectId} />;
     if (tab.kind === 'project-reference')
-      return <ProjectReferencePreview key={tab.key} projectId={tab.projectId} materialId={tab.materialId} />;
+      return (
+        <ProjectReferencePreview
+          key={tab.key}
+          projectId={tab.projectId}
+          materialId={tab.materialId}
+        />
+      );
     if (tab.kind === 'project-file')
       return (
         <ProjectFileEditor
@@ -903,8 +1035,10 @@ function SessionPageContent() {
     if (tab.kind === 'git')
       return <ProjectGitWorkspace projectId={tab.projectId} actionsContainer={actionsContainer} />;
     if (tab.kind === 'project-environment') return <ProjectEnvironment projectId={tab.projectId} />;
-    if (tab.kind === 'repository-comparison') return <RepositoryComparisonWorkspace reference={tab.reference} />;
-    if (tab.kind === 'repository-review') return <RepositoryReviewWorkspace reference={tab.reference} />;
+    if (tab.kind === 'repository-comparison')
+      return <RepositoryComparisonWorkspace reference={tab.reference} />;
+    if (tab.kind === 'repository-review')
+      return <RepositoryReviewWorkspace reference={tab.reference} />;
     if (tab.kind === 'start')
       return (
         <SessionTabStart
@@ -912,8 +1046,31 @@ function SessionPageContent() {
           personalCompanion={state.session?.personalCompanion}
           onOpen={openTool}
           onOpenFile={() => setOpenDocument(true)}
-          onWhiteboard={whiteboard.available ? () => tabs.open({ key: 'whiteboard-library', kind: 'whiteboard', title: '白板' }) : undefined}
-        />
+          onWhiteboard={
+            whiteboard.available
+              ? () =>
+                  tabs.open({
+                    key: 'whiteboard-library',
+                    kind: 'whiteboard',
+                    title: interfaceCopy('白板')
+                  })
+              : undefined
+          }
+        >
+          <WorkspaceResourceLaunchers
+            target={{
+              ...(sessionId ? { sessionId } : {}),
+              ...((state.session?.projectId ?? projectId)
+                ? { projectId: (state.session?.projectId ?? projectId)! }
+                : {})
+            }}
+            onOpen={(tab) => {
+              if (!tabs.isCurrent()) return false;
+              tabs.open(tab);
+              return true;
+            }}
+          />
+        </SessionTabStart>
       );
     if (tab.kind === 'changes')
       return (
@@ -929,7 +1086,17 @@ function SessionPageContent() {
         >
           {hasAuthoring ? (
             <div className="sess-changes-authoring">
-              {sessionId && <AuthoringToolApprovals sessionId={sessionId} enabled={state.session?.lifecycle === "open" && state.role === "owner" && (creators.creations.some(job => job.state === "testing") || optimizers.jobs.some(job => job.state === "running"))} />}
+              {sessionId && (
+                <AuthoringToolApprovals
+                  sessionId={sessionId}
+                  enabled={
+                    state.session?.lifecycle === 'open' &&
+                    state.role === 'owner' &&
+                    (creators.creations.some((job) => job.state === 'testing') ||
+                      optimizers.jobs.some((job) => job.state === 'running'))
+                  }
+                />
+              )}
               <SessionOptimizationCards {...optimizers} />
               <SessionCreationCards
                 creations={creators.creations}
@@ -948,8 +1115,8 @@ function SessionPageContent() {
                     artifact.kind === 'agent'
                       ? {
                           id: artifact.entityId,
-                          name: artifact.name,
-                          subtitle: artifact.summary
+                          name: localizedText(artifact.name, i18n.language),
+                          subtitle: localizedText(artifact.summary, i18n.language)
                         }
                       : undefined;
                   saveSessionDraftAgent(user?.id, draftScope, agent);
@@ -967,7 +1134,7 @@ function SessionPageContent() {
                           skillReference: {
                             skillId: artifact.entityId,
                             revisionId: artifact.publication.revisionId,
-                            name: artifact.name
+                            name: localizedText(artifact.name, i18n.language)
                           }
                         }
                       : {})
@@ -1063,7 +1230,7 @@ function SessionPageContent() {
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="展开会话历史"
+          aria-label={interfaceCopy('展开会话历史')}
           onClick={layout.toggleHistory}
         >
           <PanelLeft size={17} />
@@ -1073,7 +1240,7 @@ function SessionPageContent() {
         <NativeAgentBadge source={state.session?.externalAgent} />
         {(location.state as { nativeCatalogTruncated?: boolean } | null)
           ?.nativeCatalogTruncated && (
-          <small role="status">已加载部分本机会话，数量超过本次读取上限。</small>
+          <small role="status">{interfaceCopy('已加载部分本机会话，数量超过本次读取上限。')}</small>
         )}
         {state.session?.projectId ? (
           <SessionProjectBreadcrumb
@@ -1083,53 +1250,57 @@ function SessionPageContent() {
           >
             <CollaborationTitle
               key={state.session.id}
-              title={state.session.title.trim() || '新的会话'}
+              title={state.session.title.trim() || interfaceCopy('新的会话')}
             />
           </SessionProjectBreadcrumb>
         ) : state.session || sessionId ? (
           <h1 title={state.session?.title}>
             <CollaborationTitle
               key={state.session?.id ?? sessionId}
-              title={state.session ? state.session.title.trim() || '新的会话' : '新的会话'}
+              title={
+                state.session
+                  ? state.session.title.trim() || interfaceCopy('新的会话')
+                  : interfaceCopy('新的会话')
+              }
             />
           </h1>
         ) : null}
         {state.session?.lifecycle === 'archived' ? (
-          <span className="sess-status">已归档</span>
+          <span className="sess-status">{interfaceCopy('已归档')}</span>
         ) : state.session?.dispatchPaused ? (
-          <span className="sess-status">已暂停</span>
+          <span className="sess-status">{interfaceCopy('已暂停')}</span>
         ) : waitingDecision ? (
-          <span className="sess-status">等待你的决策</span>
+          <span className="sess-status">{interfaceCopy('等待你的决策')}</span>
         ) : approvals.length ? (
-          <span className="sess-status">等待确认</span>
+          <span className="sess-status">{interfaceCopy('等待确认')}</span>
         ) : waiting ? (
-          <span className="sess-status">等待回应</span>
+          <span className="sess-status">{interfaceCopy('等待回应')}</span>
         ) : state.liveRun ? (
           <span className="sess-status">
             <span className="sess-live-dot" />
-            处理中
+            {interfaceCopy('处理中')}
           </span>
         ) : hasPendingSessionInput(state) ? (
-          <span className="sess-status">等待执行</span>
+          <span className="sess-status">{interfaceCopy('等待执行')}</span>
         ) : null}
       </div>
       <div className="sess-header-actions">
         {meeting.record || meeting.open ? (
           <ControlButton
             className="sess-meeting-header-action"
-            aria-label="会议记录"
+            aria-label={interfaceCopy('会议记录')}
             onClick={() => meeting.setOpen(!meeting.open)}
           >
             <NotebookPen size={18} />
-            会议记录
+            {interfaceCopy('会议记录')}
           </ControlButton>
         ) : null}
         {!tabs.active ? (
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label={tabs.resumeKey ? '恢复工作区' : '打开工作区'}
-            title={tabs.resumeKey ? '恢复工作区' : '打开工作区'}
+            aria-label={tabs.resumeKey ? interfaceCopy('恢复工作区') : interfaceCopy('打开工作区')}
+            title={tabs.resumeKey ? interfaceCopy('恢复工作区') : interfaceCopy('打开工作区')}
             onClick={() => (tabs.resumeKey ? void selectTab(tabs.resumeKey) : tabs.newTab())}
           >
             <PanelRightOpen size={18} />
@@ -1138,8 +1309,8 @@ function SessionPageContent() {
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
-          aria-label="打开浏览器交互"
-          title="浏览器交互"
+          aria-label={interfaceCopy('打开浏览器交互')}
+          title={interfaceCopy('浏览器交互')}
           onClick={() => openTool('interaction')}
         >
           <AppWindow size={18} />
@@ -1148,8 +1319,8 @@ function SessionPageContent() {
           <ControlButton
             htmlType="button"
             className="sess-icon-button"
-            aria-label="切换产物与变更"
-            title="产物与变更"
+            aria-label={interfaceCopy('切换产物与变更')}
+            title={interfaceCopy('产物与变更')}
             aria-expanded={changesOpen}
             aria-controls="session-file-changes"
             onClick={() => {
@@ -1165,7 +1336,7 @@ function SessionPageContent() {
             className="sess-toolbar-button"
             onClick={() => void session.resume()}
           >
-            继续
+            {interfaceCopy('继续')}
           </ControlButton>
         ) : null}
         {state.session?.lifecycle === 'open' &&
@@ -1177,7 +1348,7 @@ function SessionPageContent() {
             className="sess-toolbar-button"
             onClick={() => void session.stop()}
           >
-            停止
+            {interfaceCopy('停止')}
           </ControlButton>
         ) : null}
         {waiting && !state.session?.dispatchPaused ? (
@@ -1186,7 +1357,7 @@ function SessionPageContent() {
             className="sess-toolbar-button"
             onClick={() => void session.stop()}
           >
-            停止等待
+            {interfaceCopy('停止等待')}
           </ControlButton>
         ) : null}
         {sessionId ? (
@@ -1195,32 +1366,42 @@ function SessionPageContent() {
             placement="bottomRight"
             menu={{
               items: [
-                { key: 'open-document', label: '打开文档…', icon: <Files size={15} /> },
-                { key: 'goals', label: '目标与续行', icon: <Target size={15} /> },
-                { key: 'fork', label: '建立分支', icon: <Split size={15} /> },
-                { key: 'participants', label: '参与与权限', icon: <Users size={15} /> },
+                {
+                  key: 'open-document',
+                  label: interfaceCopy('打开文档…'),
+                  icon: <Files size={15} />
+                },
+                { key: 'goals', label: interfaceCopy('目标与续行'), icon: <Target size={15} /> },
+                { key: 'fork', label: interfaceCopy('建立分支'), icon: <Split size={15} /> },
+                {
+                  key: 'participants',
+                  label: interfaceCopy('参与与权限'),
+                  icon: <Users size={15} />
+                },
                 ...(state.role === 'owner'
                   ? [
-                      { key: 'rename', label: '重命名会话' },
+                      { key: 'rename', label: interfaceCopy('重命名会话') },
                       ...(state.session && state.connection !== 'revoked'
                         ? [
                             {
                               key: 'choose-project',
-                              label: state.session.projectId ? '移动到其他项目' : '添加到项目',
+                              label: state.session.projectId
+                                ? interfaceCopy('移动到其他项目')
+                                : interfaceCopy('添加到项目'),
                               disabled: !!state.liveRun || queue.length > 0 || session.submitting
                             },
                             ...(state.session.projectId
                               ? [
                                   {
                                     key: 'remove-project',
-                                    label: '移出项目',
+                                    label: interfaceCopy('移出项目'),
                                     disabled:
                                       !!state.liveRun || queue.length > 0 || session.submitting
                                   }
                                 ]
                               : [])
                           ]
-                        : []),
+                        : [])
                     ]
                   : []),
                 ...(state.role === 'owner'
@@ -1228,7 +1409,10 @@ function SessionPageContent() {
                       { type: 'divider' as const },
                       {
                         key: 'archive',
-                        label: state.session?.lifecycle === 'archived' ? '恢复会话' : '归档会话',
+                        label:
+                          state.session?.lifecycle === 'archived'
+                            ? interfaceCopy('恢复会话')
+                            : interfaceCopy('归档会话'),
                         danger: state.session?.lifecycle !== 'archived',
                         disabled: changingLifecycle,
                         icon: <Archive size={15} />
@@ -1251,10 +1435,10 @@ function SessionPageContent() {
                   if (state.session?.lifecycle === 'archived') void changeLifecycle();
                   else
                     lifecycleModal.confirm({
-                      title: '归档当前会话？',
+                      title: interfaceCopy('归档当前会话？'),
                       content: '归档后将锁定输入，已有会话内容保留，可从历史记录中恢复。',
-                      okText: '归档会话',
-                      cancelText: '取消',
+                      okText: interfaceCopy('归档会话'),
+                      cancelText: interfaceCopy('取消'),
                       okButtonProps: { danger: true },
                       onOk: changeLifecycle
                     });
@@ -1269,7 +1453,11 @@ function SessionPageContent() {
               }
             }}
           >
-            <ControlButton htmlType="button" className="sess-icon-button" aria-label="会话操作">
+            <ControlButton
+              htmlType="button"
+              className="sess-icon-button"
+              aria-label={interfaceCopy('会话操作')}
+            >
               <MoreHorizontal size={18} />
             </ControlButton>
           </Dropdown>
@@ -1280,12 +1468,17 @@ function SessionPageContent() {
   return (
     <FileEditingProvider draftScope={user ? workspaceScope : undefined} continuation={continuation}>
       {lifecycleModalHolder}
-      {user && state.connection !== 'revoked' && [...new Set([
-        projectId, state.session?.projectId,
-        ...tabs.tabs.flatMap((tab) => 'projectId' in tab ? [tab.projectId] : [])
-      ])].filter((id): id is string => Boolean(id)).map((id) => (
-        <ProjectFileUpdates key={`${workspaceScope}:${id}`} projectId={id} />
-      ))}
+      {user &&
+        state.connection !== 'revoked' &&
+        [
+          ...new Set([
+            projectId,
+            state.session?.projectId,
+            ...tabs.tabs.flatMap((tab) => ('projectId' in tab ? [tab.projectId] : []))
+          ])
+        ]
+          .filter((id): id is string => Boolean(id))
+          .map((id) => <ProjectFileUpdates key={`${workspaceScope}:${id}`} projectId={id} />)}
       <FileOpenProvider openFile={openFileEntry} project={projectOpen}>
         <DocumentCollaborationSync documentId={workingDocumentId}>
           {documentOpenError || office.officeOpenError ? (
@@ -1299,8 +1492,8 @@ function SessionPageContent() {
           {state.connection === 'offline' || state.connection === 'revoked' ? (
             <div className="sess-connection-banner" role="status">
               {state.connection === 'revoked'
-                ? '会话访问权限已失效'
-                : '连接中断，正在恢复显示；执行状态以服务端记录为准'}
+                ? interfaceCopy('会话访问权限已失效')
+                : interfaceCopy('连接中断，正在恢复显示；执行状态以服务端记录为准')}
             </div>
           ) : null}
           <div className="sess-content">
@@ -1330,7 +1523,7 @@ function SessionPageContent() {
                 data-document-layout={documentSplit.mode}
                 data-document-side="right"
                 data-full={tabs.full}
-                aria-label="对话与协作"
+                aria-label={interfaceCopy('对话与协作')}
               >
                 <div className="sess-workspace agent-document-conversation">
                   <div className="sess-conversation" data-start={showStart || undefined}>
@@ -1340,7 +1533,9 @@ function SessionPageContent() {
                     {!user ? (
                       <div className="sess-load-state" role="status">
                         <p>
-                          {authStatus === 'loading' ? '正在验证登录状态…' : '登录后继续查看会话。'}
+                          {authStatus === 'loading'
+                            ? interfaceCopy('正在验证登录状态…')
+                            : interfaceCopy('登录后继续查看会话。')}
                         </p>
                         {authStatus !== 'loading' ? (
                           <ControlButton
@@ -1348,19 +1543,19 @@ function SessionPageContent() {
                             className="sess-chip-button"
                             onClick={() => requestLogin('manual')}
                           >
-                            登录 KeeCo
+                            {interfaceCopy('登录 KeeCo')}
                           </ControlButton>
                         ) : null}
                       </div>
                     ) : state.status === 'error' ? (
                       <div className="sess-load-state" role="alert">
-                        <p>{state.error ?? '会话读取失败'}</p>
+                        <p>{state.error ?? interfaceCopy('会话读取失败')}</p>
                         <ControlButton
                           htmlType="button"
                           className="sess-chip-button"
                           onClick={() => void session.refresh()}
                         >
-                          重新加载
+                          {interfaceCopy('重新加载')}
                         </ControlButton>
                       </div>
                     ) : projectId ? (
@@ -1518,8 +1713,17 @@ function SessionPageContent() {
                       meeting={meeting}
                       meetingControls={
                         <>
-                          {sessionId && user?.accountId && <MeetingAgendaHandoff sessionId={sessionId} accountId={user.accountId} meeting={meeting} />}
-                          <MeetingControls meeting={meeting} onConfigureSpeech={() => setMeetingSettingsOpen(true)} />
+                          {sessionId && user?.accountId && (
+                            <MeetingAgendaHandoff
+                              sessionId={sessionId}
+                              accountId={user.accountId}
+                              meeting={meeting}
+                            />
+                          )}
+                          <MeetingControls
+                            meeting={meeting}
+                            onConfigureSpeech={() => setMeetingSettingsOpen(true)}
+                          />
                         </>
                       }
                       commands={creators.commands}
@@ -1569,24 +1773,24 @@ function SessionPageContent() {
                         drawingPrefill && drawingPrefill.scope === workspaceScope
                           ? drawingPrefill
                           : creatorPrefill && creatorPrefill.sessionId === sessionId
-                          ? creatorPrefill
-                          : artifactPrefill && artifactPrefill.sessionId === sessionId
-                            ? artifactPrefill
-                            : launchSkill
-                              ? {
-                                  text: '',
-                                  key: location.key,
-                                  skillReference: launchSkill,
-                                  oncePerNavigation: true
-                                }
-                              : launchPrompt
+                            ? creatorPrefill
+                            : artifactPrefill && artifactPrefill.sessionId === sessionId
+                              ? artifactPrefill
+                              : launchSkill
                                 ? {
-                                    text: launchPrompt,
+                                    text: '',
                                     key: location.key,
-                                    plugins: launchPlugins,
+                                    skillReference: launchSkill,
                                     oncePerNavigation: true
                                   }
-                                : undefined
+                                : launchPrompt
+                                  ? {
+                                      text: launchPrompt,
+                                      key: location.key,
+                                      plugins: launchPlugins,
+                                      oncePerNavigation: true
+                                    }
+                                  : undefined
                       }
                       locked={
                         (!!projectId && readyProject !== projectId) ||
@@ -1645,12 +1849,22 @@ function SessionPageContent() {
                   onClose={closeSelectedTab}
                   onCloseMany={closeSelectedTabs}
                   onOpen={() => setOpenDocument(true)}
-                  navigationPane={fileTreeTab ? (
-                    <FileNavigationRail key={fileTreeTab.projectId}>
-                      <ProjectFilesNavigation projectId={fileTreeTab.projectId}
-                        selectedPath={fileTreeTab.kind === 'project-file' ? fileTreeTab.path : fileTreeTab.kind === 'project-reference' ? projectReferenceKey(fileTreeTab.materialId) : undefined} />
-                    </FileNavigationRail>
-                  ) : undefined}
+                  navigationPane={
+                    fileTreeTab ? (
+                      <FileNavigationRail key={fileTreeTab.projectId}>
+                        <ProjectFilesNavigation
+                          projectId={fileTreeTab.projectId}
+                          selectedPath={
+                            fileTreeTab.kind === 'project-file'
+                              ? fileTreeTab.path
+                              : fileTreeTab.kind === 'project-reference'
+                                ? projectReferenceKey(fileTreeTab.materialId)
+                                : undefined
+                          }
+                        />
+                      </FileNavigationRail>
+                    ) : undefined
+                  }
                   renderTab={renderTab}
                   documentTabKey={activeDocumentTab}
                   documentPane={(actionsContainer) => (
@@ -1671,12 +1885,24 @@ function SessionPageContent() {
               </section>
             </div>
           </div>
-          {drawing?.scope === workspaceScope && state.connection !== 'revoked' && <WhiteboardDialog
-            key={workspaceScope} boardId={drawing.id} sessionId={sessionId ?? undefined}
-            onClose={() => setDrawing(undefined)} onAsk={(text, files) => {
-              setArtifactPrefill(undefined); setCreatorPrefill(undefined);
-              setDrawingPrefill({ scope: workspaceScope, text, files, key: `whiteboard-use-${++creatorUseSequence.current}` });
-            }} />}
+          {drawing?.scope === workspaceScope && state.connection !== 'revoked' && (
+            <WhiteboardDialog
+              key={workspaceScope}
+              boardId={drawing.id}
+              sessionId={sessionId ?? undefined}
+              onClose={() => setDrawing(undefined)}
+              onAsk={(text, files) => {
+                setArtifactPrefill(undefined);
+                setCreatorPrefill(undefined);
+                setDrawingPrefill({
+                  scope: workspaceScope,
+                  text,
+                  files,
+                  key: `whiteboard-use-${++creatorUseSequence.current}`
+                });
+              }}
+            />
+          )}
           {openDocument && state.connection !== 'revoked' ? (
             <OpenDocumentDialog
               key={workspaceScope}
@@ -1685,15 +1911,21 @@ function SessionPageContent() {
             />
           ) : null}
           {meetingSettingsOpen ? (
-            <Modal title="会议语音设置" open overlaySize="standard" footer={null} onCancel={() => setMeetingSettingsOpen(false)}>
+            <Modal
+              title={interfaceCopy('会议语音设置')}
+              open
+              overlaySize="standard"
+              footer={null}
+              onCancel={() => setMeetingSettingsOpen(false)}
+            >
               <VoiceInputSettings purpose="meeting" />
             </Modal>
           ) : null}
           <Modal
-            title="回到此检查点？"
+            title={interfaceCopy('回到此检查点？')}
             open={!!recoveryRequest}
-            okText="回到检查点"
-            cancelText="取消"
+            okText={interfaceCopy('回到检查点')}
+            cancelText={interfaceCopy('取消')}
             confirmLoading={recovering}
             closable={!recovering}
             mask={{ closable: !recovering }}
@@ -1727,17 +1959,19 @@ function SessionPageContent() {
             }}
           >
             <p>
-              将回到这条消息发送前，移除当前对话中的这条消息及后续内容，并将原消息、附件引用和运行模式恢复到输入框。当前未发送的草稿会被替换。
+              {interfaceCopy(
+                '将回到这条消息发送前，移除当前对话中的这条消息及后续内容，并将原消息、附件引用和运行模式恢复到输入框。当前未发送的草稿会被替换。'
+              )}
             </p>
-            <p>本次仅恢复对话和输入。文件以及工具已经产生的影响不会撤销。</p>
+            <p>{interfaceCopy('本次仅恢复对话和输入。文件以及工具已经产生的影响不会撤销。')}</p>
             {recoveryError ? <p role="alert">{recoveryError}</p> : null}
           </Modal>
           <Modal
-            title="重命名会话"
+            title={interfaceCopy('重命名会话')}
             open={editingTitle}
             confirmLoading={savingTitle}
-            okText="保存名称"
-            cancelText="取消"
+            okText={interfaceCopy('保存名称')}
+            cancelText={interfaceCopy('取消')}
             okButtonProps={{ disabled: !titleDraft.trim() }}
             onCancel={() => {
               if (!savingTitle) setEditingTitle(false);
@@ -1761,7 +1995,7 @@ function SessionPageContent() {
             }}
           >
             <Input
-              aria-label="会话名称"
+              aria-label={interfaceCopy('会话名称')}
               value={titleDraft}
               maxLength={200}
               onChange={(event) => setTitleDraft(event.target.value)}

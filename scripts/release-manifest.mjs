@@ -18,7 +18,7 @@ function walk(dir, ignoreBuild = true) {
 }
 const inputs = [...['apps','packages','src','vendor','public','migrations','migrations-sqlite'].flatMap(p=>walk(p)),
   'package.json','package-lock.json','.npmrc','tsconfig.json','tsconfig.base.json',
-  'deploy/Dockerfile','deploy/project-runtime.Dockerfile','deploy/container.yaml','.dockerignore','scripts/release-manifest.mjs']
+  'deploy/Dockerfile','deploy/project-runtime.Dockerfile','deploy/container.yaml','.dockerignore','scripts/release-manifest.mjs','scripts/prepare-terminal-runtime.mjs']
   .filter(p=>fs.existsSync(p)).sort();
 const sourceFiles=inputs.map(file=>({file,sha256:sha(fs.readFileSync(file))}));
 const sourceDigest=sha(JSON.stringify(sourceFiles));

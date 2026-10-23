@@ -1,3 +1,4 @@
+import { decodePreferenceName, encodePreferenceName } from './preference-name.js';
 import { assetLocalization } from '@keeco/contracts';
 import { CatalogError } from './types.js';
 import { newEntityId } from '@keeco/ids';
@@ -578,7 +579,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
        VALUES($1,$2,$3) ON CONFLICT(account_id) DO UPDATE SET
        default_model_id=EXCLUDED.default_model_id,default_model_name=EXCLUDED.default_model_name,
        updated_at=now(),migration_source=NULL RETURNING updated_at`,
-      [accountId, input.defaultModelId, input.defaultModelName]
+      [accountId, input.defaultModelId, encodePreferenceName(input.defaultModelName)]
     );
     return { ...input, modelScope: 'personal', updatedAt: saved.rows[0]!.updated_at as Date };
   }
@@ -706,7 +707,7 @@ function preferenceRow(row: QueryResultRow): ModelPreferenceRecord {
     userId: String(row['user_id']),
     modelScope: row['model_scope'] as ModelPreferenceRecord['modelScope'],
     defaultModelId: String(row['default_model_id']),
-    defaultModelName: row['default_model_name'] === null ? null : String(row['default_model_name']),
+    defaultModelName: decodePreferenceName(row['default_model_name']),
     updatedAt: new Date(row['updated_at'] as string)
   };
 }

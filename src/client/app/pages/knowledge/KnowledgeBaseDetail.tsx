@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   App as AntdApp,
@@ -80,6 +81,8 @@ function DocumentsTab({
   canManage: boolean;
   documentId?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = AntdApp.useApp();
   const upload = useUploadKnowledgeDocument(scope);
   const remove = useDeleteKnowledgeDocument(scope);
@@ -139,23 +142,29 @@ function DocumentsTab({
 
   const columns = useMemo(
     () => [
-      { title: '文件名', dataIndex: 'name', key: 'name', width: 240, ellipsis: true },
       {
-        title: '类型',
+        title: interfaceCopy('文件名'),
+        dataIndex: 'name',
+        key: 'name',
+        width: 240,
+        ellipsis: true
+      },
+      {
+        title: interfaceCopy('类型'),
         dataIndex: 'mimeType',
         key: 'mimeType',
         width: 100,
         render: (value: string) => documentTypeLabel(value)
       },
       {
-        title: '大小',
+        title: interfaceCopy('大小'),
         dataIndex: 'sizeBytes',
         key: 'sizeBytes',
         width: 90,
         render: (value: number) => formatBytes(value)
       },
       {
-        title: '状态',
+        title: interfaceCopy('状态'),
         dataIndex: 'status',
         key: 'status',
         width: 180,
@@ -168,7 +177,10 @@ function DocumentsTab({
               <Progress percent={record.parseProgress} size="small" />
             ) : null}
             {record.status === 'failed' && record.error ? (
-              <Typography.Text type="danger" style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}>
+              <Typography.Text
+                type="danger"
+                style={{ fontSize: 'calc(12px * var(--tlaic-font-size-scale, 1))' }}
+              >
                 {record.error}
               </Typography.Text>
             ) : null}
@@ -176,14 +188,14 @@ function DocumentsTab({
         )
       },
       {
-        title: '更新时间',
+        title: interfaceCopy('更新时间'),
         dataIndex: 'updatedAt',
         key: 'updatedAt',
         width: 170,
         render: (value: string) => formatFullDateTime(value)
       },
       {
-        title: '操作',
+        title: interfaceCopy('操作'),
         key: 'actions',
         width: 120,
         render: (_: unknown, record: KnowledgeDocument) => (
@@ -195,15 +207,15 @@ function DocumentsTab({
               size="small"
               onClick={() => setChunksDoc(record)}
             >
-              切片
+              {interfaceCopy('切片')}
             </Button>
             {canManage ? (
               <Popconfirm
-                title="删除文档"
+                title={interfaceCopy('删除文档')}
                 description={`删除「${record.name}」后，引擎中的切片一并移除。`}
-                okText="删除"
+                okText={interfaceCopy('删除')}
                 okButtonProps={{ danger: true }}
-                cancelText="取消"
+                cancelText={interfaceCopy('取消')}
                 onConfirm={async () => {
                   try {
                     await remove.mutateAsync({ id: record.id, knowledgeBaseId: base.id });
@@ -214,7 +226,7 @@ function DocumentsTab({
                 }}
               >
                 <Button type="text" color="danger" variant="text" size="small">
-                  删除
+                  {interfaceCopy('删除')}
                 </Button>
               </Popconfirm>
             ) : null}
@@ -222,7 +234,7 @@ function DocumentsTab({
         )
       }
     ],
-    [base.id, canManage, remove, message]
+    [base.id, canManage, remove, message, interfaceLanguage]
   );
 
   return (
@@ -251,9 +263,11 @@ function DocumentsTab({
           <p className="knowledge-upload-icon">
             <Inbox size={28} />
           </p>
-          <p className="knowledge-upload-hint">点击或拖拽文件到此处上传</p>
+          <p className="knowledge-upload-hint">{interfaceCopy('点击或拖拽文件到此处上传')}</p>
           <p className="knowledge-upload-sub">
-            支持 TXT、Markdown、HTML、PDF、Word、Excel、PPT、JSON，单个文件不超过 30MB
+            {interfaceCopy(
+              '支持 TXT、Markdown、HTML、PDF、Word、Excel、PPT、JSON，单个文件不超过 30MB'
+            )}
           </p>
         </Upload.Dragger>
       ) : null}
@@ -290,6 +304,8 @@ function DocumentsTab({
 }
 
 function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: KnowledgeBase }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = AntdApp.useApp();
   const [query, setQuery] = useState('');
   const [topK, setTopK] = useState(5);
@@ -307,11 +323,13 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
 
   return (
     <div className="knowledge-panel">
-      <p className="knowledge-panel-lead">输入问题，查看这个知识库实际召回的切片与相似度。</p>
+      <p className="knowledge-panel-lead">
+        {interfaceCopy('输入问题，查看这个知识库实际召回的切片与相似度。')}
+      </p>
 
       {!canRetrieve ? (
         <ContentState
-          title={base.enabled ? '知识库尚未准备好' : '知识库已停用'}
+          title={base.enabled ? interfaceCopy('知识库尚未准备好') : interfaceCopy('知识库已停用')}
           description={
             base.enabled
               ? '请确认检索服务已配置，并且至少有一份文档完成索引。'
@@ -329,22 +347,22 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
           >
             <Input
               size="large"
-              placeholder="例如：退货需要哪些材料？"
+              placeholder={interfaceCopy('例如：退货需要哪些材料？')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               allowClear
               prefix={<Search size={16} />}
-              aria-label="检索问题"
+              aria-label={interfaceCopy('检索问题')}
             />
             <div className="knowledge-retrieval-controls">
               <label className="knowledge-retrieval-topk">
-                <span>召回条数</span>
+                <span>{interfaceCopy('召回条数')}</span>
                 <InputNumber
                   min={1}
                   max={20}
                   value={topK}
                   onChange={(value) => setTopK(value ?? 5)}
-                  aria-label="召回条数"
+                  aria-label={interfaceCopy('召回条数')}
                 />
               </label>
               <Button
@@ -353,7 +371,7 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
                 loading={retrieve.isPending}
                 disabled={!query.trim()}
               >
-                检索
+                {interfaceCopy('检索')}
               </Button>
             </div>
           </form>
@@ -365,14 +383,18 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
           ) : retrieve.data ? (
             retrieve.data.length === 0 ? (
               <ContentState
-                title="没有召回结果"
-                description="换个问法，或确认文档已经完成解析后再试。"
+                title={interfaceCopy('没有召回结果')}
+                description={interfaceCopy('换个问法，或确认文档已经完成解析后再试。')}
               />
             ) : (
               <section className="knowledge-retrieval-results" aria-live="polite">
                 <header className="knowledge-retrieval-results-head">
-                  <h2>召回 {retrieve.data.length} 条</h2>
-                  <span>按相似度从高到低排列</span>
+                  <h2>
+                    {interfaceCopy('召回 ')}
+                    {retrieve.data.length}
+                    {interfaceCopy(' 条')}
+                  </h2>
+                  <span>{interfaceCopy('按相似度从高到低排列')}</span>
                 </header>
                 <ol className="knowledge-retrieval-list">
                   {retrieve.data.map((result, index) => {
@@ -381,7 +403,10 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
                       <li key={`${result.sourceRef}-${index}`} className="knowledge-retrieval-item">
                         <div className="knowledge-retrieval-item-header">
                           <span className="knowledge-retrieval-rank">{index + 1}</span>
-                          <div className="knowledge-retrieval-score" title={`相似度 ${percent}%`}>
+                          <div
+                            className="knowledge-retrieval-score"
+                            title={interfaceCopy('相似度 {{v0}}%', { v0: percent })}
+                          >
                             <span className="knowledge-retrieval-score-track" aria-hidden="true">
                               <span
                                 className="knowledge-retrieval-score-fill"
@@ -406,8 +431,8 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
             )
           ) : (
             <ContentState
-              title="输入问题开始检索"
-              description="可以使用文档里的原话，或一个具体业务问题。"
+              title={interfaceCopy('输入问题开始检索')}
+              description={interfaceCopy('可以使用文档里的原话，或一个具体业务问题。')}
             />
           )}
         </>
@@ -417,6 +442,8 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
 }
 
 function SettingsField({ label, children }: { label: string; children: ReactNode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="knowledge-settings-field">
       <dt>{label}</dt>
@@ -436,6 +463,8 @@ function SettingsTab({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const description = base.description?.trim();
 
   return (
@@ -443,61 +472,73 @@ function SettingsTab({
       <section className="knowledge-settings-card">
         <header className="knowledge-settings-card-head">
           <div>
-            <h2>基本信息</h2>
-            <p>名称、描述与谁可以看见这份知识。</p>
+            <h2>{interfaceCopy('基本信息')}</h2>
+            <p>{interfaceCopy('名称、描述与谁可以看见这份知识。')}</p>
           </div>
           {canManage ? (
             <Button type="text" icon={<Pencil size={14} />} onClick={onEdit}>
-              编辑
+              {interfaceCopy('编辑')}
             </Button>
           ) : null}
         </header>
         <dl className="knowledge-settings-fields">
-          <SettingsField label="名称">{base.name}</SettingsField>
-          <SettingsField label="描述">
-            {description ? description : <span className="knowledge-settings-muted">暂无描述</span>}
+          <SettingsField label={interfaceCopy('名称')}>{base.name}</SettingsField>
+          <SettingsField label={interfaceCopy('描述')}>
+            {description ? (
+              description
+            ) : (
+              <span className="knowledge-settings-muted">{interfaceCopy('暂无描述')}</span>
+            )}
           </SettingsField>
-          <SettingsField label="可见范围">
+          <SettingsField label={interfaceCopy('可见范围')}>
             {visibilityLabels[base.visibility] ?? base.visibility}
           </SettingsField>
-          <SettingsField label="类型">{knowledgeKindLabel(base.kind)}</SettingsField>
-          <SettingsField label="状态">
+          <SettingsField label={interfaceCopy('类型')}>
+            {knowledgeKindLabel(base.kind)}
+          </SettingsField>
+          <SettingsField label={interfaceCopy('状态')}>
             <Tag variant="filled" color={base.enabled ? 'green' : 'default'}>
-              {base.enabled ? '启用' : '已停用'}
+              {base.enabled ? interfaceCopy('启用') : interfaceCopy('已停用')}
             </Tag>
           </SettingsField>
           <SettingsField label="ID">
             <CopyableText value={base.id} />
           </SettingsField>
-          <SettingsField label="创建时间">{formatFullDateTime(base.createdAt)}</SettingsField>
-          <SettingsField label="更新时间">{formatFullDateTime(base.updatedAt)}</SettingsField>
+          <SettingsField label={interfaceCopy('创建时间')}>
+            {formatFullDateTime(base.createdAt)}
+          </SettingsField>
+          <SettingsField label={interfaceCopy('更新时间')}>
+            {formatFullDateTime(base.updatedAt)}
+          </SettingsField>
         </dl>
       </section>
 
       <section className="knowledge-settings-card">
         <header className="knowledge-settings-card-head">
           <div>
-            <h2>检索引擎</h2>
-            <p>绑定状态决定文档能否被智能体检索到。</p>
+            <h2>{interfaceCopy('检索引擎')}</h2>
+            <p>{interfaceCopy('绑定状态决定文档能否被智能体检索到。')}</p>
           </div>
           <Tag variant="filled" color={baseStatusTagColors[base.status] ?? 'default'}>
             {baseStatusLabels[base.status] ?? base.status}
           </Tag>
         </header>
         <dl className="knowledge-settings-fields">
-          <SettingsField label="引擎类型">{engineTypeLabel(base.engineType)}</SettingsField>
-          <SettingsField label="数据集 ID">
+          <SettingsField label={interfaceCopy('引擎类型')}>
+            {engineTypeLabel(base.engineType)}
+          </SettingsField>
+          <SettingsField label={interfaceCopy('数据集 ID')}>
             {base.engineDatasetId ? (
               <CopyableText value={base.engineDatasetId} />
             ) : (
-              <span className="knowledge-settings-muted">未绑定</span>
+              <span className="knowledge-settings-muted">{interfaceCopy('未绑定')}</span>
             )}
           </SettingsField>
         </dl>
         {Object.keys(base.engineConfig ?? {}).length > 0 && (
           <Disclosure className="knowledge-settings-config">
             <Disclosure.Summary className="knowledge-settings-config-label">
-              引擎配置
+              {interfaceCopy('引擎配置')}
             </Disclosure.Summary>
             <pre className="knowledge-config-json">
               {JSON.stringify(base.engineConfig, null, 2)}
@@ -510,13 +551,17 @@ function SettingsTab({
         <section className="knowledge-settings-card knowledge-settings-danger-card">
           <header className="knowledge-settings-card-head">
             <div>
-              <h2>危险操作</h2>
+              <h2>{interfaceCopy('危险操作')}</h2>
               <p>
-                删除「{base.name}」后，文档与切片一并移除，引用它的检索节点将失效。此操作不可恢复。
+                {interfaceCopy('删除「')}
+                {base.name}
+                {interfaceCopy(
+                  '」后，文档与切片一并移除，引用它的检索节点将失效。此操作不可恢复。'
+                )}
               </p>
             </div>
             <Button type="text" danger icon={<Trash2 size={14} />} onClick={onDelete}>
-              删除知识库
+              {interfaceCopy('删除知识库')}
             </Button>
           </header>
         </section>
@@ -526,6 +571,8 @@ function SettingsTab({
 }
 
 function WorkflowUsageTab({ scope, base }: { scope: KnowledgeScope; base: KnowledgeBase }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const usageQuery = useKnowledgeWorkflowUsage(scope, base.id);
 
   return (
@@ -553,7 +600,7 @@ function WorkflowUsageTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
                   className="knowledge-workflow-link"
                   to={marketWorkflowEditorHref(usage.workflowId)}
                 >
-                  打开编排
+                  {interfaceCopy('打开编排')}
                 </Link>
               </div>
             </div>
@@ -577,6 +624,8 @@ export function KnowledgeBaseDetail({
   documentId?: string;
   onBack: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message, modal } = AntdApp.useApp();
   const [editOpen, setEditOpen] = useState(false);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -603,11 +652,11 @@ export function KnowledgeBaseDetail({
 
   function confirmDelete() {
     modal.confirm({
-      title: '删除知识库',
+      title: interfaceCopy('删除知识库'),
       content: `删除「${base.name}」后，其中的文档与切片一并移除，引用它的「知识检索」节点将无法再检索。此操作不可恢复。`,
-      okText: '删除',
+      okText: interfaceCopy('删除'),
       okButtonProps: { danger: true },
-      cancelText: '取消',
+      cancelText: interfaceCopy('取消'),
       onOk: async () => {
         try {
           await removeBase.mutateAsync({ id: base.id });
@@ -627,7 +676,7 @@ export function KnowledgeBaseDetail({
           <h1 className="knowledge-detail-title" title={base.name}>
             {base.name}
           </h1>
-          {!base.enabled && <Tag variant="filled">已停用</Tag>}
+          {!base.enabled && <Tag variant="filled">{interfaceCopy('已停用')}</Tag>}
         </div>
       </header>
 
@@ -636,7 +685,7 @@ export function KnowledgeBaseDetail({
         items={[
           {
             key: 'documents',
-            label: `文档（${base.itemCount}）`,
+            label: interfaceCopy('文档（{{v0}}）', { v0: base.itemCount }),
             children: (
               <DocumentsTab
                 scope={scope}
@@ -648,12 +697,12 @@ export function KnowledgeBaseDetail({
           },
           {
             key: 'retrieval',
-            label: '检索测试',
+            label: interfaceCopy('检索测试'),
             children: <RetrievalTestTab scope={scope} base={base} />
           },
           {
             key: 'settings',
-            label: '设置',
+            label: interfaceCopy('设置'),
             children: (
               <SettingsTab
                 base={base}
@@ -665,7 +714,7 @@ export function KnowledgeBaseDetail({
           },
           {
             key: 'workflows',
-            label: '接入的工作流',
+            label: interfaceCopy('接入的工作流'),
             children: <WorkflowUsageTab scope={scope} base={base} />
           }
         ]}

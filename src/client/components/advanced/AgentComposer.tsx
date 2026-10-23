@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   forwardRef,
   useCallback,
@@ -42,7 +43,7 @@ export interface AgentComposerProps extends HTMLAttributes<HTMLElement> {
  */
 export const AgentComposer = forwardRef<HTMLElement, AgentComposerProps>(function AgentComposer(
   {
-    ariaLabel = '消息输入区',
+    ariaLabel = interfaceCopy('消息输入区'),
     className,
     surfaceClassName,
     density = 'comfortable',
@@ -51,6 +52,7 @@ export const AgentComposer = forwardRef<HTMLElement, AgentComposerProps>(functio
   },
   ref
 ) {
+  useInterfaceLanguage();
   return (
     <section
       {...props}
@@ -111,7 +113,7 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
       className,
       disabled,
       inlineTags = [],
-      inputAriaLabel = '消息输入',
+      inputAriaLabel = interfaceCopy('消息输入'),
       maxRows = 7,
       minRows = 2,
       onKeyDown,
@@ -125,6 +127,7 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
     },
     forwardedRef
   ) {
+    useInterfaceLanguage();
     const mirrorRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const setInputRef = useCallback(
@@ -202,6 +205,7 @@ export function AgentComposerToolbar({
   endClassName,
   ...props
 }: AgentComposerToolbarProps) {
+  useInterfaceLanguage();
   return (
     <div {...props} className={joinClassNames('agent-composer__toolbar', className)}>
       {children ?? (
@@ -228,6 +232,7 @@ export const AgentComposerAction = forwardRef<HTMLButtonElement, AgentComposerAc
     { appearance = 'soft', className, tone = 'neutral', type = 'button', ...props },
     ref
   ) {
+    useInterfaceLanguage();
     return (
       <button
         {...props}
@@ -258,6 +263,7 @@ export const AgentComposerControl = forwardRef<HTMLButtonElement, AgentComposerC
     { className, label, leading, meta, tone = 'neutral', trailing, type = 'button', ...props },
     ref
   ) {
+    useInterfaceLanguage();
     return (
       <button
         {...props}
@@ -294,6 +300,7 @@ export function AgentComposerStatus({
   tone = 'ready',
   ...props
 }: AgentComposerStatusProps) {
+  useInterfaceLanguage();
   return (
     <span
       {...props}

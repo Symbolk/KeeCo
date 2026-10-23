@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import type { ProjectView } from '@keeco/contracts';
 import { Button, Modal } from '@keeco/components/basic';
@@ -21,6 +22,8 @@ export function ProjectFolderSettings({
   onChanged: (project: ProjectView) => void;
   onBrowse: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalog = useProjectsCatalog();
   const [selection, setSelection] = useState<LocalFolderSelection>();
   const [busy, setBusy] = useState(false);
@@ -60,7 +63,7 @@ export function ProjectFolderSettings({
       {!project.localFolder ? (
         <ContentState
           layout="fill"
-          title="未关联文件夹"
+          title={interfaceCopy('未关联文件夹')}
           description={
             catalog.localFoldersAvailable
               ? '关联本机文件夹后，可在项目中浏览文件并继续相关工作。'
@@ -69,28 +72,32 @@ export function ProjectFolderSettings({
           actions={
             canChange ? (
               <Button disabled={busy} onClick={() => void choose()}>
-                关联文件夹
+                {interfaceCopy('关联文件夹')}
               </Button>
             ) : (
-              <Button onClick={onBrowse}>浏览项目文件</Button>
+              <Button onClick={onBrowse}>{interfaceCopy('浏览项目文件')}</Button>
             )
           }
         />
       ) : (
-        <section className="sess-project-folder" aria-label="项目文件夹">
+        <section className="sess-project-folder" aria-label={interfaceCopy('项目文件夹')}>
           <Folder size={20} aria-hidden="true" />
           <div>
-            <h3>{project.localFolder ? '已关联文件夹' : '未关联文件夹'}</h3>
+            <h3>
+              {project.localFolder ? interfaceCopy('已关联文件夹') : interfaceCopy('未关联文件夹')}
+            </h3>
             {project.localFolder ? (
               <p className="sess-project-folder-path">{project.localFolder.path}</p>
             ) : null}
             {error ? <p role="alert">{error}</p> : null}
           </div>
           <div className="sess-project-folder-actions">
-            {project.localFolder ? <Button onClick={onBrowse}>浏览文件</Button> : null}
+            {project.localFolder ? (
+              <Button onClick={onBrowse}>{interfaceCopy('浏览文件')}</Button>
+            ) : null}
             {canChange ? (
               <Button disabled={busy} onClick={() => void choose()}>
-                {project.localFolder ? '更换文件夹' : '关联文件夹'}
+                {project.localFolder ? interfaceCopy('更换文件夹') : interfaceCopy('关联文件夹')}
               </Button>
             ) : null}
             {canChange && project.localFolder ? (
@@ -100,7 +107,7 @@ export function ProjectFolderSettings({
                 confirmContent="后续会话和文件操作将不再使用此目录，原文件夹及其中的文件会保留。"
                 onConfirm={() => save(null)}
               >
-                取消关联
+                {interfaceCopy('取消关联')}
               </ConfirmActionButton>
             ) : null}
           </div>
@@ -108,7 +115,7 @@ export function ProjectFolderSettings({
       )}
       {!project.localFolder && error ? <p role="alert">{error}</p> : null}
       <Modal
-        title={project.localFolder ? '更换关联文件夹' : '关联文件夹'}
+        title={project.localFolder ? interfaceCopy('更换关联文件夹') : interfaceCopy('关联文件夹')}
         overlaySize="compact"
         open={!!selection}
         onCancel={() => {
@@ -117,13 +124,15 @@ export function ProjectFolderSettings({
         onOk={() => {
           if (selection && !busy) void save(selection.token).catch(() => {});
         }}
-        okText="保存"
-        cancelText="取消"
+        okText={interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
       >
         <p className="sess-project-folder-path">{selection?.path}</p>
         <p className="sess-muted">
-          保存后，本项目的后续会话与文件操作将使用此文件夹。已有文件不会搬移或删除。
+          {interfaceCopy(
+            '保存后，本项目的后续会话与文件操作将使用此文件夹。已有文件不会搬移或删除。'
+          )}
         </p>
         {error ? <p role="alert">{error}</p> : null}
       </Modal>

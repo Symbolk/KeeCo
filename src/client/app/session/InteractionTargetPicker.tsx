@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMemo, useState } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type {
@@ -58,6 +59,7 @@ export function InteractionTargetPicker({
   pendingImagePoint = null,
   onAnnotateImage
 }: InteractionTargetPickerProps) {
+  useInterfaceLanguage();
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [annotationNote, setAnnotationNote] = useState('');
@@ -74,9 +76,9 @@ export function InteractionTargetPicker({
   const annotateDisabled = imageMode ? !imageCandidate || annotating : !target || annotating;
 
   return (
-    <div className="ix-target-picker" aria-label="目标选择">
+    <div className="ix-target-picker" aria-label={interfaceCopy('目标选择')}>
       {nodes.length === 0 ? (
-        <p className="ix-empty">暂无可选目标——等待下一次观察。</p>
+        <p className="ix-empty">{interfaceCopy('暂无可选目标——等待下一次观察。')}</p>
       ) : (
         <ul className="ix-targets">
           {nodes.map((node) => (
@@ -103,16 +105,19 @@ export function InteractionTargetPicker({
             size="small"
             aria-pressed={imageMode}
             disabled={!frameAvailable && !imageMode}
-            title={frameAvailable ? undefined : '等待画面帧后可用'}
+            title={frameAvailable ? undefined : interfaceCopy('等待画面帧后可用')}
             onClick={() => onImageModeChange(!imageMode)}
           >
-            {imageMode ? '退出位置标注' : '标注画面位置'}
+            {imageMode ? interfaceCopy('退出位置标注') : interfaceCopy('标注画面位置')}
           </ControlButton>
           {imageMode ? (
             <span className="ix-image-hint">
               {pendingImagePoint
-                ? `已选画面位置 (${Math.round(pendingImagePoint.x)}, ${Math.round(pendingImagePoint.y)})——填写说明后标记给智能体。`
-                : '点击画面选择位置（只标注，不执行动作，无需接管）。'}
+                ? interfaceCopy('已选画面位置 ({{v0}}, {{v1}})——填写说明后标记给智能体。', {
+                    v0: Math.round(pendingImagePoint.x),
+                    v1: Math.round(pendingImagePoint.y)
+                  })
+                : interfaceCopy('点击画面选择位置（只标注，不执行动作，无需接管）。')}
             </span>
           ) : null}
         </div>
@@ -123,8 +128,8 @@ export function InteractionTargetPicker({
             <input
               type="text"
               value={text}
-              placeholder="要输入的文本（可留空，仅点击）"
-              aria-label="输入文本"
+              placeholder={interfaceCopy('要输入的文本（可留空，仅点击）')}
+              aria-label={interfaceCopy('输入文本')}
               onChange={(event) => setText(event.target.value)}
             />
           ) : null}
@@ -132,8 +137,8 @@ export function InteractionTargetPicker({
             <input
               type="text"
               value={annotationNote}
-              placeholder="标注说明（可留空）：告诉智能体这个目标是什么"
-              aria-label="标注说明"
+              placeholder={interfaceCopy('标注说明（可留空）：告诉智能体这个目标是什么')}
+              aria-label={interfaceCopy('标注说明')}
               onChange={(event) => setAnnotationNote(event.target.value)}
             />
           ) : null}
@@ -150,7 +155,7 @@ export function InteractionTargetPicker({
             setText('');
           }}
         >
-          执行动作
+          {interfaceCopy('执行动作')}
         </ControlButton>
         {canAnnotate ? (
           <ControlButton
@@ -173,7 +178,7 @@ export function InteractionTargetPicker({
               setAnnotationNote('');
             }}
           >
-            标记给智能体
+            {interfaceCopy('标记给智能体')}
           </ControlButton>
         ) : null}
         {lastOutcome ? <span className="ix-outcome">{lastOutcome}</span> : null}

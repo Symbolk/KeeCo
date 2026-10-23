@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
@@ -19,6 +20,7 @@ export function PinnedSessions({
   search: string;
   onOpen: () => void;
 }) {
+  useInterfaceLanguage();
   const pins = useSessionPins();
   const [rows, setRows] = useState<Record<string, SessionSummary>>({});
   const [failed, setFailed] = useState<string[]>([]);
@@ -45,9 +47,9 @@ export function PinnedSessions({
   }, [pins.ids, pins.identity, reload, retry]);
   if (!pins.ids.length) return null;
   return (
-    <section className="sess-project-nav" aria-label="置顶会话">
+    <section className="sess-project-nav" aria-label={interfaceCopy('置顶会话')}>
       <div className="sess-project-heading">
-        <h2>置顶会话</h2>
+        <h2>{interfaceCopy('置顶会话')}</h2>
       </div>
       {pins.ids.map((id) => {
         const session = rows[id];
@@ -56,12 +58,12 @@ export function PinnedSessions({
             <div className="sess-muted sess-project-empty" key={id}>
               {failed.includes(id) ? (
                 <>
-                  会话暂不可用{' '}
+                  {interfaceCopy('会话暂不可用')}{' '}
                   <ControlButton
                     className="sess-text-button"
                     onClick={() => setRetry((value) => value + 1)}
                   >
-                    重试
+                    {interfaceCopy('重试')}
                   </ControlButton>
                   <ControlButton
                     className="sess-text-button"
@@ -73,11 +75,11 @@ export function PinnedSessions({
                       }
                     }}
                   >
-                    取消置顶
+                    {interfaceCopy('取消置顶')}
                   </ControlButton>
                 </>
               ) : (
-                <span role="status">读取置顶会话…</span>
+                <span role="status">{interfaceCopy('读取置顶会话…')}</span>
               )}
             </div>
           );
@@ -94,8 +96,8 @@ export function PinnedSessions({
             >
               <Pin size={14} />
               <NativeAgentBadge iconOnly source={session.externalAgent} />
-              <span>{session.title || '未命名会话'}</span>
-              {session.lifecycle === 'archived' ? <small>归档</small> : null}
+              <span>{session.title || interfaceCopy('未命名会话')}</span>
+              {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
             </SidebarLink>
           </SessionProjectMenu>
         );

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Dropdown } from '@keeco/components/basic';
 import { Highlighter, Strikethrough, Subscript, Superscript, ChevronDown } from 'lucide-react';
 import {
@@ -9,23 +10,57 @@ import type { ReactNode } from 'react';
 
 type Format = NonNullable<DocxBlock['format']>;
 const colorLabels: Record<string, string> = {
-  none: '无高亮',
-  yellow: '黄色',
-  green: '绿色',
-  cyan: '青色',
-  magenta: '品红色',
-  blue: '蓝色',
-  red: '红色',
-  darkBlue: '深蓝色',
-  darkCyan: '深青色',
-  darkGreen: '深绿色',
-  darkMagenta: '深品红色',
-  darkRed: '深红色',
-  darkYellow: '深黄色',
-  darkGray: '深灰色',
-  lightGray: '浅灰色',
-  black: '黑色',
-  white: '白色'
+  get none() {
+    return interfaceCopy('无高亮');
+  },
+  get yellow() {
+    return interfaceCopy('黄色');
+  },
+  get green() {
+    return interfaceCopy('绿色');
+  },
+  get cyan() {
+    return interfaceCopy('青色');
+  },
+  get magenta() {
+    return interfaceCopy('品红色');
+  },
+  get blue() {
+    return interfaceCopy('蓝色');
+  },
+  get red() {
+    return interfaceCopy('红色');
+  },
+  get darkBlue() {
+    return interfaceCopy('深蓝色');
+  },
+  get darkCyan() {
+    return interfaceCopy('深青色');
+  },
+  get darkGreen() {
+    return interfaceCopy('深绿色');
+  },
+  get darkMagenta() {
+    return interfaceCopy('深品红色');
+  },
+  get darkRed() {
+    return interfaceCopy('深红色');
+  },
+  get darkYellow() {
+    return interfaceCopy('深黄色');
+  },
+  get darkGray() {
+    return interfaceCopy('深灰色');
+  },
+  get lightGray() {
+    return interfaceCopy('浅灰色');
+  },
+  get black() {
+    return interfaceCopy('黑色');
+  },
+  get white() {
+    return interfaceCopy('白色');
+  }
 };
 
 /** Character controls share the same native range command as bold and underline. */
@@ -42,12 +77,13 @@ export function OfficeWordCharacterTools({
   onChange: (change: WordFormatChange) => void;
   beforeHighlight?: ReactNode;
 }) {
+  useInterfaceLanguage();
   return (
     <>
       <Button
         type="text"
-        aria-label="删除线"
-        title="删除线"
+        aria-label={interfaceCopy('删除线')}
+        title={interfaceCopy('删除线')}
         disabled={disabled}
         aria-pressed={mixed.has('strike') ? 'mixed' : Boolean(format.strike)}
         onClick={() => onChange({ strike: !format.strike })}
@@ -56,8 +92,8 @@ export function OfficeWordCharacterTools({
       </Button>
       <Button
         type="text"
-        aria-label="下标"
-        title="下标"
+        aria-label={interfaceCopy('下标')}
+        title={interfaceCopy('下标')}
         disabled={disabled}
         aria-pressed={mixed.has('verticalAlign') ? 'mixed' : format.verticalAlign === 'subscript'}
         onClick={() =>
@@ -70,8 +106,8 @@ export function OfficeWordCharacterTools({
       </Button>
       <Button
         type="text"
-        aria-label="上标"
-        title="上标"
+        aria-label={interfaceCopy('上标')}
+        title={interfaceCopy('上标')}
         disabled={disabled}
         aria-pressed={mixed.has('verticalAlign') ? 'mixed' : format.verticalAlign === 'superscript'}
         onClick={() =>
@@ -104,11 +140,13 @@ export function OfficeWordCharacterTools({
       >
         <Button
           type="text"
-          aria-label="文本高亮"
+          aria-label={interfaceCopy('文本高亮')}
           title={
             mixed.has('highlight')
-              ? '文本高亮 · 混合颜色'
-              : `文本高亮 · ${colorLabels[format.highlight || 'none'] || '无高亮'}`
+              ? interfaceCopy('文本高亮 · 混合颜色')
+              : interfaceCopy('文本高亮 · {{v0}}', {
+                  v0: colorLabels[format.highlight || 'none'] || interfaceCopy('无高亮')
+                })
           }
           disabled={disabled}
         >

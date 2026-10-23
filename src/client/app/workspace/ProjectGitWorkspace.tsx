@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
 import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrowserDialog';
 import { ProjectGitOperationPanel } from './ProjectGitOperationPanel';
@@ -39,6 +40,7 @@ export function ProjectGitWorkspace(props: {
   projectId: string;
   actionsContainer: HTMLElement | null;
 }) {
+  useInterfaceLanguage();
   return <ProjectGitView key={props.projectId} {...props} />;
 }
 
@@ -49,6 +51,7 @@ function ProjectGitView({
   projectId: string;
   actionsContainer: HTMLElement | null;
 }) {
+  useInterfaceLanguage();
   const [indexReview, setIndexReview] = useState<ProjectGitIndexReview>();
   const [indexBusy, setIndexBusy] = useState(false);
   const indexPending = useRef(false);
@@ -85,7 +88,8 @@ function ProjectGitView({
     void getProjectWorkspace(projectId)
       .then((result) => {
         if (active) {
-          if (result.status.exitCode !== 0) throw new Error('当前项目尚无可读取的 Git 仓库。');
+          if (result.status.exitCode !== 0)
+            throw new Error(interfaceCopy('当前项目尚无可读取的 Git 仓库。'));
           setStatus(result.status);
           setRevision((value) => value + 1);
           const entries =
@@ -122,10 +126,10 @@ function ProjectGitView({
           setStatus(undefined);
           setError(
             cause instanceof ApiError && cause.status === 503
-              ? '当前项目尚未启用 Git 工作区。'
+              ? interfaceCopy('当前项目尚未启用 Git 工作区。')
               : cause instanceof Error
                 ? cause.message
-                : 'Git 状态读取失败'
+                : interfaceCopy('Git 状态读取失败')
           );
         }
       })
@@ -152,19 +156,19 @@ function ProjectGitView({
       history
         ? getProjectWorkspaceLog(projectId).then((result) => {
             if (active) {
-              if (result.exitCode !== 0) throw new Error('无法读取提交历史');
+              if (result.exitCode !== 0) throw new Error(interfaceCopy('无法读取提交历史'));
               setLog(result.entries);
             }
           })
         : getProjectWorkspaceDiff(projectId, selection.path, selection.staged).then((result) => {
             if (active) {
-              if (result.exitCode !== 0) throw new Error('无法读取差异');
+              if (result.exitCode !== 0) throw new Error(interfaceCopy('无法读取差异'));
               setPatch(result.patch);
               setTruncated(result.truncated);
             }
           })
     ).catch((cause) => {
-      if (active) setError(cause instanceof Error ? cause.message : 'Git 读取失败');
+      if (active) setError(cause instanceof Error ? cause.message : interfaceCopy('Git 读取失败'));
     });
     return () => {
       active = false;
@@ -183,7 +187,9 @@ function ProjectGitView({
       })
       .catch((cause) => {
         if (active)
-          setIndexUnavailable(cause instanceof Error ? cause.message : '暂存能力暂不可用');
+          setIndexUnavailable(
+            cause instanceof Error ? cause.message : interfaceCopy('暂存能力暂不可用')
+          );
       });
     return () => {
       active = false;
@@ -201,10 +207,15 @@ function ProjectGitView({
         paths,
         expectedRevision: indexReview.revision
       });
-      setIndexNotice(`${action === 'stage' ? '已暂存' : '已取消暂存'} ${paths.length} 个文件`);
+      setIndexNotice(
+        interfaceCopy('{{v0}} {{v1}} 个文件', {
+          v0: action === 'stage' ? interfaceCopy('已暂存') : interfaceCopy('已取消暂存'),
+          v1: paths.length
+        })
+      );
       window.dispatchEvent(new CustomEvent('keeco-project-files-changed', { detail: projectId }));
     } catch (cause) {
-      setIndexError(cause instanceof Error ? cause.message : 'Git 操作失败');
+      setIndexError(cause instanceof Error ? cause.message : interfaceCopy('Git 操作失败'));
       setReload((value) => value + 1);
     } finally {
       setIndexReview(undefined);
@@ -225,21 +236,21 @@ function ProjectGitView({
             {status && (
               <Button
                 htmlType="button"
-                aria-label="切换分支"
+                aria-label={interfaceCopy('切换分支')}
                 className="workspace-git-branch-action"
-                title={status.branch ?? '切换分支'}
+                title={status.branch ?? interfaceCopy('切换分支')}
                 disabled={indexBusy || loadingStatus}
                 onClick={() => setBranchOpen(true)}
               >
                 <GitBranch size={16} />
-                <span>{status.branch ?? '游离 HEAD'}</span>
+                <span>{status.branch ?? interfaceCopy('游离 HEAD')}</span>
               </Button>
             )}
             {status && (
               <Button
                 htmlType="button"
-                aria-label="提交"
-                title="提交"
+                aria-label={interfaceCopy('提交')}
+                title={interfaceCopy('提交')}
                 disabled={indexBusy || loadingStatus}
                 onClick={() => setCommitOpen(true)}
               >
@@ -249,8 +260,8 @@ function ProjectGitView({
             {status && (
               <Button
                 htmlType="button"
-                aria-label={history ? '查看差异' : '提交历史'}
-                title={history ? '查看差异' : '提交历史'}
+                aria-label={history ? interfaceCopy('查看差异') : interfaceCopy('提交历史')}
+                title={history ? interfaceCopy('查看差异') : interfaceCopy('提交历史')}
                 onClick={() => {
                   setExecutions(false);
                   setHistory((value) => !value);
@@ -261,16 +272,16 @@ function ProjectGitView({
             )}
             <Button
               htmlType="button"
-              aria-label="在线代码仓库"
-              title="在线代码仓库"
+              aria-label={interfaceCopy('在线代码仓库')}
+              title={interfaceCopy('在线代码仓库')}
               onClick={() => setRepositoriesOpen(true)}
             >
               <Cloud size={16} />
             </Button>
             <Button
               htmlType="button"
-              aria-label={executions ? '返回差异' : '执行记录'}
-              title={executions ? '返回差异' : '执行记录'}
+              aria-label={executions ? interfaceCopy('返回差异') : interfaceCopy('执行记录')}
+              title={executions ? interfaceCopy('返回差异') : interfaceCopy('执行记录')}
               onClick={() => {
                 setHistory(false);
                 setExecutions((value) => !value);
@@ -280,8 +291,8 @@ function ProjectGitView({
             </Button>
             <Button
               htmlType="button"
-              aria-label="刷新 Git"
-              title="刷新 Git"
+              aria-label={interfaceCopy('刷新 Git')}
+              title={interfaceCopy('刷新 Git')}
               onClick={() => {
                 setIndexNotice('');
                 setReload((value) => value + 1);
@@ -315,9 +326,11 @@ function ProjectGitView({
               result.sync.skippedInvalid.length ||
               result.sync.scanTruncated);
           setIndexError(
-            incomplete ? '分支已切换，但部分文件未同步到项目。请检查工作区同步状态后再编辑。' : ''
+            incomplete
+              ? interfaceCopy('分支已切换，但部分文件未同步到项目。请检查工作区同步状态后再编辑。')
+              : ''
           );
-          setIndexNotice(`当前分支：${result.branch}`);
+          setIndexNotice(interfaceCopy('当前分支：{{v0}}', { v0: result.branch }));
         }}
       />
       <ProjectGitCommitDialog
@@ -332,15 +345,20 @@ function ProjectGitView({
         }}
         onComplete={(result) => {
           setCommitOpen(false);
-          setIndexNotice(`已提交 ${result.commit.slice(0, 8)} 到 ${result.branch}`);
+          setIndexNotice(
+            interfaceCopy('已提交 {{v0}} 到 {{v1}}', {
+              v0: result.commit.slice(0, 8),
+              v1: result.branch
+            })
+          );
           window.dispatchEvent(
             new CustomEvent('keeco-project-files-changed', { detail: projectId })
           );
         }}
       />
       {status && entries.length > 0 && !history && !executions && (
-        <nav className="workspace-git-navigation" aria-label="Git 变更文件">
-          <div className="workspace-git-branch">{status.branch ?? '未命名分支'}</div>
+        <nav className="workspace-git-navigation" aria-label={interfaceCopy('Git 变更文件')}>
+          <div className="workspace-git-branch">{status.branch ?? interfaceCopy('未命名分支')}</div>
           <ProjectChangesTree
             projectId={projectId}
             changes={entries}
@@ -373,7 +391,7 @@ function ProjectGitView({
           (path) => !entries.some((entry) => entry.path === path && entry.conflicted)
         ) && (
           <p className="workspace-file-notice">
-            部分文件无法在此暂存，请检查文件访问权限或文件大小。
+            {interfaceCopy('部分文件无法在此暂存，请检查文件访问权限或文件大小。')}
           </p>
         )}
         {(indexError || indexUnavailable) && (
@@ -382,7 +400,7 @@ function ProjectGitView({
           </p>
         )}
         {indexBusy ? (
-          <p role="status">正在更新暂存区…</p>
+          <p role="status">{interfaceCopy('正在更新暂存区…')}</p>
         ) : (
           indexNotice && <p role="status">{indexNotice}</p>
         )}
@@ -398,20 +416,22 @@ function ProjectGitView({
               {log.length ? (
                 log.map((entry) => <li key={entry}>{entry}</li>)
               ) : (
-                <li>还没有提交记录</li>
+                <li>{interfaceCopy('还没有提交记录')}</li>
               )}
             </ul>
           ) : (
-            <p role="status">读取历史…</p>
+            <p role="status">{interfaceCopy('读取历史…')}</p>
           )
         ) : selectedConflict && !loadingStatus ? (
-          <Suspense fallback={<p role="status">加载冲突视图…</p>}>
+          <Suspense fallback={<p role="status">{interfaceCopy('加载冲突视图…')}</p>}>
             <ProjectGitConflictView
               key={`${projectId}:${selectedConflict}:${revision}`}
               projectId={projectId}
               path={selectedConflict}
               onResolved={() => {
-                setIndexNotice('此文件已标记解决并暂存；请继续检查其他冲突和仓库操作状态。');
+                setIndexNotice(
+                  interfaceCopy('此文件已标记解决并暂存；请继续检查其他冲突和仓库操作状态。')
+                );
                 window.dispatchEvent(
                   new CustomEvent('keeco-project-files-changed', { detail: projectId })
                 );
@@ -419,7 +439,7 @@ function ProjectGitView({
             />
           </Suspense>
         ) : patch === undefined ? (
-          <p role="status">读取差异…</p>
+          <p role="status">{interfaceCopy('读取差异…')}</p>
         ) : patch ? (
           <>
             <ProjectDiffViewer patch={patch} truncated={truncated} />
@@ -427,10 +447,10 @@ function ProjectGitView({
         ) : (
           <p className="workspace-file-notice">
             {!entries.length
-              ? '工作区干净'
+              ? interfaceCopy('工作区干净')
               : selection.staged
-                ? '没有已暂存的差异'
-                : '没有已跟踪文件的未暂存差异'}
+                ? interfaceCopy('没有已暂存的差异')
+                : interfaceCopy('没有已跟踪文件的未暂存差异')}
           </p>
         )}
       </div>

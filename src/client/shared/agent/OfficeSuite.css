@@ -904,7 +904,7 @@
   width: 100%;
   justify-content: flex-start;
 }
-.office-word-format-actions > .ant-btn[aria-label='加粗'] {
+.office-word-format-actions > .ant-btn[data-control='font-bold'] {
   min-width: 28px;
   padding-inline: 6px;
 }

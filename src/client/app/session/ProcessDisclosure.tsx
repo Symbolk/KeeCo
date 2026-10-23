@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
@@ -12,6 +14,7 @@ export default function ProcessDisclosure({
   process: ProcessEntry;
   children: ReactNode;
 }) {
+  useTranslation();
   const phase = process.settled ? 'settled' : 'active';
   const [choice, setChoice] = useState<{ phase: string; open: boolean }>();
   const failed = process.outcome === 'failed';
@@ -28,18 +31,18 @@ export default function ProcessDisclosure({
   const open =
     process.attention || (choice?.phase === phase ? choice.open : !process.settled || failed);
   const label = process.attention
-    ? '等待你的确认'
+    ? interfaceCopy('等待你的确认')
     : failed
-      ? '执行遇到问题'
+      ? interfaceCopy('执行遇到问题')
       : stopped
-        ? '已停止'
+        ? interfaceCopy('已停止')
         : process.settled && process.duration
-          ? `用时 ${process.duration}`
-          : '处理过程';
+          ? interfaceCopy('用时 {{v0}}', { v0: process.duration })
+          : interfaceCopy('处理过程');
   return (
     <section
       className="sess-process"
-      aria-label="处理过程"
+      aria-label={interfaceCopy('处理过程')}
       data-running={process.running || undefined}
     >
       <ControlButton
@@ -52,7 +55,11 @@ export default function ProcessDisclosure({
         }}
       >
         <span className="sess-process-label">{label}</span>
-        {exceptionalCalls > 0 ? <span>· {exceptionalCalls} 次调用异常</span> : null}
+        {exceptionalCalls > 0 ? (
+          <span>
+            · {exceptionalCalls} {interfaceCopy('次调用异常')}
+          </span>
+        ) : null}
         <ChevronRight size={14} className="sess-process-chevron" aria-hidden />
       </ControlButton>
       {open ? <div className="sess-process-body">{children}</div> : null}

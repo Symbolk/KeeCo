@@ -1175,5 +1175,27 @@
     "returnCenter": "返回平台中心",
     "returnCenterHint": "返回平台级租户管理",
     "logoutHint": "结束当前会话"
+  },
+  "errors": {
+    "network_unavailable": "网络请求失败，请检查网络和后端服务。",
+    "authentication_required": "请先登录。",
+    "terminal_unavailable": "当前环境未提供本机终端。",
+    "terminal_control_lost": "当前窗口没有输入控制权，请重新接管。",
+    "terminal_request_conflict": "此创建请求已用于另一终端。",
+    "terminal_closed": "终端已结束，请新建终端。",
+    "terminal_shell_unavailable": "所选 shell 不可用，请重新选择。",
+    "terminal_limit": "终端数量已达上限。",
+    "terminal_input_limit": "输入过长，未发送。",
+    "terminal_close_unconfirmed": "结束进程尚未确认，请重试。",
+    "terminal_cleanup_failed": "有终端进程尚未确认结束。",
+    "terminal_session_denied": "当前会话不可访问或已归档。",
+    "terminal_project_archived": "请先恢复项目，再打开终端。",
+    "terminal_directory_unavailable": "项目关联的本地文件夹不可访问。",
+    "asr_unavailable": "转写模型不可用或授权已失效，请重新选择。",
+    "model_not_authorized": "所选模型不可用，请检查授权或选择其他模型。",
+    "sandbox_unavailable": "当前环境未提供智能体调试沙箱。",
+    "permission_denied": "没有执行此操作的权限。",
+    "incomplete_gateway_stream": "模型流式响应在完整结束前中断，请重试。",
+    "language_save_failed": "语言设置保存失败，请重试。"
   }
 }

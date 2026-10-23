@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, useMemo, useState, type ReactNode } from 'react';
 import { parseDiffFromFile } from '@pierre/diffs';
 import { FileDiff } from '@pierre/diffs/react';
@@ -30,9 +31,9 @@ class DiffBoundary extends Component<Props & { children: ReactNode }, { failed: 
   render() {
     return this.state.failed ? (
       <div className="file-content-diff-fallback">
-        <p role="alert">差异视图暂不可用，两份原文仍保留。</p>
+        <p role="alert">{interfaceCopy('差异视图暂不可用，两份原文仍保留。')}</p>
         <strong>{this.props.originalLabel}</strong>
-        <pre>{this.props.original ?? '此版本没有该文件'}</pre>
+        <pre>{this.props.original ?? interfaceCopy('此版本没有该文件')}</pre>
         <strong>{this.props.modifiedLabel}</strong>
         <pre>{this.props.modified}</pre>
       </div>
@@ -43,6 +44,7 @@ class DiffBoundary extends Component<Props & { children: ReactNode }, { failed: 
 }
 
 function Content({ split, wrap, ...props }: Props & { split: boolean; wrap: boolean }) {
+  useInterfaceLanguage();
   useThemeRevision();
   const diff = useMemo(
     () =>
@@ -71,22 +73,26 @@ function Content({ split, wrap, ...props }: Props & { split: boolean; wrap: bool
 
 /** Shared read-only comparison; the file owner retains save and version authority. */
 export default function FileContentDiff(props: Props) {
+  useInterfaceLanguage();
   const [split, setSplit] = useState(false);
   const [wrap, setWrap] = useState(true);
   return (
     <section
       className="file-content-diff"
-      aria-label={`${props.originalLabel}与${props.modifiedLabel}差异`}
+      aria-label={interfaceCopy('{{v0}}与{{v1}}差异', {
+        v0: props.originalLabel,
+        v1: props.modifiedLabel
+      })}
     >
       <div className="file-content-diff-toolbar">
         <span>
           {props.originalLabel} → {props.modifiedLabel}
         </span>
         <Button aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-          自动换行
+          {interfaceCopy('自动换行')}
         </Button>
         <Button aria-pressed={split} onClick={() => setSplit(!split)}>
-          {split ? '切换内联' : '并排查看'}
+          {split ? interfaceCopy('切换内联') : interfaceCopy('并排查看')}
         </Button>
       </div>
       <div className="file-content-diff-body">

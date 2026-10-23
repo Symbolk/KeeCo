@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { assetLocalization, assetSearchText, type AssetLocalization } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -313,6 +314,8 @@ export function PluginConfigSection({
   onPluginCatalogRequest,
   onChange
 }: PluginConfigSectionProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
 
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
@@ -499,7 +502,7 @@ export function PluginConfigSection({
         if (options?.empty === false) return null;
         return (
           <Text type="secondary" className="agent-plugin-empty">
-            {options?.emptyLabel ?? '尚未添加技能'}
+            {options?.emptyLabel ?? interfaceCopy('尚未添加技能')}
           </Text>
         );
       }
@@ -534,7 +537,8 @@ export function PluginConfigSection({
       if (options?.empty === false) return null;
       return (
         <Text type="secondary" className="agent-plugin-empty">
-          {options?.emptyLabel ?? (kind === 'mcp' ? '尚未添加 MCP 工具' : '尚未添加插件')}
+          {options?.emptyLabel ??
+            (kind === 'mcp' ? interfaceCopy('尚未添加 MCP 工具') : interfaceCopy('尚未添加插件'))}
         </Text>
       );
     }
@@ -579,7 +583,7 @@ export function PluginConfigSection({
             icon={<Compass size={14} />}
             onClick={() => openPicker(kind, 'owned')}
           >
-            选择已安装插件
+            {interfaceCopy('选择已安装插件')}
           </Button>
         </div>
       );
@@ -593,7 +597,7 @@ export function PluginConfigSection({
           icon={<Code2 size={14} />}
           onClick={() => openPicker(kind, 'owned')}
         >
-          自建技能
+          {interfaceCopy('自建技能')}
         </Button>
         <Button
           type="text"
@@ -602,7 +606,7 @@ export function PluginConfigSection({
           icon={<Compass size={14} />}
           onClick={() => openPicker(kind, 'market')}
         >
-          技能市场
+          {interfaceCopy('技能市场')}
         </Button>
       </div>
     );
@@ -666,11 +670,11 @@ export function PluginConfigSection({
             ? 'agent-plugin-config is-compact'
             : 'agent-plugin-config'
       }
-      aria-label="插件配置"
+      aria-label={interfaceCopy('插件配置')}
     >
       {hideHeader ? null : (
         <header className="agent-plugin-config-header">
-          <Text strong>能力绑定</Text>
+          <Text strong>{interfaceCopy('能力绑定')}</Text>
         </header>
       )}
 
@@ -691,10 +695,12 @@ export function PluginConfigSection({
               <Puzzle size={16} />
             </span>
             <div className="agent-plugin-row-copy">
-              <strong>MCP 工具</strong>
-              <Text type="secondary">连接已授权的 MCP 工具服务。</Text>
+              <strong>{interfaceCopy('MCP 工具')}</strong>
+              <Text type="secondary">{interfaceCopy('连接已授权的 MCP 工具服务。')}</Text>
               {renderSelected('mcp', mcpProjects, { empty: false })}
-              {mcpError ? <Text type="danger">MCP 工具目录暂时不可用</Text> : null}
+              {mcpError ? (
+                <Text type="danger">{interfaceCopy('MCP 工具目录暂时不可用')}</Text>
+              ) : null}
             </div>
             <Button
               type="text"
@@ -704,7 +710,7 @@ export function PluginConfigSection({
                 setPluginProtocol('mcp');
               }}
             >
-              选择 MCP
+              {interfaceCopy('选择 MCP')}
             </Button>
           </div>
           <ConnectorConfigRow spec={spec} onChange={onChange} disabled={disabled} />
@@ -716,15 +722,15 @@ export function PluginConfigSection({
             <GitBranch size={16} />
           </span>
           <div className="agent-plugin-row-copy">
-            <strong>工作流</strong>
+            <strong>{interfaceCopy('工作流')}</strong>
             <Text type="secondary">
               {onDraftWorkflowChange
                 ? currentAgentId
-                  ? '最多关联 1 个工作流，随保存生效'
-                  : '最多关联 1 个工作流，随本次创建保存'
+                  ? interfaceCopy('最多关联 1 个工作流，随保存生效')
+                  : interfaceCopy('最多关联 1 个工作流，随本次创建保存')
                 : currentAgentId
-                  ? '最多关联 1 个工作流，绑定与解除立即保存'
-                  : '最多关联 1 个工作流，随本次创建保存'}
+                  ? interfaceCopy('最多关联 1 个工作流，绑定与解除立即保存')
+                  : interfaceCopy('最多关联 1 个工作流，随本次创建保存')}
             </Text>
             {selectedWorkflowId ? (
               <Space wrap size={[6, 6]} className="agent-plugin-selected">
@@ -740,7 +746,7 @@ export function PluginConfigSection({
             icon={<GitBranch size={14} />}
             onClick={() => setWorkflowPickerOpen(true)}
           >
-            {selectedWorkflowId ? '更换工作流' : '添加工作流'}
+            {selectedWorkflowId ? interfaceCopy('更换工作流') : interfaceCopy('添加工作流')}
           </Button>
         </div>
       )}
@@ -751,8 +757,8 @@ export function PluginConfigSection({
             <Compass size={16} />
           </span>
           <div className="agent-plugin-row-copy">
-            <strong>插件组合</strong>
-            <Text type="secondary">配置发布时的插件与按需扩展。</Text>
+            <strong>{interfaceCopy('插件组合')}</strong>
+            <Text type="secondary">{interfaceCopy('配置发布时的插件与按需扩展。')}</Text>
           </div>
           <Button
             type="text"
@@ -761,7 +767,7 @@ export function PluginConfigSection({
             icon={<Compass size={14} />}
             onClick={() => setMarketComposerOpen(true)}
           >
-            {currentAgentId ? '配置插件' : '先保存智能体'}
+            {currentAgentId ? interfaceCopy('配置插件') : interfaceCopy('先保存智能体')}
           </Button>
         </div>
       ) : null}
@@ -785,18 +791,18 @@ export function PluginConfigSection({
         title={
           picker?.kind === 'plugin'
             ? pluginProtocol === 'mcp'
-              ? 'MCP 工具'
-              : '已安装插件'
+              ? interfaceCopy('MCP 工具')
+              : interfaceCopy('已安装插件')
             : picker?.source === 'market'
-              ? '技能市场'
-              : '自建技能'
+              ? interfaceCopy('技能市场')
+              : interfaceCopy('自建技能')
         }
         overlaySize="standard"
         destroyOnHidden
       >
         <UnifiedSearchInput
-          aria-label="搜索可绑定能力"
-          placeholder="搜索名称或说明"
+          aria-label={interfaceCopy('搜索可绑定能力')}
+          placeholder={interfaceCopy('搜索名称或说明')}
           value={search}
           onChange={(value) => setSearch(value)}
           allowClear
@@ -840,9 +846,9 @@ export function PluginConfigSection({
                       summary={project.description || '暂无说明'}
                       badges={
                         selected ? (
-                          <PluginStatus tone="selected">已添加</PluginStatus>
+                          <PluginStatus tone="selected">{interfaceCopy('已添加')}</PluginStatus>
                         ) : unavailable ? (
-                          <PluginStatus tone="warning">暂不可用</PluginStatus>
+                          <PluginStatus tone="warning">{interfaceCopy('暂不可用')}</PluginStatus>
                         ) : null
                       }
                       metadata={project.catalogSource === 'platform' ? '平台提供' : undefined}
@@ -862,7 +868,7 @@ export function PluginConfigSection({
         afterOpenChange={(open) => {
           if (!open) marketComposerTrigger.current?.focus();
         }}
-        title="配置智能体插件"
+        title={interfaceCopy('配置智能体插件')}
         overlaySize="wide"
         destroyOnHidden
       >

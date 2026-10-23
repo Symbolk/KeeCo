@@ -105,10 +105,10 @@ export interface CreatorCommandBinding {
 export interface CreatorDraft {
   kind: CreatorKind;
   entityId: string;
-  name: string;
+  name: import('@keeco/contracts').AssetText;
   version: number;
   digest: string;
-  summary: string;
+  summary: import('@keeco/contracts').AssetText;
   /** Domain-owned, digest-covered authoring context needed to resolve a draft. */
   authoring?: Record<string, unknown>;
 }

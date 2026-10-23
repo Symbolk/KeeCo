@@ -743,7 +743,7 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
   expect(screen.getAllByRole('button', { name: '新建标签页' })).toHaveLength(1);
-  expect(screen.getAllByRole('button', { name: '打开标签页菜单' })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull(); // No overflow with one tab.
   expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
   expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '会话工具' })).toBeNull();

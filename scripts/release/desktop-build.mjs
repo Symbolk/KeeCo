@@ -174,6 +174,9 @@ async function prepareBackend(destination, platform, arch) {
   // esbuild's JS launcher normally creates this during postinstall. Select the
   // pinned target binary directly; never execute a foreign-platform installer.
   const esbuildDir = join(destination, 'node_modules/esbuild');
+  const terminalNative = join(destination, 'node_modules/node-pty/prebuilds', `${platform}-${arch}`);
+  if (!existsSync(terminalNative)) throw new Error(`Missing target terminal runtime: ${platform}-${arch}`);
+  if (platform === 'darwin') await chmod(join(terminalNative, 'spawn-helper'), 0o755);
   if (existsSync(esbuildDir)) {
     const executable = platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild';
     const from = join(destination, `node_modules/@esbuild/${platform}-${arch}`, executable);

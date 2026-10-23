@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Select as AntSelect, Button as TextButton, Popover } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
@@ -39,21 +40,51 @@ import type { OfficeElement, OfficeSlide } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
 
 export const officeSlideLayoutLabels: Record<string, string> = {
-  cover: '封面',
-  hero: '主题陈述',
-  agenda: '目录',
-  bullets: '标题与要点',
-  columns: '双栏内容',
-  comparison: '对比',
-  steps: '步骤',
-  timeline: '时间线',
-  metrics: '关键指标',
-  matrix: '矩阵',
-  dashboard: '数据概览',
-  section: '章节页',
-  quote: '引用',
-  table: '数据表',
-  end: '结束页'
+  get cover() {
+    return interfaceCopy('封面');
+  },
+  get hero() {
+    return interfaceCopy('主题陈述');
+  },
+  get agenda() {
+    return interfaceCopy('目录');
+  },
+  get bullets() {
+    return interfaceCopy('标题与要点');
+  },
+  get columns() {
+    return interfaceCopy('双栏内容');
+  },
+  get comparison() {
+    return interfaceCopy('对比');
+  },
+  get steps() {
+    return interfaceCopy('步骤');
+  },
+  get timeline() {
+    return interfaceCopy('时间线');
+  },
+  get metrics() {
+    return interfaceCopy('关键指标');
+  },
+  get matrix() {
+    return interfaceCopy('矩阵');
+  },
+  get dashboard() {
+    return interfaceCopy('数据概览');
+  },
+  get section() {
+    return interfaceCopy('章节页');
+  },
+  get quote() {
+    return interfaceCopy('引用');
+  },
+  get table() {
+    return interfaceCopy('数据表');
+  },
+  get end() {
+    return interfaceCopy('结束页');
+  }
 };
 
 export function OfficePptAdvancedTools({
@@ -87,6 +118,7 @@ export function OfficePptAdvancedTools({
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
 }) {
+  useInterfaceLanguage();
   const [activeTab, setActiveTab] = useState('开始');
   const [notesOpen, setNotesOpen] = useState(false);
   const [toolbarHidden, setToolbarHidden] = useState(false);
@@ -100,11 +132,11 @@ export function OfficePptAdvancedTools({
       {textBoxAction ?? insertActions}
       <OfficeShapeGallery inline />
       {imageAction}
-      <OfficePendingCommand label="音频" icon={Music} />
-      <OfficePendingCommand label="视频" icon={Video} />
+      <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
+      <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
       <OfficePptTableMenu inline />
-      <OfficePendingCommand label="链接" icon={Link} />
-      <OfficePendingCommand label="页脚" icon={PanelBottom} />
+      <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
+      <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
       <OfficePptChartMenu inline />
     </div>
   );
@@ -132,23 +164,31 @@ export function OfficePptAdvancedTools({
             tabs={['开始', '插入', '美化', '切换', '动画', '放映', '视图']}
             active={activeTab}
             onChange={setActiveTab}
-            label="PPT 工具栏"
+            label={interfaceCopy('PPT 工具栏')}
           >
             {activeTab === '开始' && !toolbarHidden ? (
               <div
                 className="office-ppt-start-toolbar"
                 role="toolbar"
-                aria-label="幻灯片版式与排布"
+                aria-label={interfaceCopy('幻灯片版式与排布')}
               >
                 <div className="office-ppt-history-tools">
                   {leadingActions}
-                  <OfficePendingCommand label="格式刷" icon={PaintRoller} compact />
-                  <OfficePendingCommand label="清除格式" icon={Eraser} compact />
+                  <OfficePendingCommand
+                    label={interfaceCopy('格式刷')}
+                    icon={PaintRoller}
+                    compact
+                  />
+                  <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
                 </div>
                 <Popover trigger="click" placement="bottomLeft" content={insertContent}>
-                  <TextButton type="text" className="office-ppt-command" aria-label="幻灯片插入">
+                  <TextButton
+                    type="text"
+                    className="office-ppt-command"
+                    aria-label={interfaceCopy('幻灯片插入')}
+                  >
                     <Plus size={18} />
-                    <span>插入</span>
+                    <span>{interfaceCopy('插入')}</span>
                     <ChevronDown className="office-ppt-command-arrow" size={10} />
                   </TextButton>
                 </Popover>
@@ -161,9 +201,9 @@ export function OfficePptAdvancedTools({
                   <OfficePptParagraphTools alignmentActions={alignmentActions} />
                 ) : null}
                 {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
-                <OfficePendingCommand label="动画" icon={WandSparkles} />
+                <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
                 {!toolbarHidden ? <OfficePptPageSettings /> : null}
-                <OfficePendingCommand label="打印" icon={Printer} />
+                <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
               </div>
             ) : null}
             {activeTab !== '开始' && !toolbarHidden ? (
@@ -181,7 +221,7 @@ export function OfficePptAdvancedTools({
         )}
         {!toolbarHidden ? (
           <div className="office-ppt-toolbar-quick">
-            <OfficePendingCommand label="查找和替换" icon={Search} compact />
+            <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
             <OfficePptToolbarModeMenu
               mode={toolbarMode}
               onChange={setToolbarMode}
@@ -194,7 +234,7 @@ export function OfficePptAdvancedTools({
         <span className="office-ribbon-group">
           <LayoutTemplate size={14} aria-hidden />
           <AntSelect
-            aria-label="新建幻灯片版式"
+            aria-label={interfaceCopy('新建幻灯片版式')}
             size="small"
             variant="borderless"
             disabled={locked}
@@ -205,7 +245,7 @@ export function OfficePptAdvancedTools({
                   type: 'insertSlide',
                   afterSlideId: slide.slideId,
                   clientRef: createClientCorrelationToken(),
-                  title: '新幻灯片',
+                  title: interfaceCopy('新幻灯片'),
                   theme: theme || 'business',
                   layout: selectedValue,
                   bullets: []
@@ -213,7 +253,7 @@ export function OfficePptAdvancedTools({
               ])
             }
             options={[
-              { value: '', label: <>新建幻灯片</> },
+              { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
               ...Object.entries(officeSlideLayoutLabels).map(([key, label]) => ({
                 value: String(key),
                 label: <>{label}</>
@@ -224,9 +264,9 @@ export function OfficePptAdvancedTools({
       </div>
       {notesOpen ? (
         <label className="office-speaker-notes">
-          <span>本页演讲者备注</span>
+          <span>{interfaceCopy('本页演讲者备注')}</span>
           <MultilineInput
-            aria-label="编辑演讲者备注"
+            aria-label={interfaceCopy('编辑演讲者备注')}
             disabled={locked}
             rows={3}
             value={session.values[key] ?? slide.notes ?? ''}
@@ -244,16 +284,20 @@ export function OfficePptAdvancedTools({
         <Disclosure className="office-ppt-table-edit">
           <Disclosure.Summary>
             <Grid2X2 size={14} />
-            编辑表格内容
+            {interfaceCopy('编辑表格内容')}
           </Disclosure.Summary>
           <div>
             {element.cells.map((cell) => (
               <label key={`${cell.row}:${cell.column}`}>
                 <span>
-                  {cell.row + 1} 行 {cell.column + 1} 列
+                  {cell.row + 1} {interfaceCopy(' 行 ')}
+                  {cell.column + 1} {interfaceCopy(' 列')}
                 </span>
                 <TextInput
-                  aria-label={`演示表格 ${cell.row + 1} 行 ${cell.column + 1} 列`}
+                  aria-label={interfaceCopy('演示表格 {{v0}} 行 {{v1}} 列', {
+                    v0: cell.row + 1,
+                    v1: cell.column + 1
+                  })}
                   disabled={locked || !cell.editable}
                   defaultValue={cell.text}
                   onBlur={(event) => {

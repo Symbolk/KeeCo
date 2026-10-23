@@ -87,7 +87,12 @@ it('renames with the fresh server revision and retains input after rejection', a
   await screen.findByText('会话已更新，请重试');
   expect((screen.getByLabelText('会话名称') as HTMLInputElement).value).toBe(' 新标题 ');
   expect(api.changed).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+  const retry = screen.getByRole('button', { name: /保\s*存/ }) as HTMLButtonElement;
+  await waitFor(() => {
+    expect(retry.disabled).toBe(false);
+    expect(retry.classList.contains('ant-btn-loading')).toBe(false);
+  });
+  fireEvent.click(retry);
   await waitFor(() => expect(api.changed).toHaveBeenCalledOnce());
   expect(api.rename).toHaveBeenLastCalledWith('session', { title: '新标题', expectedRevision: 7 });
 });

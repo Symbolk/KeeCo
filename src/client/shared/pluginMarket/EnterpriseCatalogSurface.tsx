@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { assetSearchText } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -32,6 +33,7 @@ type CatalogProps = {
 };
 
 export function EnterpriseCatalogSurface(props: CatalogProps) {
+  useInterfaceLanguage();
   return <EnterpriseCatalog key={props.tenantId} {...props} />;
 }
 
@@ -43,6 +45,7 @@ function EnterpriseCatalog({
   browse,
   onBrowseChange
 }: CatalogProps) {
+  useInterfaceLanguage();
   const showGovernance = mode !== 'browse';
   const showCatalog = mode !== 'sources';
   const queryClient = useQueryClient();
@@ -215,7 +218,8 @@ function EnterpriseCatalog({
     localEntry.release?.releaseDigest === selected.release.releaseDigest
   );
   const loading = catalogQuery.isLoading || (catalogQuery.isError && offersQuery.isLoading);
-  const error = catalogQuery.isError && offersQuery.isError ? '企业目录暂时不可用' : null;
+  const error =
+    catalogQuery.isError && offersQuery.isError ? interfaceCopy('企业目录暂时不可用') : null;
 
   async function resolveHandoff() {
     if (importRelease.isPending) return;
@@ -233,7 +237,7 @@ function EnterpriseCatalog({
       });
       setHubIntent(intent);
     } catch {
-      setHubError('交接链接无效或发行暂时不可用，请从社区重新获取链接。');
+      setHubError(interfaceCopy('交接链接无效或发行暂时不可用，请从社区重新获取链接。'));
     }
   }
 
@@ -251,27 +255,27 @@ function EnterpriseCatalog({
       {showCatalog && (
         <>
           <CatalogBrowseControls
-            searchLabel="搜索企业插件"
-            searchPlaceholder="搜索插件名称、用途或来源"
+            searchLabel={interfaceCopy('搜索企业插件')}
+            searchPlaceholder={interfaceCopy('搜索插件名称、用途或来源')}
             searchValue={catalogSearch}
             onSearchChange={(search) => updateBrowse({ search })}
-            filterLabel="插件来源"
+            filterLabel={interfaceCopy('插件来源')}
             options={[
-              { value: 'all', label: '全部' },
-              { value: 'bundled', label: '随平台' },
-              { value: 'enterprise', label: '企业' },
-              { value: 'community', label: '社区' }
+              { value: 'all', label: interfaceCopy('全部') },
+              { value: 'bundled', label: interfaceCopy('随平台') },
+              { value: 'enterprise', label: interfaceCopy('企业') },
+              { value: 'community', label: interfaceCopy('社区') }
             ]}
             value={catalogSource}
             onFilterChange={(source) => updateBrowse({ source })}
             searchActions={
               <CatalogViewControls
-                label="插件目录"
+                label={interfaceCopy('插件目录')}
                 sort={catalogSort}
                 sortOptions={[
-                  { value: 'default', label: '默认排序' },
-                  { value: 'recent', label: '最近更新' },
-                  { value: 'name', label: '名称排序' }
+                  { value: 'default', label: interfaceCopy('默认排序') },
+                  { value: 'recent', label: interfaceCopy('最近更新') },
+                  { value: 'name', label: interfaceCopy('名称排序') }
                 ]}
                 onSortChange={(sort) => updateBrowse({ sort })}
                 layout={catalogLayout}
@@ -284,7 +288,9 @@ function EnterpriseCatalog({
             loading={loading}
             error={error}
             emptyDetail={
-              catalogSearch || catalogSource !== 'all' ? '试试调整搜索或来源。' : undefined
+              catalogSearch || catalogSource !== 'all'
+                ? interfaceCopy('试试调整搜索或来源。')
+                : undefined
             }
             layout={catalogLayout}
             onRetry={() => {
@@ -305,22 +311,26 @@ function EnterpriseCatalog({
               disabled={catalogQuery.isFetchingNextPage}
               onClick={() => void catalogQuery.fetchNextPage()}
             >
-              {catalogQuery.isFetchingNextPage ? '正在加载' : '加载更多'}
+              {catalogQuery.isFetchingNextPage
+                ? interfaceCopy('正在加载')
+                : interfaceCopy('加载更多')}
             </ControlButton>
           )}
         </>
       )}
       {showGovernance && (
         <>
-          <section className="lk-community-search" aria-label="搜索社区">
-            <h2>搜索社区</h2>
-            <p>社区结果不会写入企业目录，引入后才会出现在上方。</p>
+          <section className="lk-community-search" aria-label={interfaceCopy('搜索社区')}>
+            <h2>{interfaceCopy('搜索社区')}</h2>
+            <p>{interfaceCopy('社区结果不会写入企业目录，引入后才会出现在上方。')}</p>
             {canManage && sourcePolicies.data && sourcePolicies.data.items.length > 0 && (
-              <div className="lk-source-policies" aria-label="企业插件来源策略">
+              <div className="lk-source-policies" aria-label={interfaceCopy('企业插件来源策略')}>
                 {sourcePolicies.data.items.map((policy) => (
                   <div key={policy.sourceId}>
                     <span>{policy.sourceId}</span>
-                    <span>{policy.enabled ? '已开放' : '未开放'}</span>
+                    <span>
+                      {policy.enabled ? interfaceCopy('已开放') : interfaceCopy('未开放')}
+                    </span>
                     <ControlButton
                       htmlType="button"
                       disabled={updateSourcePolicy.isPending}
@@ -332,18 +342,20 @@ function EnterpriseCatalog({
                         })
                       }
                     >
-                      {policy.enabled ? '停用来源' : '开放来源'}
+                      {policy.enabled ? interfaceCopy('停用来源') : interfaceCopy('开放来源')}
                     </ControlButton>
                   </div>
                 ))}
               </div>
             )}
-            {updateSourcePolicy.isError && <p role="alert">来源策略已变化，请刷新后重试。</p>}
+            {updateSourcePolicy.isError && (
+              <p role="alert">{interfaceCopy('来源策略已变化，请刷新后重试。')}</p>
+            )}
             {sourceOptions.length > 1 && (
               <label className="lk-source-picker">
-                插件来源
+                {interfaceCopy('插件来源')}
                 <AntSelect
-                  aria-label="插件来源"
+                  aria-label={interfaceCopy('插件来源')}
                   value={String(sourceId)}
                   onChange={(selectedValue) => {
                     setSourceId(selectedValue);
@@ -352,7 +364,7 @@ function EnterpriseCatalog({
                   options={[
                     ...sourceOptions.map((option) => ({
                       value: String(option),
-                      label: <>{option === 'all' ? '全部已开放来源' : option}</>
+                      label: <>{option === 'all' ? interfaceCopy('全部已开放来源') : option}</>
                     }))
                   ]}
                 />
@@ -365,24 +377,30 @@ function EnterpriseCatalog({
               }}
             >
               <label>
-                <span className="sr-only">社区搜索词</span>
+                <span className="sr-only">{interfaceCopy('社区搜索词')}</span>
                 <UnifiedSearchInput
                   type="search"
                   value={searchInput}
-                  placeholder="搜索社区插件"
+                  placeholder={interfaceCopy('搜索社区插件')}
                   onChange={(value) => setSearchInput(value)}
                 />
               </label>
-              <ControlButton htmlType="submit">搜索</ControlButton>
+              <ControlButton htmlType="submit">{interfaceCopy('搜索')}</ControlButton>
             </form>
-            {sourceStatus === 'unconfigured' && <p>当前插件来源尚未配置，企业目录可独立使用。</p>}
-            {sourceStatus === 'disabled' && <p>当前插件来源尚未对本企业开放。</p>}
+            {sourceStatus === 'unconfigured' && (
+              <p>{interfaceCopy('当前插件来源尚未配置，企业目录可独立使用。')}</p>
+            )}
+            {sourceStatus === 'disabled' && (
+              <p>{interfaceCopy('当前插件来源尚未对本企业开放。')}</p>
+            )}
             {(sourceStatus === 'unavailable' || communitySearch.isError) && (
-              <p role="status">社区搜索暂时不可用。</p>
+              <p role="status">{interfaceCopy('社区搜索暂时不可用。')}</p>
             )}
             {failedSources.length > 0 && communityDocuments.length > 0 && (
               <p role="status">
-                部分来源暂时不可用：{failedSources.join('、')}。已显示其他来源的结果。
+                {interfaceCopy('部分来源暂时不可用：')}
+                {failedSources.join('、')}
+                {interfaceCopy('。已显示其他来源的结果。')}
               </p>
             )}
             {(sourceStatus === 'ok' ||
@@ -405,13 +423,13 @@ function EnterpriseCatalog({
                 disabled={communitySearch.isFetchingNextPage}
                 onClick={() => void communitySearch.fetchNextPage()}
               >
-                更多社区结果
+                {interfaceCopy('更多社区结果')}
               </ControlButton>
             )}
           </section>
-          <section className="lk-community-search" aria-label="社区交接">
-            <h2>从社区交接</h2>
-            <p>粘贴社区交接链接，核对后引入企业目录。</p>
+          <section className="lk-community-search" aria-label={interfaceCopy('社区交接')}>
+            <h2>{interfaceCopy('从社区交接')}</h2>
+            <p>{interfaceCopy('粘贴社区交接链接，核对后引入企业目录。')}</p>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -419,17 +437,17 @@ function EnterpriseCatalog({
               }}
             >
               <label>
-                <span className="sr-only">社区交接链接</span>
+                <span className="sr-only">{interfaceCopy('社区交接链接')}</span>
                 <TextInput
                   type="url"
                   required
                   value={handoff}
-                  placeholder="粘贴社区交接链接"
+                  placeholder={interfaceCopy('粘贴社区交接链接')}
                   onChange={(event) => setHandoff(event.target.value)}
                 />
               </label>
               <ControlButton htmlType="submit" disabled={importRelease.isPending}>
-                核对发行
+                {interfaceCopy('核对发行')}
               </ControlButton>
             </form>
             {hubError && <p role="status">{hubError}</p>}
@@ -437,7 +455,9 @@ function EnterpriseCatalog({
               <div>
                 <p>
                   {hubIntent.releaseId} ·{' '}
-                  {hubIntent.sourceStatus === 'ok' ? '发行已核对' : '来源未配置或发行不可用'}
+                  {hubIntent.sourceStatus === 'ok'
+                    ? interfaceCopy('发行已核对')
+                    : interfaceCopy('来源未配置或发行不可用')}
                 </p>
                 <ControlButton
                   htmlType="button"
@@ -448,7 +468,7 @@ function EnterpriseCatalog({
                   }
                   onClick={() => importRelease.mutate(hubIntent)}
                 >
-                  引入企业市场
+                  {interfaceCopy('引入企业市场')}
                 </ControlButton>
               </div>
             )}
@@ -457,17 +477,21 @@ function EnterpriseCatalog({
       )}
       {importRelease.isPending && !selected && (
         <p role="status">
-          正在下载并校验社区签名包…{' '}
+          {interfaceCopy('正在下载并校验社区签名包…')}{' '}
           <ControlButton htmlType="button" onClick={() => importController.current?.abort()}>
-            取消请求
+            {interfaceCopy('取消请求')}
           </ControlButton>
         </p>
       )}
-      {importRelease.isError && <p role="alert">引入失败，请确认目录管理权限并重新核对发行。</p>}
-      {importRelease.isSuccess && <p role="status">已引入企业目录，可从企业插件详情预检安装。</p>}
+      {importRelease.isError && (
+        <p role="alert">{interfaceCopy('引入失败，请确认目录管理权限并重新核对发行。')}</p>
+      )}
+      {importRelease.isSuccess && (
+        <p role="status">{interfaceCopy('已引入企业目录，可从企业插件详情预检安装。')}</p>
+      )}
       <Modal
         open={Boolean(selected)}
-        title={selectedFromCatalog ? '插件详情' : '社区插件详情'}
+        title={selectedFromCatalog ? interfaceCopy('插件详情') : interfaceCopy('社区插件详情')}
         footer={null}
         overlaySize="wide"
         onCancel={() => setSelected(null)}
@@ -515,14 +539,19 @@ function EnterpriseCatalog({
                 }
               }}
             >
-              {localEntryLookup.isLoading && <p role="status">正在核对企业目录…</p>}
+              {localEntryLookup.isLoading && (
+                <p role="status">{interfaceCopy('正在核对企业目录…')}</p>
+              )}
               {localEntryLookup.isError && (
-                <p role="alert">企业目录状态暂时无法核对，请稍后重试。</p>
+                <p role="alert">{interfaceCopy('企业目录状态暂时无法核对，请稍后重试。')}</p>
               )}
               {!selectedFromCatalog && localEntry && (
                 <p role="status">
-                  企业目录{localEntry.context.admission === 'admitted' ? '已批准版本' : '已有版本'}{' '}
-                  {localEntry.release?.version ?? '待准入'}。
+                  {interfaceCopy('企业目录')}
+                  {localEntry.context.admission === 'admitted'
+                    ? interfaceCopy('已批准版本')
+                    : interfaceCopy('已有版本')}{' '}
+                  {localEntry.release?.version ?? interfaceCopy('待准入')}。
                   {onOpen && (
                     <ControlButton
                       htmlType="button"
@@ -531,7 +560,7 @@ function EnterpriseCatalog({
                         onOpen(localEntry);
                       }}
                     >
-                      查看企业条目
+                      {interfaceCopy('查看企业条目')}
                     </ControlButton>
                   )}
                 </p>
@@ -546,26 +575,27 @@ function EnterpriseCatalog({
                 )}
               {!selectedFromCatalog && localEntry && selected.release && !selectedImported && (
                 <p>
-                  社区版本 {selected.release.version}{' '}
-                  与企业目录当前版本不同；如需更新，请在企业条目中核对后申请。
+                  {interfaceCopy('社区版本 ')}
+                  {selected.release.version}{' '}
+                  {interfaceCopy('与企业目录当前版本不同；如需更新，请在企业条目中核对后申请。')}
                 </p>
               )}
               {!selectedFromCatalog && importRelease.isPending && (
                 <p role="status">
-                  正在下载并校验社区签名包…{' '}
+                  {interfaceCopy('正在下载并校验社区签名包…')}{' '}
                   <ControlButton
                     htmlType="button"
                     onClick={() => importController.current?.abort()}
                   >
-                    取消请求
+                    {interfaceCopy('取消请求')}
                   </ControlButton>
                 </p>
               )}
               {!selectedFromCatalog && (importRelease.isSuccess || selectedImported) && (
-                <p role="status">已引入企业目录。</p>
+                <p role="status">{interfaceCopy('已引入企业目录。')}</p>
               )}
               {!selectedFromCatalog && importRelease.isError && (
-                <p role="alert">引入失败，请确认企业目录管理权限。</p>
+                <p role="alert">{interfaceCopy('引入失败，请确认企业目录管理权限。')}</p>
               )}
             </PluginProductDetail>
           </div>

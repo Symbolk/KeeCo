@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ApiError } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -28,6 +30,8 @@ export default function ForkPane({
   /** Server enforces the adoption right regardless; this only shapes the UI. */
   role?: string | null;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const storageKey = `keeco.session.fork.${user?.tenantId}:${user?.id}:${sessionId}`;
   const active = useRef(storageKey);
@@ -161,11 +165,11 @@ export default function ForkPane({
     }
   };
   return (
-    <section className="sess-goal-pane" aria-label="会话分支">
-      <h3>建立分支</h3>
-      <p>选择要带入的上下文。队列、授权和正在执行的任务不会复制。</p>
+    <section className="sess-goal-pane" aria-label={interfaceCopy('会话分支')}>
+      <h3>{interfaceCopy('建立分支')}</h3>
+      <p>{interfaceCopy('选择要带入的上下文。队列、授权和正在执行的任务不会复制。')}</p>
       <label>
-        名称
+        {interfaceCopy('名称')}
         <TextInput
           value={title}
           maxLength={200}
@@ -174,21 +178,24 @@ export default function ForkPane({
         />
       </label>
       <label>
-        上下文
+        {interfaceCopy('上下文')}
         <AntSelect
-          aria-label="上下文"
+          aria-label={interfaceCopy('上下文')}
           value={String(contextRef)}
           disabled={busy || Boolean(pending.current)}
           onChange={(selectedValue) => setContextRef(selectedValue)}
           options={[
-            { value: '', label: <>不带入上下文</> },
+            { value: '', label: <>{interfaceCopy('不带入上下文')}</> },
             ...snapshots
               .filter((snapshot) => snapshot.throughSeq <= throughSeq)
               .map((snapshot) => ({
                 value: String(snapshot.reference),
                 label: (
                   <>
-                    执行快照 · {snapshot.sectionCount} 段 · # {snapshot.throughSeq}
+                    {interfaceCopy('执行快照 · ')}
+                    {snapshot.sectionCount}
+                    {interfaceCopy(' 段 · # ')}
+                    {snapshot.throughSeq}
                   </>
                 )
               }))
@@ -204,11 +211,15 @@ export default function ForkPane({
         onClick={() => void create()}
         type="text"
       >
-        {busy ? '创建中…' : pending.current ? '重试原配置' : '建立分支'}
+        {busy
+          ? interfaceCopy('创建中…')
+          : pending.current
+            ? interfaceCopy('重试原配置')
+            : interfaceCopy('建立分支')}
       </TextButton>
       {branches.length ? (
         <div className="sess-branch-list">
-          <h4>已有分支</h4>
+          <h4>{interfaceCopy('已有分支')}</h4>
           <ul>
             {branches.map((branch) => (
               <li key={branch.sessionId} data-lifecycle={branch.lifecycle}>
@@ -227,11 +238,13 @@ export default function ForkPane({
                     <span>{branch.title}</span>
                   )}
                   <span className="sess-muted">
-                    边界 #{branch.throughSeq} · {new Date(branch.updatedAt).toLocaleString()}
+                    {interfaceCopy('边界 #')}
+                    {branch.throughSeq} ·{' '}
+                    {new Date(branch.updatedAt).toLocaleString(interfaceLocale())}
                   </span>
                 </div>
                 {adoptedId === branch.sessionId ? (
-                  <span className="sess-notice">已采纳</span>
+                  <span className="sess-notice">{interfaceCopy('已采纳')}</span>
                 ) : canAdopt ? (
                   <TextButton
                     autoInsertSpace={false}
@@ -241,14 +254,16 @@ export default function ForkPane({
                     onClick={() => void adopt(branch.sessionId)}
                     type="text"
                   >
-                    {adoptingId === branch.sessionId ? '采纳中…' : '采纳'}
+                    {adoptingId === branch.sessionId
+                      ? interfaceCopy('采纳中…')
+                      : interfaceCopy('采纳')}
                   </TextButton>
                 ) : null}
               </li>
             ))}
           </ul>
           <p className="sess-muted">
-            采纳只记录决策：内容仍通过资源与链接归属流转，分支本身保留原状。
+            {interfaceCopy('采纳只记录决策：内容仍通过资源与链接归属流转，分支本身保留原状。')}
           </p>
         </div>
       ) : null}

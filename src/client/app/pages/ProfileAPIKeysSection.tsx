@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import {
   Alert,
@@ -44,7 +45,9 @@ const PURPOSE_OPTIONS: Array<{
 }> = [
   {
     value: 'coding_agent',
-    label: '接入 Coding 工具',
+    get label() {
+      return interfaceCopy('接入 Coding 工具');
+    },
     description: '用于 Codex、Claude Code、OpenCode 等 Coding Agent 接入。'
   },
   {
@@ -59,6 +62,8 @@ function purposeLabel(purpose: GatewayAPIKeyPurpose): string {
 }
 
 export default function ProfileAPIKeysSection() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const apiKeysQuery = useGatewayAPIKeys();
   const createAPIKey = useCreateGatewayAPIKey();
@@ -121,12 +126,12 @@ export default function ProfileAPIKeysSection() {
 
   const columns: ColumnsType<GatewayAPIKeyView> = [
     {
-      title: '名称',
+      title: interfaceCopy('名称'),
       dataIndex: 'name',
       render: (name: string) => <strong>{name}</strong>
     },
     {
-      title: '用途',
+      title: interfaceCopy('用途'),
       dataIndex: 'purpose',
       width: 160,
       render: (purpose: GatewayAPIKeyPurpose) => <Tag>{purposeLabel(purpose)}</Tag>
@@ -142,35 +147,35 @@ export default function ProfileAPIKeysSection() {
             icon={<Copy size={14} />}
             onClick={() => void copyGatewayKey(record)}
           >
-            {record.token ? '复制' : '创建替代密钥'}
+            {record.token ? interfaceCopy('复制') : interfaceCopy('创建替代密钥')}
           </Button>
-          {!record.token ? <span>原密钥仍可使用，无法显示完整值</span> : null}
+          {!record.token ? <span>{interfaceCopy('原密钥仍可使用，无法显示完整值')}</span> : null}
         </span>
       )
     },
     {
-      title: '创建时间',
+      title: interfaceCopy('创建时间'),
       render: (_, record) => formatFullDateTime(record.createdAt)
     },
     {
-      title: '最后使用',
+      title: interfaceCopy('最后使用'),
       render: (_, record) =>
         record.lastUsedAt ? formatFullDateTime(record.lastUsedAt) : '尚未使用'
     },
     {
-      title: '操作',
+      title: interfaceCopy('操作'),
       align: 'right',
       render: (_, record) => (
         <Popconfirm
-          title="删除 API Key"
+          title={interfaceCopy('删除 API Key')}
           description={`确认删除 ${record.name}？删除后使用该 Key 的调用会立即失效，此操作不可恢复。`}
-          okText="确认删除"
-          cancelText="取消"
+          okText={interfaceCopy('确认删除')}
+          cancelText={interfaceCopy('取消')}
           okType="danger"
           onConfirm={() => handleDelete(record.id)}
         >
           <Button danger loading={deleteAPIKey.isPending && deleteAPIKey.variables === record.id}>
-            删除
+            {interfaceCopy('删除')}
           </Button>
         </Popconfirm>
       )
@@ -194,7 +199,7 @@ export default function ProfileAPIKeysSection() {
               setCreateOpen(true);
             }}
           >
-            新建 API Key
+            {interfaceCopy('新建 API Key')}
           </Button>
         </div>
       </div>
@@ -203,7 +208,7 @@ export default function ProfileAPIKeysSection() {
         <div className="profile-api-keys-panel-head">
           <span className="profile-api-keys-panel-title">
             <KeyRound size={16} aria-hidden />
-            我的密钥
+            {interfaceCopy('我的密钥')}
           </span>
         </div>
 
@@ -224,26 +229,28 @@ export default function ProfileAPIKeysSection() {
           closable={{ onClose: () => setCreatedSecret(null) }}
           type="success"
           className="profile-api-key-created"
-          title="API Key 已创建"
+          title={interfaceCopy('API Key 已创建')}
           description={
             <div className="profile-api-key-created-body">
               <p>
                 {replacing
-                  ? `新密钥已创建。更新客户端后，可在列表中停用原密钥「${replacing.name}」。`
-                  : 'API Key 已创建，可在列表中再次复制。'}
+                  ? interfaceCopy('新密钥已创建。更新客户端后，可在列表中停用原密钥「{{v0}}」。', {
+                      v0: replacing.name
+                    })
+                  : interfaceCopy('API Key 已创建，可在列表中再次复制。')}
               </p>
               <Input.TextArea
                 readOnly
                 value={createdSecret.token}
                 autoSize={{ minRows: 3, maxRows: 5 }}
-                aria-label="新创建的 API Key"
+                aria-label={interfaceCopy('新创建的 API Key')}
               />
               <Button
                 type="text"
                 icon={<Copy size={14} />}
                 onClick={() => void copySecret(createdSecret.token)}
               >
-                复制 API Key
+                {interfaceCopy('复制 API Key')}
               </Button>
             </div>
           }
@@ -251,10 +258,10 @@ export default function ProfileAPIKeysSection() {
       ) : null}
 
       <Modal
-        title={replacing ? '创建替代密钥' : '新建 API Key'}
+        title={replacing ? interfaceCopy('创建替代密钥') : interfaceCopy('新建 API Key')}
         open={createOpen}
-        okText="创建"
-        cancelText="取消"
+        okText={interfaceCopy('创建')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={createAPIKey.isPending}
         destroyOnHidden
         onCancel={() => {
@@ -272,14 +279,17 @@ export default function ProfileAPIKeysSection() {
         >
           <Form.Item
             name="name"
-            label="名称"
+            label={interfaceCopy('名称')}
             rules={[{ required: true, whitespace: true, message: '请输入名称' }]}
           >
-            <Input autoComplete="off" placeholder="例如 Codex 本地开发 / 业务服务调用" />
+            <Input
+              autoComplete="off"
+              placeholder={interfaceCopy('例如 Codex 本地开发 / 业务服务调用')}
+            />
           </Form.Item>
           <Form.Item
             name="purpose"
-            label="用途"
+            label={interfaceCopy('用途')}
             rules={[{ required: true, message: '请选择用途' }]}
           >
             <Radio.Group className="profile-api-key-purpose-group">

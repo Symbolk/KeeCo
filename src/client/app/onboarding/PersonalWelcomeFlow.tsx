@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -31,6 +32,8 @@ export function PersonalWelcomeFlow({
   onSignIn,
   onRetryModels
 }: PersonalWelcomeFlowProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { token } = theme.useToken();
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,21 +57,21 @@ export function PersonalWelcomeFlow({
         <main className="personal-welcome-card">
           {!ready && (
             <header className="personal-welcome-intro">
-              <h1>欢迎使用 KeeCo</h1>
-              <p>连接一个模型即可开始。以后可以随时更换或添加。</p>
+              <h1>{interfaceCopy('欢迎使用 KeeCo')}</h1>
+              <p>{interfaceCopy('连接一个模型即可开始。以后可以随时更换或添加。')}</p>
             </header>
           )}
           {ready ? (
-            <section className="personal-welcome-ready" aria-label="配置完成">
+            <section className="personal-welcome-ready" aria-label={interfaceCopy('配置完成')}>
               <CheckCircle2 size={32} aria-hidden />
-              <h1>{connected ? '模型连接成功' : '已有可用模型'}</h1>
+              <h1>{connected ? interfaceCopy('模型连接成功') : interfaceCopy('已有可用模型')}</h1>
               <p>
                 {connected
-                  ? '连接已保存，并设为你的默认模型。'
-                  : '无需重复填写密钥，直接开始使用。'}
+                  ? interfaceCopy('连接已保存，并设为你的默认模型。')
+                  : interfaceCopy('无需重复填写密钥，直接开始使用。')}
               </p>
               <PrimaryActionButton size="large" block onClick={onStart}>
-                开始使用 KeeCo
+                {interfaceCopy('开始使用 KeeCo')}
               </PrimaryActionButton>
             </section>
           ) : (
@@ -76,22 +79,24 @@ export function PersonalWelcomeFlow({
               {!signedIn && (
                 <div className="personal-welcome-login">
                   <LockKeyhole size={17} aria-hidden />
-                  <span>登录后，配置会保存到你的账号。</span>
-                  <PrimaryActionButton onClick={onSignIn}>登录并继续</PrimaryActionButton>
+                  <span>{interfaceCopy('登录后，配置会保存到你的账号。')}</span>
+                  <PrimaryActionButton onClick={onSignIn}>
+                    {interfaceCopy('登录并继续')}
+                  </PrimaryActionButton>
                 </div>
               )}
               {signedIn && modelState === 'loading' ? (
                 <p role="status" className="personal-welcome-status">
-                  正在检查可用模型…
+                  {interfaceCopy('正在检查可用模型…')}
                 </p>
               ) : null}
               {signedIn && modelState === 'error' ? (
                 <Alert
                   type="warning"
                   showIcon
-                  title="暂时无法读取已有模型"
-                  description="可以重试检查，或继续添加连接。"
-                  action={<Button onClick={onRetryModels}>重试</Button>}
+                  title={interfaceCopy('暂时无法读取已有模型')}
+                  description={interfaceCopy('可以重试检查，或继续添加连接。')}
+                  action={<Button onClick={onRetryModels}>{interfaceCopy('重试')}</Button>}
                 />
               ) : null}
               {signedIn && (
@@ -105,11 +110,11 @@ export function PersonalWelcomeFlow({
                 />
               )}
               <Disclosure className="personal-welcome-help">
-                <Disclosure.Summary>还没有 API Key？</Disclosure.Summary>
+                <Disclosure.Summary>{interfaceCopy('还没有 API Key？')}</Disclosure.Summary>
                 <p>
-                  API Key
-                  是模型服务商提供的访问密钥，可以在所选服务商的控制台创建。暂时没有也可以先看看工作台，以后从「个人中心
-                  → 模型接入」继续配置。
+                  {interfaceCopy(
+                    'API Key 是模型服务商提供的访问密钥，可以在所选服务商的控制台创建。暂时没有也可以先看看工作台，以后从「个人中心 → 模型接入」继续配置。'
+                  )}
                 </p>
               </Disclosure>
             </>
@@ -117,9 +122,10 @@ export function PersonalWelcomeFlow({
         </main>
         {!ready && (
           <footer className="personal-welcome-footer">
-            <span>设置可以稍后完成。</span>
+            <span>{interfaceCopy('设置可以稍后完成。')}</span>
             <ControlButton htmlType="button" disabled={busy} onClick={onDismiss}>
-              先看看工作台 <ArrowRight size={14} aria-hidden />
+              {interfaceCopy('先看看工作台 ')}
+              <ArrowRight size={14} aria-hidden />
             </ControlButton>
           </footer>
         )}
@@ -130,7 +136,9 @@ export function PersonalWelcomeFlow({
     <Modal
       open
       footer={null}
-      title={<span className="model-setup-accessible-title">开始使用 KeeCo</span>}
+      title={
+        <span className="model-setup-accessible-title">{interfaceCopy('开始使用 KeeCo')}</span>
+      }
       closable={!busy}
       keyboard={!busy}
       onCancel={busy ? undefined : onDismiss}

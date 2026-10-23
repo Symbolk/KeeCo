@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +21,7 @@ export default function SubmissionRecovery({
   busy: boolean;
   onAccepted: (sessionId: string, originalText: string) => void;
 }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const [recovery, setRecovery] = useState<{
     text: string;
@@ -44,7 +46,8 @@ export default function SubmissionRecovery({
         setRecovery({ ...pending, ...(status?.sessionId ? { sessionId: status.sessionId } : {}) });
       })
       .catch(() => {
-        if (!cancelled) setRecovery({ ...pending, error: '暂时无法确认发送结果，可重试原请求。' });
+        if (!cancelled)
+          setRecovery({ ...pending, error: interfaceCopy('暂时无法确认发送结果，可重试原请求。') });
       });
     return () => {
       cancelled = true;
@@ -71,7 +74,8 @@ export default function SubmissionRecovery({
       if (active.current === key)
         setRecovery({
           ...recovery,
-          error: error instanceof Error ? error.message : '发送结果尚未确认，请稍后重试。'
+          error:
+            error instanceof Error ? error.message : interfaceCopy('发送结果尚未确认，请稍后重试。')
         });
     } finally {
       retryLock.current = false;
@@ -80,18 +84,20 @@ export default function SubmissionRecovery({
   };
 
   return (
-    <div className="sess-notice" role="status" aria-label="发送恢复">
+    <div className="sess-notice" role="status" aria-label={interfaceCopy('发送恢复')}>
       <span>
         {recovery.error ??
-          (recovery.sessionId ? '上一次内容已发送。' : '有一条发送尚待确认，原内容和附件已保留。')}
+          (recovery.sessionId
+            ? interfaceCopy('上一次内容已发送。')
+            : interfaceCopy('有一条发送尚待确认，原内容和附件已保留。'))}
       </span>
       {recovery.sessionId ? (
         <ControlButton htmlType="button" onClick={() => open(recovery.sessionId!)}>
-          打开会话
+          {interfaceCopy('打开会话')}
         </ControlButton>
       ) : (
         <ControlButton htmlType="button" disabled={busy || retrying} onClick={() => void retry()}>
-          {retrying ? '正在确认…' : '重试原请求'}
+          {retrying ? interfaceCopy('正在确认…') : interfaceCopy('重试原请求')}
         </ControlButton>
       )}
     </div>

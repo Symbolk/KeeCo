@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ExternalAgentModelSource } from './ExternalAgentModelSource';
 import type { AuthorizedModel } from '../../shared/api/types';
 import { useEffect, useRef, useState } from 'react';
@@ -62,6 +63,8 @@ export function ExternalAgentAccessDialog({
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [permission, setPermission] = useState<ExecutionPermission>();
   const [permissionLoading, setPermissionLoading] = useState(false);
@@ -264,7 +267,8 @@ export function ExternalAgentAccessDialog({
       title={
         <span className="agent-consent-title">
           <img src={externalAgentIcons[provider]} alt="" />
-          {name} 使用授权
+          {name}
+          {interfaceCopy(' 使用授权')}
         </span>
       }
       overlaySize="compact"
@@ -279,7 +283,7 @@ export function ExternalAgentAccessDialog({
       footer={
         <>
           <Button type="text" disabled={checking} onClick={onClose}>
-            取消
+            {interfaceCopy('取消')}
           </Button>
           {(failure || error || directoryFailure || !ready) && (
             <Button
@@ -297,7 +301,7 @@ export function ExternalAgentAccessDialog({
                   void chooseDirectory();
               }}
             >
-              重新检查
+              {interfaceCopy('重新检查')}
             </Button>
           )}
           {ready && (
@@ -318,48 +322,57 @@ export function ExternalAgentAccessDialog({
               }
               onClick={() => void authorize()}
             >
-              {alreadyAuthorized ? '完成' : '授权并继续'}
+              {alreadyAuthorized ? interfaceCopy('完成') : interfaceCopy('授权并继续')}
             </Button>
           )}
         </>
       }
     >
-      <section className="agent-consent-section" aria-label="智能体授权范围">
+      <section className="agent-consent-section" aria-label={interfaceCopy('智能体授权范围')}>
         <h3>
-          任务执行
-          {agent?.available ? ' · 已授权' : ''}
+          {interfaceCopy('任务执行')}
+          {agent?.available ? interfaceCopy(' · 已授权') : ''}
         </h3>
-        <p>任务由 {name} 的模型服务处理，可能产生费用。可随时在“能力与授权”中撤销。</p>
+        <p>
+          {interfaceCopy('任务由 ')}
+          {name}
+          {interfaceCopy(' 的模型服务处理，可能产生费用。可随时在“能力与授权”中撤销。')}
+        </p>
         {!ready && (
           <p role="status">
             {loading
-              ? '正在检查连接…'
-              : error || agent?.message || '暂未获取到连接状态，请重新检查。'}
+              ? interfaceCopy('正在检查连接…')
+              : error || agent?.message || interfaceCopy('暂未获取到连接状态，请重新检查。')}
           </p>
         )}
       </section>
       {project && (
-        <section className="agent-consent-section" aria-label="本地文件夹授权范围">
-          <h3>访问本地文件夹{grant?.state === 'active' ? ' · 已授权' : ''}</h3>
+        <section className="agent-consent-section" aria-label={interfaceCopy('本地文件夹授权范围')}>
+          <h3>
+            {interfaceCopy('访问本地文件夹')}
+            {grant?.state === 'active' ? interfaceCopy(' · 已授权') : ''}
+          </h3>
           {(grant?.path || project.originalPath) && (
             <p className="agent-consent-path">{grant?.path || project.originalPath}</p>
           )}
-          <p>仅允许当前会话读取此目录，文件修改仍需在 KeeCo 中审批。</p>
-          {directoryLoading && <p role="status">正在检查本地文件夹…</p>}
+          <p>{interfaceCopy('仅允许当前会话读取此目录，文件修改仍需在 KeeCo 中审批。')}</p>
+          {directoryLoading && <p role="status">{interfaceCopy('正在检查本地文件夹…')}</p>}
           {directoryFailure && <p role="alert">{directoryFailure}</p>}
           {grant?.state === 'active' ? (
             <Button type="text" disabled={checking} onClick={() => void revokeDirectory()}>
-              撤销目录授权
+              {interfaceCopy('撤销目录授权')}
             </Button>
           ) : (
             !project.sessionId &&
             !project.projectId && (
               <Button type="text" disabled={checking} onClick={() => void chooseDirectory()}>
-                {grant?.state === 'pending' ? '更换目录' : '选择本地文件夹'}
+                {grant?.state === 'pending'
+                  ? interfaceCopy('更换目录')
+                  : interfaceCopy('选择本地文件夹')}
               </Button>
             )
           )}
-          {grant?.state === 'revoked' && <p>目录授权已撤销。</p>}
+          {grant?.state === 'revoked' && <p>{interfaceCopy('目录授权已撤销。')}</p>}
         </section>
       )}
       {(provider === 'deepseek-harness' ||
@@ -369,13 +382,13 @@ export function ExternalAgentAccessDialog({
           className="agent-consent-section"
           onToggle={(event) => setModelSettingsOpen(event.currentTarget.open)}
         >
-          <summary>模型设置</summary>
+          <summary>{interfaceCopy('模型设置')}</summary>
           {modelSettingsOpen && (
             <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
           )}
         </details>
       )}
-      {permissionLoading && <p role="status">正在读取授权范围…</p>}
+      {permissionLoading && <p role="status">{interfaceCopy('正在读取授权范围…')}</p>}
       {failure && <p role="alert">{failure}</p>}
     </Modal>
   );

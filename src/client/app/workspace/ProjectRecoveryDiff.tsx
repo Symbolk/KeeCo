@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import FileContentDiff from '@keeco/components/advanced/fileExplorer/FileContentDiff';
 
 export default function ProjectRecoveryDiff({
@@ -9,13 +10,14 @@ export default function ProjectRecoveryDiff({
   current: string | null;
   execution: string;
 }) {
+  useInterfaceLanguage();
   return (
     <FileContentDiff
       path={path}
       original={current}
       modified={execution}
-      originalLabel="项目"
-      modifiedLabel="执行结果"
+      originalLabel={interfaceCopy('项目')}
+      modifiedLabel={interfaceCopy('执行结果')}
     />
   );
 }

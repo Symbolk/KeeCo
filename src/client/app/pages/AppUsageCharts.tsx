@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
@@ -56,6 +57,8 @@ export function AppUsageTrendChart({
   error,
   onRetry
 }: AppUsageTrendChartProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const points = useMemo(() => items.slice(-14), [items]);
   const option = useMemo<EChartsCoreOption>(() => {
     const palette = appChartPalette();
@@ -164,7 +167,7 @@ export function AppUsageTrendChart({
   }, [formatCost, formatDate, formatTokens, points]);
 
   if (isLoading) {
-    return <AppChartLoading label="正在加载趋势" />;
+    return <AppChartLoading label={interfaceCopy('正在加载趋势')} />;
   }
 
   if (error) {
@@ -172,7 +175,7 @@ export function AppUsageTrendChart({
   }
 
   if (!points.some((point) => point.totalTokens > 0 || point.requestCount > 0)) {
-    return <AppChartEmpty description="暂无趋势数据" />;
+    return <AppChartEmpty description={interfaceCopy('暂无趋势数据')} />;
   }
 
   if (!hasCanvas2DContext()) {
@@ -200,6 +203,8 @@ export function AppUsageMetricTrendChart({
   error,
   onRetry
 }: AppUsageMetricTrendChartProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const points = useMemo(() => items.slice(-14), [items]);
   const values = useMemo(
     () => points.map((item) => trendMetricValue(item, metric)),
@@ -256,7 +261,7 @@ export function AppUsageMetricTrendChart({
   }, [formatDate, formatValue, points, title, values]);
 
   if (isLoading) {
-    return <AppChartLoading label={`正在加载${title}趋势`} />;
+    return <AppChartLoading label={interfaceCopy('正在加载{{v0}}趋势', { v0: title })} />;
   }
 
   if (error) {
@@ -293,6 +298,8 @@ export function AppUsageBreakdownChart({
   error,
   onRetry
 }: AppUsageBreakdownChartProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const formatMetricValue =
     valueFormatter ??
     (metric === 'cost'
@@ -381,7 +388,7 @@ export function AppUsageBreakdownChart({
   }, [chartItems, formatCost, formatMetricValue, formatTokens, metric, metricLabel]);
 
   if (isLoading) {
-    return <AppChartLoading label={`正在加载${metricLabel}分布`} />;
+    return <AppChartLoading label={interfaceCopy('正在加载{{v0}}分布', { v0: metricLabel })} />;
   }
 
   if (error) {
@@ -389,7 +396,7 @@ export function AppUsageBreakdownChart({
   }
 
   if (chartItems.length === 0) {
-    return <AppChartEmpty description="暂无用量数据" />;
+    return <AppChartEmpty description={interfaceCopy('暂无用量数据')} />;
   }
 
   if (!hasCanvas2DContext()) {
@@ -407,6 +414,8 @@ export function AppUsageBreakdownChart({
 }
 
 function AppEChart({ ariaLabel, option }: { ariaLabel: string; option: EChartsCoreOption }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return <SharedChartCanvas ariaLabel={ariaLabel} option={option} />;
 }
 
@@ -421,8 +430,14 @@ function AppTrendFallback({
   formatCost: (costs: CostByCurrency[] | undefined, fallbackCnyCents?: number) => string;
   formatDate: (value: string) => string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <div aria-label="个人调用趋势图" className="app-usage-chart-fallback" role="img">
+    <div
+      aria-label={interfaceCopy('个人调用趋势图')}
+      className="app-usage-chart-fallback"
+      role="img"
+    >
       {points.map((point) => (
         <div className="app-usage-chart-fallback-row" key={point.bucket}>
           <Text strong>{formatDate(point.bucket)}</Text>
@@ -447,8 +462,14 @@ function AppMetricTrendFallback({
   formatValue: (value: number) => string;
   formatDate: (value: string) => string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <div aria-label={`个人${title}趋势图`} className="app-usage-chart-fallback" role="img">
+    <div
+      aria-label={interfaceCopy('个人{{v0}}趋势图', { v0: title })}
+      className="app-usage-chart-fallback"
+      role="img"
+    >
       {points.map((point, index) => (
         <div className="app-usage-chart-fallback-row" key={point.bucket}>
           <Text strong>{formatDate(point.bucket)}</Text>
@@ -471,8 +492,14 @@ function AppBreakdownFallback({
   metric: AppUsageBreakdownMetric;
   formatMetricValue: (value: number) => string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
-    <div aria-label="个人用量排行图" className="app-usage-chart-fallback" role="img">
+    <div
+      aria-label={interfaceCopy('个人用量排行图')}
+      className="app-usage-chart-fallback"
+      role="img"
+    >
       {items.map((item, index) => (
         <div
           className="app-usage-chart-fallback-row"
@@ -535,6 +562,8 @@ function hasCanvas2DContext(): boolean {
 }
 
 function AppChartEmpty({ description }: { description: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="app-usage-chart-empty">
       <Empty
@@ -550,6 +579,8 @@ function AppChartEmpty({ description }: { description: string }) {
 }
 
 function AppChartLoading({ label }: { label: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="app-usage-chart-empty app-usage-chart-loading">
       <Spin size="small" />
@@ -561,17 +592,19 @@ function AppChartLoading({ label }: { label: string }) {
 }
 
 function AppChartError({ error, onRetry }: { error: Error | string; onRetry?: () => void }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="app-usage-chart-empty">
       <Alert
         showIcon
         type="error"
-        title="图表加载失败"
+        title={interfaceCopy('图表加载失败')}
         description={normalizeChartError(error)}
         action={
           onRetry ? (
             <Button size="small" onClick={onRetry}>
-              重试
+              {interfaceCopy('重试')}
             </Button>
           ) : undefined
         }

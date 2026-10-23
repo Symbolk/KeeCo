@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check, ChevronRight, Circle, FileCheck2, Layers, LoaderCircle } from 'lucide-react';
@@ -27,6 +28,8 @@ export function OfficeGenerationProgress({
   onEditOutline?: () => void;
   onOpenPage?: (page: OfficeGenerationPage, index: number) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [expanded, setExpanded] = useState(false);
   const unit = generation.format === 'xlsx' ? '工作表' : '页';
   const genericUnit = generation.format === 'xlsx' ? '工作表' : '页面';
@@ -37,7 +40,7 @@ export function OfficeGenerationProgress({
   return (
     <section
       className={`office-generation${compact ? ' is-compact' : ''}`}
-      aria-label="逐页生成过程"
+      aria-label={interfaceCopy('逐页生成过程')}
       data-format={generation.format}
     >
       <header>
@@ -52,14 +55,14 @@ export function OfficeGenerationProgress({
             className="office-generation-edit"
             onClick={onEditOutline}
           >
-            编辑大纲
+            {interfaceCopy('编辑大纲')}
           </ControlButton>
         ) : null}
         {compact ? (
           <ControlButton
             htmlType="button"
             className="office-generation-toggle"
-            aria-label={expanded ? '收起逐页进度' : '展开逐页进度'}
+            aria-label={expanded ? interfaceCopy('收起逐页进度') : interfaceCopy('展开逐页进度')}
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
@@ -68,13 +71,16 @@ export function OfficeGenerationProgress({
         ) : null}
       </header>
       <p className="office-generation-purpose">
-        大纲 · {generation.pages.length} {unit}
-        {generation.templateName ? ` · 模板：${generation.templateName}` : ''}
+        {interfaceCopy('大纲 · ')}
+        {generation.pages.length} {unit}
+        {generation.templateName
+          ? interfaceCopy(' · 模板：{{v0}}', { v0: generation.templateName })
+          : ''}
       </p>
       <div
         className="office-generation-meter"
         role="progressbar"
-        aria-label="已保存的页面"
+        aria-label={interfaceCopy('已保存的页面')}
         aria-valuemin={0}
         aria-valuemax={Math.max(1, generation.pages.length)}
         aria-valuenow={generation.completedPages}
@@ -86,19 +92,25 @@ export function OfficeGenerationProgress({
         />
       </div>
       {!pages.length ? (
-        <p className="office-generation-purpose">大纲中暂无内容页，可编辑大纲后继续生成。</p>
+        <p className="office-generation-purpose">
+          {interfaceCopy('大纲中暂无内容页，可编辑大纲后继续生成。')}
+        </p>
       ) : null}
       {running ? (
         <p className="office-generation-purpose" role="status">
           <LoaderCircle size={12} className="is-spinning" aria-hidden />{' '}
           {pageIndex && pages[pageIndex - 1]
-            ? `正在生成第 ${pageIndex} ${unit}：${pages[pageIndex - 1].page.title}`
-            : `正在生成${genericUnit}…`}
+            ? interfaceCopy('正在生成第 {{v0}} {{v1}}：{{v2}}', {
+                v0: pageIndex,
+                v1: unit,
+                v2: pages[pageIndex - 1].page.title
+              })
+            : interfaceCopy('正在生成{{v0}}…', { v0: genericUnit })}
         </p>
       ) : null}
       {failed ? (
         <p className="office-generation-purpose" role="status">
-          本次生成未完成，已保存内容保留，可以重新生成。
+          {interfaceCopy('本次生成未完成，已保存内容保留，可以重新生成。')}
         </p>
       ) : null}
       <ol className="office-generation-pages" hidden={compact && !expanded}>
@@ -111,7 +123,13 @@ export function OfficeGenerationProgress({
               data-state={active ? 'running' : interrupted ? 'failed' : page.status}
             >
               <Disclosure open={(!compact && index === currentIndex) || active || interrupted}>
-                <Disclosure.Summary aria-label={`第 ${index + 1} ${unit}：${page.title}`}>
+                <Disclosure.Summary
+                  aria-label={interfaceCopy('第 {{v0}} {{v1}}：{{v2}}', {
+                    v0: index + 1,
+                    v1: unit,
+                    v2: page.title
+                  })}
+                >
                   <span className="office-generation-page-number" aria-hidden>
                     {String(index + 1).padStart(2, '0')}
                   </span>
@@ -121,11 +139,23 @@ export function OfficeGenerationProgress({
                     {page.templateSheetName || page.templatePage || page.layout ? (
                       <span className="office-generation-page-meta">
                         {page.templateSheetName ? (
-                          <small>工作表模板：{page.templateSheetName}</small>
+                          <small>
+                            {interfaceCopy('工作表模板：')}
+                            {page.templateSheetName}
+                          </small>
                         ) : null}
-                        {page.templatePage ? <small>模板第 {page.templatePage} 页</small> : null}
+                        {page.templatePage ? (
+                          <small>
+                            {interfaceCopy('模板第 ')}
+                            {page.templatePage}
+                            {interfaceCopy(' 页')}
+                          </small>
+                        ) : null}
                         {page.layout ? (
-                          <small>版式：{officeSlideLayoutLabels[page.layout] ?? page.layout}</small>
+                          <small>
+                            {interfaceCopy('版式：')}
+                            {officeSlideLayoutLabels[page.layout] ?? page.layout}
+                          </small>
                         ) : null}
                       </span>
                     ) : null}
@@ -137,19 +167,22 @@ export function OfficeGenerationProgress({
                       <LoaderCircle size={12} className="is-spinning" aria-hidden />
                     ) : null}
                     {page.status === 'completed'
-                      ? '已保存'
+                      ? interfaceCopy('已保存')
                       : active
-                        ? '正在生成'
+                        ? interfaceCopy('正在生成')
                         : interrupted
-                          ? '生成未完成'
-                          : '待生成'}
+                          ? interfaceCopy('生成未完成')
+                          : interfaceCopy('待生成')}
                   </small>
                   <ChevronRight size={13} className="office-generation-chevron" aria-hidden />
                 </Disclosure.Summary>
                 {page.steps?.length ? (
                   <ol
                     className="office-generation-steps"
-                    aria-label={`第 ${index + 1} ${unit}的详细过程`}
+                    aria-label={interfaceCopy('第 {{v0}} {{v1}}的详细过程', {
+                      v0: index + 1,
+                      v1: unit
+                    })}
                   >
                     {page.steps
                       .filter((step) => step.key !== 'validation')
@@ -161,8 +194,14 @@ export function OfficeGenerationProgress({
                             <Circle size={12} aria-hidden />
                           )}
                           <div>
-                            <strong>{step.key === 'commit' ? '更新当前文档' : step.label}</strong>
-                            <p>{step.key === 'commit' ? '本页已保存，可继续编辑' : step.detail}</p>
+                            <strong>
+                              {step.key === 'commit' ? interfaceCopy('更新当前文档') : step.label}
+                            </strong>
+                            <p>
+                              {step.key === 'commit'
+                                ? interfaceCopy('本页已保存，可继续编辑')
+                                : step.detail}
+                            </p>
                           </div>
                         </li>
                       ))}
@@ -170,7 +209,7 @@ export function OfficeGenerationProgress({
                 ) : null}
                 {interrupted ? (
                   <p className="office-generation-page-error" role="status">
-                    本页尚未完成，已经保存的页面仍然保留；调整本页后可继续生成。
+                    {interfaceCopy('本页尚未完成，已经保存的页面仍然保留；调整本页后可继续生成。')}
                   </p>
                 ) : null}
                 {page.status === 'completed' && onOpenPage ? (
@@ -180,7 +219,8 @@ export function OfficeGenerationProgress({
                     onClick={() => onOpenPage(page, index)}
                   >
                     <FileCheck2 size={14} />
-                    打开第 {index + 1} {unit}
+                    {interfaceCopy('打开第 ')}
+                    {index + 1} {unit}
                   </ControlButton>
                 ) : null}
               </Disclosure>

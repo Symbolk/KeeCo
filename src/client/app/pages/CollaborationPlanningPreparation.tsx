@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, ChevronRight, CirclePause, ListChecks, LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -26,6 +27,8 @@ export function CollaborationPlanningPreparation({
   run: CollaborationRunView;
   history: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const observed = run.preparationStages ?? [];
   // A retry reuses the durable run ID. A new capability preflight starts a
   // fresh attempt; the previous attempt's ready/output must not finish it.
@@ -64,7 +67,7 @@ export function CollaborationPlanningPreparation({
     >
       <Disclosure.Summary
         className="collaboration-event-row"
-        aria-label={`启动准备：${statusLabel}`}
+        aria-label={interfaceCopy('启动准备：{{v0}}', { v0: statusLabel })}
         onClick={(event) => {
           event.preventDefault();
           setExpanded(!open);
@@ -79,12 +82,14 @@ export function CollaborationPlanningPreparation({
           </span>
           <span className="collaboration-planning-preparation-summary">
             <span>{summary}</span>
-            <time aria-label="启动准备总耗时">{duration(startedAt, active ? now : end)}</time>
+            <time aria-label={interfaceCopy('启动准备总耗时')}>
+              {duration(startedAt, active ? now : end)}
+            </time>
           </span>
         </span>
         <ChevronRight className="collaboration-event-chevron" size={17} aria-hidden />
       </Disclosure.Summary>
-      <ol className="collaboration-think-body" aria-label="启动准备阶段">
+      <ol className="collaboration-think-body" aria-label={interfaceCopy('启动准备阶段')}>
         {rows.map((item) => {
           const next = stages.find((stage) => stage.sequence > item.sequence);
           const done = Boolean(next) || completed;
@@ -99,9 +104,13 @@ export function CollaborationPlanningPreparation({
               <Icon size={14} aria-hidden />
               <span className="collaboration-planning-preparation-stage">{label}</span>
               <span className="collaboration-planning-preparation-state">
-                {done ? '已完成' : running ? '进行中' : '已停止'}
+                {done
+                  ? interfaceCopy('已完成')
+                  : running
+                    ? interfaceCopy('进行中')
+                    : interfaceCopy('已停止')}
               </span>
-              <time aria-label={`${label}耗时`}>
+              <time aria-label={interfaceCopy('{{v0}}耗时', { v0: label })}>
                 {duration(item.createdAt, next?.createdAt ?? (running ? now : end))}
               </time>
             </li>

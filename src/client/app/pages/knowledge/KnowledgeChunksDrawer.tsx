@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   App as AntdApp,
   Button,
@@ -39,6 +40,8 @@ export function KnowledgeChunksDrawer({
   canManage: boolean;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = AntdApp.useApp();
 
   const [editing, setEditing] = useState<KnowledgeChunk | 'new' | null>(null);
@@ -101,7 +104,10 @@ export function KnowledgeChunksDrawer({
     <Drawer
       title={
         <Space wrap>
-          <span>{document.name} · 切片</span>
+          <span>
+            {document.name}
+            {interfaceCopy(' · 切片')}
+          </span>
           <Tag variant="filled">{documentTypeLabel(document.mimeType)}</Tag>
         </Space>
       }
@@ -112,15 +118,17 @@ export function KnowledgeChunksDrawer({
       extra={
         editable ? (
           <Button type="primary" icon={<Plus size={14} />} onClick={() => openEdit('new')}>
-            新增切片
+            {interfaceCopy('新增切片')}
           </Button>
         ) : null
       }
     >
       {document.status !== 'indexed' ? (
         <Typography.Paragraph type="secondary">
-          文档完成解析并索引后，才能查看和编辑切片。当前状态：
-          {document.status === 'parsing' ? `解析中（${document.parseProgress}%）` : document.status}
+          {interfaceCopy('文档完成解析并索引后，才能查看和编辑切片。当前状态：')}
+          {document.status === 'parsing'
+            ? interfaceCopy('解析中（{{v0}}%）', { v0: document.parseProgress })
+            : document.status}
         </Typography.Paragraph>
       ) : null}
       <QueryState
@@ -129,7 +137,7 @@ export function KnowledgeChunksDrawer({
         data={chunksQuery.data}
         isEmpty={(data) => data.length === 0}
         onRetry={() => chunksQuery.refetch()}
-        empty={<Empty description="这个文档还没有切片。" />}
+        empty={<Empty description={interfaceCopy('这个文档还没有切片。')} />}
       >
         {(data) => (
           <List
@@ -141,7 +149,7 @@ export function KnowledgeChunksDrawer({
                   editable
                     ? [
                         <Button key="edit" size="small" onClick={() => openEdit(chunk)}>
-                          编辑
+                          {interfaceCopy('编辑')}
                         </Button>,
                         <Button
                           key="delete"
@@ -149,7 +157,7 @@ export function KnowledgeChunksDrawer({
                           danger
                           onClick={() => void confirmDelete(chunk)}
                         >
-                          删除
+                          {interfaceCopy('删除')}
                         </Button>
                       ]
                     : undefined
@@ -170,13 +178,13 @@ export function KnowledgeChunksDrawer({
       </QueryState>
 
       <Modal
-        title={editing === 'new' ? '新增切片' : '编辑切片'}
+        title={editing === 'new' ? interfaceCopy('新增切片') : interfaceCopy('编辑切片')}
         open={editing !== null}
         onCancel={() => setEditing(null)}
         onOk={() => void submitDraft()}
         confirmLoading={addChunk.isPending || updateChunk.isPending}
-        okText="保存"
-        cancelText="取消"
+        okText={interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
         destroyOnHidden
       >
         <Input.TextArea
@@ -185,7 +193,7 @@ export function KnowledgeChunksDrawer({
           rows={10}
           maxLength={65536}
           showCount
-          placeholder="切片内容"
+          placeholder={interfaceCopy('切片内容')}
         />
       </Modal>
     </Drawer>

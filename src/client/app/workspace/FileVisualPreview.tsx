@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from '../../shared/agent/PdfContent';
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -26,6 +27,7 @@ export function FileVisualPreview({
   loadBlob: (signal: AbortSignal) => Promise<Blob>;
   onFailure: (message: string) => void;
 }) {
+  useInterfaceLanguage();
   const kind = filePreviewKind(name, mediaType);
   const [content, setContent] = useState<{ url?: string; text?: string; bytes?: Uint8Array }>();
   useEffect(() => {
@@ -35,17 +37,17 @@ export function FileVisualPreview({
     const textual = ['html', 'markdown', 'text', 'table'].includes(kind);
     const max = (textual ? 4 : kind === 'video' || kind === 'audio' ? 100 : 30) * 1024 * 1024;
     if (kind === 'other' || ['word', 'sheet', 'slides'].includes(kind)) {
-      onFailure('此文件格式目前无法渲染。');
+      onFailure(interfaceCopy('此文件格式目前无法渲染。'));
       return;
     }
     if (sizeBytes > max) {
-      onFailure('文件超过当前预览大小限制，无法渲染。');
+      onFailure(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
       return;
     }
     void loadBlob(controller.signal)
       .then(async (blob) => {
         if (controller.signal.aborted) return;
-        if (blob.size > max) throw new Error('文件超过当前预览大小限制，无法渲染。');
+        if (blob.size > max) throw new Error(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
         if (textual) {
           const text = await blob.text();
           if (!controller.signal.aborted) setContent({ text });
@@ -61,14 +63,16 @@ export function FileVisualPreview({
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          onFailure(error instanceof Error ? error.message : '文件读取失败，无法渲染。');
+          onFailure(
+            error instanceof Error ? error.message : interfaceCopy('文件读取失败，无法渲染。')
+          );
       });
     return () => {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
   }, [kind, name, mediaType, sizeBytes, loadBlob, onFailure]);
-  if (!content) return <p role="status">正在渲染文件…</p>;
+  if (!content) return <p role="status">{interfaceCopy('正在渲染文件…')}</p>;
   if (kind === 'html')
     return <HtmlArtifactFrame source={content.text ?? ''} name={name} onFailure={onFailure} />;
   if (['image', 'svg', 'pdf', 'audio', 'video'].includes(kind))
@@ -97,13 +101,14 @@ export function FileMediaPreview({
   bytes?: Uint8Array;
   onFailure?: (message: string) => void;
 }) {
+  useInterfaceLanguage();
   if (kind === 'image' || kind === 'svg')
     return (
       <div className="file-visual-canvas">
         <img
           src={url}
           alt={name}
-          onError={() => onFailure('图像无法渲染，文件可能损坏或格式不受支持。')}
+          onError={() => onFailure(interfaceCopy('图像无法渲染，文件可能损坏或格式不受支持。'))}
         />
       </div>
     );
@@ -115,7 +120,7 @@ export function FileMediaPreview({
         className="file-visual-audio"
         controls
         src={url}
-        onError={() => onFailure('音频编码暂不支持，无法播放。')}
+        onError={() => onFailure(interfaceCopy('音频编码暂不支持，无法播放。'))}
       />
     );
   if (kind === 'video')
@@ -124,7 +129,7 @@ export function FileMediaPreview({
         className="file-visual-video"
         controls
         src={url}
-        onError={() => onFailure('视频编码暂不支持，无法播放。')}
+        onError={() => onFailure(interfaceCopy('视频编码暂不支持，无法播放。'))}
       />
     );
   return null;
@@ -141,6 +146,7 @@ export function FileTextPreview({
   text: string;
   mode?: 'preview' | 'source';
 }) {
+  useInterfaceLanguage();
   let shown = text;
   if (/\.json$/i.test(name)) {
     try {
@@ -151,13 +157,13 @@ export function FileTextPreview({
   }
   if (mode === 'source' || kind === 'svg')
     return (
-      <pre className="file-visual-text" aria-label={name + ' 源码'}>
+      <pre className="file-visual-text" aria-label={name + interfaceCopy(' 源码')}>
         {shown}
       </pre>
     );
   if (kind === 'html') return <HtmlArtifactFrame source={text} name={name} />;
   if (['markdown', 'text'].includes(kind) && !text?.trim())
-    return <p className="file-system-empty">空白文件</p>;
+    return <p className="file-system-empty">{interfaceCopy('空白文件')}</p>;
   if (kind === 'markdown')
     return (
       <article className="file-visual-markdown">
@@ -170,7 +176,7 @@ export function FileTextPreview({
     const rows = parseDelimitedText(text ?? '', /\.tsv$/i.test(name) ? '\t' : ',');
     return (
       <div className="file-visual-table">
-        {rows.length >= 2000 && <p>仅显示前 2000 行</p>}
+        {rows.length >= 2000 && <p>{interfaceCopy('仅显示前 2000 行')}</p>}
         <table>
           <tbody>
             {rows.map((row, index) => (

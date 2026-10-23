@@ -1,3 +1,5 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readHostBridge } from '../../shared/host/hostBridge';
 
@@ -40,17 +42,17 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | undefined {
 function speechErrorMessage(code: string): string {
   switch (code) {
     case 'not-allowed':
-      return '麦克风权限被拒绝，请在浏览器设置中允许后重试';
+      return interfaceCopy('麦克风权限被拒绝，请在浏览器设置中允许后重试');
     case 'service-not-allowed':
-      return '当前浏览器无法使用语音识别服务，请在语音设置中选择流式识别';
+      return interfaceCopy('当前浏览器无法使用语音识别服务，请在语音设置中选择流式识别');
     case 'audio-capture':
-      return '未检测到可用的麦克风';
+      return interfaceCopy('未检测到可用的麦克风');
     case 'network':
-      return '无法连接语音识别服务，请检查网络后重试';
+      return interfaceCopy('无法连接语音识别服务，请检查网络后重试');
     case 'language-not-supported':
-      return '当前浏览器不支持中文语音识别';
+      return interfaceCopy('当前浏览器不支持中文语音识别');
     default:
-      return `语音识别失败：${code}`;
+      return interfaceCopy('语音识别失败：{{v0}}', { v0: code });
   }
 }
 
@@ -60,12 +62,13 @@ function speechErrorMessage(code: string): string {
  * 不支持的浏览器返回 unsupported，由调用方降级展示。
  */
 export function useSpeechInput({
-  lang = 'zh-CN',
+  lang = interfaceLocale(),
   onTranscriptChange
 }: {
   lang?: string;
   onTranscriptChange: (committed: string, interim: string) => void;
 }) {
+  useInterfaceLanguage();
   const supported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
   const [status, setStatus] = useState<SpeechInputStatus>(supported ? 'idle' : 'unsupported');
   const [error, setError] = useState<string>();
@@ -171,7 +174,7 @@ export function useSpeechInput({
           desiredListeningRef.current = false;
           detachRecognition(recognition);
           recognitionRef.current = null;
-          setError('语音识别服务无响应，请检查网络后重试');
+          setError(interfaceCopy('语音识别服务无响应，请检查网络后重试'));
           setStatus('error');
           return;
         }
@@ -200,7 +203,7 @@ export function useSpeechInput({
       recognitionRef.current = null;
       desiredListeningRef.current = false;
       setStatus('error');
-      setError('无法启动语音识别');
+      setError(interfaceCopy('无法启动语音识别'));
     }
   }, [detachRecognition, emitTranscript, lang]);
 

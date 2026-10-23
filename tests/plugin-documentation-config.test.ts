@@ -57,7 +57,10 @@ describe('plugin documentation and configuration contract', () => {
       'loader',
       'host-adapter:0'
     ]) {
-      expect(bundledPluginDocumentation(`harness.core.${name}`), name).toHaveLength(2);
+      expect(
+        bundledPluginDocumentation(`harness.core.${name}`).filter((file) => file.language === 'zh'),
+        name
+      ).toHaveLength(2);
     }
     expect(bundledPluginDocumentation('text-tools')[0]?.content).toContain('NFKC');
     for (const key of [

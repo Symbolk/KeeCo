@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { ManagementCredentialBoundary } from '../shared/auth/ManagementCredentialBoundary';
 import { lazy, useEffect } from 'react';
@@ -41,7 +42,11 @@ import { uxReviewBasename } from './ux/reviewRouting';
 const AppLayout = lazy(() => import('./shells/AppLayout'));
 const SessionLayout = lazy(() => import('./session/SessionLayout'));
 const SessionPage = lazy(() => import('./session/SessionPage'));
-const MeetingAgendaPage = lazy(() => import('@keeco/plugins/builtin/meeting-agenda/client').then(module => ({ default: module.MeetingAgendaSurface })));
+const MeetingAgendaPage = lazy(() =>
+  import('@keeco/plugins/builtin/meeting-agenda/client').then((module) => ({
+    default: module.MeetingAgendaSurface
+  }))
+);
 const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
 const ProfileLayout = lazy(() => import('./shells/ProfileLayout'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
@@ -279,6 +284,8 @@ export const router = createBrowserRouter(
 );
 
 function LegacyAutomationConversationRedirect() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { '*': routeSuffix } = useParams<'*'>();
   const [params] = useSearchParams();
   const [routeKind, routeValue] = routeSuffix?.split('/') ?? [];
@@ -295,11 +302,15 @@ function LegacyAutomationConversationRedirect() {
 }
 
 function LegacyAgentCatalogRedirect() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [params] = useSearchParams();
   return <Navigate to={marketPathForTab(marketplaceTabFromKey(params.get('tab')))} replace />;
 }
 
 function LegacyManagementSurfaceRedirect() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const managementEnabled = useManagementSurface();
   const location = useLocation();
   const destination = legacyManagementSurfaceHref(location);
@@ -311,13 +322,15 @@ function LegacyManagementSurfaceRedirect() {
   return managementEnabled ? null : (
     <ContentState
       layout="fill"
-      title="当前入口不可用。"
-      actions={<a href="/">返回首页</a>}
+      title={interfaceCopy('当前入口不可用。')}
+      actions={<a href="/">{interfaceCopy('返回首页')}</a>}
     />
   );
 }
 
 function LegacyAgentLaunchRedirect() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [params] = useSearchParams();
   const { agentId: routeId } = useParams<'agentId'>();
   const agentId = params.get('id')?.trim() || routeId?.trim() || '';

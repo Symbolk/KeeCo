@@ -527,7 +527,10 @@ html.theme-dark .desktop-workspace-switchbar {
 .desktop-dock-account > button:hover {
   background: #ffffff85;
 }
-.desktop-application-dock .desktop-dock-actions .os-topbar-actions > a[aria-label='通知中心'] {
+.desktop-application-dock
+  .desktop-dock-actions
+  .os-topbar-actions
+  > a[data-control='notifications'] {
   display: flex;
 }
 .desktop-dock-account {

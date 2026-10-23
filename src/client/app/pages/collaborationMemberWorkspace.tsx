@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -35,18 +37,63 @@ import './collaborationMemberWorkspace.css';
 import './collaborationCatalogList.css';
 
 const MEMBER_FILTER_TABS: Array<{ value: CollaborationMemberFilter; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'human', label: '人类' },
-  { value: 'agent', label: '智能体' },
-  { value: 'ondemand', label: '按需能力' }
+  {
+    value: 'all',
+    get label() {
+      return interfaceCopy('全部');
+    }
+  },
+  {
+    value: 'human',
+    get label() {
+      return interfaceCopy('人类');
+    }
+  },
+  {
+    value: 'agent',
+    get label() {
+      return interfaceCopy('智能体');
+    }
+  },
+  {
+    value: 'ondemand',
+    get label() {
+      return interfaceCopy('按需能力');
+    }
+  }
 ];
 
 const MEMBER_ROLE_OPTIONS: Array<{ value: CollaborationMemberRoleView | 'all'; label: string }> = [
-  { value: 'all', label: '全部角色' },
-  { value: 'owner', label: '群主' },
-  { value: 'member', label: '成员' },
-  { value: 'longterm', label: '长期智能体' },
-  { value: 'ondemand', label: '按需能力' }
+  {
+    value: 'all',
+    get label() {
+      return interfaceCopy('全部角色');
+    }
+  },
+  {
+    value: 'owner',
+    get label() {
+      return interfaceCopy('群主');
+    }
+  },
+  {
+    value: 'member',
+    get label() {
+      return interfaceCopy('成员');
+    }
+  },
+  {
+    value: 'longterm',
+    get label() {
+      return interfaceCopy('长期智能体');
+    }
+  },
+  {
+    value: 'ondemand',
+    get label() {
+      return interfaceCopy('按需能力');
+    }
+  }
 ];
 
 export function CollaborationMemberWorkspace({
@@ -82,6 +129,8 @@ export function CollaborationMemberWorkspace({
   references: CollaborationReferenceItem[];
   onPreviewReference?: (item: CollaborationReferenceItem) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [filter, setFilter] = useState<CollaborationMemberFilter>('all');
   const [role, setRole] = useState<CollaborationMemberRoleView | 'all'>('all');
   const [query, setQuery] = useState('');
@@ -108,7 +157,7 @@ export function CollaborationMemberWorkspace({
   const filtered = useMemo(
     () =>
       filterCollaborationMembers(displays, { filter, query, role }).sort((left, right) =>
-        sort === 'name' ? left.name.localeCompare(right.name, 'zh-CN') : 0
+        sort === 'name' ? left.name.localeCompare(right.name, interfaceLocale()) : 0
       ),
     [displays, filter, query, role, sort]
   );
@@ -118,7 +167,7 @@ export function CollaborationMemberWorkspace({
   const loadingFirstPage = Boolean(membersLoading) && displays.length === 0;
 
   return (
-    <section className="collaboration-member-workspace" aria-label="会话成员">
+    <section className="collaboration-member-workspace" aria-label={interfaceCopy('会话成员')}>
       <div className="collaboration-workspace-content">
         <div className="collaboration-member-stats">
           <div className="collaboration-member-stat">
@@ -127,10 +176,14 @@ export function CollaborationMemberWorkspace({
             </span>
             <span className="collaboration-member-stat-copy">
               <strong>
-                全部成员 <small>{stats.total}</small>
+                {interfaceCopy('全部成员 ')}
+                <small>{stats.total}</small>
               </strong>
               <small>
-                {stats.humanCount} 人类成员 · {stats.agentCount} 智能体
+                {stats.humanCount}
+                {interfaceCopy(' 人类成员 · ')}
+                {stats.agentCount}
+                {interfaceCopy(' 智能体')}
               </small>
             </span>
           </div>
@@ -140,9 +193,10 @@ export function CollaborationMemberWorkspace({
             </span>
             <span className="collaboration-member-stat-copy">
               <strong>
-                当前参与 <small>{stats.activeCount}</small>
+                {interfaceCopy('当前参与 ')}
+                <small>{stats.activeCount}</small>
               </strong>
-              <small>正在执行任务的成员</small>
+              <small>{interfaceCopy('正在执行任务的成员')}</small>
             </span>
           </div>
           <div className="collaboration-member-stat">
@@ -151,9 +205,10 @@ export function CollaborationMemberWorkspace({
             </span>
             <span className="collaboration-member-stat-copy">
               <strong>
-                长期成员 <small>{stats.longtermCount}</small>
+                {interfaceCopy('长期成员 ')}
+                <small>{stats.longtermCount}</small>
               </strong>
-              <small>已加入当前会话</small>
+              <small>{interfaceCopy('已加入当前会话')}</small>
             </span>
           </div>
           <div className="collaboration-member-stat">
@@ -162,16 +217,17 @@ export function CollaborationMemberWorkspace({
             </span>
             <span className="collaboration-member-stat-copy">
               <strong>
-                按需能力 <small>{stats.onDemandCount}</small>
+                {interfaceCopy('按需能力 ')}
+                <small>{stats.onDemandCount}</small>
               </strong>
-              <small>可随时召唤的能力</small>
+              <small>{interfaceCopy('可随时召唤的能力')}</small>
             </span>
           </div>
         </div>
 
         <CatalogBrowseControls
           searchLabel="搜索成员"
-          searchPlaceholder="搜索成员名称、简介或擅长领域"
+          searchPlaceholder={interfaceCopy('搜索成员名称、简介或擅长领域')}
           searchValue={query}
           onSearchChange={setQuery}
           filterLabel="成员类型筛选"
@@ -192,11 +248,11 @@ export function CollaborationMemberWorkspace({
           searchActions={
             <>
               <CatalogViewControls
-                label="成员"
+                label={interfaceCopy('成员')}
                 sort={sort}
                 sortOptions={[
-                  { value: 'default', label: '默认排序' },
-                  { value: 'name', label: '名称排序' }
+                  { value: 'default', label: interfaceCopy('默认排序') },
+                  { value: 'name', label: interfaceCopy('名称排序') }
                 ]}
                 onSortChange={setSort}
                 layout={layout}
@@ -207,14 +263,14 @@ export function CollaborationMemberWorkspace({
                 value={role}
                 onChange={setRole}
                 options={MEMBER_ROLE_OPTIONS}
-                aria-label="按角色筛选"
+                aria-label={interfaceCopy('按角色筛选')}
               />
             </>
           }
         />
 
         {loadingFirstPage ? (
-          <div className="collaboration-member-loading" aria-label="成员加载中">
+          <div className="collaboration-member-loading" aria-label={interfaceCopy('成员加载中')}>
             {[0, 1, 2].map((row) => (
               <div className="collaboration-member-loading-row" key={row}>
                 <Skeleton.Avatar active size={36} />
@@ -223,11 +279,11 @@ export function CollaborationMemberWorkspace({
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <section className="collaboration-member-section" aria-label="成员列表">
+          <section className="collaboration-member-section" aria-label={interfaceCopy('成员列表')}>
             <header>
               <div>
-                <strong>成员列表</strong>
-                <small>查看当前会话的成员与智能体</small>
+                <strong>{interfaceCopy('成员列表')}</strong>
+                <small>{interfaceCopy('查看当前会话的成员与智能体')}</small>
               </div>
             </header>
             <div className="collaboration-member-table-empty">
@@ -236,12 +292,14 @@ export function CollaborationMemberWorkspace({
                 description={
                   <span>
                     <strong>
-                      {displays.length === 0 ? '还没有会话成员' : '没有符合筛选条件的成员'}
+                      {displays.length === 0
+                        ? interfaceCopy('还没有会话成员')
+                        : interfaceCopy('没有符合筛选条件的成员')}
                     </strong>
                     <small>
                       {displays.length === 0
-                        ? '邀请团队成员或添加智能体，加入当前会话'
-                        : '调整筛选条件或搜索关键词后再试'}
+                        ? interfaceCopy('邀请团队成员或添加智能体，加入当前会话')
+                        : interfaceCopy('调整筛选条件或搜索关键词后再试')}
                     </small>
                   </span>
                 }
@@ -252,24 +310,25 @@ export function CollaborationMemberWorkspace({
                   htmlType="button"
                   onClick={onInvite}
                 >
-                  <Plus size={14} aria-hidden /> 邀请成员
+                  <Plus size={14} aria-hidden />
+                  {interfaceCopy(' 邀请成员')}
                 </ControlButton>
               ) : null}
             </div>
           </section>
         ) : (
-          <section className="collaboration-member-section" aria-label="成员列表">
+          <section className="collaboration-member-section" aria-label={interfaceCopy('成员列表')}>
             <header>
               <div>
-                <strong>成员列表</strong>
-                <small>查看当前会话的成员与智能体</small>
+                <strong>{interfaceCopy('成员列表')}</strong>
+                <small>{interfaceCopy('查看当前会话的成员与智能体')}</small>
               </div>
             </header>
             <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
               <div
                 className="collaboration-catalog-list"
                 data-layout={layout}
-                aria-label="会话成员列表"
+                aria-label={interfaceCopy('会话成员列表')}
               >
                 {filtered.map((member) => (
                   <div key={member.key} data-removable={member.removable ? 'true' : 'false'}>
@@ -293,14 +352,14 @@ export function CollaborationMemberWorkspace({
                               {
                                 key: 'detail',
                                 icon: <Eye size={14} aria-hidden />,
-                                label: '查看详情'
+                                label: interfaceCopy('查看详情')
                               },
                               ...(member.removable
                                 ? [
                                     {
                                       key: 'remove',
                                       icon: <Trash2 size={14} aria-hidden />,
-                                      label: '移除成员',
+                                      label: interfaceCopy('移除成员'),
                                       danger: true
                                     }
                                   ]
@@ -315,7 +374,7 @@ export function CollaborationMemberWorkspace({
                         >
                           <IconButton
                             htmlType="button"
-                            label={`${member.name} 的更多操作`}
+                            label={interfaceCopy('{{v0}} 的更多操作', { v0: member.name })}
                             onClick={(event) => event.stopPropagation()}
                             size="small"
                             icon={
@@ -341,8 +400,8 @@ export function CollaborationMemberWorkspace({
             <UserRound size={18} />
           </span>
           <div className="collaboration-member-invite-copy">
-            <strong>邀请成员</strong>
-            <small>邀请团队成员或添加新的智能体能力</small>
+            <strong>{interfaceCopy('邀请成员')}</strong>
+            <small>{interfaceCopy('邀请团队成员或添加新的智能体能力')}</small>
           </div>
           <div className="collaboration-member-invite-actions">
             <ControlButton
@@ -351,7 +410,8 @@ export function CollaborationMemberWorkspace({
               disabled={!canInvite}
               onClick={onInvite}
             >
-              <UserRoundPlus size={14} aria-hidden /> 邀请成员
+              <UserRoundPlus size={14} aria-hidden />
+              {interfaceCopy(' 邀请成员')}
             </ControlButton>
             <ControlButton
               htmlType="button"
@@ -359,7 +419,8 @@ export function CollaborationMemberWorkspace({
               disabled={!canInvite}
               onClick={onInviteAgents}
             >
-              <Bot size={14} aria-hidden /> 添加智能体
+              <Bot size={14} aria-hidden />
+              {interfaceCopy(' 添加智能体')}
             </ControlButton>
           </div>
         </footer>
@@ -386,6 +447,8 @@ export function CollaborationMemberWorkspace({
 const MEMBER_AVATAR_TONES = ['primary', 'runtime', 'success', 'warning'] as const;
 
 function MemberAvatar({ member }: { member: CollaborationMemberDisplay }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (member.type === 'agent') {
     const tone =
       MEMBER_AVATAR_TONES[

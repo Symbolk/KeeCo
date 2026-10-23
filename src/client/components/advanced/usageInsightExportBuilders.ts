@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type { UsageBillingPeriod, UsageBreakdown, UsageTrendPoint } from '../../shared/api';
 import {
   CACHE_TOKEN_SERIES,
@@ -439,7 +440,7 @@ function formatUsageScope(scope: UsageInsightSubject['scope']) {
 }
 
 function formatRequestCount(value: number) {
-  return `${value.toLocaleString('zh-CN')} 次`;
+  return `${value.toLocaleString(interfaceLocale())} 次`;
 }
 
 function metricCardValues(
@@ -805,10 +806,10 @@ function niceAxisMax(value: number) {
 function formatExportAxisValue(value: number, metric: UsageInsightMetric) {
   if (metric === 'cost') {
     if (value >= 1_000_000) return `￥${(value / 1_000_000).toFixed(1)}万`;
-    return `￥${Math.round(value / 100).toLocaleString('zh-CN')}`;
+    return `￥${Math.round(value / 100).toLocaleString(interfaceLocale())}`;
   }
   if (value >= 10000) return `${(value / 10000).toFixed(1)}万`;
-  return value.toLocaleString('zh-CN');
+  return value.toLocaleString(interfaceLocale());
 }
 
 function exportHtmlStyles(): string {

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { FileNavigator, type ExplorerEntry } from './FileNavigator';
 export const changeBadges = {
@@ -9,12 +10,24 @@ export const changeBadges = {
   changed: '•'
 };
 export const changeLabels = {
-  added: '新增',
-  modified: '修改',
-  removed: '删除',
-  renamed: '重命名',
-  copied: '复制',
-  changed: '变更'
+  get added() {
+    return interfaceCopy('新增');
+  },
+  get modified() {
+    return interfaceCopy('修改');
+  },
+  get removed() {
+    return interfaceCopy('删除');
+  },
+  get renamed() {
+    return interfaceCopy('重命名');
+  },
+  get copied() {
+    return interfaceCopy('复制');
+  },
+  get changed() {
+    return interfaceCopy('变更');
+  }
 };
 interface Entry extends ExplorerEntry {
   path: string;
@@ -32,6 +45,7 @@ export function ChangeFileNavigator({
   onRefresh(): void;
   notice?: ReactNode;
 }) {
+  useInterfaceLanguage();
   const { directories, folders } = useMemo(() => {
     const directories = new Map<string, Entry[]>([['', []]]),
       folders = new Map<string, Entry>();
@@ -48,18 +62,16 @@ export function ChangeFileNavigator({
         }
         parent = path;
       }
-      directories
-        .get(parent)!
-        .push({
-          key: `file:${file.path}`,
-          name: parts.at(-1)!,
-          path: file.path,
-          ariaLabel: file.path,
-          pathLabel: file.path,
-          folder: false,
-          badge: changeBadges[file.status],
-          badgeLabel: changeLabels[file.status]
-        });
+      directories.get(parent)!.push({
+        key: `file:${file.path}`,
+        name: parts.at(-1)!,
+        path: file.path,
+        ariaLabel: file.path,
+        pathLabel: file.path,
+        folder: false,
+        badge: changeBadges[file.status],
+        badgeLabel: changeLabels[file.status]
+      });
     }
     return { directories, folders };
   }, [files]);
@@ -80,7 +92,7 @@ export function ChangeFileNavigator({
   }, [folders, selectedPath]);
   return (
     <FileNavigator<Entry>
-      label={`变更文件（${files.length}）`}
+      label={interfaceCopy('变更文件（{{v0}}）', { v0: files.length })}
       load={load}
       revision={snapshot.current.revision}
       selectedKey={selectedPath ? `file:${selectedPath}` : undefined}

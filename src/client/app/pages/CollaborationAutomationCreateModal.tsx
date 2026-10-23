@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '@keeco/components/basic';
 import { useQueryClient } from '@tanstack/react-query';
@@ -38,6 +40,8 @@ export function CollaborationAutomationCreateModal({
   onClose: () => void;
   onCreated: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const queryClient = useQueryClient();
   const storageKey =
     automationSubmissionPrefix(tenantId, userId) + encodeURIComponent(idempotencyKey);
@@ -149,22 +153,26 @@ export function CollaborationAutomationCreateModal({
     return (
       <Modal
         open
-        title="任务已创建"
+        title={interfaceCopy('任务已创建')}
         onCancel={onClose}
         onOk={onClose}
-        okText="完成"
+        okText={interfaceCopy('完成')}
         cancelButtonProps={{ style: { display: 'none' } }}
       >
         <p>{task.name}</p>
-        <p>{task.enabled ? '当前已启用' : '当前已暂停'}</p>
+        <p>{task.enabled ? interfaceCopy('当前已启用') : interfaceCopy('当前已暂停')}</p>
         {task.nextDueAt ? (
           <p>
-            首次执行时间：
-            {new Date(task.nextDueAt).toLocaleString('zh-CN', { timeZone: task.schedule.timezone })}
+            {interfaceCopy('首次执行时间：')}
+            {new Date(task.nextDueAt).toLocaleString(interfaceLocale(), {
+              timeZone: task.schedule.timezone
+            })}
             （{task.schedule.timezone}）
           </p>
         ) : null}
-        <a href={`/automations?id=${encodeURIComponent(task.id)}`}>查看任务与当前状态</a>
+        <a href={`/automations?id=${encodeURIComponent(task.id)}`}>
+          {interfaceCopy('查看任务与当前状态')}
+        </a>
       </Modal>
     );
   }
@@ -172,7 +180,7 @@ export function CollaborationAutomationCreateModal({
     <AutomationEditorModal
       open
       mode="create"
-      title="确认定时任务"
+      title={interfaceCopy('确认定时任务')}
       initialValues={submission?.form ?? prepareAutomationDraft(candidate)}
       confirmText={submission ? '重试核对结果' : '确认创建'}
       pending={pending}

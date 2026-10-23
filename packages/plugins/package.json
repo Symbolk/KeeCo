@@ -49,7 +49,11 @@
     "src/builtin/whiteboard/client",
     "src/builtin/whiteboard/model.ts",
     "src/builtin/coding/skills",
-    "src/builtin/meeting-skills/skills"
+    "src/builtin/meeting/skills",
+    "src/builtin/meeting/README.md",
+    "src/builtin/meeting/configuration.md",
+    "src/builtin/coding/README.md",
+    "src/builtin/coding/configuration.md"
   ],
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
@@ -96,9 +100,12 @@
     "@keeco/websearch": "0.1.0",
     "@modelcontextprotocol/server": "2.0.0",
     "@xmldom/xmldom": "0.9.12",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
     "chokidar": "4.0.3",
     "fflate": "0.8.3",
     "ical.js": "2.2.1",
+    "node-pty": "1.1.0",
     "perfect-freehand": "1.2.3",
     "pg": "8.23.0",
     "ws": "8.21.3",

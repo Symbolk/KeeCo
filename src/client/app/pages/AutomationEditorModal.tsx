@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   DatePicker,
@@ -61,6 +62,8 @@ export function AutomationEditorModal({
   onCancel,
   onSave
 }: AutomationEditorModalProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { TextArea } = Input;
   const agentsQuery = useAgentCatalog();
   const modelsQuery = useSelfModels();
@@ -82,7 +85,7 @@ export function AutomationEditorModal({
     .filter((agent) => (agent.tenantStatus ?? agent.status) === 'enabled')
     .map((agent) => ({ value: agent.id, label: agent.name }));
   const modelOptions = [
-    { value: 'auto', label: '自动选择' },
+    { value: 'auto', label: interfaceCopy('自动选择') },
     ...(modelsQuery.data ?? []).map((model) => ({
       value: model.modelId,
       label: modelLabel(model)
@@ -162,13 +165,15 @@ export function AutomationEditorModal({
       open={open}
       title={titleOverride ?? title}
       overlaySize="standard"
-      okText={confirmText ?? (mode === 'edit' ? '保存修改' : '创建任务')}
+      okText={
+        confirmText ?? (mode === 'edit' ? interfaceCopy('保存修改') : interfaceCopy('创建任务'))
+      }
       confirmLoading={pending}
       closable={!pending}
       maskClosable={!pending}
       keyboard={!pending}
       cancelButtonProps={{ disabled: pending }}
-      cancelText="取消"
+      cancelText={interfaceCopy('取消')}
       destroyOnHidden
       onCancel={onCancel}
       onOk={save}
@@ -180,12 +185,12 @@ export function AutomationEditorModal({
       ) : null}
 
       <Form layout="vertical" className="automation-editor-form" disabled={pending || locked}>
-        <Form.Item label="任务名称" htmlFor="automation-name" required>
+        <Form.Item label={interfaceCopy('任务名称')} htmlFor="automation-name" required>
           <Input
             id="automation-name"
             value={name}
             maxLength={100}
-            placeholder="例如：每日工作简报"
+            placeholder={interfaceCopy('例如：每日工作简报')}
             onChange={(event) => {
               setName(event.target.value);
               setError('');
@@ -194,10 +199,10 @@ export function AutomationEditorModal({
         </Form.Item>
 
         <Form.Item
-          label="任务描述"
+          label={interfaceCopy('任务描述')}
           htmlFor="automation-prompt"
           required
-          extra="说明每次执行时需要完成的工作和期望输出。"
+          extra={interfaceCopy('说明每次执行时需要完成的工作和期望输出。')}
         >
           <TextArea
             id="automation-prompt"
@@ -206,32 +211,32 @@ export function AutomationEditorModal({
               setPrompt(event.target.value);
               setError('');
             }}
-            placeholder="描述要定时完成的任务…"
+            placeholder={interfaceCopy('描述要定时完成的任务…')}
             autoSize={{ minRows: 5, maxRows: 12 }}
           />
         </Form.Item>
 
         <Disclosure open={!selectedAgentId}>
-          <Disclosure.Summary>执行设置</Disclosure.Summary>
+          <Disclosure.Summary>{interfaceCopy('执行设置')}</Disclosure.Summary>
           <div className="automation-editor-grid">
             <Form.Item
               label={
                 <span className="automation-field-label">
                   <Bot size={14} />
-                  执行智能体
+                  {interfaceCopy('执行智能体')}
                 </span>
               }
               required={enabled}
-              extra="选择实际执行任务的智能体；暂不启用时可稍后补充。"
+              extra={interfaceCopy('选择实际执行任务的智能体；暂不启用时可稍后补充。')}
             >
               <Select
-                aria-label="执行智能体"
+                aria-label={interfaceCopy('执行智能体')}
                 allowClear
                 showSearch
                 optionFilterProp="label"
                 value={selectedAgentId}
                 loading={agentsQuery.isLoading}
-                placeholder="选择执行智能体"
+                placeholder={interfaceCopy('选择执行智能体')}
                 options={agentOptions}
                 onChange={(value) => {
                   setAgentId(value);
@@ -243,12 +248,12 @@ export function AutomationEditorModal({
               label={
                 <span className="automation-field-label">
                   <Sparkles size={14} />
-                  模型
+                  {interfaceCopy('模型')}
                 </span>
               }
             >
               <Select
-                aria-label="模型"
+                aria-label={interfaceCopy('模型')}
                 value={modelId}
                 loading={modelsQuery.isLoading}
                 options={modelOptions}
@@ -259,20 +264,20 @@ export function AutomationEditorModal({
               label={
                 <span className="automation-field-label">
                   <ShieldCheck size={14} />
-                  访问权限
+                  {interfaceCopy('访问权限')}
                 </span>
               }
             >
               <Select
-                aria-label="访问权限"
+                aria-label={interfaceCopy('访问权限')}
                 value={permission}
                 options={[
                   ...(task?.permission === '限定来源研究'
-                    ? [{ value: '限定来源研究', label: '仅已确认来源与站内报告' }]
+                    ? [{ value: '限定来源研究', label: interfaceCopy('仅已确认来源与站内报告') }]
                     : []),
-                  { value: '请求批准', label: '执行前请求批准' },
-                  { value: '帮我批准', label: '按默认规则批准' },
-                  { value: '完全访问', label: '完全访问权限' }
+                  { value: '请求批准', label: interfaceCopy('执行前请求批准') },
+                  { value: '帮我批准', label: interfaceCopy('按默认规则批准') },
+                  { value: '完全访问', label: interfaceCopy('完全访问权限') }
                 ]}
                 onChange={setPermission}
               />
@@ -280,7 +285,7 @@ export function AutomationEditorModal({
           </div>
         </Disclosure>
 
-        <Form.Item label="执行频率" required>
+        <Form.Item label={interfaceCopy('执行频率')} required>
           <Radio.Group
             className="tm-option-switch"
             value={frequency.kind}
@@ -288,21 +293,28 @@ export function AutomationEditorModal({
             optionType="button"
             buttonStyle="solid"
           >
-            <Radio.Button value="daily">每天 / 工作日</Radio.Button>
-            <Radio.Button value="weekly">每周</Radio.Button>
-            <Radio.Button value="monthly">每月</Radio.Button>
-            <Radio.Button value="once">单次</Radio.Button>
+            <Radio.Button value="daily">{interfaceCopy('每天 / 工作日')}</Radio.Button>
+            <Radio.Button value="weekly">{interfaceCopy('每周')}</Radio.Button>
+            <Radio.Button value="monthly">{interfaceCopy('每月')}</Radio.Button>
+            <Radio.Button value="once">{interfaceCopy('单次')}</Radio.Button>
           </Radio.Group>
         </Form.Item>
         <FrequencyEditor frequency={frequency} onChange={setFrequency} />
-        <p role="note">执行时区：{frequency.timezone || currentTimezone()}</p>
+        <p role="note">
+          {interfaceCopy('执行时区：')}
+          {frequency.timezone || currentTimezone()}
+        </p>
 
         <div className="automation-enabled-setting">
           <div>
-            <strong>创建后启用</strong>
-            <Text type="secondary">关闭后任务会保存，但不会自动执行。</Text>
+            <strong>{interfaceCopy('创建后启用')}</strong>
+            <Text type="secondary">{interfaceCopy('关闭后任务会保存，但不会自动执行。')}</Text>
           </div>
-          <Switch checked={enabled} onChange={setEnabled} aria-label="创建后启用" />
+          <Switch
+            checked={enabled}
+            onChange={setEnabled}
+            aria-label={interfaceCopy('创建后启用')}
+          />
         </div>
       </Form>
     </Modal>
@@ -316,6 +328,8 @@ function FrequencyEditor({
   frequency: AutomationFrequency;
   onChange: (frequency: AutomationFrequency) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [hour, minute] = normalizeClockTime(frequency.time).split(':').map(Number);
   const timeValue = frequency.time
     ? dayjs().hour(hour).minute(minute).second(0).millisecond(0)
@@ -325,10 +339,10 @@ function FrequencyEditor({
       <div className="automation-frequency-editor">
         <DatePicker
           id="automation-run-at"
-          aria-label="执行日期与时间"
+          aria-label={interfaceCopy('执行日期与时间')}
           showTime
           format="YYYY-MM-DD HH:mm"
-          placeholder="选择执行日期与时间"
+          placeholder={interfaceCopy('选择执行日期与时间')}
           value={frequency.runAt ? dayjs(frequency.runAt) : undefined}
           onChange={(value) =>
             onChange({
@@ -346,11 +360,11 @@ function FrequencyEditor({
     <div className="automation-frequency-editor">
       {frequency.kind === 'daily' ? (
         <Select
-          aria-label="执行日"
+          aria-label={interfaceCopy('执行日')}
           value={frequency.weekdays?.length === 5 ? 'weekdays' : 'everyday'}
           options={[
-            { value: 'weekdays', label: '工作日' },
-            { value: 'everyday', label: '每天' }
+            { value: 'weekdays', label: interfaceCopy('工作日') },
+            { value: 'everyday', label: interfaceCopy('每天') }
           ]}
           onChange={(value) =>
             onChange({
@@ -362,30 +376,30 @@ function FrequencyEditor({
       ) : null}
       {frequency.kind === 'weekly' ? (
         <Select
-          aria-label="星期"
+          aria-label={interfaceCopy('星期')}
           mode="multiple"
           value={frequency.weekdays ?? []}
           options={['日', '一', '二', '三', '四', '五', '六'].map((label, value) => ({
             value,
-            label: `星期${label}`
+            label: interfaceCopy('星期{{v0}}', { v0: label })
           }))}
           onChange={(value) => onChange({ ...frequency, weekdays: value })}
         />
       ) : null}
       {frequency.kind === 'monthly' ? (
         <Select
-          aria-label="每月执行日"
+          aria-label={interfaceCopy('每月执行日')}
           value={frequency.dayOfMonth ?? 1}
           options={Array.from({ length: 31 }, (_, index) => ({
             value: index + 1,
-            label: `每月 ${index + 1} 日`
+            label: interfaceCopy('每月 {{v0}} 日', { v0: index + 1 })
           }))}
           onChange={(value) => onChange({ ...frequency, dayOfMonth: value })}
         />
       ) : null}
       <TimePicker
         id="automation-run-time"
-        aria-label="执行时间"
+        aria-label={interfaceCopy('执行时间')}
         format="HH:mm"
         minuteStep={5}
         value={timeValue}

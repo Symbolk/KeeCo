@@ -55,7 +55,9 @@ export function boundStandardRevision(
         revision.packageKey === packageKey &&
         (typeof version !== 'string' || revision.originalVersion === version) &&
         revision.components.length > 0 &&
-        revision.components.every((component) => component.kind === 'mcp-server')
+        revision.components.every((component) =>
+          ['mcp-server', 'agent-skill'].includes(component.kind)
+        )
     ) ?? null
   );
 }

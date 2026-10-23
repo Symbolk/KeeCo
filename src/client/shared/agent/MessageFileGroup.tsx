@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
 import { Files, FileSpreadsheet, FileText, Presentation } from 'lucide-react';
@@ -18,6 +19,8 @@ export interface GroupedFile {
 /** One "已生成 N 个文件" card for attachment-only reply paragraphs, mirroring
  * the batch file-edit pattern of the collaboration surface. */
 export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { openOfficePreview } = useOfficePreview();
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
@@ -38,10 +41,17 @@ export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
     }
   };
   return (
-    <section className="message-file-group" aria-label={`已生成 ${files.length} 个文件`}>
+    <section
+      className="message-file-group"
+      aria-label={interfaceCopy('已生成 {{v0}} 个文件', { v0: files.length })}
+    >
       <header className="message-file-group-head">
         <Files size={15} aria-hidden />
-        <span>已生成 {files.length} 个文件</span>
+        <span>
+          {interfaceCopy('已生成 ')}
+          {files.length}
+          {interfaceCopy(' 个文件')}
+        </span>
       </header>
       <ul className="message-file-group-list">
         {files.map((file) => {
@@ -66,20 +76,20 @@ export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
                 {previewable ? (
                   <ControlButton
                     htmlType="button"
-                    aria-label={`查看 ${name}`}
+                    aria-label={interfaceCopy('查看 {{v0}}', { v0: name })}
                     onClick={() => openOfficePreview({ attachmentId: file.attachmentId, name })}
                   >
-                    查看
+                    {interfaceCopy('查看')}
                   </ControlButton>
                 ) : null}
                 <ControlButton
                   htmlType="button"
                   disabled={busyId === file.attachmentId}
                   aria-busy={busyId === file.attachmentId || undefined}
-                  aria-label={`下载 ${name}`}
+                  aria-label={interfaceCopy('下载 {{v0}}', { v0: name })}
                   onClick={() => void download(file.attachmentId, name)}
                 >
-                  {busyId === file.attachmentId ? '下载中' : '下载'}
+                  {busyId === file.attachmentId ? interfaceCopy('下载中') : interfaceCopy('下载')}
                 </ControlButton>
               </span>
             </li>

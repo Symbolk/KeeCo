@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { i18n as assetI18n } from '@keeco/shared/i18n';
 import { localizedText, localizedAsset } from '@keeco/contracts';
 import { assetSearchText } from '@keeco/contracts';
@@ -59,7 +61,9 @@ import ModuleFeedbackRail from './ModuleFeedbackRail';
 
 const ASSET_KIND_LABELS: Record<string, string> = {
   instruction: '指令',
-  reference: '参考',
+  get reference() {
+    return interfaceCopy('参考');
+  },
   code: '脚本'
 };
 
@@ -69,6 +73,7 @@ const ASSET_KIND_LABELS: Record<string, string> = {
  * come from the skills owner rather than UI reconstruction.
  */
 export default function SkillsHubPage({ embedded = false }: { embedded?: boolean }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -166,9 +171,9 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     return [...native, ...standard].sort((left, right) =>
       catalogSort === 'recent'
         ? right.updatedAt.localeCompare(left.updatedAt) ||
-          left.name.localeCompare(right.name, 'zh-CN')
+          left.name.localeCompare(right.name, interfaceLocale())
         : catalogSort === 'name'
-          ? left.name.localeCompare(right.name, 'zh-CN')
+          ? left.name.localeCompare(right.name, interfaceLocale())
           : 0
     );
   }, [activeTag, catalogSort, search, skillsQuery.data, packageSkillsQuery.data]);
@@ -189,7 +194,11 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
         void skillsQuery.refetch();
         void packageSkillsQuery.refetch();
       }}
-      emptyDescription={search.trim() || activeTag !== 'all' ? '没有匹配的技能' : '暂无可用技能'}
+      emptyDescription={
+        search.trim() || activeTag !== 'all'
+          ? interfaceCopy('没有匹配的技能')
+          : interfaceCopy('暂无可用技能')
+      }
     >
       {(data) => (
         <CatalogLayout layout={embedded ? catalogLayout : 'list'} surface="outlined">
@@ -274,35 +283,35 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   if (embedded) {
     return (
       <>
-        <section className="market-section" aria-label="技能目录">
+        <section className="market-section" aria-label={interfaceCopy('技能目录')}>
           <Segmented
-            aria-label="技能范围"
+            aria-label={interfaceCopy('技能范围')}
             value={tab}
             onChange={changeTab}
             options={[
-              { label: '技能目录', value: 'catalog' },
-              { label: '发现', value: 'discover' },
-              { label: '已安装', value: 'installed' }
+              { label: interfaceCopy('技能目录'), value: 'catalog' },
+              { label: interfaceCopy('发现'), value: 'discover' },
+              { label: interfaceCopy('已安装'), value: 'installed' }
             ]}
           />
           {tab === 'catalog' ? (
             <CatalogBrowseControls
-              searchLabel="搜索技能"
-              searchPlaceholder="搜索技能名称或用途"
+              searchLabel={interfaceCopy('搜索技能')}
+              searchPlaceholder={interfaceCopy('搜索技能名称或用途')}
               searchValue={search}
               onSearchChange={setSearch}
-              filterLabel="技能标签"
+              filterLabel={interfaceCopy('技能标签')}
               options={tagOptions}
               value={activeTag}
               onFilterChange={setActiveTag}
               searchActions={
                 <CatalogViewControls
-                  label="技能目录"
+                  label={interfaceCopy('技能目录')}
                   sort={catalogSort}
                   sortOptions={[
-                    { value: 'default', label: '默认排序' },
-                    { value: 'recent', label: '最近更新' },
-                    { value: 'name', label: '名称排序' }
+                    { value: 'default', label: interfaceCopy('默认排序') },
+                    { value: 'recent', label: interfaceCopy('最近更新') },
+                    { value: 'name', label: interfaceCopy('名称排序') }
                   ]}
                   onSortChange={setCatalogSort}
                   layout={catalogLayout}
@@ -348,7 +357,10 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
             <div className="core-module-hero-visual" aria-hidden="true">
               <img src={config.visual} alt="" />
             </div>
-            <div className="core-module-hero-features" aria-label={`${config.title}功能说明`}>
+            <div
+              className="core-module-hero-features"
+              aria-label={interfaceCopy('{{v0}}功能说明', { v0: config.title })}
+            >
               {config.heroFeatures.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -367,19 +379,24 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
           </div>
         </section>
 
-        <section className="core-module-catalog skills-hub-catalog panel" aria-label="技能目录">
+        <section
+          className="core-module-catalog skills-hub-catalog panel"
+          aria-label={interfaceCopy('技能目录')}
+        >
           <header>
             <div>
-              <strong>技能</strong>
-              <span>当前租户可被智能体加载的技能；目录与指令正文仅元数据展示。</span>
+              <strong>{interfaceCopy('技能')}</strong>
+              <span>
+                {interfaceCopy('当前租户可被智能体加载的技能；目录与指令正文仅元数据展示。')}
+              </span>
             </div>
             <Segmented
               value={tab}
               onChange={changeTab}
               options={[
-                { label: '技能目录', value: 'catalog' },
-                { label: '发现', value: 'discover' },
-                { label: '已安装', value: 'installed' }
+                { label: interfaceCopy('技能目录'), value: 'catalog' },
+                { label: interfaceCopy('发现'), value: 'discover' },
+                { label: interfaceCopy('已安装'), value: 'installed' }
               ]}
             />
             {tab === 'catalog' ? (
@@ -387,7 +404,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
                 className="skills-hub-search"
                 allowClear
 
-                placeholder="搜索技能名称或用途"
+                placeholder={interfaceCopy('搜索技能名称或用途')}
                 value={search}
                 onChange={(value) => setSearch(value)}
               />
@@ -416,7 +433,7 @@ function skillTagOptions(
     }
   }
   return [
-    { label: '全部', value: 'all', icon: LayoutGrid },
+    { label: interfaceCopy('全部'), value: 'all', icon: LayoutGrid },
     ...(packages.length > 0 ? [{ label: 'Agent Plugins', value: 'agent-plugins' }] : []),
     ...Array.from(values, (value) => ({ label: value, value }))
   ];
@@ -433,6 +450,7 @@ function StandardPackageSkillCard({
   onOpen: () => void;
   onOpenPackage: () => void;
 }) {
+  useInterfaceLanguage();
   return (
     <CatalogItem
       className={`market-product-card ${className}`}
@@ -442,15 +460,18 @@ function StandardPackageSkillCard({
         icon: <BookOpen size={22} strokeWidth={1.75} />,
         source: 'Agent Plugins',
         tags: [],
-        status: skill.availability === 'published' ? '已发布 · 可绑定' : '已导入 · 尚不可加载',
-        meta: `${skill.version ? `v${skill.version}` : '内容版本'} · ${formatFullDateTime(skill.importedAt)}`
+        status:
+          skill.availability === 'published'
+            ? interfaceCopy('已发布 · 可绑定')
+            : interfaceCopy('已导入 · 尚不可加载'),
+        meta: `${skill.version ? `v${skill.version}` : interfaceCopy('内容版本')} · ${formatFullDateTime(skill.importedAt)}`
       }}
       onOpen={onOpen}
       actions={
         <>
           {skill.availability === 'published' && (
             <Button size="small" type="link" onClick={onOpenPackage}>
-              来源包
+              {interfaceCopy('来源包')}
             </Button>
           )}
         </>
@@ -468,6 +489,7 @@ function SkillDetailDrawer({
   overlaySize: 'standard';
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const revisionQuery = useSelfSkillRevision(plugin?.latestRevisionId);
   const revision = revisionQuery.data;
   const manifest = revision?.manifest;
@@ -485,7 +507,9 @@ function SkillDetailDrawer({
       onClose={onClose}
       overlaySize={overlaySize}
       destroyOnHidden
-      title={plugin ? `${plugin.name} · 技能详情` : '技能详情'}
+      title={
+        plugin ? interfaceCopy('{{v0}} · 技能详情', { v0: plugin.name }) : interfaceCopy('技能详情')
+      }
     >
       {plugin && (
         <div className="skills-hub-detail">
@@ -494,23 +518,23 @@ function SkillDetailDrawer({
             column={1}
             bordered
             items={[
-              { key: 'name', label: '名称', children: plugin.name },
+              { key: 'name', label: interfaceCopy('名称'), children: plugin.name },
               {
                 key: 'description',
-                label: '描述',
+                label: interfaceCopy('描述'),
                 children: plugin.description || '—'
               },
               {
                 key: 'revision',
-                label: '最新版本',
+                label: interfaceCopy('最新版本'),
                 children:
                   plugin.latestRevisionNumber > 0
                     ? `v${plugin.latestRevisionNumber}（${marketProductStatus(plugin).label}）`
-                    : '尚未发布'
+                    : interfaceCopy('尚未发布')
               },
               {
                 key: 'updatedAt',
-                label: '更新时间',
+                label: interfaceCopy('更新时间'),
                 children: formatFullDateTime(plugin.updatedAt)
               }
             ]}
@@ -522,7 +546,7 @@ function SkillDetailDrawer({
             data={revision}
             isEmpty={(data) => !data}
             onRetry={() => revisionQuery.refetch()}
-            emptyDescription="该项目还没有版本"
+            emptyDescription={interfaceCopy('该项目还没有版本')}
           >
             {(data) => (
               <>
@@ -530,34 +554,35 @@ function SkillDetailDrawer({
                   size="small"
                   column={1}
                   bordered
-                  title={`版本 v${data.revisionNumber}`}
+                  title={interfaceCopy('版本 v{{v0}}', { v0: data.revisionNumber })}
                   items={[
                     {
                       key: 'status',
-                      label: '状态',
+                      label: interfaceCopy('状态'),
                       children: data.revoked
-                        ? '版本已撤销'
+                        ? interfaceCopy('版本已撤销')
                         : data.status === 'ready'
-                          ? '已发布'
-                          : '尚不可使用'
+                          ? interfaceCopy('已发布')
+                          : interfaceCopy('尚不可使用')
                     }
                   ]}
                 />
-                <Typography.Title level={5}>使用说明</Typography.Title>
+                <Typography.Title level={5}>{interfaceCopy('使用说明')}</Typography.Title>
                 <QueryState
                   isLoading={!hasInlineInstruction && instructionQuery.isLoading}
                   error={hasInlineInstruction ? null : instructionQuery.error}
                   data={instruction}
                   isEmpty={(body) => !body}
                   onRetry={() => void instructionQuery.refetch()}
-                  emptyDescription="该版本未提供使用说明"
+                  emptyDescription={interfaceCopy('该版本未提供使用说明')}
                 >
                   {(body) => <ResourceDocument markdown={body} />}
                 </QueryState>
                 {assets.length > 0 ? (
                   <div className="skills-hub-assets">
                     <strong>
-                      <FileText size={14} /> 资产清单（{assets.length}）
+                      <FileText size={14} /> {interfaceCopy(' 资产清单（')}
+                      {assets.length}）
                     </strong>
                     <ul>
                       {assets.map((asset) => (
@@ -571,7 +596,9 @@ function SkillDetailDrawer({
                     </ul>
                   </div>
                 ) : (
-                  <Typography.Paragraph type="secondary">该版本没有附加文件。</Typography.Paragraph>
+                  <Typography.Paragraph type="secondary">
+                    {interfaceCopy('该版本没有附加文件。')}
+                  </Typography.Paragraph>
                 )}
               </>
             )}
@@ -591,6 +618,7 @@ type SkillsHubTab = 'catalog' | 'discover' | 'installed';
  * the revision at admission, so this grants nothing by itself.
  */
 function useSkillLaunch() {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const recordDiscovery = useRecordSkillDiscovery();
   return (skill: { skillId: string; revisionId: string; name: string }) => {
@@ -600,6 +628,7 @@ function useSkillLaunch() {
 }
 
 function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
+  useInterfaceLanguage();
   const { t, i18n } = useTranslation();
   const launch = useSkillLaunch();
   const [sourceKey, setSourceKey] = useState<string>();
@@ -641,13 +670,13 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
         data={sources}
         isEmpty={(data) => data.length === 0}
         onRetry={() => void sourcesQuery.refetch()}
-        emptyDescription="尚未配置任何技能来源"
+        emptyDescription={interfaceCopy('尚未配置任何技能来源')}
       >
         {() => (
           <div className="skills-hub-discover">
             <div className="skills-hub-discover-controls">
               <Select
-                aria-label="技能来源"
+                aria-label={interfaceCopy('技能来源')}
                 style={{ minWidth: 220 }}
                 value={effectiveSource}
                 onChange={(value) => {
@@ -663,7 +692,7 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                 className="skills-hub-search"
                 allowClear
 
-                placeholder="搜索远程技能"
+                placeholder={interfaceCopy('搜索远程技能')}
                 defaultValue={keyword}
                 onSearch={(value) => {
                   setKeyword(value);
@@ -677,13 +706,18 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
               data={searchPage}
               isEmpty={(data) => (data?.items ?? []).length === 0}
               onRetry={() => void searchQuery.refetch()}
-              emptyDescription={keyword.trim() ? '没有匹配的远程技能' : '该来源暂无技能'}
+              emptyDescription={
+                keyword.trim()
+                  ? interfaceCopy('没有匹配的远程技能')
+                  : interfaceCopy('该来源暂无技能')
+              }
             >
               {(data) => (
                 <>
                   {data.stale ? (
                     <Typography.Paragraph type="warning">
-                      上游暂时不可用，正在显示 {formatFullDateTime(data.fetchedAt)} 的缓存结果。
+                      {interfaceCopy('上游暂时不可用，正在显示 ')}
+                      {formatFullDateTime(data.fetchedAt)} {interfaceCopy(' 的缓存结果。')}
                     </Typography.Paragraph>
                   ) : null}
                   <CatalogLayout layout="list" surface="outlined">
@@ -696,16 +730,24 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                             title: localizedAsset({ ...item, name: item.name }, i18n.language).name,
                             description: localizedAsset(item, i18n.language).description,
                             icon: <CloudDownload size={22} strokeWidth={1.75} />,
-                            source: item.publishSource ?? effectiveSource ?? '远程技能',
+                            source:
+                              item.publishSource ?? effectiveSource ?? interfaceCopy('远程技能'),
                             tags: item.tags
                               .slice(0, 4)
                               .map((tag) => localizedText(tag.label, assetI18n.language)),
                             status: item.installed
-                              ? `已安装${item.installed.version ? ` · v${item.installed.version}` : ''}`
+                              ? interfaceCopy('已安装{{v0}}', {
+                                  v0: item.installed.version ? ` · v${item.installed.version}` : ''
+                                })
                               : item.version
                                 ? `v${item.version}`
                                 : undefined,
-                            meta: `${item.lastModifiedAt ? formatFullDateTime(item.lastModifiedAt) : '—'} · 订阅 ${item.subscribeTimes} 次`
+                            meta: interfaceCopy('{{v0}} · 订阅 {{v1}} 次', {
+                              v0: item.lastModifiedAt
+                                ? formatFullDateTime(item.lastModifiedAt)
+                                : '—',
+                              v1: item.subscribeTimes
+                            })
                           }}
                           onOpen={() => setOpenItem(item)}
                           actions={
@@ -725,7 +767,7 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                                     })
                                   }
                                 >
-                                  使用
+                                  {interfaceCopy('使用')}
                                 </Button>
                               ) : null}
                             </>
@@ -761,6 +803,7 @@ function HubItemDrawer({
   item: SkillHubSearchItem | null;
   onClose: () => void;
 }) {
+  useInterfaceLanguage();
   const { i18n } = useTranslation();
   const detailQuery = useSkillHubDetail(item?.sourceKey, item?.remoteAssetId, {
     enabled: Boolean(item)
@@ -807,8 +850,10 @@ function HubItemDrawer({
       destroyOnHidden
       title={
         item
-          ? `${localizedAsset({ ...item, name: item.name }, i18n.language).name} · 远程技能`
-          : '远程技能'
+          ? interfaceCopy('{{v0}} · 远程技能', {
+              v0: localizedAsset({ ...item, name: item.name }, i18n.language).name
+            })
+          : interfaceCopy('远程技能')
       }
     >
       {item ? (
@@ -819,7 +864,7 @@ function HubItemDrawer({
             data={detail}
             isEmpty={(data) => !data}
             onRetry={() => void detailQuery.refetch()}
-            emptyDescription="读取远程详情失败"
+            emptyDescription={interfaceCopy('读取远程详情失败')}
           >
             {(data) => (
               <>
@@ -830,50 +875,59 @@ function HubItemDrawer({
                   items={[
                     {
                       key: 'name',
-                      label: '名称',
+                      label: interfaceCopy('名称'),
                       children: localizedAsset({ ...item, ...data, name: data.name }, i18n.language)
                         .name
                     },
                     {
                       key: 'key',
-                      label: '标识',
+                      label: interfaceCopy('标识'),
                       children: <code>{data.key ?? data.remoteAssetId}</code>
                     },
                     {
                       key: 'description',
-                      label: '描述',
+                      label: interfaceCopy('描述'),
                       children:
                         localizedAsset({ ...item, ...data }, i18n.language).description || '—'
                     },
                     ...(data.publishSource
-                      ? [{ key: 'source', label: '发布来源', children: data.publishSource }]
+                      ? [
+                          {
+                            key: 'source',
+                            label: interfaceCopy('发布来源'),
+                            children: data.publishSource
+                          }
+                        ]
                       : []),
                     ...(data.helpUrl
-                      ? [{ key: 'help', label: '帮助', children: data.helpUrl }]
+                      ? [{ key: 'help', label: interfaceCopy('帮助'), children: data.helpUrl }]
                       : []),
                     {
                       key: 'installed',
-                      label: '本地安装',
+                      label: interfaceCopy('本地安装'),
                       children: data.installed
-                        ? `已安装${data.installed.version ? ` · v${data.installed.version}` : ''}`
-                        : '未安装'
+                        ? interfaceCopy('已安装{{v0}}', {
+                            v0: data.installed.version ? ` · v${data.installed.version}` : ''
+                          })
+                        : interfaceCopy('未安装')
                     },
                     {
                       key: 'updatedAt',
-                      label: '更新时间',
+                      label: interfaceCopy('更新时间'),
                       children: data.lastModifiedAt ? formatFullDateTime(data.lastModifiedAt) : '—'
                     }
                   ]}
                 />
                 {data.stale ? (
                   <Typography.Paragraph type="warning">
-                    上游暂时不可用，正在显示 {formatFullDateTime(data.fetchedAt)} 的缓存结果。
+                    {interfaceCopy('上游暂时不可用，正在显示 ')}
+                    {formatFullDateTime(data.fetchedAt)} {interfaceCopy(' 的缓存结果。')}
                   </Typography.Paragraph>
                 ) : null}
 
                 <div className="skills-hub-discover-controls">
                   <Select
-                    aria-label="选择版本"
+                    aria-label={interfaceCopy('选择版本')}
                     style={{ minWidth: 220 }}
                     value={effectiveVersion}
                     onChange={setVersion}
@@ -881,7 +935,7 @@ function HubItemDrawer({
                       value: entry.version,
                       label: entry.packageAvailable
                         ? `v${entry.version}${entry.changelog ? ` · ${localizedText(entry.changelog, i18n.language)}` : ''}`
-                        : `v${entry.version}（无安装包）`,
+                        : interfaceCopy('v{{v0}}（无安装包）', { v0: entry.version }),
                       disabled: !entry.packageAvailable
                     }))}
                   />
@@ -898,7 +952,8 @@ function HubItemDrawer({
                       })
                     }
                   >
-                    获取 v{effectiveVersion ?? '—'}
+                    {interfaceCopy('获取 v')}
+                    {effectiveVersion ?? '—'}
                   </Button>
                   {data.installed ? (
                     <Button
@@ -911,7 +966,7 @@ function HubItemDrawer({
                         })
                       }
                     >
-                      使用已安装版本
+                      {interfaceCopy('使用已安装版本')}
                     </Button>
                   ) : null}
                 </div>
@@ -923,18 +978,23 @@ function HubItemDrawer({
                 ) : null}
                 {previewForVersion ? (
                   <div className="skills-hub-acquisition">
-                    <strong>安装预检</strong>
+                    <strong>{interfaceCopy('安装预检')}</strong>
                     <AcquisitionFindings findings={previewForVersion.findings} />
                     <Typography.Paragraph type="secondary">
-                      共 {previewForVersion.files.length} 个文件
+                      {interfaceCopy('共 ')}
+                      {previewForVersion.files.length} {interfaceCopy(' 个文件')}
                       {previewForVersion.integrity
-                        ? ` · 完整性依据：${
-                            previewForVersion.integrity === 'snapshot'
-                              ? '未声明发布摘要，仅记录下载快照'
-                              : '声明的发布摘要'
-                          }`
+                        ? interfaceCopy(' · 完整性依据：{{v0}}', {
+                            v0:
+                              previewForVersion.integrity === 'snapshot'
+                                ? interfaceCopy('未声明发布摘要，仅记录下载快照')
+                                : interfaceCopy('声明的发布摘要')
+                          })
                         : ''}
-                      {previewForVersion.alreadyInstalled ? ' · 本地已存在相同内容的安装' : ''}。
+                      {previewForVersion.alreadyInstalled
+                        ? interfaceCopy(' · 本地已存在相同内容的安装')
+                        : ''}
+                      。
                     </Typography.Paragraph>
                     {previewForVersion.entryHead ? (
                       <pre className="skills-hub-file-preview">{previewForVersion.entryHead}</pre>
@@ -946,9 +1006,9 @@ function HubItemDrawer({
                     ) : null}
                     {confirm.data?.status === 'installed' || confirm.data?.status === 'linked' ? (
                       <Typography.Paragraph type="success">
-                        已安装
+                        {interfaceCopy('已安装')}
                         {confirm.data.actualVersion ? ` v${confirm.data.actualVersion}` : ''}
-                        ；可在「已安装」中使用。
+                        {interfaceCopy('；可在「已安装」中使用。')}
                       </Typography.Paragraph>
                     ) : (
                       <PrimaryActionButton
@@ -973,12 +1033,12 @@ function HubItemDrawer({
                           )
                         }
                       >
-                        确认安装
+                        {interfaceCopy('确认安装')}
                       </PrimaryActionButton>
                     )}
                     {!previewForVersion.installable ? (
                       <Typography.Paragraph type="warning">
-                        预检未通过，无法安装此版本。
+                        {interfaceCopy('预检未通过，无法安装此版本。')}
                       </Typography.Paragraph>
                     ) : null}
                   </div>
@@ -986,13 +1046,15 @@ function HubItemDrawer({
 
                 <div className="skills-hub-assets">
                   <strong>
-                    <FileText size={14} /> 版本文件
+                    <FileText size={14} /> {interfaceCopy(' 版本文件')}
                   </strong>
                   {filesystemQuery.isLoading ? (
-                    <Typography.Paragraph type="secondary">读取文件列表…</Typography.Paragraph>
+                    <Typography.Paragraph type="secondary">
+                      {interfaceCopy('读取文件列表…')}
+                    </Typography.Paragraph>
                   ) : filesystemQuery.error ? (
                     <Typography.Paragraph type="warning" role="alert">
-                      文件列表读取失败，可稍后重试。
+                      {interfaceCopy('文件列表读取失败，可稍后重试。')}
                     </Typography.Paragraph>
                   ) : (
                     <ul>
@@ -1015,14 +1077,18 @@ function HubItemDrawer({
                   )}
                   {previewPath ? (
                     fileQuery.isLoading ? (
-                      <Typography.Paragraph type="secondary">读取文件内容…</Typography.Paragraph>
+                      <Typography.Paragraph type="secondary">
+                        {interfaceCopy('读取文件内容…')}
+                      </Typography.Paragraph>
                     ) : fileQuery.error ? (
                       <Typography.Paragraph type="warning" role="alert">
-                        文件内容读取失败。
+                        {interfaceCopy('文件内容读取失败。')}
                       </Typography.Paragraph>
                     ) : (
                       <pre className="skills-hub-file-preview">
-                        {fileQuery.data?.content ?? fileQuery.data?.reason ?? '暂无内容'}
+                        {fileQuery.data?.content ??
+                          fileQuery.data?.reason ??
+                          interfaceCopy('暂无内容')}
                       </pre>
                     )
                   ) : null}
@@ -1037,6 +1103,7 @@ function HubItemDrawer({
 }
 
 function AcquisitionFindings({ findings }: { findings: SkillHubAcquisitionFinding[] }) {
+  useInterfaceLanguage();
   if (!findings.length) return null;
   return (
     <ul className="skills-hub-findings">
@@ -1069,6 +1136,7 @@ function pickHubVersion(detail: SkillHubDetail | undefined, chosen: string | und
 }
 
 function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
+  useInterfaceLanguage();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const launch = useSkillLaunch();
@@ -1083,7 +1151,7 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
       data={installedQuery.data ?? []}
       isEmpty={(data) => data.length === 0}
       onRetry={() => void installedQuery.refetch()}
-      emptyDescription="尚未从技能来源安装任何技能；到「发现」获取。"
+      emptyDescription={interfaceCopy('尚未从技能来源安装任何技能；到「发现」获取。')}
     >
       {(data) => (
         <CatalogLayout layout="list" surface="outlined">
@@ -1099,18 +1167,18 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
                   key={entry.acquisitionId}
                   className="skills-hub-card"
                   item={{
-                    title: entry.skill?.name ?? '技能不可用',
-                    description: '从技能来源获取',
+                    title: entry.skill?.name ?? interfaceCopy('技能不可用'),
+                    description: interfaceCopy('从技能来源获取'),
                     icon: <Sparkles size={22} strokeWidth={1.75} />,
                     source: entry.sourceKey,
-                    tags: [entry.version ? `v${entry.version}` : '未标版本'],
+                    tags: [entry.version ? `v${entry.version}` : interfaceCopy('未标版本')],
                     status: canUse
-                      ? '可使用'
+                      ? interfaceCopy('可使用')
                       : entry.skill?.status === 'archived'
-                        ? '技能已归档'
+                        ? interfaceCopy('技能已归档')
                         : entry.revision?.revoked
-                          ? '版本已撤销'
-                          : '不可使用',
+                          ? interfaceCopy('版本已撤销')
+                          : interfaceCopy('不可使用'),
                     meta: formatFullDateTime(entry.installedAt)
                   }}
                   onOpen={
@@ -1131,7 +1199,7 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
                           });
                         }}
                       >
-                        使用
+                        {interfaceCopy('使用')}
                       </Button>
                     </>
                   }

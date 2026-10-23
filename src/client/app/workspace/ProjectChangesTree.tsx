@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { Plus, Minus } from 'lucide-react';
 import type { ProjectGitIndexReview } from '@keeco/contracts';
@@ -24,10 +25,42 @@ interface ChangeEntry extends ExplorerEntry {
   deleted?: boolean;
 }
 const groups: ChangeEntry[] = [
-  { key: 'conflicted:', name: '待解决', folder: true, group: 'conflicted', path: '' },
-  { key: 'unstaged:', name: '未暂存', folder: true, group: 'unstaged', path: '' },
-  { key: 'staged:', name: '已暂存', folder: true, group: 'staged', path: '' },
-  { key: 'untracked:', name: '未跟踪', folder: true, group: 'untracked', path: '' }
+  {
+    key: 'conflicted:',
+    get name() {
+      return interfaceCopy('待解决');
+    },
+    folder: true,
+    group: 'conflicted',
+    path: ''
+  },
+  {
+    key: 'unstaged:',
+    get name() {
+      return interfaceCopy('未暂存');
+    },
+    folder: true,
+    group: 'unstaged',
+    path: ''
+  },
+  {
+    key: 'staged:',
+    get name() {
+      return interfaceCopy('已暂存');
+    },
+    folder: true,
+    group: 'staged',
+    path: ''
+  },
+  {
+    key: 'untracked:',
+    get name() {
+      return interfaceCopy('未跟踪');
+    },
+    folder: true,
+    group: 'untracked',
+    path: ''
+  }
 ];
 
 /** Git supplies change identity; the same directory navigator supplies interaction. */
@@ -54,6 +87,7 @@ export function ProjectChangesTree({
   indexBusy?: boolean;
   onIndexChange?: (action: 'stage' | 'unstage', paths: string[]) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
   const open = useProjectOpen();
   const directories = useMemo(() => {
     const result = new Map<string, ChangeEntry[]>();
@@ -66,7 +100,11 @@ export function ProjectChangesTree({
           projectFilePathSchema.safeParse(file.path).success
       );
       if (!files.length) continue;
-      root.push({ ...group, badge: String(files.length), badgeLabel: `${files.length} 个文件` });
+      root.push({
+        ...group,
+        badge: String(files.length),
+        badgeLabel: interfaceCopy('{{v0}} 个文件', { v0: files.length })
+      });
       result.set(group.key, []);
       const known = new Set<string>();
       for (const file of files) {
@@ -93,7 +131,9 @@ export function ProjectChangesTree({
                 ? {
                     deleted: status === 'D',
                     badge: file.conflicted ? '!' : status,
-                    badgeLabel: file.conflicted ? '存在合并冲突' : `Git 状态 ${status}`
+                    badgeLabel: file.conflicted
+                      ? interfaceCopy('存在合并冲突')
+                      : interfaceCopy('Git 状态 {{v0}}', { v0: status })
                   }
                 : {})
             });
@@ -106,13 +146,15 @@ export function ProjectChangesTree({
     }
     result.set('', root);
     return result;
-  }, [changes]);
+  }, [changes, interfaceLanguage]);
   const latest = useRef({ directories, truncated });
   latest.current = { directories, truncated };
   const load = useCallback(
     async (parent: ChangeEntry | null) => ({
       entries: latest.current.directories.get(parent?.key ?? '') ?? [],
-      ...(!parent && latest.current.truncated ? { notice: '变更文件列表已截断' } : {})
+      ...(!parent && latest.current.truncated
+        ? { notice: interfaceCopy('变更文件列表已截断') }
+        : {})
     }),
     []
   );
@@ -153,7 +195,7 @@ export function ProjectChangesTree({
     const allowed = new Set(
       action === 'stage' ? indexReview?.stagePaths : indexReview?.unstagePaths
     );
-    const label = `${action === 'stage' ? '暂存' : '取消暂存'}${entry.folder ? '此组变更' : '文件'}：${entry.path || entry.name}`;
+    const label = `${action === 'stage' ? interfaceCopy('暂存') : interfaceCopy('取消暂存')}${entry.folder ? interfaceCopy('此组变更') : interfaceCopy('文件')}：${entry.path || entry.name}`;
     return {
       key: action,
       label,
@@ -168,7 +210,7 @@ export function ProjectChangesTree({
   };
   return (
     <FileNavigator<ChangeEntry>
-      label="Git 变更文件"
+      label={interfaceCopy('Git 变更文件')}
       load={load}
       revision={revision}
       defaultExpanded={groups}
@@ -201,12 +243,15 @@ export function ProjectChangesTree({
           ? [
               {
                 key: 'diff',
-                label: entry.group === 'conflicted' ? '处理冲突' : '查看差异',
+                label:
+                  entry.group === 'conflicted'
+                    ? interfaceCopy('处理冲突')
+                    : interfaceCopy('查看差异'),
                 onClick: () => onSelect({ path: entry.path, staged: entry.group === 'staged' })
               },
               {
                 key: 'open',
-                label: '打开文件',
+                label: interfaceCopy('打开文件'),
                 disabled: entry.deleted || !open,
                 onClick: () => open?.openProjectFile(projectId, entry.path, { preview: false })
               },

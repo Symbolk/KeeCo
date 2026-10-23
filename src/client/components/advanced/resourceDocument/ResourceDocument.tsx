@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -68,6 +69,8 @@ export const ResourceDocument = memo(function ResourceDocument({
   children,
   className = ''
 }: ResourceDocumentProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   // React's instance id is only a DOM anchor namespace, never a persisted entity id.
   const instance = useId().replace(/:/g, '');
   const article = useRef<HTMLDivElement>(null);
@@ -107,7 +110,7 @@ export const ResourceDocument = memo(function ResourceDocument({
         return src && /^https?:\/\//i.test(src) ? (
           <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
         ) : (
-          <span>{alt ?? '文档图片'}</span>
+          <span>{alt ?? interfaceCopy('文档图片')}</span>
         );
       },
       ...components
@@ -183,8 +186,8 @@ export const ResourceDocument = memo(function ResourceDocument({
       <div className={`resource-document-layout${toc.length >= 2 ? ' has-toc' : ''}`}>
         {toc.length >= 2 && (
           <details className="resource-document-toc resource-document-toc-mobile">
-            <summary>本页内容</summary>
-            <nav aria-label="本页内容">{contents}</nav>
+            <summary>{interfaceCopy('本页内容')}</summary>
+            <nav aria-label={interfaceCopy('本页内容')}>{contents}</nav>
           </details>
         )}
         <div className="markdown">
@@ -193,7 +196,7 @@ export const ResourceDocument = memo(function ResourceDocument({
         </div>
         {toc.length >= 2 && (
           <aside className="resource-document-toc-desktop">
-            <nav aria-label="本页内容">{contents}</nav>
+            <nav aria-label={interfaceCopy('本页内容')}>{contents}</nav>
           </aside>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Popover, Button as TextButton } from '@keeco/components/basic';
@@ -110,6 +111,8 @@ export function OfficeAnnotationChrome({
   contextKey?: string;
   children?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<AnnotationPanel>();
   const [error, setError] = useState('');
@@ -288,7 +291,7 @@ export function OfficeAnnotationChrome({
           ref={panelNode}
           tabIndex={-1}
           className="office-annotation-popover"
-          aria-label="文档批注"
+          aria-label={interfaceCopy('文档批注')}
           aria-hidden={!open}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
@@ -325,14 +328,21 @@ export function OfficeAnnotationChrome({
             <span>
               <MessageSquareText size={15} aria-hidden />
               <strong>
-                {mode === 'compose' && panel?.target.format !== 'pdf' ? '修改想法' : '批注'}
+                {mode === 'compose' && panel?.target.format !== 'pdf'
+                  ? interfaceCopy('修改想法')
+                  : interfaceCopy('批注')}
               </strong>
-              {mode === 'list' ? <small>{located.length} 条</small> : null}
+              {mode === 'list' ? (
+                <small>
+                  {located.length}
+                  {interfaceCopy(' 条')}
+                </small>
+              ) : null}
             </span>
             <TextButton
               htmlType="button"
-              aria-label="关闭批注"
-              title="关闭并保留草稿 · Esc"
+              aria-label={interfaceCopy('关闭批注')}
+              title={interfaceCopy('关闭并保留草稿 · Esc')}
               onClick={() => close(true)}
               type="text"
             >
@@ -343,17 +353,20 @@ export function OfficeAnnotationChrome({
             <Quote size={13} aria-hidden />
             <strong title={`${activeTarget?.name} · ${activeTarget?.label}`}>
               {activeTargets.length > 1
-                ? `所选 ${activeTargets.length} 段 · ${activeTargets.map((item) => item.label).join('；')}`
+                ? interfaceCopy('所选 {{v0}} 段 · {{v1}}', {
+                    v0: activeTargets.length,
+                    v1: activeTargets.map((item) => item.label).join('；')
+                  })
                 : activeTarget?.label}
             </strong>
           </div>
           {changed ? (
             <p className="office-annotation-feedback is-warning" role="status">
-              文档版本或选中对象已变化。请关闭后重新打开批注，草稿会保留。
+              {interfaceCopy('文档版本或选中对象已变化。请关闭后重新打开批注，草稿会保留。')}
             </p>
           ) : locked ? (
             <p className="office-annotation-feedback" role="status">
-              {blockedReason ?? '文档暂时无法修改，批注草稿可以继续编辑。'}
+              {blockedReason ?? interfaceCopy('文档暂时无法修改，批注草稿可以继续编辑。')}
             </p>
           ) : panel?.notice ? (
             <p className="office-annotation-feedback" role="status">
@@ -368,23 +381,25 @@ export function OfficeAnnotationChrome({
           {mode === 'compose' ? (
             <div className="office-annotation-composer">
               <label>
-                <span className="sr-only">批注内容</span>
+                <span className="sr-only">{interfaceCopy('批注内容')}</span>
                 <MultilineInput
                   ref={composer}
                   autoFocus
-                  aria-label="批注内容"
+                  aria-label={interfaceCopy('批注内容')}
                   readOnly={saving}
                   aria-describedby={scopeId}
                   maxLength={1000}
                   rows={2}
-                  placeholder="说说你想怎么修改…"
+                  placeholder={interfaceCopy('说说你想怎么修改…')}
                   value={text}
                   onChange={(event) => updatePanel({ text: event.currentTarget.value })}
                 />
               </label>
               <div className="office-annotation-composer-meta">
                 <span>
-                  {canReference ? 'Enter 加入对话 · Shift + Enter 换行' : '⌘ / Ctrl + Enter 保存'}
+                  {canReference
+                    ? interfaceCopy('Enter 加入对话 · Shift + Enter 换行')
+                    : interfaceCopy('⌘ / Ctrl + Enter 保存')}
                 </span>
                 <span>{text.length}/1000</span>
               </div>
@@ -406,14 +421,14 @@ export function OfficeAnnotationChrome({
                     }}
                   >
                     <Quote size={13} aria-hidden />
-                    仅引用选区
+                    {interfaceCopy('仅引用选区')}
                   </TextButton>
                 ) : null}
                 {editingId && onDelete ? (
                   <ConfirmActionButton
                     htmlType="button"
                     className="is-delete"
-                    aria-label="删除批注"
+                    aria-label={interfaceCopy('删除批注')}
                     disabled={blocked}
                     onConfirm={() => {
                       if (blocked) return;
@@ -428,7 +443,7 @@ export function OfficeAnnotationChrome({
                     }}
                     type="text"
                   >
-                    删除
+                    {interfaceCopy('删除')}
                   </ConfirmActionButton>
                 ) : null}
                 <TextButton
@@ -445,7 +460,7 @@ export function OfficeAnnotationChrome({
                     if (!located.length) close(true, true);
                   }}
                 >
-                  取消
+                  {interfaceCopy('取消')}
                 </TextButton>
                 {text.trim() || editingId ? (
                   <TextButton
@@ -454,7 +469,7 @@ export function OfficeAnnotationChrome({
                     onClick={() => save()}
                     type="text"
                   >
-                    保存批注
+                    {interfaceCopy('保存批注')}
                   </TextButton>
                 ) : null}
                 {canReference && text.trim() ? (
@@ -467,7 +482,7 @@ export function OfficeAnnotationChrome({
                     color="primary"
                   >
                     <ArrowLeft size={13} aria-hidden />
-                    添加到对话
+                    {interfaceCopy('添加到对话')}
                   </TextButton>
                 ) : null}
               </div>
@@ -491,12 +506,16 @@ export function OfficeAnnotationChrome({
                   return (
                     <li key={annotation.id} className={stale ? 'is-stale' : ''}>
                       <p>{annotation.text}</p>
-                      {stale ? <small>文档已更新，可重新关联后继续使用</small> : null}
+                      {stale ? (
+                        <small>{interfaceCopy('文档已更新，可重新关联后继续使用')}</small>
+                      ) : null}
                       {!stale && submitted ? (
                         <small
                           className={`office-annotation-state${reviewing ? ' is-review' : ''}`}
                         >
-                          {reviewing ? 'AI 修改待核对' : '已提交，AI 正在处理'}
+                          {reviewing
+                            ? interfaceCopy('AI 修改待核对')
+                            : interfaceCopy('已提交，AI 正在处理')}
                         </small>
                       ) : null}
                       <span>
@@ -523,13 +542,15 @@ export function OfficeAnnotationChrome({
                             }}
                             type="text"
                           >
-                            重新关联
+                            {interfaceCopy('重新关联')}
                           </TextButton>
                         ) : (
                           <TextButton
                             autoInsertSpace={false}
                             htmlType="button"
-                            aria-label={`编辑批注：${annotation.text.slice(0, 24)}`}
+                            aria-label={interfaceCopy('编辑批注：{{v0}}', {
+                              v0: annotation.text.slice(0, 24)
+                            })}
                             disabled={blocked || !onUpdate}
                             onClick={() =>
                               updatePanel({
@@ -566,7 +587,7 @@ export function OfficeAnnotationChrome({
                   type="text"
                 >
                   <Plus size={13} aria-hidden />
-                  添加批注
+                  {interfaceCopy('添加批注')}
                 </TextButton>
                 <TextButton
                   autoInsertSpace={false}
@@ -585,7 +606,7 @@ export function OfficeAnnotationChrome({
                   type="text"
                 >
                   <Sparkles size={13} aria-hidden />
-                  添加到对话
+                  {interfaceCopy('添加到对话')}
                 </TextButton>
               </div>
             </>
@@ -598,23 +619,29 @@ export function OfficeAnnotationChrome({
           autoInsertSpace={false}
           htmlType="button"
           aria-keyshortcuts={keyShortcuts}
-          title={keyShortcuts ? '添加批注 · Ctrl+Alt+M / ⌘+Option+A' : undefined}
+          title={keyShortcuts ? interfaceCopy('添加批注 · Ctrl+Alt+M / ⌘+Option+A') : undefined}
           className={`office-inline-annotation${triggerNotes.length ? ' has-notes' : ''}${
             processing ? ' is-processing' : ''
           }${underReview ? ' is-review' : ''}`}
           aria-label={
             triggerNotes.length
-              ? `批注 ${target?.label} ${triggerNotes.length} 条${
-                  underReview ? '，AI 修改待核对' : processing ? '，AI 正在处理' : ''
-                }`
+              ? interfaceCopy('批注 {{v0}} {{v1}} 条{{v2}}', {
+                  v0: target?.label,
+                  v1: triggerNotes.length,
+                  v2: underReview
+                    ? interfaceCopy('，AI 修改待核对')
+                    : processing
+                      ? interfaceCopy('，AI 正在处理')
+                      : ''
+                })
               : targetGroup.length > 1
-                ? `给所选 ${targetGroup.length} 段添加批注`
-                : `给 ${target?.label} 添加批注`
+                ? interfaceCopy('给所选 {{v0}} 段添加批注', { v0: targetGroup.length })
+                : interfaceCopy('给 {{v0}} 添加批注', { v0: target?.label })
           }
           type="text"
         >
           <MessageSquareText size={13} aria-hidden />
-          <span>{triggerNotes.length || '批注'}</span>
+          <span>{triggerNotes.length || interfaceCopy('批注')}</span>
         </TextButton>
       )}
     </Popover>

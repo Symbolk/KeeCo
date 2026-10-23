@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, ContentState, Select } from '@keeco/components/basic';
 import { ManagementScopeContext } from './ManagementScopeContext';
@@ -24,6 +25,8 @@ export function ManagementCredentialBoundary({
   children: ReactNode;
   scope?: 'tenant' | 'platform';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const auth = useContext(AuthContext);
   const foreground = useDesktopWindow()?.foreground !== false;
   const [status, setStatus] = useState<Status | null>(null);
@@ -126,10 +129,10 @@ export function ManagementCredentialBoundary({
     return (
       <AuthContext.Provider value={{ ...auth, user }}>
         <div className="management-credential-content">
-          <div className="management-credential-toolbar" aria-label="当前管理范围">
+          <div className="management-credential-toolbar" aria-label={interfaceCopy('当前管理范围')}>
             <span>{active.name}</span>
             <Button type="text" loading={busy} onClick={() => void leaveManagement()}>
-              退出管理 / 切换范围
+              {interfaceCopy('退出管理 / 切换范围')}
             </Button>
             {error && <p role="alert">{error}</p>}
           </div>
@@ -141,28 +144,32 @@ export function ManagementCredentialBoundary({
     );
   }
   const scopeName = scope === 'platform' ? '平台管理' : scope === 'tenant' ? '企业管理' : '管理';
-  const returnLink = <Link to="/">返回首页</Link>;
+  const returnLink = <Link to="/">{interfaceCopy('返回首页')}</Link>;
   return (
-    <section className="management-credential-gate" aria-label="管理授权">
+    <section className="management-credential-gate" aria-label={interfaceCopy('管理授权')}>
       {error ? (
         <ContentState
-          title="暂时无法进入管理"
+          title={interfaceCopy('暂时无法进入管理')}
           description={error}
           tone="error"
           actions={
             <>
               <Button type="text" onClick={() => setRetry((value) => value + 1)}>
-                重新读取授权
+                {interfaceCopy('重新读取授权')}
               </Button>
               {returnLink}
             </>
           }
         />
       ) : !status ? (
-        <ContentState title={`正在读取${scopeName}授权`} busy actions={returnLink} />
+        <ContentState
+          title={interfaceCopy('正在读取{{v0}}授权', { v0: scopeName })}
+          busy
+          actions={returnLink}
+        />
       ) : !status.scopes.length ? (
         <ContentState
-          title={`暂无${scopeName}权限`}
+          title={interfaceCopy('暂无{{v0}}权限', { v0: scopeName })}
           description={
             scope === 'platform'
               ? '当前账号没有平台管理授权。如需使用此功能，请联系平台管理员。'
@@ -172,14 +179,14 @@ export function ManagementCredentialBoundary({
             <>
               {returnLink}
               <Button type="text" onClick={() => setRetry((value) => value + 1)}>
-                重新读取授权
+                {interfaceCopy('重新读取授权')}
               </Button>
             </>
           }
         />
       ) : (
         <ContentState
-          title={`进入${scopeName}`}
+          title={interfaceCopy('进入{{v0}}', { v0: scopeName })}
           description={
             scope === 'platform'
               ? '使用当前账号已有的平台管理授权。'
@@ -197,16 +204,16 @@ export function ManagementCredentialBoundary({
           }}
         >
           <div className="management-credential-field">
-            <span>管理范围</span>
+            <span>{interfaceCopy('管理范围')}</span>
             <Select
-              aria-label="管理范围"
+              aria-label={interfaceCopy('管理范围')}
               value={selected}
               onChange={setSelected}
               options={status.scopes.map((item) => ({ value: item.tenantId, label: item.name }))}
             />
           </div>
           <Button type="text" htmlType="submit" loading={busy} disabled={selected === undefined}>
-            进入管理
+            {interfaceCopy('进入管理')}
           </Button>
         </form>
       )}

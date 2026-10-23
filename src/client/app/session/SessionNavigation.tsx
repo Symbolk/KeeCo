@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TimelineNavigationButton } from '@keeco/components/advanced/TimelineNavigationButton';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { ChevronUp, Loader2 } from 'lucide-react';
@@ -28,6 +29,7 @@ export default function SessionNavigation({
   loadingOlder: boolean;
   onLoadOlder?: () => Promise<void>;
 }) {
+  useInterfaceLanguage();
   const [active, setActive] = useState<string>();
   const [preview, setPreview] = useState<{ key: string; top: number }>();
   const rootRef = useRef<HTMLElement>(null);
@@ -81,7 +83,7 @@ export default function SessionNavigation({
   return (
     <nav
       className="sess-navigation"
-      aria-label="对话导航"
+      aria-label={interfaceCopy('对话导航')}
       ref={rootRef}
       onMouseLeave={() => setPreview(undefined)}
       onBlur={(event) => {
@@ -98,8 +100,8 @@ export default function SessionNavigation({
         {hasOlder && onLoadOlder ? (
           <TimelineNavigationButton
             htmlType="button"
-            aria-label="加载更早的对话"
-            title="加载更早的对话"
+            aria-label={interfaceCopy('加载更早的对话')}
+            title={interfaceCopy('加载更早的对话')}
             disabled={loadingOlder}
             onClick={() => void onLoadOlder()}
           >
@@ -119,7 +121,10 @@ export default function SessionNavigation({
             <TimelineNavigationButton
               htmlType="button"
               key={entry.key}
-              aria-label={`第 ${index + 1} 轮：${entry.question.slice(0, 80)}`}
+              aria-label={interfaceCopy('第 {{v0}} 轮：{{v1}}', {
+                v0: index + 1,
+                v1: entry.question.slice(0, 80)
+              })}
               aria-current={active === entry.key ? 'step' : undefined}
               style={{ '--navigation-proximity': proximity } as CSSProperties}
               onMouseEnter={(event) => show(entry, event.currentTarget)}
@@ -137,10 +142,10 @@ export default function SessionNavigation({
             htmlType="button"
             kind="excerpt"
             onClick={() => onNavigate(selected.key)}
-            aria-label="跳转到这轮对话"
+            aria-label={interfaceCopy('跳转到这轮对话')}
           >
             <strong>{selected.question}</strong>
-            <span>{selected.answer || '暂无回复'}</span>
+            <span>{selected.answer || interfaceCopy('暂无回复')}</span>
           </TimelineNavigationButton>
         </div>
       ) : null}

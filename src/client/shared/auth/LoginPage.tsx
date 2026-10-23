@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { changeInterfaceLanguage } from '@keeco/shared/i18n';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { SocialAuthButton, VerificationCodeButton } from '@keeco/components/advanced/AuthControls';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -48,6 +50,8 @@ type LoginMode = 'password' | 'emailOtp';
  * frozen under prefers-reduced-motion.
  */
 function LoginAmbient({ appearance }: { appearance: ResolvedThemeMode }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -103,6 +107,8 @@ export function LoginPage({
   appearance?: ResolvedThemeMode;
   variant?: 'page' | 'dialog';
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { t, i18n } = useTranslation();
   const { message } = App.useApp();
   const { profile: branding } = useBranding();
@@ -241,7 +247,9 @@ export function LoginPage({
     selectedKeys: [currentLanguage],
     items: languageOptions.map((option) => ({ key: option.value, label: option.label })),
     onClick: ({ key }: { key: string }) => {
-      void i18n.changeLanguage(key as LanguageCode);
+      void changeInterfaceLanguage(key as LanguageCode).catch(() =>
+        setError(t('errors.language_save_failed'))
+      );
     }
   };
 
@@ -315,9 +323,9 @@ export function LoginPage({
   if (localDefault)
     return (
       <div className="tm-login-shell">
-        <section aria-label="恢复本地账号">
-          <h1>继续使用本地账号</h1>
-          <p>本地会话已结束。重新进入后继续使用原来的账号和数据。</p>
+        <section aria-label={interfaceCopy('恢复本地账号')}>
+          <h1>{interfaceCopy('继续使用本地账号')}</h1>
+          <p>{interfaceCopy('本地会话已结束。重新进入后继续使用原来的账号和数据。')}</p>
           {error && <p role="alert">{error}</p>}
           <PrimaryActionButton
             loading={submitting}
@@ -334,7 +342,7 @@ export function LoginPage({
               }
             }}
           >
-            进入本地账号
+            {interfaceCopy('进入本地账号')}
           </PrimaryActionButton>
         </section>
       </div>
@@ -614,6 +622,8 @@ function SocialLoginButton({
   disabled?: boolean;
   onClick?: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className="tm-login-social-tooltip" data-tooltip={tooltip} title={tooltip}>
       <SocialAuthButton

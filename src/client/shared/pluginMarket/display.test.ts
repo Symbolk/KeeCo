@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
+import { localizedText } from '@keeco/contracts';
+import type { PluginDisplayDocument } from './display';
 import { parseDisplay } from '@linkeedeck/plugin-contracts';
 import type {
   InstalledPluginPackage,
@@ -28,6 +30,7 @@ const displaySchema = JSON.parse(
 );
 const validateDisplay = new Ajv2020({ allErrors: true, strict: false }).compile(displaySchema);
 
+const protocolDisplay = (document: PluginDisplayDocument) => ({ ...document, schemaVersion: 'tlaic.plugin.display/v1', product: { ...document.product, name: localizedText(document.product.name, 'en-US'), summary: localizedText(document.product.summary, 'en-US') } });
 const digest = `sha256:${'ab'.repeat(32)}`;
 
 const item: PluginCatalogItem = {
@@ -71,8 +74,10 @@ const item: PluginCatalogItem = {
 describe('catalogItemToDisplay', () => {
   it('maps an installed offer onto the shared display document', () => {
     const document = catalogItemToDisplay(item);
-    expect(validateDisplay(document)).toBe(true);
-    expect(parseDisplay(document)).toEqual(document);
+    expect(validateDisplay(protocolDisplay(document))).toBe(true);
+    expect(document.schemaVersion).toBe('keeco.plugin.display/v3');
+    expect(document.product.name).toEqual({zh:'DSH 持久记忆'});
+    expect(parseDisplay(protocolDisplay(document))).toEqual(protocolDisplay(document));
     expect(document.product.packageKey).toBe('community.dsh-memory');
     expect(document.product.distributionSource).toBe('community');
     expect(document.product.delivery).toBe('remote');
@@ -127,7 +132,7 @@ describe('installedPackageToDisplay', () => {
       createdAt: '2026-09-16T00:00:00Z'
     };
     const document = installedPackageToDisplay(plugin);
-    expect(validateDisplay(document), JSON.stringify(validateDisplay.errors)).toBe(true);
+    expect(validateDisplay(protocolDisplay(document)), JSON.stringify(validateDisplay.errors)).toBe(true);
     expect(document.context.health).toBe('unavailable');
     expect(document.actions.find((action) => action.code === 'enable')).toEqual({
       code: 'enable',
@@ -239,8 +244,8 @@ describe('plugin-display schema', () => {
         surfaces: []
       })
     ]) {
-      expect(validateDisplay(document), JSON.stringify(validateDisplay.errors)).toBe(true);
-      expect(parseDisplay(document).schemaVersion).toBe('tlaic.plugin.display/v1');
+      expect(validateDisplay(protocolDisplay(document)), JSON.stringify(validateDisplay.errors)).toBe(true);
+      expect(parseDisplay(protocolDisplay(document)).schemaVersion).toBe('tlaic.plugin.display/v1');
     }
   });
 });

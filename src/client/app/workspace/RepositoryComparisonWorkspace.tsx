@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryIntegrateDialog } from './RepositoryIntegrateDialog';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,6 +21,7 @@ export function RepositoryComparisonWorkspace({
 }: {
   reference: RepositoryComparisonReference;
 }) {
+  useInterfaceLanguage();
   const client = useQueryClient();
   const [integrating, setIntegrating] = useState(false);
   const [path, setPath] = useState<string>();
@@ -56,17 +58,17 @@ export function RepositoryComparisonWorkspace({
     return (
       <section className="repository-review-message" role="alert">
         {query.error.message}
-        <Button onClick={reload}>重新核验</Button>
+        <Button onClick={reload}>{interfaceCopy('重新核验')}</Button>
       </section>
     );
   if (!comparison || query.isFetching)
     return (
       <p className="repository-review-message" role="status">
-        正在读取远端文件变更…
+        {interfaceCopy('正在读取远端文件变更…')}
       </p>
     );
   return (
-    <section className="repository-review" aria-label="远端文件差异审阅">
+    <section className="repository-review" aria-label={interfaceCopy('远端文件差异审阅')}>
       {integrating && (
         <RepositoryIntegrateDialog
           reference={reference}
@@ -79,25 +81,29 @@ export function RepositoryComparisonWorkspace({
           <span>
             {reference.owner}/{reference.repo} · {reference.branch}
           </span>
-          <h3>远端文件变更</h3>
+          <h3>{interfaceCopy('远端文件变更')}</h3>
         </div>
         <div className="repository-review-actions">
-          <Button onClick={() => setIntegrating(true)}>合入项目…</Button>
-          <Button onClick={reload}>刷新审阅</Button>
+          <Button onClick={() => setIntegrating(true)}>{interfaceCopy('合入项目…')}</Button>
+          <Button onClick={reload}>{interfaceCopy('刷新审阅')}</Button>
         </div>
         <p>
           {comparison.mode === 'incoming'
-            ? '共同祖先'
+            ? interfaceCopy('共同祖先')
             : comparison.mode === 'initial'
-              ? '空项目'
-              : '项目提交'}{' '}
-          <code>{comparison.baseCommit?.slice(0, 10)}</code> → 远端{' '}
+              ? interfaceCopy('空项目')
+              : interfaceCopy('项目提交')}{' '}
+          <code>{comparison.baseCommit?.slice(0, 10)}</code> {interfaceCopy(' → 远端')}{' '}
           <code>{comparison.remoteCommit.slice(0, 10)}</code>
         </p>
         {comparison.mode === 'unrelated' && (
-          <p role="status">两端没有共同历史，当前显示两棵文件树的直接差异，不代表可直接合并。</p>
+          <p role="status">
+            {interfaceCopy('两端没有共同历史，当前显示两棵文件树的直接差异，不代表可直接合并。')}
+          </p>
         )}
-        {comparison.truncated && <p role="status">仅显示前 500 个变更文件，审阅范围不完整。</p>}
+        {comparison.truncated && (
+          <p role="status">{interfaceCopy('仅显示前 500 个变更文件，审阅范围不完整。')}</p>
+        )}
       </header>
       <div className="repository-review-files">
         <FileNavigationRail>
@@ -116,21 +122,28 @@ export function RepositoryComparisonWorkspace({
                 <span>
                   {changeLabels[selected.status]}
                   {selected.kind === 'symlink'
-                    ? ' · 符号链接'
+                    ? interfaceCopy(' · 符号链接')
                     : selected.kind === 'submodule'
-                      ? ' · 子模块'
+                      ? interfaceCopy(' · 子模块')
                       : ''}
                 </span>
-                {selected.previousPath && <span>原路径：{selected.previousPath}</span>}
+                {selected.previousPath && (
+                  <span>
+                    {interfaceCopy('原路径：')}
+                    {selected.previousPath}
+                  </span>
+                )}
               </div>
               {patch.isError ? (
                 <p className="repository-review-message" role="alert">
                   {patch.error.message}
-                  <Button onClick={() => void patch.refetch()}>重新读取差异</Button>
+                  <Button onClick={() => void patch.refetch()}>
+                    {interfaceCopy('重新读取差异')}
+                  </Button>
                 </p>
               ) : patch.isFetching || !patch.data ? (
                 <p className="repository-review-message" role="status">
-                  正在读取文件差异…
+                  {interfaceCopy('正在读取文件差异…')}
                 </p>
               ) : patch.data.patch ? (
                 <ProjectDiffViewer patch={patch.data.patch} />
@@ -142,7 +155,7 @@ export function RepositoryComparisonWorkspace({
             </>
           ) : (
             <p className="repository-review-message" role="status">
-              没有远端文件变更。
+              {interfaceCopy('没有远端文件变更。')}
             </p>
           )}
         </div>

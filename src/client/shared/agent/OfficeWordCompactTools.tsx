@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Button } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
@@ -13,10 +14,15 @@ export function OfficeWordCompactTools({
   fontMore?: ReactNode;
   paragraph?: ReactNode;
 }) {
+  useInterfaceLanguage();
   return (
     <>
       {font ? (
-        <div className="office-word-compact-font-tools" role="group" aria-label="常用文字格式">
+        <div
+          className="office-word-compact-font-tools"
+          role="group"
+          aria-label={interfaceCopy('常用文字格式')}
+        >
           {font}
           <OfficeToolbarPopover
             placement="bottomRight"
@@ -24,8 +30,8 @@ export function OfficeWordCompactTools({
               <Button
                 type="text"
                 size="small"
-                aria-label="更多文字格式"
-                title="更多文字格式"
+                aria-label={interfaceCopy('更多文字格式')}
+                title={interfaceCopy('更多文字格式')}
                 aria-expanded={open}
                 onMouseDown={(event) => event.preventDefault()}
               >
@@ -36,7 +42,7 @@ export function OfficeWordCompactTools({
             <div
               className="office-word-compact-font-more"
               role="group"
-              aria-label="更多文字格式"
+              aria-label={interfaceCopy('更多文字格式')}
               onMouseDown={(event) => {
                 if ((event.target as HTMLElement).closest('button')) event.preventDefault();
               }}
@@ -47,7 +53,11 @@ export function OfficeWordCompactTools({
         </div>
       ) : null}
       {paragraph ? (
-        <div className="office-word-compact-list-tools" role="group" aria-label="常用段落工具">
+        <div
+          className="office-word-compact-list-tools"
+          role="group"
+          aria-label={interfaceCopy('常用段落工具')}
+        >
           {paragraph}
         </div>
       ) : null}

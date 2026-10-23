@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
@@ -125,15 +127,25 @@ const FEATURED_MODEL_AUTHORS = [
   { id: 'google', label: 'Google', match: ['google', 'gemini', 'deepmind'] },
   {
     id: 'alibaba',
-    label: '通义千问',
+    get label() {
+      return interfaceCopy('通义千问');
+    },
     match: ['alibaba', 'qwen', 'aliyun', '百炼', '通义', 'dashscope']
   },
   { id: 'deepseek', label: 'DeepSeek', match: ['deepseek', '深度求索'] },
   { id: 'moonshot', label: 'Moonshot', match: ['moonshot', 'kimi', '月之暗面'] },
-  { id: 'zhipu', label: '智谱', match: ['zhipu', 'z.ai', 'glm', '智谱', 'bigmodel'] },
+  {
+    id: 'zhipu',
+    get label() {
+      return interfaceCopy('智谱');
+    },
+    match: ['zhipu', 'z.ai', 'glm', '智谱', 'bigmodel']
+  },
   {
     id: 'bytedance',
-    label: '豆包',
+    get label() {
+      return interfaceCopy('豆包');
+    },
     match: ['bytedance', 'doubao', '火山', 'volcengine', '方舟', 'byte']
   }
 ] as const;
@@ -238,6 +250,8 @@ export default function MaasPage({
   embedded = false,
   localCatalog = false
 }: MaasPageProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message, modal } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
@@ -350,20 +364,20 @@ export default function MaasPage({
       })
       .sort((left, right) =>
         catalogSort === 'name'
-          ? left.displayName.localeCompare(right.displayName, 'zh-CN')
+          ? left.displayName.localeCompare(right.displayName, interfaceLocale())
           : catalogSort === 'context'
             ? right.contextLength - left.contextLength ||
-              left.displayName.localeCompare(right.displayName, 'zh-CN')
+              left.displayName.localeCompare(right.displayName, interfaceLocale())
             : 0
       );
   }, [activeAuthorFilter, allModels, catalogSort, modelMatchesSearch]);
 
   const authorFilterOptions = useMemo<ModelAuthorOption[]>(
     () => [
-      { id: 'all', label: '全部' },
+      { id: 'all', label: interfaceCopy('全部') },
       ...FEATURED_MODEL_AUTHORS.map((author) => ({ id: author.id, label: author.label }))
     ],
-    []
+    [interfaceLanguage]
   );
 
   useEffect(() => {
@@ -433,7 +447,7 @@ export default function MaasPage({
 
   const providerColumns: ColumnsType<MaasProvider> = [
     {
-      title: '供应商',
+      title: interfaceCopy('供应商'),
       dataIndex: 'name',
       render: (name: string, record) => (
         <Space align="start" size={10}>
@@ -459,24 +473,24 @@ export default function MaasPage({
       render: (value: string) => <Text copyable={{ text: value }}>{value}</Text>
     },
     {
-      title: '限流',
+      title: interfaceCopy('限流'),
       render: (_, record) => renderRateLimit(record.rpmLimit, record.tpmLimit)
     },
     {
-      title: '状态',
+      title: interfaceCopy('状态'),
       dataIndex: 'status',
       render: (status: ProviderStatus) => providerStatusTag(status)
     },
     {
-      title: '操作',
+      title: interfaceCopy('操作'),
       width: 88,
       render: (_, record) => (
         <Space className="maas-table-actions" wrap size={6}>
           {record.scope === 'personal' && (
             <>
-              <Tooltip title="编辑个人供应商">
+              <Tooltip title={interfaceCopy('编辑个人供应商')}>
                 <Button
-                  aria-label="编辑个人供应商"
+                  aria-label={interfaceCopy('编辑个人供应商')}
                   className="maas-card-tool-button maas-card-tool-secondary"
                   icon={<SlidersHorizontal size={15} />}
                   onClick={() => openProviderModal(record.id)}
@@ -484,9 +498,9 @@ export default function MaasPage({
                   type="text"
                 />
               </Tooltip>
-              <Tooltip title="删除个人供应商">
+              <Tooltip title={interfaceCopy('删除个人供应商')}>
                 <Button
-                  aria-label="删除个人供应商"
+                  aria-label={interfaceCopy('删除个人供应商')}
                   className="maas-card-tool-button maas-card-tool-danger"
                   danger
                   icon={<Trash2 size={15} />}
@@ -503,7 +517,7 @@ export default function MaasPage({
   ];
   const modelColumns: ColumnsType<MaasModel> = [
     {
-      title: '模型',
+      title: interfaceCopy('模型'),
       dataIndex: 'displayName',
       render: (_value, record) => (
         <Space align="start" size={10}>
@@ -522,31 +536,31 @@ export default function MaasPage({
       )
     },
     {
-      title: '供应商',
+      title: interfaceCopy('供应商'),
       dataIndex: 'providerName'
     },
     {
-      title: '上下文',
+      title: interfaceCopy('上下文'),
       dataIndex: 'contextLength',
       render: (value: number) => formatContextLength(value)
     },
     {
-      title: '状态',
+      title: interfaceCopy('状态'),
       dataIndex: 'status',
       render: (status: ModelStatus) => (
         <Tag color={status === 'enabled' ? 'green' : 'default'}>
-          {status === 'enabled' ? '可调用' : '已停用'}
+          {status === 'enabled' ? interfaceCopy('可调用') : interfaceCopy('已停用')}
         </Tag>
       )
     },
     {
-      title: '操作',
+      title: interfaceCopy('操作'),
       width: 88,
       render: (_, record) => (
         <Space className="maas-table-actions" wrap size={6}>
-          <Tooltip title="编辑个人模型">
+          <Tooltip title={interfaceCopy('编辑个人模型')}>
             <Button
-              aria-label="编辑个人模型"
+              aria-label={interfaceCopy('编辑个人模型')}
               className="maas-card-tool-button maas-card-tool-secondary"
               icon={<SlidersHorizontal size={15} />}
               onClick={() => openModelModal(record)}
@@ -554,9 +568,9 @@ export default function MaasPage({
               type="text"
             />
           </Tooltip>
-          <Tooltip title="删除个人模型">
+          <Tooltip title={interfaceCopy('删除个人模型')}>
             <Button
-              aria-label="删除个人模型"
+              aria-label={interfaceCopy('删除个人模型')}
               className="maas-card-tool-button maas-card-tool-danger"
               danger
               icon={<Trash2 size={15} />}
@@ -802,15 +816,15 @@ export default function MaasPage({
     const linkedModels = personalModels.filter((model) => model.providerId === provider.id);
 
     modal.confirm({
-      title: '删除个人供应商',
+      title: interfaceCopy('删除个人供应商'),
       content:
         linkedModels.length > 0
           ? `将同时删除 ${linkedModels.length} 个关联个人模型：${linkedModels
               .map((model) => model.displayName)
               .join('、')}`
           : '该供应商删除后不可恢复。',
-      okText: '确认删除',
-      cancelText: '取消',
+      okText: interfaceCopy('确认删除'),
+      cancelText: interfaceCopy('取消'),
       okType: 'danger',
       onOk: async () => {
         const linkedModelIds = new Set(linkedModels.map((model) => model.id));
@@ -835,10 +849,10 @@ export default function MaasPage({
     }
 
     modal.confirm({
-      title: '删除个人模型',
+      title: interfaceCopy('删除个人模型'),
       content: `确认删除 ${model.displayName}？删除后模型目录中将不再展示该模型。`,
-      okText: '确认删除',
-      cancelText: '取消',
+      okText: interfaceCopy('确认删除'),
+      cancelText: interfaceCopy('取消'),
       okType: 'danger',
       onOk: async () => {
         try {
@@ -887,7 +901,7 @@ export default function MaasPage({
         <div className="market-skill-detail-shell">
           <QueryState
             layout="fill"
-            emptyActions={<a href="/market/models">返回模型目录</a>}
+            emptyActions={<a href="/market/models">{interfaceCopy('返回模型目录')}</a>}
             data={model}
             isLoading={modelLoading || mineModelLoading}
             error={modelQueryError}
@@ -912,14 +926,23 @@ export default function MaasPage({
                 onBack={() => navigate('/market/models', { replace: true })}
                 backLabel="返回模型目录"
                 facts={[
-                  { label: '发布者', value: resolveModelAuthor(item, reference).label },
-                  ...(item.providerName && item.providerName !== item.providerId
-                    ? [{ label: '供应商', value: item.providerName }]
-                    : []),
-                  { label: '来源', value: item.scope === 'personal' ? '个人接入' : '工作区授权' },
-                  { label: '上下文', value: formatContextLength(item.contextLength) },
                   {
-                    label: '最大输出',
+                    label: interfaceCopy('发布者'),
+                    value: resolveModelAuthor(item, reference).label
+                  },
+                  ...(item.providerName && item.providerName !== item.providerId
+                    ? [{ label: interfaceCopy('供应商'), value: item.providerName }]
+                    : []),
+                  {
+                    label: interfaceCopy('来源'),
+                    value: item.scope === 'personal' ? '个人接入' : '工作区授权'
+                  },
+                  {
+                    label: interfaceCopy('上下文'),
+                    value: formatContextLength(item.contextLength)
+                  },
+                  {
+                    label: interfaceCopy('最大输出'),
                     value: item.maxOutputTokens
                       ? formatPreciseTokenWindow(item.maxOutputTokens)
                       : '未公布'
@@ -927,31 +950,34 @@ export default function MaasPage({
                 ]}
                 actions={
                   <Button type="text" href={modelDocumentationHref(item)}>
-                    模型文档
+                    {interfaceCopy('模型文档')}
                   </Button>
                 }
                 tabs={{
                   items: [
                     {
                       key: 'overview',
-                      label: '介绍',
+                      label: interfaceCopy('介绍'),
                       children: (
                         <div className="market-skill-overview resource-markdown">
-                          <h2>使用方式</h2>
+                          <h2>{interfaceCopy('使用方式')}</h2>
                           <p>
-                            在会话的模型选择器中选择此模型；通过 API 使用时，请使用下方模型标识。
+                            {interfaceCopy(
+                              '在会话的模型选择器中选择此模型；通过 API 使用时，请使用下方模型标识。'
+                            )}
                           </p>
                           <Text copyable={{ text: item.modelId }}>{item.modelId}</Text>
-                          <h2>能力</h2>
+                          <h2>{interfaceCopy('能力')}</h2>
                           <p>
-                            {modelCardPluginTags(item, reference).join('、') || '未提供能力标签'}
+                            {modelCardPluginTags(item, reference).join('、') ||
+                              interfaceCopy('未提供能力标签')}
                           </p>
                         </div>
                       )
                     },
                     {
                       key: 'pricing',
-                      label: '价格与限制',
+                      label: interfaceCopy('价格与限制'),
                       children: (
                         <div className="market-skill-overview resource-markdown">
                           <Descriptions
@@ -959,7 +985,7 @@ export default function MaasPage({
                             items={[
                               {
                                 key: 'input',
-                                label: '输入价格',
+                                label: interfaceCopy('输入价格'),
                                 children: formatModelTokenPrice(
                                   item.inputPriceCentsPer1k,
                                   item.currency
@@ -967,7 +993,7 @@ export default function MaasPage({
                               },
                               {
                                 key: 'output',
-                                label: '输出价格',
+                                label: interfaceCopy('输出价格'),
                                 children: formatModelTokenPrice(
                                   item.outputPriceCentsPer1k,
                                   item.currency
@@ -975,12 +1001,12 @@ export default function MaasPage({
                               },
                               {
                                 key: 'rpm',
-                                label: '每分钟请求',
+                                label: interfaceCopy('每分钟请求'),
                                 children: item.rpmLimit ?? '未设置'
                               },
                               {
                                 key: 'tpm',
-                                label: '每分钟 Token',
+                                label: interfaceCopy('每分钟 Token'),
                                 children: item.tpmLimit ?? '未设置'
                               }
                             ]}
@@ -1034,7 +1060,7 @@ export default function MaasPage({
           <Space>
             <BookOpen size={16} />
             <span>MaaS API Docs</span>
-            <Text type="secondary">API 调试</Text>
+            <Text type="secondary">{interfaceCopy('API 调试')}</Text>
           </Space>
         }
         open={Boolean(apiDrawerModel)}
@@ -1042,7 +1068,7 @@ export default function MaasPage({
         closable={false}
         extra={
           <Button
-            aria-label="关闭 API 调试"
+            aria-label={interfaceCopy('关闭 API 调试')}
             icon={<X size={16} />}
             onClick={() => setApiDrawerModel(null)}
             type="text"
@@ -1056,7 +1082,7 @@ export default function MaasPage({
         title={
           <Space>
             <Route size={16} />
-            <span>协议路由图</span>
+            <span>{interfaceCopy('协议路由图')}</span>
             {routeGraphDrawerModel ? (
               <Text type="secondary">{routeGraphDrawerModel.displayName}</Text>
             ) : null}
@@ -1069,7 +1095,7 @@ export default function MaasPage({
         afterOpenChange={(open) => setRouteGraphDrawerReady(open)}
         extra={
           <Button
-            aria-label="关闭协议路由图"
+            aria-label={interfaceCopy('关闭协议路由图')}
             icon={<X size={16} />}
             onClick={() => setRouteGraphDrawerModel(null)}
             type="text"
@@ -1092,13 +1118,13 @@ export default function MaasPage({
     return (
       <>
         <Flex vertical gap={24} className="maas-page maas-personal-management">
-          <section aria-label="个人供应商">
+          <section aria-label={interfaceCopy('个人供应商')}>
             <ProCard
               className="maas-resource-card"
               title={
                 <span className="maas-card-title">
                   <Server size={16} />
-                  个人供应商
+                  {interfaceCopy('个人供应商')}
                 </span>
               }
               extra={
@@ -1107,13 +1133,14 @@ export default function MaasPage({
                   icon={<Plus size={14} />}
                   onClick={() => openProviderModal()}
                 >
-                  新建个人供应商
+                  {interfaceCopy('新建个人供应商')}
                 </Button>
               }
             >
               <Paragraph type="secondary">
-                可直接使用“供应商标识/上游模型名”调用，例如 zai/glm-5.3，无需新建个人模型。
-                “已启用”表示配置处于启用状态，不代表已验证上游连接或模型权限。
+                {interfaceCopy(
+                  '可直接使用“供应商标识/上游模型名”调用，例如 zai/glm-5.3，无需新建个人模型。 “已启用”表示配置处于启用状态，不代表已验证上游连接或模型权限。'
+                )}
               </Paragraph>
               {providerQueryError ? (
                 renderRetryableQueryError(providerQueryError, retryProviderQueries)
@@ -1140,18 +1167,18 @@ export default function MaasPage({
             </ProCard>
           </section>
 
-          <section aria-label="个人模型">
+          <section aria-label={interfaceCopy('个人模型')}>
             <ProCard
               className="maas-resource-card"
               title={
                 <span className="maas-card-title">
                   <Bot size={16} />
-                  个人模型
+                  {interfaceCopy('个人模型')}
                 </span>
               }
               extra={
                 <Button type="primary" icon={<Plus size={14} />} onClick={() => openModelModal()}>
-                  新建模型
+                  {interfaceCopy('新建模型')}
                 </Button>
               }
             >
@@ -1200,10 +1227,10 @@ export default function MaasPage({
             renderRetryableQueryError(modelQueryError, retryModelQueries)
           ) : (
             <Flex vertical gap={24} className="maas-catalog-stack">
-              <section className="maas-section" aria-label="可发现模型">
+              <section className="maas-section" aria-label={interfaceCopy('可发现模型')}>
                 <CatalogBrowseControls
                   searchLabel="搜索模型"
-                  searchPlaceholder="搜索模型"
+                  searchPlaceholder={interfaceCopy('搜索模型')}
                   searchValue={searchText}
                   onSearchChange={setSearchText}
                   filterLabel="模型作者"
@@ -1215,12 +1242,12 @@ export default function MaasPage({
                   onFilterChange={setActiveAuthorFilter}
                   searchActions={
                     <CatalogViewControls
-                      label="模型目录"
+                      label={interfaceCopy('模型目录')}
                       sort={catalogSort}
                       sortOptions={[
-                        { value: 'default', label: '默认排序' },
-                        { value: 'name', label: '名称排序' },
-                        { value: 'context', label: '上下文长度' }
+                        { value: 'default', label: interfaceCopy('默认排序') },
+                        { value: 'name', label: interfaceCopy('名称排序') },
+                        { value: 'context', label: interfaceCopy('上下文长度') }
                       ]}
                       onSortChange={setCatalogSort}
                       layout={catalogLayout}
@@ -1274,7 +1301,7 @@ export default function MaasPage({
                                 aria-hidden="true"
                               />
                             ) : (
-                              <p className="maas-load-more-end">没有更多了</p>
+                              <p className="maas-load-more-end">{interfaceCopy('没有更多了')}</p>
                             )}
                           </Flex>
                         );
@@ -1290,8 +1317,8 @@ export default function MaasPage({
       <FloatButton
         className="maas-back-top"
         icon={<ArrowUp size={18} strokeWidth={2.2} aria-hidden />}
-        tooltip="回到顶部"
-        aria-label="回到顶部"
+        tooltip={interfaceCopy('回到顶部')}
+        aria-label={interfaceCopy('回到顶部')}
         onClick={() => {
           const page = document.querySelector(
             '.maas-page.app-page-container-scrollable, .market-page.app-page-container-scrollable'
@@ -1309,6 +1336,8 @@ export default function MaasPage({
 }
 
 function MaasProtocolRouteGraphPanel({ model }: { model: MaasModel }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   // Prefer catalog UUID so path params never include gateway model ids with '/'.
   const graphQuery = useSelfProtocolRouteGraph(
     model.modelCatalogId || (model.scope === 'personal' ? model.id : model.modelId) || model.id
@@ -1354,6 +1383,8 @@ function ProviderModal({
   onCancel: () => void;
   onFinish: (values: ProviderFormValues) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   function applyProviderReference(referenceId?: string) {
     const reference = MODEL_REFERENCE_PROVIDERS.find((provider) => provider.id === referenceId);
     form.setFieldValue('referenceProviderId', referenceId);
@@ -1369,12 +1400,12 @@ function ProviderModal({
 
   return (
     <Modal
-      title={editing ? '编辑个人供应商' : '新建个人供应商'}
+      title={editing ? interfaceCopy('编辑个人供应商') : interfaceCopy('新建个人供应商')}
       open={open}
       overlaySize="wide"
       className="maas-form-modal"
-      okText={editing ? '保存' : '创建'}
-      cancelText="取消"
+      okText={editing ? interfaceCopy('保存') : interfaceCopy('创建')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={saving}
       onCancel={onCancel}
       onOk={() => void form.submit()}
@@ -1398,23 +1429,25 @@ function ProviderModal({
             <>
               <Form.Item
                 name="referenceProviderId"
-                label="常见供应商模板"
-                extra="选择后会填充供应商名称、标准 Base URL 和初始协议，密钥与限流仍按个人接入情况配置。"
+                label={interfaceCopy('常见供应商模板')}
+                extra={interfaceCopy(
+                  '选择后会填充供应商名称、标准 Base URL 和初始协议，密钥与限流仍按个人接入情况配置。'
+                )}
               >
                 <Select
                   allowClear
                   disabled={editing}
                   showSearch={{ optionFilterProp: 'searchText' }}
-                  placeholder="OpenAI / 百炼 / DeepSeek / 智谱"
+                  placeholder={interfaceCopy('OpenAI / 百炼 / DeepSeek / 智谱')}
                   options={providerReferenceOptions}
                   onChange={applyProviderReference}
                 />
               </Form.Item>
-              <Form.Item name="sourceProviderId" label="基于租户供应商">
+              <Form.Item name="sourceProviderId" label={interfaceCopy('基于租户供应商')}>
                 <Select
                   allowClear
                   disabled={editing}
-                  placeholder="可选，选择后继承连接与限流参考"
+                  placeholder={interfaceCopy('可选，选择后继承连接与限流参考')}
                   options={tenantProviders.map((provider) => ({
                     value: provider.id,
                     label: <ProviderSelectLabel provider={provider} />
@@ -1470,6 +1503,8 @@ function ModelModal({
   onCancel: () => void;
   onFinish: (values: ModelFormValues) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message } = App.useApp();
   const [checkingModel, setCheckingModel] = useState(false);
 
@@ -1568,12 +1603,12 @@ function ModelModal({
 
   return (
     <Modal
-      title={editing ? '编辑个人模型' : '新建个人模型'}
+      title={editing ? interfaceCopy('编辑个人模型') : interfaceCopy('新建个人模型')}
       open={open}
       overlaySize="wide"
       className="maas-form-modal"
-      okText={editing ? '保存' : '创建'}
-      cancelText="取消"
+      okText={editing ? interfaceCopy('保存') : interfaceCopy('创建')}
+      cancelText={interfaceCopy('取消')}
       confirmLoading={saving}
       onCancel={onCancel}
       onOk={() => void form.submit()}
@@ -1594,12 +1629,12 @@ function ModelModal({
         onCheckModel={() => void checkModelIdentifier()}
         onModelSpecChange={() => undefined}
         extraConfigFields={
-          <Form.Item name="sourceModelId" label="基于租户/已有模型">
+          <Form.Item name="sourceModelId" label={interfaceCopy('基于租户/已有模型')}>
             <Select
               allowClear
               showSearch={{ optionFilterProp: 'searchLabel' }}
               options={modelOptions}
-              placeholder="可选，选择后复制字段作为个人模型"
+              placeholder={interfaceCopy('可选，选择后复制字段作为个人模型')}
               onChange={applySourceModel}
             />
           </Form.Item>
@@ -1618,6 +1653,8 @@ function ModelCatalogCard({
   models: readonly MaasModel[];
   onOpenDetails: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const reference = maasModelReference(model);
   const display = modelhubDisplayMeta(model, models);
   const author = resolveModelAuthor(model, reference);
@@ -1678,6 +1715,8 @@ function resolveMaasDebugProtocols(edges: readonly ProtocolRouteEdge[]): ModelPr
 }
 
 function ApiDebugPanel({ model }: { model: MaasModel | null }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const graphQuery = useSelfProtocolRouteGraph(
     model?.modelCatalogId ||
       (model?.scope === 'personal' ? model?.id : model?.modelId) ||
@@ -1715,15 +1754,17 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
   }, [model?.id, supportedProtocolKey]);
 
   if (!model) {
-    return <Empty description="请选择模型" />;
+    return <Empty description={interfaceCopy('请选择模型')} />;
   }
   if (realtimeSpeech)
     return (
       <Alert
         type="info"
         showIcon
-        title="实时语音识别"
-        description="在会话的麦克风菜单中进入会议模式，选择此转写模型并开始录音。实时音频通过 WebSocket 传输，由服务端校验资源授权；此处不提供 HTTP 文件转写示例。"
+        title={interfaceCopy('实时语音识别')}
+        description={interfaceCopy(
+          '在会话的麦克风菜单中进入会议模式，选择此转写模型并开始录音。实时音频通过 WebSocket 传输，由服务端校验资源授权；此处不提供 HTTP 文件转写示例。'
+        )}
       />
     );
   if (graphQuery.isLoading) {
@@ -1734,8 +1775,10 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
       <Alert
         type="error"
         showIcon
-        title="模型协议配置无效"
-        description="协议路由图上尚无可用原生边。请先在管理端开通同协议原生边，网关不会猜测、降级或切换协议。"
+        title={interfaceCopy('模型协议配置无效')}
+        description={interfaceCopy(
+          '协议路由图上尚无可用原生边。请先在管理端开通同协议原生边，网关不会猜测、降级或切换协议。'
+        )}
       />
     );
   }
@@ -1757,33 +1800,44 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
         type="info"
         showIcon
         title={`${modelhubDisplayName(model)} · ${example.title}`}
-        description="网关按所选协议原样转发，不执行协议转换、降级、切换或二次调用。默认使用模型原生协议。"
+        description={interfaceCopy(
+          '网关按所选协议原样转发，不执行协议转换、降级、切换或二次调用。默认使用模型原生协议。'
+        )}
       />
 
       <Form layout="vertical">
         <Space wrap align="start" size="middle">
-          <Form.Item label="调用协议" style={{ flex: '1 1 30%', minWidth: 0, marginBottom: 0 }}>
+          <Form.Item
+            label={interfaceCopy('调用协议')}
+            style={{ flex: '1 1 30%', minWidth: 0, marginBottom: 0 }}
+          >
             <Select<ModelProtocol>
-              aria-label="调用协议"
+              aria-label={interfaceCopy('调用协议')}
               value={protocol}
               onChange={setProtocol}
               options={protocolOptions}
             />
           </Form.Item>
-          <Form.Item label="调用入口" style={{ flex: '1 1 30%', minWidth: 0, marginBottom: 0 }}>
+          <Form.Item
+            label={interfaceCopy('调用入口')}
+            style={{ flex: '1 1 30%', minWidth: 0, marginBottom: 0 }}
+          >
             <Select<ApiGatewayMode>
-              aria-label="调用入口"
+              aria-label={interfaceCopy('调用入口')}
               value={gatewayMode}
               onChange={setGatewayMode}
               options={[
-                { label: '当前会话', value: 'self-session' },
-                { label: 'API 凭证', value: 'api-credential' }
+                { label: interfaceCopy('当前会话'), value: 'self-session' },
+                { label: interfaceCopy('API 凭证'), value: 'api-credential' }
               ]}
             />
           </Form.Item>
-          <Form.Item label="示例语言" style={{ flex: '1 1 30%', minWidth: 0, marginBottom: 0 }}>
+          <Form.Item
+            label={interfaceCopy('示例语言')}
+            style={{ flex: '1 1 30%', minWidth: 0, marginBottom: 0 }}
+          >
             <Select<ApiLanguage>
-              aria-label="示例语言"
+              aria-label={interfaceCopy('示例语言')}
               value={language}
               onChange={setLanguage}
               options={[
@@ -1797,22 +1851,22 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
         </Space>
       </Form>
 
-      <Descriptions title="调用信息" bordered size="small" column={1}>
-        <Descriptions.Item label="模型">{model.modelId}</Descriptions.Item>
-        <Descriptions.Item label="协议">
+      <Descriptions title={interfaceCopy('调用信息')} bordered size="small" column={1}>
+        <Descriptions.Item label={interfaceCopy('模型')}>{model.modelId}</Descriptions.Item>
+        <Descriptions.Item label={interfaceCopy('协议')}>
           <Space wrap>
             <Tag color="blue">{example.title}</Tag>
-            {protocol === nativeProtocol && <Tag color="green">原生协议</Tag>}
+            {protocol === nativeProtocol && <Tag color="green">{interfaceCopy('原生协议')}</Tag>}
           </Space>
         </Descriptions.Item>
-        <Descriptions.Item label="入口">{gatewayName}</Descriptions.Item>
-        <Descriptions.Item label="鉴权">
+        <Descriptions.Item label={interfaceCopy('入口')}>{gatewayName}</Descriptions.Item>
+        <Descriptions.Item label={interfaceCopy('鉴权')}>
           {gatewayAuthDescription(gatewayMode)}
           <br />
           <Text code>Authorization: Bearer {tokenRef}</Text>
         </Descriptions.Item>
-        <Descriptions.Item label="模型列表">{example.modelsUrl}</Descriptions.Item>
-        <Descriptions.Item label="请求地址">
+        <Descriptions.Item label={interfaceCopy('模型列表')}>{example.modelsUrl}</Descriptions.Item>
+        <Descriptions.Item label={interfaceCopy('请求地址')}>
           <Space wrap>
             <Text code>{example.url}</Text>
             <Button
@@ -1821,16 +1875,18 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
               icon={<Copy size={14} />}
               onClick={() => void copyExample(example.url, 'HTTP 请求地址已复制。')}
             >
-              复制地址
+              {interfaceCopy('复制地址')}
             </Button>
           </Space>
         </Descriptions.Item>
-        <Descriptions.Item label="响应">{example.responseDescription}</Descriptions.Item>
+        <Descriptions.Item label={interfaceCopy('响应')}>
+          {example.responseDescription}
+        </Descriptions.Item>
       </Descriptions>
 
       <Card
         size="small"
-        title={`${languageLabel(language)} 示例`}
+        title={interfaceCopy('{{v0}} 示例', { v0: languageLabel(language) })}
         extra={
           <Button
             type="text"
@@ -1843,12 +1899,14 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
               )
             }
           >
-            复制代码
+            {interfaceCopy('复制代码')}
           </Button>
         }
       >
         <Paragraph type="secondary">
-          请求体使用当前协议的原生字段；平台只映射模型调用 ID、注入渠道凭证并记录旁路用量。
+          {interfaceCopy(
+            '请求体使用当前协议的原生字段；平台只映射模型调用 ID、注入渠道凭证并记录旁路用量。'
+          )}
         </Paragraph>
         <pre style={{ margin: 0, overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
           <code>{snippet}</code>
@@ -1868,6 +1926,8 @@ function MaasBrandLogo({
   candidates?: string[];
   className: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <BrandLogoAvatar
       logo={resolveModelProviderLogo(label, ...candidates)}
@@ -1880,6 +1940,8 @@ function MaasBrandLogo({
 }
 
 function ProviderSelectLabel({ provider }: { provider: MaasProvider }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className="maas-provider-select-label">
       <MaasBrandLogo
@@ -1894,6 +1956,8 @@ function ProviderSelectLabel({ provider }: { provider: MaasProvider }) {
 }
 
 function ProviderReferenceOption({ provider }: { provider: ModelProviderReference }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className="maas-provider-select-label maas-reference-option">
       <MaasBrandLogo
@@ -1916,6 +1980,8 @@ function ModelSelectLabel({
   models?: readonly MaasModel[];
   showModelId?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const reference = maasModelReference(model);
   const modelDisplay = modelhubDisplayMeta(model, models);
   const metaText = [
@@ -1939,6 +2005,8 @@ function ModelSelectLabel({
 }
 
 function ScopeTag({ scope }: { scope: MaasScope }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return <Tag color={scope === 'tenant' ? 'blue' : 'purple'}>{scopeLabel(scope)}</Tag>;
 }
 
@@ -1994,8 +2062,8 @@ function renderRateLimit(rpmLimit?: number | null, tpmLimit?: number | null, mul
     return <Text>—</Text>;
   }
 
-  const rpm = rpmLimit.toLocaleString('zh-CN');
-  const tpm = tpmLimit.toLocaleString('zh-CN');
+  const rpm = rpmLimit.toLocaleString(interfaceLocale());
+  const tpm = tpmLimit.toLocaleString(interfaceLocale());
   return multiline ? (
     <Text>
       RPM {rpm}
@@ -2014,11 +2082,11 @@ function renderRetryableQueryError(error: ApiError, onRetry: () => void) {
     <Alert
       type="error"
       showIcon
-      title="加载失败，请重试"
+      title={interfaceCopy('加载失败，请重试')}
       description={error.message}
       action={
         <Button size="small" onClick={onRetry}>
-          重试
+          {interfaceCopy('重试')}
         </Button>
       }
     />
@@ -2320,7 +2388,7 @@ function resolveModelAuthor(
     }
   }
 
-  return { id: 'other', label: rawLabel || '其他' };
+  return { id: 'other', label: rawLabel || interfaceCopy('其他') };
 }
 
 function firstMeaningfulModelLabel(...values: Array<string | undefined>) {
@@ -2369,12 +2437,12 @@ function formatContextLength(value: string | number) {
 
 function formatPreciseTokenWindow(value: number) {
   if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })}M`;
+    return `${(value / 1_000_000).toLocaleString(interfaceLocale(), { maximumFractionDigits: 1 })}M`;
   }
   if (value >= 1_000) {
-    return `${(value / 1_000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })}K`;
+    return `${(value / 1_000).toLocaleString(interfaceLocale(), { maximumFractionDigits: 1 })}K`;
   }
-  return value.toLocaleString('zh-CN');
+  return value.toLocaleString(interfaceLocale());
 }
 
 function apiRequestExample(

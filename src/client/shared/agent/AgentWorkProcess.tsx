@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Boxes,
@@ -63,12 +64,16 @@ function durationLabel(durationMs: number | undefined) {
 }
 
 function StepStatus({ status }: { status: AgentProcessStep['status'] }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (status === 'failed') return <CircleAlert aria-hidden size={14} />;
   if (status === 'running') return <LoaderCircle aria-hidden size={14} />;
   return <Check aria-hidden size={14} />;
 }
 
 function StepKindIcon({ kind }: { kind: AgentProcessKind }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Icon = STEP_KIND_ICON[kind];
   return <Icon aria-hidden size={15} />;
 }
@@ -80,6 +85,8 @@ function statusLabel(status: AgentProcessStep['status']) {
 }
 
 export function AgentWorkProcess({ steps, active = false }: AgentWorkProcessProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const visibleSteps = steps.filter((step) => step.title.trim());
   if (visibleSteps.length === 0) return null;
 
@@ -87,7 +94,7 @@ export function AgentWorkProcess({ steps, active = false }: AgentWorkProcessProp
 
   return (
     <Disclosure
-      aria-label="本次工作过程"
+      aria-label={interfaceCopy('本次工作过程')}
       className={`agent-work-process${active ? ' agent-work-process-active' : ''}`}
       open={active || undefined}
     >
@@ -101,7 +108,7 @@ export function AgentWorkProcess({ steps, active = false }: AgentWorkProcessProp
           <StepStatus status={failed ? 'failed' : active ? 'running' : 'done'} />
         </span>
         <span className="agent-work-summary-copy">
-          <strong>{active ? activeTitle(visibleSteps) : '本次工作'}</strong>
+          <strong>{active ? activeTitle(visibleSteps) : interfaceCopy('本次工作')}</strong>
           {!active ? <small>{completedSummary(visibleSteps)}</small> : null}
         </span>
         <ChevronRight aria-hidden className="agent-work-summary-chevron" size={15} />

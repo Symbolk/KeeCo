@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -17,7 +18,7 @@ type Picture = NonNullable<DocxBlock['images']>[number];
 
 async function upload(file: File) {
   if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024)
-    throw new Error('请选择不超过 8 MB 的 PNG 或 JPEG 图片。');
+    throw new Error(interfaceCopy('请选择不超过 8 MB 的 PNG 或 JPEG 图片。'));
   return uploadAgentAttachment(file);
 }
 
@@ -29,6 +30,7 @@ export function OfficeWordInsertPicture({
   disabled,
   onBusy
 }: Props & { text: string; start: number }) {
+  useInterfaceLanguage();
   const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
   const insert = async (file?: File) => {
@@ -37,10 +39,10 @@ export function OfficeWordInsertPicture({
     setNotice('');
     try {
       const saved = await session.prepareAgentReference();
-      if (!saved) throw new Error('请先完成当前文档的保存。');
+      if (!saved) throw new Error(interfaceCopy('请先完成当前文档的保存。'));
       const current = saved.result?.inspect?.blocks?.find((item) => item.blockId === block.blockId);
       if (!current || current.text !== text || current.editable === false)
-        throw new Error('插入位置已变化，请重新选择文字位置。');
+        throw new Error(interfaceCopy('插入位置已变化，请重新选择文字位置。'));
       const segments = current.textSegments ?? [current.text ?? ''];
       let index = 0,
         offset = Math.min(start, [...(current.text ?? '')].length);
@@ -62,9 +64,9 @@ export function OfficeWordInsertPicture({
         undefined,
         saved
       );
-      if (!savedImage) throw new Error('文档已变化，图片未插入；请重新选择位置。');
+      if (!savedImage) throw new Error(interfaceCopy('文档已变化，图片未插入；请重新选择位置。'));
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : '图片插入失败，请重试。');
+      setNotice(cause instanceof Error ? cause.message : interfaceCopy('图片插入失败，请重试。'));
     } finally {
       onBusy(false);
       if (input.current) input.current.value = '';
@@ -74,18 +76,18 @@ export function OfficeWordInsertPicture({
     <span className="office-word-picture-insert">
       <TextButton
         type="text"
-        aria-label="插入图片"
+        aria-label={interfaceCopy('插入图片')}
         disabled={disabled}
         onClick={() => input.current?.click()}
       >
         <ImagePlus size={14} aria-hidden />
-        图片
+        {interfaceCopy('图片')}
       </TextButton>
       <input
         ref={input}
         type="file"
         accept="image/png,image/jpeg"
-        aria-label="选择要插入的图片"
+        aria-label={interfaceCopy('选择要插入的图片')}
         hidden
         onChange={(event) => void insert(event.target.files?.[0])}
       />
@@ -102,6 +104,7 @@ export function OfficeWordPictureTools({
   onBusy,
   onClose
 }: Props & { image: Picture; onClose: () => void }) {
+  useInterfaceLanguage();
   const input = useRef<HTMLInputElement>(null);
   const [width, setWidth] = useState(String(image.widthPt ?? 144));
   const [height, setHeight] = useState(String(image.heightPt ?? 96));
@@ -128,7 +131,7 @@ export function OfficeWordPictureTools({
   const size = (axis: 'widthPt' | 'heightPt', value: string) => {
     const number = Number(value);
     if (!Number.isFinite(number) || number < 1 || number > 1440) {
-      setNotice('图片尺寸应在 1–1440 磅之间。');
+      setNotice(interfaceCopy('图片尺寸应在 1–1440 磅之间。'));
       return;
     }
     setNotice('');
@@ -144,7 +147,7 @@ export function OfficeWordPictureTools({
     setNotice('');
     try {
       const saved = await session.prepareAgentReference();
-      if (!saved) throw new Error('请先完成当前文档的保存。');
+      if (!saved) throw new Error(interfaceCopy('请先完成当前文档的保存。'));
       const attachment = await upload(file);
       const changed = await session.apply(
         `word-image:${createClientCorrelationToken()}`,
@@ -152,9 +155,9 @@ export function OfficeWordPictureTools({
         undefined,
         saved
       );
-      if (!changed) throw new Error('文档已变化，图片未替换；请重新选择图片。');
+      if (!changed) throw new Error(interfaceCopy('文档已变化，图片未替换；请重新选择图片。'));
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : '图片替换失败，请重试。');
+      setNotice(cause instanceof Error ? cause.message : interfaceCopy('图片替换失败，请重试。'));
     } finally {
       onBusy(false);
       if (input.current) input.current.value = '';
@@ -164,14 +167,14 @@ export function OfficeWordPictureTools({
     <div
       className="office-edit-toolbar office-context-actions office-word-format-actions office-word-picture-tools"
       role="toolbar"
-      aria-label="图片编辑工具"
+      aria-label={interfaceCopy('图片编辑工具')}
     >
-      <strong>图片</strong>
+      <strong>{interfaceCopy('图片')}</strong>
       <label>
-        宽
+        {interfaceCopy('宽')}
         <TextInput
           type="number"
-          aria-label="图片宽度（磅）"
+          aria-label={interfaceCopy('图片宽度（磅）')}
           value={width}
           min={1}
           max={1440}
@@ -187,10 +190,10 @@ export function OfficeWordPictureTools({
         />
       </label>
       <label>
-        高
+        {interfaceCopy('高')}
         <TextInput
           type="number"
-          aria-label="图片高度（磅）"
+          aria-label={interfaceCopy('图片高度（磅）')}
           value={height}
           min={1}
           max={1440}
@@ -207,7 +210,7 @@ export function OfficeWordPictureTools({
       </label>
       <TextButton
         type="text"
-        aria-label="锁定图片比例"
+        aria-label={interfaceCopy('锁定图片比例')}
         aria-pressed={ratio}
         disabled={disabled}
         onClick={() => setRatio((value) => !value)}
@@ -215,11 +218,12 @@ export function OfficeWordPictureTools({
         <Link2 size={14} aria-hidden />
       </TextButton>
       <TextInput
-        aria-label="图片替代文字"
+        data-control="image-alt"
+        aria-label={interfaceCopy('图片替代文字')}
         value={alt}
         maxLength={1000}
         disabled={disabled}
-        placeholder="图片说明"
+        placeholder={interfaceCopy('图片说明')}
         onChange={(event) => setAlt(event.target.value)}
         onBlur={() => {
           if (alt !== image.alt) void change({ alt });
@@ -229,19 +233,19 @@ export function OfficeWordPictureTools({
         }}
       />
       <TextButton type="text" disabled={disabled} onClick={() => input.current?.click()}>
-        替换图片
+        {interfaceCopy('替换图片')}
       </TextButton>
       <input
         ref={input}
         type="file"
         accept="image/png,image/jpeg"
         hidden
-        aria-label="选择替换图片"
+        aria-label={interfaceCopy('选择替换图片')}
         onChange={(event) => void replace(event.target.files?.[0])}
       />
       <TextButton
         type="text"
-        aria-label="删除图片"
+        aria-label={interfaceCopy('删除图片')}
         disabled={disabled}
         onClick={async () => {
           const saved = await session.prepareAgentReference();
@@ -259,7 +263,7 @@ export function OfficeWordPictureTools({
       >
         <Trash2 size={14} aria-hidden />
       </TextButton>
-      <TextButton type="text" aria-label="结束图片编辑" onClick={onClose}>
+      <TextButton type="text" aria-label={interfaceCopy('结束图片编辑')} onClick={onClose}>
         <X size={14} aria-hidden />
       </TextButton>
       {notice ? <small role="status">{notice}</small> : null}

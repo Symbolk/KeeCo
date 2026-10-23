@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Input, Modal, copyTextToClipboard } from '@keeco/components/basic';
@@ -18,6 +19,8 @@ export function LocalDeviceAuthorization({
   onClose(): void;
   onConnected(): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [origin, setOrigin] = useState(initialOrigin);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,7 +76,7 @@ export function LocalDeviceAuthorization({
   const expired = ['expired', 'canceled', 'idle'].includes(status.data?.state ?? '');
   return (
     <Modal
-      title="连接 KeeCo 账号"
+      title={interfaceCopy('连接 KeeCo 账号')}
       open={open}
       overlaySize="standard"
       footer={null}
@@ -86,7 +89,7 @@ export function LocalDeviceAuthorization({
         <div className="device-authorization-brand">
           <img src={logoMarkUrl} alt="" />
           <strong>KeeCo</strong>
-          <span>设备连接</span>
+          <span>{interfaceCopy('设备连接')}</span>
         </div>
         {error && (
           <Alert
@@ -100,24 +103,25 @@ export function LocalDeviceAuthorization({
         {!pending ? (
           <>
             <p>
-              输入企业提供的 KeeCo
-              地址，在浏览器中核对账号并确认设备连接。资源权限由企业管理员分配，本机资料不会自动上传。
+              {interfaceCopy(
+                '输入企业提供的 KeeCo 地址，在浏览器中核对账号并确认设备连接。资源权限由企业管理员分配，本机资料不会自动上传。'
+              )}
             </p>
             <p className="device-authorization-note">
-              企业私有部署请使用管理员提供的地址，并先连接企业网络或 VPN。
+              {interfaceCopy('企业私有部署请使用管理员提供的地址，并先连接企业网络或 VPN。')}
             </p>
-            <label htmlFor="device-authorization-origin">KeeCo Web 地址</label>
+            <label htmlFor="device-authorization-origin">{interfaceCopy('KeeCo Web 地址')}</label>
             <Input
               id="device-authorization-origin"
-              aria-label="KeeCo Web 地址"
-              placeholder="https://企业提供的 KeeCo 地址"
+              aria-label={interfaceCopy('KeeCo Web 地址')}
+              placeholder={interfaceCopy('https://企业提供的 KeeCo 地址')}
               value={origin}
               disabled={busy}
               onChange={(event) => setOrigin(event.target.value)}
             />
             <div className="local-device-actions">
               <Button type="primary" loading={busy} disabled={!origin.trim()} onClick={start}>
-                生成设备授权码
+                {interfaceCopy('生成设备授权码')}
               </Button>
             </div>
           </>
@@ -125,23 +129,25 @@ export function LocalDeviceAuthorization({
           <>
             <p>
               {expired
-                ? '这次设备连接已结束。重新生成授权码后，再到 Web 核对账号和设备。'
-                : '在 KeeCo Web 输入下方授权码，登录并确认后，这台应用会自动完成连接。'}
+                ? interfaceCopy('这次设备连接已结束。重新生成授权码后，再到 Web 核对账号和设备。')
+                : interfaceCopy(
+                    '在 KeeCo Web 输入下方授权码，登录并确认后，这台应用会自动完成连接。'
+                  )}
             </p>
             {!expired && (
               <>
-                <div className="local-device-code" aria-label="设备授权码">
+                <div className="local-device-code" aria-label={interfaceCopy('设备授权码')}>
                   {pending.userCode.split('-').map((group, index) => (
                     <span key={index}>{group}</span>
                   ))}
                 </div>
                 <p>
-                  有效至{' '}
+                  {interfaceCopy('有效至')}{' '}
                   {new Date(pending.expiresAt).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit'
                   })}{' '}
-                  · 仅限本次连接
+                  {interfaceCopy('· 仅限本次连接')}
                 </p>
                 <div className="local-device-actions">
                   <Button
@@ -151,7 +157,7 @@ export function LocalDeviceAuthorization({
                     rel="noopener noreferrer"
                     icon={<ExternalLink size={16} />}
                   >
-                    打开 KeeCo Web 授权
+                    {interfaceCopy('打开 KeeCo Web 授权')}
                   </Button>
                   <Button
                     type="text"
@@ -164,7 +170,7 @@ export function LocalDeviceAuthorization({
                       })
                     }
                   >
-                    {copied ? '已复制' : '复制授权码'}
+                    {copied ? interfaceCopy('已复制') : interfaceCopy('复制授权码')}
                   </Button>
                 </div>
               </>
@@ -172,16 +178,22 @@ export function LocalDeviceAuthorization({
             {expired ? (
               <Alert
                 type="warning"
-                title={status.data?.state === 'expired' ? '设备授权码已过期' : '本次设备连接已结束'}
+                title={
+                  status.data?.state === 'expired'
+                    ? interfaceCopy('设备授权码已过期')
+                    : interfaceCopy('本次设备连接已结束')
+                }
               />
             ) : status.isError ? (
               <Alert
                 type="warning"
-                title="暂时无法确认连接状态"
+                title={interfaceCopy('暂时无法确认连接状态')}
                 description={
                   <>
                     <p>{status.error.message}</p>
-                    <p>请检查企业网络或 VPN，恢复后重新核验。无需重复生成授权码。</p>
+                    <p>
+                      {interfaceCopy('请检查企业网络或 VPN，恢复后重新核验。无需重复生成授权码。')}
+                    </p>
                   </>
                 }
                 action={
@@ -190,12 +202,12 @@ export function LocalDeviceAuthorization({
                     loading={status.isFetching}
                     onClick={() => void status.refetch()}
                   >
-                    重新核验
+                    {interfaceCopy('重新核验')}
                   </Button>
                 }
               />
             ) : (
-              <p role="status">等待你在 Web 确认授权…</p>
+              <p role="status">{interfaceCopy('等待你在 Web 确认授权…')}</p>
             )}
             <Button
               type={expired ? 'primary' : 'text'}
@@ -209,7 +221,7 @@ export function LocalDeviceAuthorization({
                     })
               }
             >
-              {expired ? '重新生成授权码' : '取消本次授权'}
+              {expired ? interfaceCopy('重新生成授权码') : interfaceCopy('取消本次授权')}
             </Button>
           </>
         )}

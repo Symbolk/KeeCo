@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useEffect,
   useLayoutEffect,
@@ -215,6 +216,8 @@ export function OfficeWordText(
     onSegmentChange?: (index: number, text: string, caret?: WordTextRange) => void;
   }
 ) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (
     props.block.images?.length &&
     props.block.editable === true &&
@@ -235,7 +238,7 @@ export function OfficeWordText(
         <OfficeWordContent block={props.block} renderImage={props.renderImage} />
         {props.block.text ? (
           <small className="office-word-object-notice">
-            含图片的段落暂为只读，原件内容已保留。
+            {interfaceCopy('含图片的段落暂为只读，原件内容已保留。')}
           </small>
         ) : null}
       </div>
@@ -244,6 +247,8 @@ export function OfficeWordText(
 }
 
 function MixedOfficeWordText(props: Parameters<typeof OfficeWordText>[0]) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const group = useRef<HTMLDivElement>(null);
   const original = props.block.textSegments!;
   const values = original.map((text, index) => props.segmentValues?.[index] ?? text);
@@ -363,6 +368,8 @@ function EditableOfficeWordText({
   inline?: boolean;
   textStart?: number;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const ref = useRef<HTMLElement>(null);
   const composing = useRef(false);
   const [compositionRevision, setCompositionRevision] = useState(0);
@@ -501,7 +508,7 @@ function EditableOfficeWordText({
       data-office-text-start={textStart}
       role="textbox"
       aria-multiline="true"
-      aria-label={`编辑${label}`}
+      aria-label={interfaceCopy('编辑{{v0}}', { v0: label })}
       aria-disabled={disabled}
       contentEditable={disabled ? false : 'plaintext-only'}
       suppressContentEditableWarning

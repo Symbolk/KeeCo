@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
@@ -152,7 +153,7 @@ function ChartModal({
         <span className="services-modal-time">过去 {r.label}</span>
         {range.from !== null ? (
           <span className="services-modal-time services-modal-time-custom">
-            {new Date(range.from * 1000).toLocaleString('zh-CN', {
+            {new Date(range.from * 1000).toLocaleString(interfaceLocale(), {
               hour12: false,
               month: '2-digit',
               day: '2-digit',
@@ -160,7 +161,7 @@ function ChartModal({
               minute: '2-digit'
             })}{' '}
             ~{' '}
-            {new Date(range.to! * 1000).toLocaleString('zh-CN', {
+            {new Date(range.to! * 1000).toLocaleString(interfaceLocale(), {
               hour12: false,
               month: '2-digit',
               day: '2-digit',

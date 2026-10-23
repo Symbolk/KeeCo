@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useId, type ReactNode } from 'react';
 import { Button, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, type LucideIcon } from 'lucide-react';
@@ -17,9 +18,10 @@ export function OfficeToolbarTabs({
   children: ReactNode;
   label: string;
 }) {
+  useInterfaceLanguage();
   const id = useId();
   return (
-    <section className="office-command-ribbon" aria-label={label}>
+    <section className="office-command-ribbon" aria-label={interfaceCopy(label)}>
       <div className="office-command-tabs" role="tablist" aria-label={label}>
         {tabs.map((tab, index) => (
           <button
@@ -56,7 +58,7 @@ export function OfficeToolbarTabs({
               buttons?.item(next).focus();
             }}
           >
-            {tab}
+            {interfaceCopy(tab)}
           </button>
         ))}
       </div>
@@ -73,6 +75,7 @@ export function OfficeToolbarTabs({
 }
 
 export function OfficeCommandGroup({ label, children }: { label: string; children: ReactNode }) {
+  useInterfaceLanguage();
   return (
     <div className="office-command-group" role="group" aria-label={label}>
       <div className="office-command-group-items">{children}</div>
@@ -87,7 +90,7 @@ export function OfficePendingCommand({
   icon: Icon,
   compact = false,
   dropdown = false,
-  reason = '此功能暂未接入'
+  reason = interfaceCopy('此功能暂未接入')
 }: {
   label: string;
   icon: LucideIcon;
@@ -95,12 +98,13 @@ export function OfficePendingCommand({
   dropdown?: boolean;
   reason?: string;
 }) {
+  useInterfaceLanguage();
   return (
-    <Tooltip title={`${label} · ${reason}`}>
+    <Tooltip title={`${interfaceCopy(label)} · ${reason}`}>
       <span className="office-pending-command" tabIndex={0} aria-label={`${label} · ${reason}`}>
         <Button type="text" size="small" disabled aria-label={label}>
           <Icon size={15} aria-hidden />
-          {compact ? null : <span>{label}</span>}
+          {compact ? null : <span>{interfaceCopy(label)}</span>}
           {dropdown ? <ChevronDown size={10} aria-hidden /> : null}
         </Button>
       </span>

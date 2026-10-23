@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -79,6 +81,8 @@ export function PluginCombinationModal({
   onClose,
   onInspectPlugin
 }: PluginCombinationModalProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [directoryTab, setDirectoryTab] = useState<'installed' | 'recommended' | 'community'>(
@@ -100,7 +104,9 @@ export function PluginCombinationModal({
           </span>
           <span>
             <strong>{title}</strong>
-            {!directCollaboration ? <small>选择工具与能力，随时调整</small> : null}
+            {!directCollaboration ? (
+              <small>{interfaceCopy('选择工具与能力，随时调整')}</small>
+            ) : null}
           </span>
         </div>
       }
@@ -124,14 +130,23 @@ export function PluginCombinationModal({
                   onCapabilityModeChange(event.target.checked ? 'auto' : 'manual')
                 }
               >
-                按需调用可用能力
+                {interfaceCopy('按需调用可用能力')}
               </Checkbox>
             }
-            description="根据任务调用你有权使用且已就绪的工具，无需预先选择。关闭后仅使用手动选择的插件。"
+            description={interfaceCopy(
+              '根据任务调用你有权使用且已就绪的工具，无需预先选择。关闭后仅使用手动选择的插件。'
+            )}
           />
         ) : null}
-        <section className="plugin-combination-directory" aria-label="会话插件目录">
-          <div className="plugin-combination-directory__tabs" role="tablist" aria-label="插件来源">
+        <section
+          className="plugin-combination-directory"
+          aria-label={interfaceCopy('会话插件目录')}
+        >
+          <div
+            className="plugin-combination-directory__tabs"
+            role="tablist"
+            aria-label={interfaceCopy('插件来源')}
+          >
             <ControlButton
               htmlType="button"
               role="tab"
@@ -140,7 +155,7 @@ export function PluginCombinationModal({
               aria-selected={directoryTab === 'installed'}
               onClick={() => setDirectoryTab('installed')}
             >
-              已安装
+              {interfaceCopy('已安装')}
             </ControlButton>
             <ControlButton
               htmlType="button"
@@ -150,7 +165,7 @@ export function PluginCombinationModal({
               aria-selected={directoryTab === 'recommended'}
               onClick={() => setDirectoryTab('recommended')}
             >
-              推荐
+              {interfaceCopy('推荐')}
             </ControlButton>
             <ControlButton
               htmlType="button"
@@ -160,7 +175,7 @@ export function PluginCombinationModal({
               aria-selected={directoryTab === 'community'}
               onClick={() => setDirectoryTab('community')}
             >
-              社区发现
+              {interfaceCopy('社区发现')}
             </ControlButton>
           </div>
           <div
@@ -172,14 +187,14 @@ export function PluginCombinationModal({
             {directoryTab === 'community' ? (
               <div className="plugin-combination-community-empty">
                 <Plug size={24} aria-hidden />
-                <strong>社区插件暂未接入</strong>
-                <p>社区目前还没有可用插件，接入后会显示在这里。</p>
+                <strong>{interfaceCopy('社区插件暂未接入')}</strong>
+                <p>{interfaceCopy('社区目前还没有可用插件，接入后会显示在这里。')}</p>
               </div>
             ) : directoryTab === 'recommended' ? (
               <div className="plugin-combination-community-empty">
                 <Plug size={24} aria-hidden />
-                <strong>暂无推荐插件</strong>
-                <p>推荐目录尚未接入，已可用的插件请在左侧标签查看。</p>
+                <strong>{interfaceCopy('暂无推荐插件')}</strong>
+                <p>{interfaceCopy('推荐目录尚未接入，已可用的插件请在左侧标签查看。')}</p>
               </div>
             ) : directCollaboration ? (
               <DirectCollaborationPluginDirectory enabled={open} searchInputRef={searchInputRef} />
@@ -202,11 +217,13 @@ export function PluginCombinationModal({
               <span className="plugin-selection-count">
                 {combination.collaborationPluginIds.length}
               </span>
-              {capabilityMode === 'auto' ? ' 个手动选择，其他能力按需调用' : ' 个插件用于当前会话'}
+              {capabilityMode === 'auto'
+                ? interfaceCopy(' 个手动选择，其他能力按需调用')
+                : interfaceCopy(' 个插件用于当前会话')}
             </span>
           ) : null}
           <Button type="primary" onClick={onClose}>
-            完成
+            {interfaceCopy('完成')}
           </Button>
         </footer>
       </div>
@@ -221,6 +238,8 @@ function DirectCollaborationPluginDirectory({
   enabled: boolean;
   searchInputRef?: Ref<HTMLInputElement>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalog = useSessionPluginCatalog({ enabled });
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'configurable'>('all');
@@ -237,33 +256,40 @@ function DirectCollaborationPluginDirectory({
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase())
     )
-    .sort((left, right) => (sort === 'name' ? left.name.localeCompare(right.name, 'zh-CN') : 0));
+    .sort((left, right) =>
+      sort === 'name' ? left.name.localeCompare(right.name, interfaceLocale()) : 0
+    );
 
   return (
     <div className="plugin-combination-native">
       <CatalogBrowseControls
         searchInputRef={searchInputRef}
         searchLabel="搜索已安装的会话插件"
-        searchPlaceholder="搜索插件名称或用途…"
+        searchPlaceholder={interfaceCopy('搜索插件名称或用途…')}
         searchValue={search}
         onSearchChange={setSearch}
         filterLabel="已安装的会话插件筛选"
         options={[
-          { value: 'all', label: `全部插件 ${availablePlugins.length}` },
+          {
+            value: 'all',
+            label: interfaceCopy('全部插件 {{v0}}', { v0: availablePlugins.length })
+          },
           {
             value: 'configurable',
-            label: `可配置 ${availablePlugins.filter(pluginSupportsConfiguration).length}`
+            label: interfaceCopy('可配置 {{v0}}', {
+              v0: availablePlugins.filter(pluginSupportsConfiguration).length
+            })
           }
         ]}
         value={filter}
         onFilterChange={setFilter}
         searchActions={
           <CatalogViewControls
-            label="已安装的会话插件"
+            label={interfaceCopy('已安装的会话插件')}
             sort={sort}
             sortOptions={[
-              { value: 'default', label: '默认排序' },
-              { value: 'name', label: '名称排序' }
+              { value: 'default', label: interfaceCopy('默认排序') },
+              { value: 'name', label: interfaceCopy('名称排序') }
             ]}
             onSortChange={setSort}
             layout={layout}
@@ -276,11 +302,13 @@ function DirectCollaborationPluginDirectory({
           <Alert
             type="warning"
             showIcon
-            title="暂时无法读取已安装插件"
-            description="请稍后重试，当前状态不能代表插件不可用。"
+            title={interfaceCopy('暂时无法读取已安装插件')}
+            description={interfaceCopy('请稍后重试，当前状态不能代表插件不可用。')}
           />
         ) : catalog.isLoading ? (
-          <div className="plugin-combination-native__status">正在读取已安装插件…</div>
+          <div className="plugin-combination-native__status">
+            {interfaceCopy('正在读取已安装插件…')}
+          </div>
         ) : matchingPlugins.length ? (
           <div
             className="plugin-combination-native__list collaboration-catalog-list"
@@ -299,8 +327,8 @@ function DirectCollaborationPluginDirectory({
         ) : (
           <div className="plugin-combination-native__status">
             {search.trim() || filter !== 'all'
-              ? '没有找到匹配的已安装插件'
-              : '当前没有可供任务调用的插件；安装并启用后会显示在这里。'}
+              ? interfaceCopy('没有找到匹配的已安装插件')
+              : interfaceCopy('当前没有可供任务调用的插件；安装并启用后会显示在这里。')}
           </div>
         )}
       </div>
@@ -317,6 +345,8 @@ export function PluginCombinationPanel({
   onChange,
   onInspectPlugin
 }: PluginCombinationPanelProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalog = useSessionPluginCatalog({ enabled });
   const [scope, setScope] = useState('collaboration');
   const [inspecting, setInspecting] = useState<ExecutionPluginCatalogItemView | null>(null);
@@ -457,7 +487,7 @@ export function PluginCombinationPanel({
   const sortedMarketChoices =
     catalogSort === 'name'
       ? [...filteredMarketChoices].sort((left, right) =>
-          left.plugin.name.localeCompare(right.plugin.name, 'zh-CN')
+          left.plugin.name.localeCompare(right.plugin.name, interfaceLocale())
         )
       : filteredMarketChoices;
   const visibleMarketChoices = sortedMarketChoices.slice(0, visibleMarketCount);
@@ -496,10 +526,10 @@ export function PluginCombinationPanel({
       <aside
         hidden={Boolean(detailPlugin)}
         className="plugin-combination-scope-panel"
-        aria-label="插件组合层级"
+        aria-label={interfaceCopy('插件组合层级')}
       >
         <Disclosure>
-          <Disclosure.Summary>按成员设置插件</Disclosure.Summary>
+          <Disclosure.Summary>{interfaceCopy('按成员设置插件')}</Disclosure.Summary>
           <nav className="plugin-combination-scopes tm-option-switch">
             <ControlButton
               htmlType="button"
@@ -508,8 +538,11 @@ export function PluginCombinationPanel({
             >
               <UsersRound size={15} aria-hidden />
               <span>
-                <strong>会话共用</strong>
-                <small>{combination.collaborationPluginIds.length} 项</small>
+                <strong>{interfaceCopy('会话共用')}</strong>
+                <small>
+                  {combination.collaborationPluginIds.length}
+                  {interfaceCopy(' 项')}
+                </small>
               </span>
             </ControlButton>
             {agents.map((agent) => (
@@ -524,7 +557,11 @@ export function PluginCombinationPanel({
                 </span>
                 <span>
                   <strong>{agent.name}</strong>
-                  <small>已选 {effectivePluginIds(combination, agent.id).length} 项</small>
+                  <small>
+                    {interfaceCopy('已选 ')}
+                    {effectivePluginIds(combination, agent.id).length}
+                    {interfaceCopy(' 项')}
+                  </small>
                 </span>
               </ControlButton>
             ))}
@@ -543,23 +580,26 @@ export function PluginCombinationPanel({
           <CatalogBrowseControls
             searchInputRef={searchInputRef}
             searchLabel="搜索插件市场"
-            searchPlaceholder="搜索插件名称、用途或合同…"
+            searchPlaceholder={interfaceCopy('搜索插件名称、用途或合同…')}
             searchValue={marketSearch}
             onSearchChange={setMarketSearch}
             filterLabel="插件显示范围"
             options={[
-              { value: 'all', label: `全部插件 ${choices.length}` },
-              { value: 'selected', label: `已选 ${selectedChoices.length}` }
+              { value: 'all', label: interfaceCopy('全部插件 {{v0}}', { v0: choices.length }) },
+              {
+                value: 'selected',
+                label: interfaceCopy('已选 {{v0}}', { v0: selectedChoices.length })
+              }
             ]}
             value={selectedOnly ? 'selected' : 'all'}
             onFilterChange={(value) => setSelectedOnly(value === 'selected')}
             searchActions={
               <CatalogViewControls
-                label="会话插件目录"
+                label={interfaceCopy('会话插件目录')}
                 sort={catalogSort}
                 sortOptions={[
-                  { value: 'default', label: '默认排序' },
-                  { value: 'name', label: '名称排序' }
+                  { value: 'default', label: interfaceCopy('默认排序') },
+                  { value: 'name', label: interfaceCopy('名称排序') }
                 ]}
                 onSortChange={setCatalogSort}
                 layout={catalogLayout}
@@ -575,37 +615,52 @@ export function PluginCombinationPanel({
             />
             <span className="plugin-picker-result-count" role="status">
               {deferredMarketSearch || contractFilter
-                ? `找到 ${filteredMarketChoices.length} 项`
+                ? interfaceCopy('找到 {{v0}} 项', { v0: filteredMarketChoices.length })
                 : unavailableSelectedIds.length
-                  ? `${selectedChoices.length} 项 · ${unavailableSelectedIds.length} 项待清理`
+                  ? interfaceCopy('{{v0}} 项 · {{v1}} 项待清理', {
+                      v0: selectedChoices.length,
+                      v1: unavailableSelectedIds.length
+                    })
                   : selectedAgent?.name}
             </span>
           </div>
         </div>
-        <div className="plugin-picker-results" aria-label={selectedOnly ? '已选插件' : '插件目录'}>
+        <div
+          className="plugin-picker-results"
+          aria-label={selectedOnly ? interfaceCopy('已选插件') : interfaceCopy('插件目录')}
+        >
           {catalog.error ? (
             <Alert
               type="warning"
               showIcon
-              title="暂时读不到可用插件"
-              description="插件市场和运行服务可能正在刷新，请稍后重试。"
+              title={interfaceCopy('暂时读不到可用插件')}
+              description={interfaceCopy('插件市场和运行服务可能正在刷新，请稍后重试。')}
             />
           ) : null}
           {catalog.isLoading ? (
-            <div className="collaboration-plugin-drawer__loading">正在读取你的插件库…</div>
+            <div className="collaboration-plugin-drawer__loading">
+              {interfaceCopy('正在读取你的插件库…')}
+            </div>
           ) : null}
 
           {!catalog.isLoading && !catalog.error && unavailableSelectedIds.length ? (
-            <div className="plugin-combination-stale" role="group" aria-label="已选插件不可用">
+            <div
+              className="plugin-combination-stale"
+              role="group"
+              aria-label={interfaceCopy('已选插件不可用')}
+            >
               <TriangleAlert size={16} aria-hidden />
               <span>
-                <strong>{unavailableSelectedIds.length} 个已选插件已不在目录中</strong>
-                <small>清理后可重新选择。</small>
+                <strong>
+                  {unavailableSelectedIds.length}
+                  {interfaceCopy(' 个已选插件已不在目录中')}
+                </strong>
+                <small>{interfaceCopy('清理后可重新选择。')}</small>
               </span>
               <ConfirmActionButton
                 htmlType="button"
                 className="plugin-quiet-action"
-                aria-label="移除不可用插件"
+                aria-label={interfaceCopy('移除不可用插件')}
                 confirmTitle="清理不可用的插件？"
                 confirmContent="这些插件及其组合配置将从当前选择中移除。"
                 onConfirm={() =>
@@ -614,7 +669,7 @@ export function PluginCombinationPanel({
                   )
                 }
               >
-                一键清理
+                {interfaceCopy('一键清理')}
               </ConfirmActionButton>
             </div>
           ) : null}
@@ -673,6 +728,8 @@ function PluginChoice({
   onToggle: () => void;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const canToggle = active || plugin.selectable;
   const canConfigure = Boolean(onInspect && pluginSupportsConfiguration(plugin));
   const platformManaged =
@@ -693,8 +750,8 @@ function PluginChoice({
               <ControlButton
                 htmlType="button"
                 className="plugin-quiet-action plugin-choice-configure"
-                aria-label={`配置插件 ${plugin.name}`}
-                title={`配置 ${plugin.name}`}
+                aria-label={interfaceCopy('配置插件 {{v0}}', { v0: plugin.name })}
+                title={interfaceCopy('配置 {{v0}}', { v0: plugin.name })}
                 onClick={() => onInspect?.(plugin)}
               >
                 <SlidersHorizontal size={15} aria-hidden />
@@ -713,7 +770,7 @@ function PluginChoice({
                   <>
                     <span className="plugin-choice-selected" aria-hidden>
                       <Check size={14} />
-                      已选
+                      {interfaceCopy('已选')}
                     </span>
                     <span className="plugin-choice-remove" aria-hidden>
                       <X size={14} />
@@ -728,7 +785,11 @@ function PluginChoice({
                 )}
               </ControlButton>
             ) : !canConfigure && !platformManaged ? (
-              <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
+              <span
+                className="plugin-combination-unavailable"
+                aria-label={interfaceCopy('不可用')}
+                title={interfaceCopy('不可用')}
+              >
                 <Ban size={16} aria-hidden />
               </span>
             ) : null}

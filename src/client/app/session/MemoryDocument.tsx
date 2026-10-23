@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -28,6 +30,8 @@ export function MemoryDocument({
   read: () => Promise<MemoryDocumentView>;
   write: (input: SaveProjectMemory & { private: boolean }) => Promise<unknown>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const Heading = standalone ? 'h1' : 'h3';
   const [document, setDocument] = useState<MemoryDocumentView>();
   const [error, setError] = useState('');
@@ -93,17 +97,20 @@ export function MemoryDocument({
           <Heading>
             {label}
             {document?.updatedAt ? (
-              <span className="sess-muted"> · {document.enabled ? '已启用' : '已停用'}</span>
+              <span className="sess-muted">
+                {' '}
+                · {document.enabled ? interfaceCopy('已启用') : interfaceCopy('已停用')}
+              </span>
             ) : null}
           </Heading>
           <div className="sess-project-actions">
             {onBrowse ? (
               <ControlButton className="sess-text-button" onClick={onBrowse}>
-                查看记忆
+                {interfaceCopy('查看记忆')}
               </ControlButton>
             ) : (
               <ControlButton className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
-                刷新
+                {interfaceCopy('刷新')}
               </ControlButton>
             )}
             <ControlButton
@@ -112,7 +119,7 @@ export function MemoryDocument({
               onClick={edit}
             >
               <Pencil size={14} />
-              编辑记忆
+              {interfaceCopy('编辑记忆')}
             </ControlButton>
           </div>
         </div>
@@ -121,12 +128,12 @@ export function MemoryDocument({
         <p role="alert">
           {error}
           <ControlButton className="sess-text-button" onClick={() => setRetry((v) => v + 1)}>
-            重试
+            {interfaceCopy('重试')}
           </ControlButton>
         </p>
       ) : !document ? (
         <p role="status" className="sess-muted">
-          读取记忆…
+          {interfaceCopy('读取记忆…')}
         </p>
       ) : document.memory.text.trim() ? (
         <div className={'sess-project-memory-document' + (onBrowse ? ' is-preview' : '')}>
@@ -137,29 +144,33 @@ export function MemoryDocument({
       ) : emptyDescription ? (
         <ContentState
           layout="fill"
-          title={`还没有${label}`}
+          title={interfaceCopy('还没有{{v0}}', { v0: label })}
           description={emptyDescription}
           actions={
             <ControlButton disabled={!active} onClick={edit}>
-              编辑记忆
+              {interfaceCopy('编辑记忆')}
             </ControlButton>
           }
         />
       ) : standalone ? (
-        <ContentState layout="fill" title={`还没有${label}。`} />
+        <ContentState layout="fill" title={interfaceCopy('还没有{{v0}}。', { v0: label })} />
       ) : (
-        <p className="sess-muted">还没有{label}。</p>
+        <p className="sess-muted">
+          {interfaceCopy('还没有')}
+          {label}。
+        </p>
       )}
       {!onBrowse && document?.memory.text.trim() && document.updatedAt ? (
         <p className="sess-muted sess-project-context-note">
-          更新于 {new Date(document.updatedAt).toLocaleString()}
+          {interfaceCopy('更新于 ')}
+          {new Date(document.updatedAt).toLocaleString(interfaceLocale())}
         </p>
       ) : null}
       <Modal
         open={Boolean(editor)}
-        title={`编辑${label}`}
-        okText="保存"
-        cancelText="取消"
+        title={interfaceCopy('编辑{{v0}}', { v0: label })}
+        okText={interfaceCopy('保存')}
+        cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
         onCancel={() => {
           if (!working.current) setEditor(undefined);
@@ -174,24 +185,24 @@ export function MemoryDocument({
         {editor ? (
           <div className="sess-project-form">
             <label>
-              记忆正文
+              {interfaceCopy('记忆正文')}
               <MultilineInput
                 rows={14}
                 maxLength={1_000_000}
                 value={editor.memory.text}
                 disabled={busy || !active}
                 onChange={(e) => change({ memory: { text: e.target.value } })}
-                placeholder="输入 Markdown 正文"
+                placeholder={interfaceCopy('输入 Markdown 正文')}
               />
             </label>
             <div className="sess-project-memory-enabled">
               <Switch
-                aria-label={`启用${label}`}
+                aria-label={interfaceCopy('启用{{v0}}', { v0: label })}
                 checked={editor.enabled}
                 disabled={busy || !active}
                 onChange={(enabled) => change({ enabled })}
               />
-              <span>用于会话</span>
+              <span>{interfaceCopy('用于会话')}</span>
             </div>
             {saveError ? <p role="alert">{saveError}</p> : null}
           </div>

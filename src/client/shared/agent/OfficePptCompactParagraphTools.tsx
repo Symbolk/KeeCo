@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import { Button } from '@keeco/components/basic';
 import {
@@ -22,18 +23,23 @@ export function OfficePptCompactParagraphTools({
 }: {
   alignmentActions?: ReactNode;
 }) {
+  useInterfaceLanguage();
   return (
-    <div className="office-ppt-compact-paragraph" role="group" aria-label="幻灯片段落工具">
-      <OfficePendingCommand label="项目符号" icon={List} compact dropdown />
-      <OfficePendingCommand label="数字编号" icon={ListOrdered} compact dropdown />
+    <div
+      className="office-ppt-compact-paragraph"
+      role="group"
+      aria-label={interfaceCopy('幻灯片段落工具')}
+    >
+      <OfficePendingCommand label={interfaceCopy('项目符号')} icon={List} compact dropdown />
+      <OfficePendingCommand label={interfaceCopy('数字编号')} icon={ListOrdered} compact dropdown />
       <OfficeToolbarPopover
         placement="bottomLeft"
         trigger={(open) => (
           <Button
             type="text"
-            aria-label="水平对齐"
+            aria-label={interfaceCopy('水平对齐')}
             aria-expanded={open}
-            title="水平对齐"
+            title={interfaceCopy('水平对齐')}
             onMouseDown={(event) => event.preventDefault()}
           >
             <AlignLeft size={15} />
@@ -41,36 +47,45 @@ export function OfficePptCompactParagraphTools({
           </Button>
         )}
       >
-        <div className="office-ppt-compact-alignment" role="group" aria-label="水平对齐选项">
+        <div
+          className="office-ppt-compact-alignment"
+          role="group"
+          aria-label={interfaceCopy('水平对齐选项')}
+        >
           {alignmentActions ?? (
             <>
               <OfficePendingCommand
-                label="左对齐"
+                label={interfaceCopy('左对齐')}
                 icon={AlignLeft}
                 compact
-                reason="请先选中可编辑文字对象"
+                reason={interfaceCopy('请先选中可编辑文字对象')}
               />
               <OfficePendingCommand
-                label="居中对齐"
+                label={interfaceCopy('居中对齐')}
                 icon={AlignCenter}
                 compact
-                reason="请先选中可编辑文字对象"
+                reason={interfaceCopy('请先选中可编辑文字对象')}
               />
               <OfficePendingCommand
-                label="右对齐"
+                label={interfaceCopy('右对齐')}
                 icon={AlignRight}
                 compact
-                reason="请先选中可编辑文字对象"
+                reason={interfaceCopy('请先选中可编辑文字对象')}
               />
             </>
           )}
-          <OfficePendingCommand label="两端对齐" icon={AlignJustify} compact />
-          <OfficePendingCommand label="分散对齐" icon={ListStart} compact />
+          <OfficePendingCommand label={interfaceCopy('两端对齐')} icon={AlignJustify} compact />
+          <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
         </div>
       </OfficeToolbarPopover>
-      <OfficePendingCommand label="缩进" icon={IndentIncrease} compact dropdown />
-      <OfficePendingCommand label="行间距" icon={WrapText} compact dropdown />
-      <OfficePendingCommand label="垂直对齐" icon={AlignVerticalJustifyCenter} compact dropdown />
+      <OfficePendingCommand label={interfaceCopy('缩进')} icon={IndentIncrease} compact dropdown />
+      <OfficePendingCommand label={interfaceCopy('行间距')} icon={WrapText} compact dropdown />
+      <OfficePendingCommand
+        label={interfaceCopy('垂直对齐')}
+        icon={AlignVerticalJustifyCenter}
+        compact
+        dropdown
+      />
     </div>
   );
 }

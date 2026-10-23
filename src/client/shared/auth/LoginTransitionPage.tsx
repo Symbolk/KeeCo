@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { App, Button, Form, Input, Spin, Tag, type FormInstance } from '@keeco/components/basic';
 import {
@@ -35,6 +36,8 @@ interface PasswordChangeForm {
 type TransitionIntroMode = 'default' | 'password';
 
 export function LoginTransitionPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { message, modal } = App.useApp();
   const { t } = useTranslation();
   const { profile: branding } = useBranding();
@@ -129,10 +132,10 @@ export function LoginTransitionPage() {
 
   const backToLogin = () => {
     modal.confirm({
-      title: '退出当前登录并返回？',
+      title: interfaceCopy('退出当前登录并返回？'),
       content: '返回后需要重新登录。',
-      okText: '退出登录',
-      cancelText: '取消',
+      okText: interfaceCopy('退出登录'),
+      cancelText: interfaceCopy('取消'),
       okButtonProps: { danger: true },
       onOk: () => {
         clearLoginTransitionState();
@@ -194,6 +197,8 @@ function TransitionIntroduction({
   mode: TransitionIntroMode;
   t: (key: string) => string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (mode === 'password') {
     return (
       <section className="tm-transition-copy">
@@ -253,6 +258,8 @@ function PasswordPanel({
   onCancel: () => void;
   t: (key: string) => string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="tm-transition-panel">
       <div className="tm-transition-panel-title">
@@ -322,6 +329,8 @@ function PasswordPanel({
 }
 
 function ExpiredPanel({ onBack, t }: { onBack: () => void; t: (key: string) => string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="tm-transition-panel">
       <div className="tm-transition-panel-title">
@@ -339,6 +348,8 @@ function ExpiredPanel({ onBack, t }: { onBack: () => void; t: (key: string) => s
 }
 
 function LoadingPanel({ t }: { t: (key: string) => string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="tm-transition-panel tm-transition-loading">
       <Spin />
@@ -348,6 +359,8 @@ function LoadingPanel({ t }: { t: (key: string) => string }) {
 }
 
 function StepItem({ icon, label }: { icon: ReactNode; label: string }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <span className="tm-transition-step">
       {icon}

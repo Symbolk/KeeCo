@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -102,6 +104,8 @@ const suggestionIcons = {
 } as const;
 
 export default function AutomationPage() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -165,9 +169,9 @@ export default function AutomationPage() {
         .sort((left, right) =>
           catalogSort === 'recent'
             ? right.updatedAt.localeCompare(left.updatedAt) ||
-              left.name.localeCompare(right.name, 'zh-CN')
+              left.name.localeCompare(right.name, interfaceLocale())
             : catalogSort === 'name'
-              ? left.name.localeCompare(right.name, 'zh-CN')
+              ? left.name.localeCompare(right.name, interfaceLocale())
               : 0
         ),
     [catalogSort, filter, normalizedSearch, tasks]
@@ -185,11 +189,11 @@ export default function AutomationPage() {
 
   function removeTask(task: AutomationTask) {
     modal.confirm({
-      title: '删除自动化任务',
+      title: interfaceCopy('删除自动化任务'),
       content: `确认删除“${task.name}”吗？已有运行记录会保留。`,
-      okText: '删除',
+      okText: interfaceCopy('删除'),
       okType: 'danger',
-      cancelText: '取消',
+      cancelText: interfaceCopy('取消'),
       onOk: async () => {
         await deleteTask.mutateAsync(task.id);
         void message.success('自动化任务已删除');
@@ -208,8 +212,8 @@ export default function AutomationPage() {
             <span className="automation-create-option-icon is-conversation" aria-hidden>
               <MessageCircleMore size={17} />
             </span>
-            <strong>对话创建</strong>
-            <span className="automation-create-option-badge">推荐</span>
+            <strong>{interfaceCopy('对话创建')}</strong>
+            <span className="automation-create-option-badge">{interfaceCopy('推荐')}</span>
           </span>
         )
       },
@@ -220,7 +224,7 @@ export default function AutomationPage() {
             <span className="automation-create-option-icon is-manual" aria-hidden>
               <Pencil size={17} />
             </span>
-            <strong>手动创建</strong>
+            <strong>{interfaceCopy('手动创建')}</strong>
           </span>
         )
       }
@@ -233,7 +237,7 @@ export default function AutomationPage() {
 
   return (
     <ResourceExplorer
-      title="自动化任务"
+      title={interfaceCopy('自动化任务')}
       className="automation-page automation-explorer"
       section={view === 'runs' ? 'runs' : filter}
       sections={automationSections.map((item) => ({
@@ -267,7 +271,7 @@ export default function AutomationPage() {
                 aria-haspopup="menu"
                 aria-expanded={createMenuOpen}
               >
-                创建
+                {interfaceCopy('创建')}
               </Button>
             </Dropdown>
           ) : null}
@@ -293,19 +297,19 @@ export default function AutomationPage() {
             <div className="automation-explorer-tools">
               <UnifiedSearchInput
                 type="search"
-                aria-label="搜索已安排任务"
-                placeholder="搜索已安排任务"
+                aria-label={interfaceCopy('搜索已安排任务')}
+                placeholder={interfaceCopy('搜索已安排任务')}
                 value={searchValue}
                 onChange={(value) => setSearchValue(value)}
                 allowClear
               />
               <CatalogViewControls
-                label="定时任务目录"
+                label={interfaceCopy('定时任务目录')}
                 sort={catalogSort}
                 sortOptions={[
-                  { value: 'default', label: '默认排序' },
-                  { value: 'recent', label: '最近更新' },
-                  { value: 'name', label: '名称排序' }
+                  { value: 'default', label: interfaceCopy('默认排序') },
+                  { value: 'recent', label: interfaceCopy('最近更新') },
+                  { value: 'name', label: interfaceCopy('名称排序') }
                 ]}
                 onSortChange={setCatalogSort}
                 layout={catalogLayout}
@@ -425,16 +429,22 @@ function TaskList({
   onRemove: (task: AutomationTask) => void;
   onEnabledChange: (task: AutomationTask, enabled: boolean) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   if (!tasks.length) {
     return (
-      <section className="automation-empty-state" aria-label="自动化空状态">
+      <section className="automation-empty-state" aria-label={interfaceCopy('自动化空状态')}>
         <span className="automation-empty-icon" aria-hidden>
           <CalendarClock size={25} />
         </span>
         <div>
-          <strong>{hasTasks ? '没有符合条件的任务' : '还没有已安排的任务'}</strong>
+          <strong>
+            {hasTasks ? interfaceCopy('没有符合条件的任务') : interfaceCopy('还没有已安排的任务')}
+          </strong>
           <Text type="secondary">
-            {hasTasks ? '试试调整搜索或筛选条件。' : '可以从下方建议开始，或手动创建。'}
+            {hasTasks
+              ? interfaceCopy('试试调整搜索或筛选条件。')
+              : interfaceCopy('可以从下方建议开始，或手动创建。')}
           </Text>
         </div>
       </section>
@@ -443,7 +453,11 @@ function TaskList({
 
   return (
     <CatalogLayout layout={layout} surface="outlined" density="comfortable">
-      <section className="automation-task-list" aria-label="已安排任务列表" data-layout={layout}>
+      <section
+        className="automation-task-list"
+        aria-label={interfaceCopy('已安排任务列表')}
+        data-layout={layout}
+      >
         {tasks.map((task) => (
           <CatalogItem
             key={task.id}
@@ -477,14 +491,14 @@ function TaskList({
                 <Button
                   type="text"
                   icon={<Pencil size={15} />}
-                  aria-label={`编辑 ${task.name}`}
+                  aria-label={interfaceCopy('编辑 {{v0}}', { v0: task.name })}
                   onClick={() => onEdit(task)}
                 />
                 <Button
                   type="text"
                   danger
                   icon={<Trash2 size={15} />}
-                  aria-label={`删除 ${task.name}`}
+                  aria-label={interfaceCopy('删除 {{v0}}', { v0: task.name })}
                   onClick={() => onRemove(task)}
                 />
               </>
@@ -497,12 +511,14 @@ function TaskList({
 }
 
 function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate) => void }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <section className="automation-suggestions" aria-labelledby="automation-suggestions-title">
       <div className="automation-suggestion-heading">
         <div>
           <Title level={2} id="automation-suggestions-title">
-            常用模板
+            {interfaceCopy('常用模板')}
           </Title>
         </div>
       </div>
@@ -531,7 +547,7 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
               </span>
               <span className="automation-suggestion-action">
                 <MessageCircleMore size={15} aria-hidden />
-                对话创建
+                {interfaceCopy('对话创建')}
               </span>
             </ControlButton>
           );
@@ -542,23 +558,28 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
 }
 
 function RunList({ runs }: { runs: AutomationRunRecord[] }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const [selected, setSelected] = useState<AutomationRunRecord>();
   return (
     <section className="automation-runs" aria-labelledby="automation-runs-title">
       <div className="automation-runs-heading">
         <div>
-          <Text className="automation-eyebrow">执行历史</Text>
+          <Text className="automation-eyebrow">{interfaceCopy('执行历史')}</Text>
           <Title level={2} id="automation-runs-title">
-            运行记录
+            {interfaceCopy('运行记录')}
           </Title>
         </div>
-        <Text type="secondary">查看每次执行的状态与结果</Text>
+        <Text type="secondary">{interfaceCopy('查看每次执行的状态与结果')}</Text>
       </div>
       {!runs.length ? (
         <div className="automation-runs-empty">
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有运行记录" />
-          <Text type="secondary">任务执行后，运行状态和结果会显示在这里。</Text>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={interfaceCopy('还没有运行记录')}
+          />
+          <Text type="secondary">{interfaceCopy('任务执行后，运行状态和结果会显示在这里。')}</Text>
         </div>
       ) : (
         <div className="automation-run-list">
@@ -578,7 +599,7 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
                 }
               >
                 {run.pendingInteraction
-                  ? '待你处理'
+                  ? interfaceCopy('待你处理')
                   : {
                       pending: '等待执行',
                       running: '执行中',
@@ -593,11 +614,11 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
                   type="link"
                   onClick={() => navigate(`/session/${encodeURIComponent(run.sessionId!)}`)}
                 >
-                  {run.pendingInteraction ? '前往处理' : '打开会话'}
+                  {run.pendingInteraction ? interfaceCopy('前往处理') : interfaceCopy('打开会话')}
                 </Button>
               ) : run.executionId && run.status === 'succeeded' ? (
                 <Button type="link" onClick={() => setSelected(run)}>
-                  查看结果
+                  {interfaceCopy('查看结果')}
                 </Button>
               ) : null}
             </article>
@@ -612,9 +633,16 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
 }
 
 function AutomationResult({ run, onClose }: { run: AutomationRunRecord; onClose(): void }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const result = useAgentExecutionResult(run.executionId);
   return (
-    <Modal open title={`${run.automationName} · 执行结果`} footer={null} onCancel={onClose}>
+    <Modal
+      open
+      title={interfaceCopy('{{v0}} · 执行结果', { v0: run.automationName })}
+      footer={null}
+      onCancel={onClose}
+    >
       <QueryState
         isLoading={result.isLoading}
         error={result.error}
@@ -640,14 +668,15 @@ function AutomationResult({ run, onClose }: { run: AutomationRunRecord; onClose(
           return (
             <div>
               {data.reports?.length ? (
-                <ul aria-label="已保存的 HTML 报告">
+                <ul aria-label={interfaceCopy('已保存的 HTML 报告')}>
                   {data.reports.map((report) => (
                     <li key={report.artifactId}>
                       <a href={report.previewUrl} target="_blank" rel="noopener noreferrer">
-                        打开报告：{report.title}
+                        {interfaceCopy('打开报告：')}
+                        {report.title}
                       </a>
                       {' · '}
-                      <a href={report.downloadUrl}>下载 HTML</a>
+                      <a href={report.downloadUrl}>{interfaceCopy('下载 HTML')}</a>
                     </li>
                   ))}
                 </ul>
@@ -664,16 +693,18 @@ function AutomationResult({ run, onClose }: { run: AutomationRunRecord; onClose(
 }
 
 function AppMissingTaskModal({ onClose }: { onClose: () => void }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Modal
       open
-      title="找不到这个自动化任务"
-      okText="返回列表"
+      title={interfaceCopy('找不到这个自动化任务')}
+      okText={interfaceCopy('返回列表')}
       cancelButtonProps={{ style: { display: 'none' } }}
       onOk={onClose}
       onCancel={onClose}
     >
-      <Text type="secondary">任务可能已被删除，请返回列表后重试。</Text>
+      <Text type="secondary">{interfaceCopy('任务可能已被删除，请返回列表后重试。')}</Text>
     </Modal>
   );
 }

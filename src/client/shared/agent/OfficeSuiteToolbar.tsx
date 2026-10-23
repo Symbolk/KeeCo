@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { CircleAlert, CloudCheck, CloudOff, CloudUpload, Redo2, Undo2, ZoomIn } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -26,6 +27,7 @@ export function OfficeSuiteToolbar({
   section?: 'all' | 'status' | 'history' | 'view';
   children?: ReactNode;
 }) {
+  useInterfaceLanguage();
   const [autoSave, setAutoSave] = useState(true);
   const locked = Boolean(
     session.busy ||
@@ -48,26 +50,26 @@ export function OfficeSuiteToolbar({
     return () => window.clearTimeout(timer);
   }, [section, autoSave, session.staged, session.dirty, session.recovered, locked, session.error]);
   const saveStatus = session.uncertain
-    ? '待确认保存结果'
+    ? interfaceCopy('待确认保存结果')
     : session.conflict
-      ? '存在冲突，草稿已保留'
+      ? interfaceCopy('存在冲突，草稿已保留')
       : session.awaitingRefresh
-        ? '已保存，正在刷新'
+        ? interfaceCopy('已保存，正在刷新')
         : session.error
-          ? '文档操作失败，草稿已保留'
+          ? interfaceCopy('文档操作失败，草稿已保留')
           : session.sourceRebasePending
-            ? '正在同步本地修改…'
+            ? interfaceCopy('正在同步本地修改…')
             : session.busy === 'transact'
-              ? '正在保存…'
+              ? interfaceCopy('正在保存…')
               : session.dirty
                 ? autoSave && !session.recovered
-                  ? '等待保存…'
-                  : '有未保存的更改'
-                : '已保存';
+                  ? interfaceCopy('等待保存…')
+                  : interfaceCopy('有未保存的更改')
+                : interfaceCopy('已保存');
   return (
     <div
       className={`office-suite-toolbar${presentation ? ' is-presentation' : ''}`}
-      aria-label="办公文档快捷工具"
+      aria-label={interfaceCopy('办公文档快捷工具')}
       role="group"
       data-section={section}
     >
@@ -76,10 +78,10 @@ export function OfficeSuiteToolbar({
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
-            aria-label="撤销"
+            aria-label={interfaceCopy('撤销')}
             size="small"
             icon={<Undo2 size={15} />}
-            title="撤销 · Ctrl/⌘ Z"
+            title={interfaceCopy('撤销 · Ctrl/⌘ Z')}
             disabled={locked || !session.canUndo}
             onClick={() => void session.undo()}
             type="text"
@@ -87,10 +89,10 @@ export function OfficeSuiteToolbar({
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
-            aria-label="重做"
+            aria-label={interfaceCopy('重做')}
             size="small"
             icon={<Redo2 size={15} />}
-            title="重做 · Ctrl/⌘ Shift Z"
+            title={interfaceCopy('重做 · Ctrl/⌘ Shift Z')}
             disabled={locked || !session.canRedo}
             onClick={() => void session.redo()}
             type="text"
@@ -113,9 +115,13 @@ export function OfficeSuiteToolbar({
                   : 'default'
           }
           role="checkbox"
-          aria-label="自动保存"
+          aria-label={interfaceCopy('自动保存')}
           aria-checked={autoSave}
-          title={`${saveStatus} · 自动保存${autoSave ? '已开启' : '已关闭'}，点击${autoSave ? '关闭' : '开启'}`}
+          title={interfaceCopy('{{v0}} · 自动保存{{v1}}，点击{{v2}}', {
+            v0: saveStatus,
+            v1: autoSave ? interfaceCopy('已开启') : interfaceCopy('已关闭'),
+            v2: autoSave ? interfaceCopy('关闭') : interfaceCopy('开启')
+          })}
           onClick={() => setAutoSave((value) => !value)}
           type="text"
         >
@@ -139,11 +145,13 @@ export function OfficeSuiteToolbar({
       {zoomable && !compact && (section === 'all' || section === 'view') ? (
         <label
           className="office-zoom-control"
-          title={`文档缩放 · ${fitWidth ? '适应宽度' : `${zoom}%`}`}
+          title={interfaceCopy('文档缩放 · {{v0}}', {
+            v0: fitWidth ? interfaceCopy('适应宽度') : `${zoom}%`
+          })}
         >
           <ZoomIn size={15} aria-hidden />
           <AntSelect
-            aria-label="文档缩放"
+            aria-label={interfaceCopy('文档缩放')}
             size="small"
             variant="borderless"
             value={String(fitWidth ? 'fit' : zoom)}
@@ -152,12 +160,14 @@ export function OfficeSuiteToolbar({
               else onZoom(Number(selectedValue));
             }}
             options={[
-              ...[onFitWidth ? { value: 'fit', label: <>适应宽度</> } : null].filter(
-                (option) => option !== null
-              ),
+              ...[
+                onFitWidth ? { value: 'fit', label: <>{interfaceCopy('适应宽度')}</> } : null
+              ].filter((option) => option !== null),
               ...[60, 75, 90, 100, 110, 125, 150].map((value) => ({
                 value: String(value),
-                label: <>{presentation && value === 100 ? '适应页面' : `${value}%`}</>
+                label: (
+                  <>{presentation && value === 100 ? interfaceCopy('适应页面') : `${value}%`}</>
+                )
               }))
             ]}
           />

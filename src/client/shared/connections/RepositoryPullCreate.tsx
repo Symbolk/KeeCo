@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -20,6 +21,8 @@ export function RepositoryPullCreate({
   connection: ManagedConnection;
   onOpen(number: number): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const client = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [granted, setGranted] = useState(false);
@@ -125,31 +128,31 @@ export function RepositoryPullCreate({
     }
   }
   return (
-    <section className="repository-pull-create" aria-label="创建合并请求">
+    <section className="repository-pull-create" aria-label={interfaceCopy('创建合并请求')}>
       <div className="repository-browser-actions">
         <Button disabled={repository.archived} onClick={() => setExpanded(!expanded)}>
-          {expanded ? '收起创建表单' : '创建合并请求'}
+          {expanded ? interfaceCopy('收起创建表单') : interfaceCopy('创建合并请求')}
         </Button>
       </div>
       {expanded &&
         (!allowed ? (
           <>
-            <p>允许此连接创建合并请求。提交前可以检查分支、标题和说明。</p>
+            <p>{interfaceCopy('允许此连接创建合并请求。提交前可以检查分支、标题和说明。')}</p>
             <Button loading={busy} onClick={() => void grant()}>
-              允许创建合并请求
+              {interfaceCopy('允许创建合并请求')}
             </Button>
           </>
         ) : (
           <div className="repository-pull-form">
             <div className="repository-pull-branches">
               <label>
-                来源分支
+                {interfaceCopy('来源分支')}
                 <Select
-                  aria-label="来源分支"
+                  aria-label={interfaceCopy('来源分支')}
                   showSearch
                   optionFilterProp="label"
                   value={head || undefined}
-                  placeholder="选择已推送的分支"
+                  placeholder={interfaceCopy('选择已推送的分支')}
                   disabled={!!submitted}
                   loading={branches.isFetching}
                   options={choices.map((branch) => ({ value: branch.name, label: branch.name }))}
@@ -158,9 +161,9 @@ export function RepositoryPullCreate({
               </label>
               <span aria-hidden="true">→</span>
               <label>
-                目标分支
+                {interfaceCopy('目标分支')}
                 <Select
-                  aria-label="目标分支"
+                  aria-label={interfaceCopy('目标分支')}
                   showSearch
                   optionFilterProp="label"
                   value={base || undefined}
@@ -171,29 +174,29 @@ export function RepositoryPullCreate({
               </label>
             </div>
             <small className="repository-pull-revisions">
-              {source ? `${head} · ${source.commit.slice(0, 10)}` : '选择来源分支'} →{' '}
-              {target ? `${base} · ${target.commit.slice(0, 10)}` : '选择目标分支'}
+              {source ? `${head} · ${source.commit.slice(0, 10)}` : interfaceCopy('选择来源分支')} →{' '}
+              {target ? `${base} · ${target.commit.slice(0, 10)}` : interfaceCopy('选择目标分支')}
             </small>
             {!submitted && (
               <div className="repository-browser-actions">
                 <Button disabled={branches.isFetching} onClick={() => void branches.refetch()}>
-                  刷新分支
+                  {interfaceCopy('刷新分支')}
                 </Button>
                 {branches.hasNextPage && (
                   <Button
                     disabled={branches.isFetching}
                     onClick={() => void branches.fetchNextPage()}
                   >
-                    加载更多分支
+                    {interfaceCopy('加载更多分支')}
                   </Button>
                 )}
               </div>
             )}
             {branches.error && <p role="alert">{branches.error.message}</p>}
             <label>
-              标题
+              {interfaceCopy('标题')}
               <Input
-                aria-label="合并请求标题"
+                aria-label={interfaceCopy('合并请求标题')}
                 maxLength={256}
                 value={title}
                 disabled={!!submitted}
@@ -201,15 +204,15 @@ export function RepositoryPullCreate({
               />
             </label>
             <label>
-              说明
+              {interfaceCopy('说明')}
               <Input.TextArea
-                aria-label="合并请求说明"
+                aria-label={interfaceCopy('合并请求说明')}
                 maxLength={60_000}
                 autoSize={{ minRows: 4, maxRows: 12 }}
                 value={body}
                 disabled={!!submitted}
                 onChange={(event) => setBody(event.target.value)}
-                placeholder="说明改动原因、内容和验证结果"
+                placeholder={interfaceCopy('说明改动原因、内容和验证结果')}
               />
             </label>
             <Checkbox
@@ -217,9 +220,11 @@ export function RepositoryPullCreate({
               disabled={!!submitted}
               onChange={(event) => setDraft(event.target.checked)}
             >
-              先创建为草稿
+              {interfaceCopy('先创建为草稿')}
             </Checkbox>
-            {head && head === base && <p role="alert">来源分支和目标分支不能相同。</p>}
+            {head && head === base && (
+              <p role="alert">{interfaceCopy('来源分支和目标分支不能相同。')}</p>
+            )}
             {!result || ['pending', 'unknown'].includes(result.status) ? (
               <Button
                 type="primary"
@@ -227,7 +232,11 @@ export function RepositoryPullCreate({
                 disabled={!submitted && (!source || !target || head === base || !title.trim())}
                 onClick={() => void submit()}
               >
-                {submitted ? '查询提交结果' : draft ? '创建草稿合并请求' : '提交合并请求'}
+                {submitted
+                  ? interfaceCopy('查询提交结果')
+                  : draft
+                    ? interfaceCopy('创建草稿合并请求')
+                    : interfaceCopy('提交合并请求')}
               </Button>
             ) : result.status === 'rejected' ? (
               <Button
@@ -238,19 +247,21 @@ export function RepositoryPullCreate({
                   void branches.refetch();
                 }}
               >
-                修改后重新提交
+                {interfaceCopy('修改后重新提交')}
               </Button>
             ) : (
-              <Button
-                onClick={() => onOpen(result.pull!.number)}
-              >{`打开合并请求 #${result.pull!.number}`}</Button>
+              <Button onClick={() => onOpen(result.pull!.number)}>
+                {interfaceCopy('打开合并请求 #{{v0}}', { v0: result.pull!.number })}
+              </Button>
             )}
             {result && (
               <p role="status">
                 {result.message ??
                   (result.status === 'succeeded'
-                    ? `已创建 #${result.pull?.number}`
-                    : '提交结果尚未确认，请稍后查询或查看远端合并请求列表；不会自动重发。')}
+                    ? interfaceCopy('已创建 #{{v0}}', { v0: result.pull?.number })
+                    : interfaceCopy(
+                        '提交结果尚未确认，请稍后查询或查看远端合并请求列表；不会自动重发。'
+                      ))}
               </p>
             )}
           </div>
@@ -262,9 +273,9 @@ export function RepositoryPullCreate({
           {!!records.data?.submissions.length && (
             <>
               <div className="repository-browser-actions">
-                <span>最近提交</span>
+                <span>{interfaceCopy('最近提交')}</span>
                 <Button disabled={records.isFetching} onClick={() => void records.refetch()}>
-                  刷新提交记录
+                  {interfaceCopy('刷新提交记录')}
                 </Button>
               </div>
               {records.data.submissions.map((record) => (
@@ -274,14 +285,20 @@ export function RepositoryPullCreate({
                     {record.head} → {record.base}
                   </small>
                   {record.status === 'succeeded' && record.pull ? (
-                    <Button
-                      onClick={() => onOpen(record.pull!.number)}
-                    >{`打开 #${record.pull.number}`}</Button>
+                    <Button onClick={() => onOpen(record.pull!.number)}>
+                      {interfaceCopy('打开 #{{v0}}', { v0: record.pull.number })}
+                    </Button>
                   ) : (
-                    <span>{record.status === 'rejected' ? '远端未创建' : '提交结果未确认'}</span>
+                    <span>
+                      {record.status === 'rejected'
+                        ? interfaceCopy('远端未创建')
+                        : interfaceCopy('提交结果未确认')}
+                    </span>
                   )}
                   {(record.message || record.status !== 'succeeded') && (
-                    <small>{record.message ?? '请检查远端合并请求列表，不要重复创建。'}</small>
+                    <small>
+                      {record.message ?? interfaceCopy('请检查远端合并请求列表，不要重复创建。')}
+                    </small>
                   )}
                 </div>
               ))}

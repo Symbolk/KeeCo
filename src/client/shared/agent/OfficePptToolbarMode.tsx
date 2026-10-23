@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type ReactNode } from 'react';
 import { Button, Dropdown, Popover } from '@keeco/components/basic';
 import {
@@ -37,6 +38,7 @@ export function OfficePptToolbarModeMenu({
   onChange: (mode: OfficePptToolbarMode) => void;
   onHide: () => void;
 }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
     <Dropdown
@@ -51,7 +53,8 @@ export function OfficePptToolbarModeMenu({
             icon: <PanelTop size={15} />,
             label: (
               <span className="office-ppt-mode-label">
-                简约工具栏{mode === 'compact' ? <Check size={14} /> : null}
+                {interfaceCopy('简约工具栏')}
+                {mode === 'compact' ? <Check size={14} /> : null}
               </span>
             )
           },
@@ -60,12 +63,13 @@ export function OfficePptToolbarModeMenu({
             icon: <PanelsTopLeft size={15} />,
             label: (
               <span className="office-ppt-mode-label">
-                专业工具栏{mode === 'professional' ? <Check size={14} /> : null}
+                {interfaceCopy('专业工具栏')}
+                {mode === 'professional' ? <Check size={14} /> : null}
               </span>
             )
           },
           { type: 'divider' },
-          { key: 'hidden', icon: <PanelTopClose size={15} />, label: '隐藏工具栏' }
+          { key: 'hidden', icon: <PanelTopClose size={15} />, label: interfaceCopy('隐藏工具栏') }
         ],
         onClick: ({ key }) => {
           setOpen(false);
@@ -77,9 +81,9 @@ export function OfficePptToolbarModeMenu({
       <Button
         type="text"
         size="small"
-        aria-label="工具栏切换"
+        aria-label={interfaceCopy('工具栏切换')}
         aria-expanded={open}
-        title="工具栏切换"
+        title={interfaceCopy('工具栏切换')}
         onMouseDown={(e) => e.preventDefault()}
       >
         <ChevronDown size={14} />
@@ -89,13 +93,14 @@ export function OfficePptToolbarModeMenu({
 }
 
 export function OfficePptToolbarRestore({ onRestore }: { onRestore: () => void }) {
+  useInterfaceLanguage();
   return (
     <div className="office-ppt-toolbar-restore">
       <Button
         type="text"
         size="small"
-        aria-label="展开幻灯片工具栏"
-        title="展开工具栏"
+        aria-label={interfaceCopy('展开幻灯片工具栏')}
+        title={interfaceCopy('展开工具栏')}
         onClick={onRestore}
       >
         <ChevronsDown size={15} />
@@ -122,10 +127,15 @@ export function OfficePptCompactTools({
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
+  useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const showParagraphs = useOfficePptToolbarWidth() >= 1100;
   return (
-    <div className="office-ppt-compact-toolbar" role="toolbar" aria-label="PPT 简约工具栏">
+    <div
+      className="office-ppt-compact-toolbar"
+      role="toolbar"
+      aria-label={interfaceCopy('PPT 简约工具栏')}
+    >
       <Popover
         trigger="click"
         destroyOnHidden
@@ -136,17 +146,21 @@ export function OfficePptCompactTools({
           <div className="office-ppt-compact-menu">
             <Popover trigger="click" destroyOnHidden placement="rightTop" content={insertContent}>
               <Button type="text">
-                插入
+                {interfaceCopy('插入')}
                 <ChevronRight size={12} />
               </Button>
             </Popover>
-            <OfficePendingCommand label="动画" icon={WandSparkles} />
+            <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
             <Dropdown
               trigger={['click']}
               menu={{
                 items: [
-                  { key: 'start', label: '从头演示', disabled: presentDisabled },
-                  { key: 'current', label: '从当前页演示', disabled: presentDisabled }
+                  { key: 'start', label: interfaceCopy('从头演示'), disabled: presentDisabled },
+                  {
+                    key: 'current',
+                    label: interfaceCopy('从当前页演示'),
+                    disabled: presentDisabled
+                  }
                 ],
                 onClick: ({ key }) => {
                   setMenuOpen(false);
@@ -155,28 +169,28 @@ export function OfficePptCompactTools({
               }}
             >
               <Button type="text">
-                放映
+                {interfaceCopy('放映')}
                 <ChevronRight size={12} />
               </Button>
             </Dropdown>
           </div>
         }
       >
-        <Button type="text" aria-label="幻灯片菜单" aria-expanded={menuOpen}>
+        <Button type="text" aria-label={interfaceCopy('幻灯片菜单')} aria-expanded={menuOpen}>
           <Menu size={14} />
-          <span>菜单</span>
+          <span>{interfaceCopy('菜单')}</span>
           <ChevronDown size={10} />
         </Button>
       </Popover>
       <div className="office-ppt-compact-history">
         {leadingActions}
-        <OfficePendingCommand label="格式刷" icon={PaintRoller} compact />
-        <OfficePendingCommand label="清除格式" icon={Eraser} compact />
+        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
       </div>
       <Popover trigger="click" destroyOnHidden placement="bottomLeft" content={insertContent}>
-        <Button type="text" aria-label="幻灯片插入">
+        <Button type="text" aria-label={interfaceCopy('幻灯片插入')}>
           <Plus size={15} />
-          <span>插入</span>
+          <span>{interfaceCopy('插入')}</span>
           <ChevronDown size={10} />
         </Button>
       </Popover>
@@ -189,25 +203,34 @@ export function OfficePptCompactTools({
       ) : null}
       <OfficeToolbarPopover
         trigger={(open) => (
-          <Button type="text" aria-label="更多幻灯片工具" aria-expanded={open} title="更多">
+          <Button
+            type="text"
+            aria-label={interfaceCopy('更多幻灯片工具')}
+            aria-expanded={open}
+            title={interfaceCopy('更多')}
+          >
             <MoreHorizontal size={15} />
           </Button>
         )}
       >
         {' '}
-        <div className="office-ppt-compact-more" role="group" aria-label="更多幻灯片工具">
+        <div
+          className="office-ppt-compact-more"
+          role="group"
+          aria-label={interfaceCopy('更多幻灯片工具')}
+        >
           {!showParagraphs ? (
             <OfficePptCompactParagraphTools alignmentActions={alignmentActions} />
           ) : null}
-          <OfficePendingCommand label="分栏" icon={Columns2} compact dropdown />
+          <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
           <OfficePptDrawingTools fillAction={fillAction} inline />
-          <OfficePendingCommand label="切换" icon={ArrowRightLeft} />
-          <OfficePendingCommand label="动画" icon={WandSparkles} />
+          <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />
+          <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
           <OfficePptPageSettings />
         </div>
       </OfficeToolbarPopover>
       <span className="office-ppt-compact-print">
-        <OfficePendingCommand label="打印" icon={Printer} compact />
+        <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
       </span>
     </div>
   );

@@ -1,3 +1,6 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useTranslation } from 'react-i18next';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useQuery } from '@tanstack/react-query';
@@ -37,16 +40,25 @@ const apps = (
 }));
 
 function ClockWidget({ now }: { now: Date }) {
+  useInterfaceLanguage();
   return (
-    <section className="os-card os-clock" aria-label="日期与时间">
+    <section className="os-card os-clock" aria-label={interfaceCopy('日期与时间')}>
       <div>
         <span>
-          {now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}
+          {now.toLocaleDateString(interfaceLocale(), {
+            month: 'long',
+            day: 'numeric',
+            weekday: 'short'
+          })}
         </span>
         <time dateTime={now.toISOString()}>
-          {now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}
+          {now.toLocaleTimeString(interfaceLocale(), {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+          })}
         </time>
-        <small>保持好奇，奔赴更大的世界</small>
+        <small>{interfaceCopy('保持好奇，奔赴更大的世界')}</small>
       </div>
     </section>
   );
@@ -62,6 +74,8 @@ interface DesktopHomeProps {
 }
 
 export default function DesktopHome(props: DesktopHomeProps) {
+  useInterfaceLanguage();
+  useTranslation();
   const { user } = useAuth();
   return (
     <OfficePreviewProvider key={user?.accountId ?? user?.id ?? 'guest'}>
@@ -71,17 +85,25 @@ export default function DesktopHome(props: DesktopHomeProps) {
 }
 
 function HomeSession(props: DesktopHomeProps) {
+  useInterfaceLanguage();
   const { user } = useAuth();
   const session = useSessionView(null);
   const navigate = useNavigate();
   const [drawingError, setDrawingError] = useState('');
   const [drawing, setDrawing] = useState<{ id: string; title: string }>();
-  const [drawingPrefill, setDrawingPrefill] = useState<{ text: string; files?: File[]; key: string }>();
+  const [drawingPrefill, setDrawingPrefill] = useState<{
+    text: string;
+    files?: File[];
+    key: string;
+  }>();
   const drawingSequence = useRef(0);
   const whiteboard = useWhiteboardCommands({
     enabled: Boolean(user),
     scope: (user?.accountId ?? user?.id ?? 'guest') + ':new',
-    onOpen: board => { setDrawingError(''); setDrawing(board); },
+    onOpen: (board) => {
+      setDrawingError('');
+      setDrawing(board);
+    },
     onError: setDrawingError
   });
   const [generation, setGeneration] = useState(0);
@@ -90,36 +112,46 @@ function HomeSession(props: DesktopHomeProps) {
   );
   return (
     <>
-    <SessionComposerAdapter
-      key={generation}
-      scope="new"
-      workspaceCommands={whiteboard.commands}
-      prefill={drawingPrefill}
-      attachedTop={drawingError ? <p role="alert">{drawingError}</p> : undefined}
-      session={session}
-      agentId={agent?.id}
-      agentName={agent?.name}
-      onAgentChange={(next) => {
-        setAgent(next);
-        saveSessionDraftAgent(user?.id, 'new', next);
-      }}
-      projectContext={{
-        projectId: null,
-        onChange: (id) => {
-          if (id) navigate('/session?project=' + encodeURIComponent(id));
-        },
-        onRestore: () => { setDrawingPrefill(undefined); setGeneration((current) => current + 1); }
-      }}
-      renderSurface={(surface) => (
-        <DesktopHomeShell
-          {...props}
-          surface={surface}
-          nativeAgentName={agent?.id.startsWith('external:') ? agent.name : undefined}
+      <SessionComposerAdapter
+        key={generation}
+        scope="new"
+        workspaceCommands={whiteboard.commands}
+        prefill={drawingPrefill}
+        attachedTop={drawingError ? <p role="alert">{drawingError}</p> : undefined}
+        session={session}
+        agentId={agent?.id}
+        agentName={agent?.name}
+        onAgentChange={(next) => {
+          setAgent(next);
+          saveSessionDraftAgent(user?.id, 'new', next);
+        }}
+        projectContext={{
+          projectId: null,
+          onChange: (id) => {
+            if (id) navigate('/session?project=' + encodeURIComponent(id));
+          },
+          onRestore: () => {
+            setDrawingPrefill(undefined);
+            setGeneration((current) => current + 1);
+          }
+        }}
+        renderSurface={(surface) => (
+          <DesktopHomeShell
+            {...props}
+            surface={surface}
+            nativeAgentName={agent?.id.startsWith('external:') ? agent.name : undefined}
+          />
+        )}
+      />
+      {drawing && (
+        <WhiteboardDialog
+          boardId={drawing.id}
+          onClose={() => setDrawing(undefined)}
+          onAsk={(text, files) =>
+            setDrawingPrefill({ text, files, key: `whiteboard-use-${++drawingSequence.current}` })
+          }
         />
       )}
-    />
-    {drawing && <WhiteboardDialog boardId={drawing.id} onClose={() => setDrawing(undefined)}
-      onAsk={(text, files) => setDrawingPrefill({ text, files, key: `whiteboard-use-${++drawingSequence.current}` })} />}
     </>
   );
 }
@@ -134,6 +166,7 @@ function DesktopHomeShell({
   surface,
   nativeAgentName
 }: DesktopHomeProps & { surface: SessionComposerSurface; nativeAgentName?: string }) {
+  useInterfaceLanguage();
   const mobile = useCompactViewport();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -235,19 +268,20 @@ function DesktopHomeShell({
   const account = (
     <ControlButton
       className="os-account"
-      aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
+      aria-label={signedIn ? interfaceCopy('个人中心') : interfaceCopy('登录 KeeCo')}
       onClick={() =>
         signedIn ? navigate(applicationCatalog.profile.href) : requestLogin('manual')
       }
     >
-      {signedIn ? user?.name?.slice(0, 2) || '我' : '登录'}
+      {signedIn ? user?.name?.slice(0, 2) || interfaceCopy('我') : interfaceCopy('登录')}
     </ControlButton>
   );
   const desktopActions = (
     <div className="os-topbar-actions">
       <ControlButton
         ref={searchButton}
-        aria-label="搜索工作空间"
+        data-control="workspace-search"
+        aria-label={interfaceCopy('搜索工作空间')}
         aria-expanded={searchOpen}
         onClick={() => {
           setSearchOpen(true);
@@ -255,10 +289,10 @@ function DesktopHomeShell({
       >
         <Search size={19} />
       </ControlButton>
-      <Link to="/notifications" aria-label="通知中心">
+      <Link to="/notifications" data-control="notifications" aria-label={interfaceCopy('通知中心')}>
         <Bell size={19} />
       </Link>
-      <Link to="/settings?section=general" aria-label="系统设置">
+      <Link to="/settings?section=general" aria-label={interfaceCopy('系统设置')}>
         <Settings2 size={19} />
       </Link>
       {account}
@@ -268,16 +302,17 @@ function DesktopHomeShell({
     <div className="os-topbar-actions">
       <ControlButton
         ref={searchButton}
-        aria-label="搜索工作空间"
+        data-control="workspace-search"
+        aria-label={interfaceCopy('搜索工作空间')}
         aria-expanded={searchOpen}
         onClick={() => {
           setSearchOpen(true);
         }}
       >
         <ApplicationIcon index={6} icon={Search} tone="slate" />
-        <span>搜索</span>
+        <span>{interfaceCopy('搜索')}</span>
       </ControlButton>
-      <Link to="/notifications" aria-label="通知中心">
+      <Link to="/notifications" data-control="notifications" aria-label={interfaceCopy('通知中心')}>
         <ApplicationIcon index={6} icon={Bell} tone="slate" />
         <span>{applicationCatalog.notifications.name}</span>
       </Link>
@@ -285,13 +320,13 @@ function DesktopHomeShell({
   );
   const dockAccount = (
     <ControlButton
-      aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
+      aria-label={signedIn ? interfaceCopy('个人中心') : interfaceCopy('登录 KeeCo')}
       onClick={() =>
         signedIn ? navigate(applicationCatalog.profile.href) : requestLogin('manual')
       }
     >
       <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
-      <span>{signedIn ? applicationCatalog.profile.name : '未登录'}</span>
+      <span>{signedIn ? applicationCatalog.profile.name : interfaceCopy('未登录')}</span>
     </ControlButton>
   );
 
@@ -301,12 +336,13 @@ function DesktopHomeShell({
       <div>
         <h1>
           {mobile ? (
-            '今天，想做点什么？'
+            interfaceCopy('今天，想做点什么？')
           ) : (
             <>
-              和 KeeCo 一起，
+              {interfaceCopy('和 KeeCo 一起，')}
               <br />
-              让想法变成成果<span className="os-caret"> |</span>
+              {interfaceCopy('让想法变成成果')}
+              <span className="os-caret"> |</span>
             </>
           )}
         </h1>
@@ -315,7 +351,7 @@ function DesktopHomeShell({
   );
 
   const sessionComposeCard = (
-    <section className="os-card os-session-compose" aria-label="向 KeeCo 发消息">
+    <section className="os-card os-session-compose" aria-label={interfaceCopy('向 KeeCo 发消息')}>
       {!unified && !mobile && sessionComposeHeading}
       {surface.composer}
       {!unified && signedIn ? (
@@ -324,8 +360,8 @@ function DesktopHomeShell({
             <Heart size={21} aria-hidden />
           </span>
           <span className="personal-companion-invite-copy">
-            <strong>交心</strong>
-            <small>说说近况，聊聊你的习惯和偏好</small>
+            <strong>{interfaceCopy('交心')}</strong>
+            <small>{interfaceCopy('说说近况，聊聊你的习惯和偏好')}</small>
           </span>
           <ChevronRight className="personal-companion-invite-arrow" size={17} aria-hidden />
         </Link>
@@ -361,7 +397,7 @@ function DesktopHomeShell({
           draft={prompt}
           attachmentNames={surface.attachmentNames}
           onStartIdea={() => {
-            preparePrompt('我有一个想法，想和你一起理一理：', true);
+            preparePrompt(interfaceCopy('我有一个想法，想和你一起理一理：'), true);
           }}
           onChooseFiles={() => homeFileInput.current?.click()}
         />
@@ -370,7 +406,7 @@ function DesktopHomeShell({
           type="file"
           multiple
           hidden
-          aria-label="首页选择资料"
+          aria-label={interfaceCopy('首页选择资料')}
           onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = '';
@@ -385,10 +421,10 @@ function DesktopHomeShell({
   return (
     <main
       className={`os-desktop${mobile ? ' os-mobile' : ''}${signedIn ? '' : ' os-desktop-guest'}${centered ? ' os-desktop-centered' : ''}`}
-      aria-label="桌面"
+      aria-label={interfaceCopy('桌面')}
     >
       <header className="os-topbar" inert={background && mobile}>
-        <Link to="/" className="os-brand" aria-label="KeeCo 首页">
+        <Link to="/" className="os-brand" aria-label={interfaceCopy('KeeCo 首页')}>
           <img src="/logo.svg" alt="KeeCo" />
         </Link>
         {!mobile && (
@@ -410,7 +446,7 @@ function DesktopHomeShell({
         {signedIn && !mobile && (
           <div className="os-greeting">
             <div>
-              <p>一起，共赴山海</p>
+              <p>{interfaceCopy('一起，共赴山海')}</p>
               <span>
                 A More Open World
                 <br />
@@ -425,13 +461,13 @@ function DesktopHomeShell({
           </div>
         )}
         {signedIn && centered && (recentSessions.length > 0 || recent.error) && (
-          <section className="os-recent-sessions" aria-label="最近会话">
-            <h2>最近会话</h2>
+          <section className="os-recent-sessions" aria-label={interfaceCopy('最近会话')}>
+            <h2>{interfaceCopy('最近会话')}</h2>
             {recent.error && (
               <p className="os-recent-sessions-error" role="status">
-                暂时无法加载最近会话
+                {interfaceCopy('暂时无法加载最近会话')}
                 <ControlButton htmlType="button" onClick={() => void recent.refetch()}>
-                  重试
+                  {interfaceCopy('重试')}
                 </ControlButton>
               </p>
             )}
@@ -441,11 +477,11 @@ function DesktopHomeShell({
                   <Link to={`/session/${encodeURIComponent(session.id)}`}>
                     <MessageSquare size={16} aria-hidden="true" />
                     <span className="os-recent-session-title">
-                      {session.title.trim() || '未命名会话'}
+                      {session.title.trim() || interfaceCopy('未命名会话')}
                     </span>
                     {session.updatedAt && (
                       <time dateTime={session.updatedAt}>
-                        {new Date(session.updatedAt).toLocaleDateString('zh-CN', {
+                        {new Date(session.updatedAt).toLocaleDateString(interfaceLocale(), {
                           month: 'numeric',
                           day: 'numeric'
                         })}
@@ -469,8 +505,9 @@ function DesktopHomeShell({
 }
 
 function MobileNavigation() {
+  useInterfaceLanguage();
   return (
-    <nav aria-label="应用底部导航" className="os-mobile-navigation">
+    <nav aria-label={interfaceCopy('应用底部导航')} className="os-mobile-navigation">
       <Link to="/" aria-current="page">
         <SharedApplicationGlyph icon={applicationCatalog.desktop.icon} size={22} />
         <span>{applicationCatalog.desktop.name}</span>

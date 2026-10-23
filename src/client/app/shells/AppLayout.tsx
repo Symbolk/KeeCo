@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import {
@@ -73,16 +74,24 @@ const headerNavCatalog: AppHeaderNavItem[] = [
   {
     key: 'docs',
     to: '/docs/',
-    label: '帮助中心',
-    description: '查看模型、智能体与 Coding Agent 接入指南',
+    get label() {
+      return interfaceCopy('帮助中心');
+    },
+    get description() {
+      return interfaceCopy('查看模型、智能体与 Coding Agent 接入指南');
+    },
     icon: BookOpen,
     external: true
   },
   {
     key: 'memory',
     to: '/memory',
-    label: '记忆',
-    description: '个人知识与长期记忆',
+    get label() {
+      return interfaceCopy('记忆');
+    },
+    get description() {
+      return interfaceCopy('个人知识与长期记忆');
+    },
     icon: Database
   }
 ];
@@ -167,6 +176,7 @@ function readStoredSidebarCollapsed(): boolean {
 }
 
 export default function AppLayout() {
+  useInterfaceLanguage();
   const windowContext = useDesktopWindow();
   const embedded = Boolean(windowContext?.embedded);
   const { t } = useTranslation();
@@ -274,7 +284,7 @@ export default function AppLayout() {
     isSandboxWorkspace ||
     isAuthoringWorkspace ||
     location.pathname.startsWith('/agent');
-  const userName = user?.name ?? '成员';
+  const userName = user?.name ?? interfaceCopy('成员');
   const headerNavItems = headerNavCatalog;
   const activeNavKey = computeHeaderNavKey(location.pathname);
   const managementEnabled = hasManagementSurface(user);
@@ -462,7 +472,9 @@ export default function AppLayout() {
           <ControlButton
             htmlType="button"
             className="app-brand app-header-brand-menu"
-            aria-label={mobileNavOpen ? '关闭导航菜单' : '打开导航菜单'}
+            aria-label={
+              mobileNavOpen ? interfaceCopy('关闭导航菜单') : interfaceCopy('打开导航菜单')
+            }
             aria-expanded={mobileNavOpen}
             aria-controls="app-app-sidebar"
             onClick={() => {
@@ -514,7 +526,7 @@ export default function AppLayout() {
       <Button
         className="app-deck-side-account"
         type="text"
-        aria-label={`${userName}，账户菜单`}
+        aria-label={interfaceCopy('{{v0}}，账户菜单', { v0: userName })}
         aria-expanded={openDropdown === 'account'}
       >
         <NameAvatar
@@ -563,7 +575,7 @@ export default function AppLayout() {
                 <div
                   ref={sandboxControlGroupRef}
                   role="group"
-                  aria-label="沙箱工作区控制"
+                  aria-label={interfaceCopy('沙箱工作区控制')}
                   className={`app-sandbox-control-group${
                     sandboxMenuOpen ? ' app-sandbox-control-group-open' : ''
                   }${sandboxMenuTriggerDragging ? ' app-sandbox-control-group-dragging' : ''}`}
@@ -576,12 +588,12 @@ export default function AppLayout() {
                   onPointerUp={finishSandboxMenuPointer}
                   onPointerCancel={finishSandboxMenuPointer}
                 >
-                  <Tooltip title="平台菜单（可上下拖动）">
+                  <Tooltip title={interfaceCopy('平台菜单（可上下拖动）')}>
                     <Button
                       ref={sandboxMenuButtonRef}
                       className="app-sandbox-control-menu"
                       type="text"
-                      aria-label="打开平台菜单"
+                      aria-label={interfaceCopy('打开平台菜单')}
                       aria-expanded={sandboxMenuOpen}
                       aria-controls="app-sandbox-menu-sidebar"
                       tabIndex={sandboxMenuOpen ? -1 : 0}
@@ -607,7 +619,7 @@ export default function AppLayout() {
                       <Button
                         className="app-sandbox-control-account"
                         type="text"
-                        aria-label={`${userName}，账户菜单`}
+                        aria-label={interfaceCopy('{{v0}}，账户菜单', { v0: userName })}
                         aria-expanded={openDropdown === 'account'}
                         tabIndex={sandboxMenuOpen ? -1 : 0}
                         onKeyDown={handleSandboxMenuKeyDown}
@@ -637,7 +649,7 @@ export default function AppLayout() {
                   )}
                 </div>
                 <Drawer
-                  title="平台菜单"
+                  title={interfaceCopy('平台菜单')}
                   placement="right"
                   overlaySize="navigation"
                   open={sandboxMenuOpen}
@@ -651,7 +663,7 @@ export default function AppLayout() {
                   <nav
                     id="app-sandbox-menu-sidebar"
                     className="app-sandbox-menu-sidebar"
-                    aria-label="平台菜单"
+                    aria-label={interfaceCopy('平台菜单')}
                   >
                     {headerNavItems.map((item) => (
                       <HeaderNavLink
@@ -685,7 +697,7 @@ export default function AppLayout() {
                     <ControlButton
                       htmlType="button"
                       className="app-mobile-nav-dismiss"
-                      aria-label="关闭侧栏"
+                      aria-label={interfaceCopy('关闭侧栏')}
                       onClick={() => setMobileNavOpen(false)}
                     />
                   ) : null}
@@ -721,7 +733,7 @@ export default function AppLayout() {
                 inert={mobileNavOpen ? true : undefined}
                 aria-hidden={mobileNavOpen}
               >
-                <PageErrorBoundary pageLabel="当前页面">
+                <PageErrorBoundary pageLabel={interfaceCopy('当前页面')}>
                   <Outlet />
                 </PageErrorBoundary>
               </Content>
@@ -739,13 +751,13 @@ export default function AppLayout() {
             <Modal
               title={appSiteConfig.header.signOut}
               open={logoutConfirmOpen}
-              okText="退出"
+              okText={interfaceCopy('退出')}
               okType="danger"
-              cancelText="取消"
+              cancelText={interfaceCopy('取消')}
               onOk={handleLogout}
               onCancel={() => setLogoutConfirmOpen(false)}
             >
-              确定退出当前账号吗？
+              {interfaceCopy('确定退出当前账号吗？')}
             </Modal>
           </Layout>
         </AppFrameProvider>
@@ -762,6 +774,7 @@ interface AppHeaderNavLinkProps {
 }
 
 function HeaderNavLink({ item, active, onNavigate, variant = 'desktop' }: AppHeaderNavLinkProps) {
+  useInterfaceLanguage();
   const Icon = item.icon;
   const isMobile = variant === 'mobile';
   const content = (

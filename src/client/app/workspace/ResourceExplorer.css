@@ -265,7 +265,7 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 850px) {
-  .resource-explorer:not(.is-compact) {
+  .resource-explorer:not(.is-compact):not(.without-sidebar) {
     grid-template-columns: 164px minmax(0, 1fr);
   }
   .resource-explorer:not(.is-compact) .resource-sidebar {
@@ -281,7 +281,7 @@
   }
 }
 @media (max-width: 560px) {
-  .resource-explorer:not(.is-compact) {
+  .resource-explorer:not(.is-compact):not(.without-sidebar) {
     grid-template-columns: 54px minmax(0, 1fr);
   }
 }

@@ -17,7 +17,9 @@ it.skipIf(!existsSync(configPath))(
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Test database is not configured');
     const schema = `api_standard_skill_${randomUUID().replaceAll('-', '')}`;
-    const database = { ...loaded.database, schema, maxConnections: 5 };
+    const connection = new URL(loaded.database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema} -c transaction_timeout=30s`);
+    const database = { ...loaded.database, connectionString: connection.toString(), schema, maxConnections: 5 };
     const pool = createPool(database, () => {});
     const artifactDir = await mkdtemp(join(tmpdir(), 'keeco-standard-skill-'));
     let api: Awaited<ReturnType<typeof buildApp>> | null = null;

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FileEditingTab, useDirtyFileTabs } from '../../shared/agent/FileEditingState';
 import { OfficeViewActive, OfficeViewRestoreFocus } from '../../shared/agent/officeViewState';
 import { useTabReorder } from './useTabReorder';
@@ -38,6 +39,9 @@ import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
 import { workspaceTabFileType } from './workspaceTabFileType';
+import { workspaceTabLabel } from './workspaceTabLabel';
+import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
+import { workspaceResourceContribution } from './WorkspaceResourceContributions';
 
 const toolIcons = {
   changes: FileDiff,
@@ -69,7 +73,7 @@ export function WorkspaceTabs({
   documentPane,
   navigationPane,
   documentTabKey,
-  hideLabel = '收起标签页'
+  hideLabel = interfaceCopy('收起标签页')
 }: {
   scopeToken?: object;
   tabs: SessionTab[];
@@ -93,6 +97,7 @@ export function WorkspaceTabs({
   documentTabKey?: string;
   hideLabel?: string;
 }) {
+  useInterfaceLanguage();
   const id = useId();
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
@@ -185,7 +190,7 @@ export function WorkspaceTabs({
   return (
     <aside
       className="sess-tabs"
-      aria-label="会话协作标签页"
+      aria-label={interfaceCopy('会话协作标签页')}
       hidden={!active}
       data-resizing={resizing}
       onPointerDownCapture={() => setKeyboardTarget(undefined)}
@@ -204,12 +209,12 @@ export function WorkspaceTabs({
     >
       {resize && !full ? (
         <SplitHandle
-          aria-label="调整对话与标签页宽度"
+          aria-label={interfaceCopy('调整对话与标签页宽度')}
           aria-orientation="vertical"
           aria-valuemin={resize.min}
           aria-valuemax={resize.max}
           aria-valuenow={resize.width}
-          title="拖动调整宽度；双击恢复默认比例"
+          title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.preventDefault();
@@ -263,44 +268,51 @@ export function WorkspaceTabs({
       <EditorTabHeader>
         <EditorTabList
           ref={tabList}
-          aria-label="协作内容"
+          aria-label={interfaceCopy('协作内容')}
           data-dragging={Boolean(sorting.draggingKey)}
         >
           {tabs.map((tab, index) => {
+            const label = workspaceTabLabel(tab, tabs);
             const fileType = workspaceTabFileType(tab);
             const Icon =
-              tab.kind in toolIcons
-                ? toolIcons[tab.kind as SessionTool]
-                : tab.kind === 'meeting' || tab.kind === 'whiteboard'
-                  ? NotebookPen
-                  : tab.kind === 'interaction-resource'
-                    ? tab.resourceKind === 'browser'
-                      ? Globe
-                      : Monitor
-                    : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
-                      ? GitPullRequest
-                    : tab.kind === 'project-environment' ? Package : tab.kind === 'project-files'
-                      ? FolderTree
-                      : tab.kind === 'start'
-                        ? Plus
-                        : fileType === 'sheet'
-                          ? FileSpreadsheet
-                          : fileType === 'slides'
-                            ? Presentation
-                            : fileType === 'pdf'
-                              ? FileType
-                              : FileText;
+              tab.kind === 'resource'
+                ? (workspaceResourceContribution(tab.provider)?.Icon ?? AppWindow)
+                : tab.kind in toolIcons
+                  ? toolIcons[tab.kind as SessionTool]
+                  : tab.kind === 'meeting' || tab.kind === 'whiteboard'
+                    ? NotebookPen
+                    : tab.kind === 'interaction-resource'
+                      ? tab.resourceKind === 'browser'
+                        ? Globe
+                        : Monitor
+                      : tab.kind === 'repository-review' || tab.kind === 'repository-comparison'
+                        ? GitPullRequest
+                        : tab.kind === 'project-environment'
+                          ? Package
+                          : tab.kind === 'project-files'
+                            ? FolderTree
+                            : tab.kind === 'start'
+                              ? Plus
+                              : fileType === 'sheet'
+                                ? FileSpreadsheet
+                                : fileType === 'slides'
+                                  ? Presentation
+                                  : fileType === 'pdf'
+                                    ? FileType
+                                    : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}
                 trigger={['contextMenu']}
                 menu={{
                   items: [
-                    ...(onNew ? [{ key: 'new', label: '新建标签页' }] : []),
-                    ...(onOpen ? [{ key: 'open', label: '打开文件…' }] : []),
-                    ...(onReopen ? [{ key: 'reopen', label: '重新打开已关闭的标签页' }] : []),
+                    ...(onNew ? [{ key: 'new', label: interfaceCopy('新建标签页') }] : []),
+                    ...(onOpen ? [{ key: 'open', label: interfaceCopy('打开文件…') }] : []),
+                    ...(onReopen
+                      ? [{ key: 'reopen', label: interfaceCopy('重新打开已关闭的标签页') }]
+                      : []),
                     ...(onPin && tab.kind === 'project-file' && tab.preview
-                      ? [{ key: 'pin-preview', label: '保留此标签页' }]
+                      ? [{ key: 'pin-preview', label: interfaceCopy('保留此标签页') }]
                       : []),
                     ...tabCloseMenu(tabs, tab.key)
                   ],
@@ -317,7 +329,8 @@ export function WorkspaceTabs({
                 }}
               >
                 <EditorTab
-                  title={tab.title}
+                  title={label.label}
+                  description={label.description}
                   dirty={dirtyTabs.has(tab.key)}
                   data-tab-key={tab.key}
                   data-preview={(tab.kind === 'project-file' && tab.preview) || undefined}
@@ -408,13 +421,17 @@ export function WorkspaceTabs({
           <WorkspaceNewTabButton
             onNew={onNew}
             onNewResource={onNewResource}
-            showMenu={overflow || !onNew || Boolean(onNewResource)}
+            showMenu={overflow || !onNew}
             onOpen={onOpen}
             onReopen={onReopen}
             dirtyTabs={dirtyTabs}
             allTabs={tabs}
             onClose={active ? (action) => void close(active, action) : undefined}
-            tabs={overflow ? tabs : []}
+            tabs={
+              overflow || !onNew
+                ? tabs.map((tab) => ({ ...tab, title: workspaceTabLabel(tab, tabs).label }))
+                : []
+            }
             active={active}
             onSelect={onSelect}
           />
@@ -423,8 +440,8 @@ export function WorkspaceTabs({
         {onToggleFull && (
           <EditorTabAction
             htmlType="button"
-            aria-label={full ? '恢复左右分栏' : '展开为完整视图'}
-            title={full ? '恢复左右分栏' : '完整视图'}
+            aria-label={full ? interfaceCopy('恢复左右分栏') : interfaceCopy('展开为完整视图')}
+            title={full ? interfaceCopy('恢复左右分栏') : interfaceCopy('完整视图')}
             onClick={onToggleFull}
           >
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
@@ -445,7 +462,7 @@ export function WorkspaceTabs({
           <EditorActionBar
             ref={setDocumentActions}
             role="toolbar"
-            aria-label="文档操作"
+            aria-label={interfaceCopy('文档操作')}
             hidden={
               active !== documentTabKey ||
               !tabs.some((tab) => tab.key === active && tab.kind === 'document')
@@ -471,7 +488,7 @@ export function WorkspaceTabs({
                   key={tab.key}
                   ref={actionRefs.current.get(tab.key)}
                   role="toolbar"
-                  aria-label="文件操作"
+                  aria-label={interfaceCopy('文件操作')}
                   hidden={active !== tab.key}
                 />
               );
@@ -487,7 +504,12 @@ export function WorkspaceTabs({
                 key={tab.key}
               >
                 <FileEditingTab tabKey={tab.key}>
-                  {renderTab(tab, fileActions[tab.key] ?? null)}
+                  <WorkspaceTabVisibility
+                    visible={active === tab.key}
+                    lazy={tab.kind === 'resource'}
+                  >
+                    {renderTab(tab, fileActions[tab.key] ?? null)}
+                  </WorkspaceTabVisibility>
                 </FileEditingTab>
               </div>
             ) : null

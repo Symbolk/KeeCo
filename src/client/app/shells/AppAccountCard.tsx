@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import AccountQuotaSummary from '../components/AccountQuotaSummary';
 import type { LoginCandidate } from '@keeco/shared/api';
 import { loginCandidateKey } from '@keeco/shared/auth';
@@ -35,13 +36,39 @@ interface AccountNavItem {
 }
 
 const accountNavItems: AccountNavItem[] = [
-  { key: 'devices', to: '/profile/devices', label: '登录设备', icon: ShieldCheck, external: true },
-  { key: 'token', to: '/profile/token', label: 'Token 用量', icon: LineChart, external: true },
-  { key: 'billing', to: '/profile/billing', label: '费用账单', icon: ReceiptText, external: true },
+  {
+    key: 'devices',
+    to: '/profile/devices',
+    get label() {
+      return interfaceCopy('登录设备');
+    },
+    icon: ShieldCheck,
+    external: true
+  },
+  {
+    key: 'token',
+    to: '/profile/token',
+    get label() {
+      return interfaceCopy('Token 用量');
+    },
+    icon: LineChart,
+    external: true
+  },
+  {
+    key: 'billing',
+    to: '/profile/billing',
+    get label() {
+      return interfaceCopy('费用账单');
+    },
+    icon: ReceiptText,
+    external: true
+  },
   {
     key: 'docs',
     to: '/docs/',
-    label: '帮助中心',
+    get label() {
+      return interfaceCopy('帮助中心');
+    },
     icon: BookOpen,
     external: true
   },
@@ -49,7 +76,9 @@ const accountNavItems: AccountNavItem[] = [
   {
     key: 'notifications',
     to: '/notifications',
-    label: '通知中心',
+    get label() {
+      return interfaceCopy('通知中心');
+    },
     icon: Bell
   }
 ];
@@ -79,6 +108,7 @@ export default function AppAccountCard({
   onSwitchSurface,
   onLogout
 }: AppAccountCardProps) {
+  useInterfaceLanguage();
   const { t } = useTranslation();
   const connection = useAccountConnection();
   // 不传 month：后端按租户账期（BillingCycleDay）解析当前结算周期，
@@ -86,7 +116,7 @@ export default function AppAccountCard({
   const quotaQuery = useAccountQuotas({ retry: false, staleTime: 60_000 });
 
   return (
-    <div className="app-account-card" aria-label="账户菜单" style={themeStyle}>
+    <div className="app-account-card" aria-label={interfaceCopy('账户菜单')} style={themeStyle}>
       <section className="app-account-card-summary">
         <div className="app-account-card-identity">
           <span className="app-account-card-avatar-wrap" aria-hidden="true">
@@ -101,19 +131,19 @@ export default function AppAccountCard({
           <a
             href="/profile"
             className="app-account-card-name"
-            aria-label={`${userName}，个人中心`}
+            aria-label={interfaceCopy('{{v0}}，个人中心', { v0: userName })}
             onClick={onNavigate}
           >
             {userName}
           </a>
         </div>
 
-        <div className="app-account-card-quota" aria-label="已用与额度">
+        <div className="app-account-card-quota" aria-label={interfaceCopy('已用与额度')}>
           <AccountQuotaSummary data={quotaQuery.data} hasError={quotaQuery.isError} />
         </div>
       </section>
 
-      <nav className="app-account-card-nav" aria-label="账户功能入口">
+      <nav className="app-account-card-nav" aria-label={interfaceCopy('账户功能入口')}>
         {accountNavItems
           .filter(
             (item) =>
@@ -157,7 +187,7 @@ export default function AppAccountCard({
           type="text"
         >
           <MessageSquarePlus size={16} aria-hidden="true" />
-          <span>功能反馈</span>
+          <span>{interfaceCopy('功能反馈')}</span>
         </TextButton>
       </nav>
 

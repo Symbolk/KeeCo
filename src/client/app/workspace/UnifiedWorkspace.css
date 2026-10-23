@@ -68,6 +68,12 @@
   background: transparent;
   box-shadow: none;
 }
+.workspace-rail :is(.workspace-rail-primary, .workspace-rail-utilities) > :is(a, button) > span {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 .workspace-rail :is(a, button):hover,
 .workspace-rail [aria-current='page'] {
   color: var(--sess-accent) !important;

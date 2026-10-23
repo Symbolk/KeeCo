@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -47,6 +48,7 @@ export function PluginConfigurationForm({
   onDisable,
   onDelete
 }: PluginConfigurationFormProps) {
+  useInterfaceLanguage();
   const [form] = Form.useForm<Record<string, unknown>>();
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error' | 'info';
@@ -87,13 +89,14 @@ export function PluginConfigurationForm({
       await onValidate(await changedValues());
       setFeedback({
         type: 'success',
-        message: '配置验证通过。'
+        message: interfaceCopy('配置验证通过。')
       });
     } catch (error) {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
       setFeedback({
         type: 'error',
-        message: error instanceof Error ? error.message : '配置验证失败，请检查配置后重试。'
+        message:
+          error instanceof Error ? error.message : interfaceCopy('配置验证失败，请检查配置后重试。')
       });
     }
   }
@@ -113,16 +116,17 @@ export function PluginConfigurationForm({
         type: outcome === 'pending' || outcome === 'restart-required' ? 'info' : 'success',
         message:
           outcome === 'pending'
-            ? '配置已保存，启用插件后生效。'
+            ? interfaceCopy('配置已保存，启用插件后生效。')
             : outcome === 'restart-required'
-              ? '配置已保存，需要重启；当前仍使用原配置。'
-              : '配置已保存。'
+              ? interfaceCopy('配置已保存，需要重启；当前仍使用原配置。')
+              : interfaceCopy('配置已保存。')
       });
     } catch (error) {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
       setFeedback({
         type: 'error',
-        message: error instanceof Error ? error.message : '配置操作失败，请稍后重试。'
+        message:
+          error instanceof Error ? error.message : interfaceCopy('配置操作失败，请稍后重试。')
       });
     }
   }
@@ -142,19 +146,20 @@ export function PluginConfigurationForm({
         type: outcome === 'pending' || outcome === 'restart-required' ? 'info' : 'success',
         message:
           outcome === 'pending'
-            ? '默认配置已保存，启用插件后生效。'
+            ? interfaceCopy('默认配置已保存，启用插件后生效。')
             : outcome === 'restart-required'
-              ? '默认配置已保存，需要重启后生效。'
+              ? interfaceCopy('默认配置已保存，需要重启后生效。')
               : action === 'disable'
-                ? '配置已停用。'
+                ? interfaceCopy('配置已停用。')
                 : configuration.configurationScope === 'tenant'
-                  ? '已恢复插件默认配置。'
-                  : '当前配置已删除。'
+                  ? interfaceCopy('已恢复插件默认配置。')
+                  : interfaceCopy('当前配置已删除。')
       });
     } catch (error) {
       setFeedback({
         type: 'error',
-        message: error instanceof Error ? error.message : '配置操作失败，请稍后重试。'
+        message:
+          error instanceof Error ? error.message : interfaceCopy('配置操作失败，请稍后重试。')
       });
       throw error;
     }
@@ -163,7 +168,9 @@ export function PluginConfigurationForm({
   return (
     <section
       className="plugin-configuration-form"
-      aria-label={scopeLabel ?? (scope === 'self' ? '我的配置' : '租户配置')}
+      aria-label={
+        scopeLabel ?? (scope === 'self' ? interfaceCopy('我的配置') : interfaceCopy('租户配置'))
+      }
     >
       <div className="plugin-configuration-status" data-status={configuration.configuration.status}>
         <span>
@@ -177,8 +184,10 @@ export function PluginConfigurationForm({
       <Paragraph className="plugin-configuration-hint" type="secondary">
         {configurationHint ??
           (scope === 'self'
-            ? '使用当前有效配置。修改后作为个人设置；清除个人设置可恢复租户默认值。密钥不会显示。'
-            : '作为租户默认配置。保存后以实际生效状态为准，密钥不会显示。')}
+            ? interfaceCopy(
+                '使用当前有效配置。修改后作为个人设置；清除个人设置可恢复租户默认值。密钥不会显示。'
+              )
+            : interfaceCopy('作为租户默认配置。保存后以实际生效状态为准，密钥不会显示。'))}
       </Paragraph>
 
       {feedback ? (
@@ -227,13 +236,19 @@ export function PluginConfigurationForm({
                   <Space size={6} wrap>
                     <span>{property.title || field}</span>
                     {overridden ? (
-                      <span className="plugin-configuration-field-note">个人覆盖</span>
+                      <span className="plugin-configuration-field-note">
+                        {interfaceCopy('个人覆盖')}
+                      </span>
                     ) : null}
                     {inherited ? (
-                      <span className="plugin-configuration-field-note">继承租户</span>
+                      <span className="plugin-configuration-field-note">
+                        {interfaceCopy('继承租户')}
+                      </span>
                     ) : null}
                     {configured && !overridden ? (
-                      <span className="plugin-configuration-field-note">已保存</span>
+                      <span className="plugin-configuration-field-note">
+                        {interfaceCopy('已保存')}
+                      </span>
                     ) : null}
                     {configured && configuration.valuesAvailable ? (
                       <Button
@@ -254,10 +269,10 @@ export function PluginConfigurationForm({
                         }}
                       >
                         {clearedFields.has(field)
-                          ? '撤销清除'
+                          ? interfaceCopy('撤销清除')
                           : scope === 'self'
-                            ? '恢复默认'
-                            : '清除'}
+                            ? interfaceCopy('恢复默认')
+                            : interfaceCopy('清除')}
                       </Button>
                     ) : null}
                   </Space>
@@ -281,39 +296,45 @@ export function PluginConfigurationForm({
             {lifecycleActions && configuration.configuration.present ? (
               <>
                 <Popconfirm
-                  title="停用当前配置？"
+                  title={interfaceCopy('停用当前配置？')}
                   description={
                     configuration.configurationScope === 'tenant'
-                      ? '插件将停止接收新调用，进行中的调用按运行时规则排空。'
+                      ? interfaceCopy('插件将停止接收新调用，进行中的调用按运行时规则排空。')
                       : scope === 'self'
-                        ? '停用后将恢复租户配置。'
-                        : '停用后租户默认值不再生效。'
+                        ? interfaceCopy('停用后将恢复租户配置。')
+                        : interfaceCopy('停用后租户默认值不再生效。')
                   }
-                  okText="停用"
-                  cancelText="取消"
+                  okText={interfaceCopy('停用')}
+                  cancelText={interfaceCopy('取消')}
                   onConfirm={() => lifecycle('disable')}
                 >
                   <Button danger type="text" size="small">
-                    停用
+                    {interfaceCopy('停用')}
                   </Button>
                 </Popconfirm>
                 <Popconfirm
                   title={
                     configuration.configurationScope === 'tenant'
-                      ? '恢复插件默认配置？'
-                      : '删除当前配置？'
+                      ? interfaceCopy('恢复插件默认配置？')
+                      : interfaceCopy('删除当前配置？')
                   }
                   description={
                     configuration.configurationScope === 'tenant'
-                      ? '恢复包的默认配置，历史记录仍保留。'
-                      : '只删除当前作用域的配置，不会删除插件。'
+                      ? interfaceCopy('恢复包的默认配置，历史记录仍保留。')
+                      : interfaceCopy('只删除当前作用域的配置，不会删除插件。')
                   }
-                  okText={configuration.configurationScope === 'tenant' ? '恢复默认' : '删除'}
-                  cancelText="取消"
+                  okText={
+                    configuration.configurationScope === 'tenant'
+                      ? interfaceCopy('恢复默认')
+                      : interfaceCopy('删除')
+                  }
+                  cancelText={interfaceCopy('取消')}
                   onConfirm={() => lifecycle('delete')}
                 >
                   <Button type="text" size="small" danger>
-                    {configuration.configurationScope === 'tenant' ? '恢复默认' : '删除'}
+                    {configuration.configurationScope === 'tenant'
+                      ? interfaceCopy('恢复默认')
+                      : interfaceCopy('删除')}
                   </Button>
                 </Popconfirm>
               </>
@@ -321,10 +342,10 @@ export function PluginConfigurationForm({
           </div>
           <Space>
             <Button onClick={() => void validate()} loading={pending}>
-              验证配置
+              {interfaceCopy('验证配置')}
             </Button>
             <SaveButton onClick={() => void submit()} loading={pending}>
-              保存配置
+              {interfaceCopy('保存配置')}
             </SaveButton>
           </Space>
         </div>
@@ -339,11 +360,11 @@ function configurationFieldControl(
   inherited: boolean
 ) {
   const placeholder = configured
-    ? '已保存；输入新值以替换'
+    ? interfaceCopy('已保存；输入新值以替换')
     : inherited
-      ? '留空继续继承租户配置'
+      ? interfaceCopy('留空继续继承租户配置')
       : property.default !== undefined
-        ? `默认值：${String(property.default)}`
+        ? interfaceCopy('默认值：{{v0}}', { v0: String(property.default) })
         : undefined;
   if (property.format === 'multiline')
     return (
@@ -401,17 +422,17 @@ function configurationFieldRules(
           required &&
           !alreadySatisfied
         ) {
-          throw new Error('此配置项为必填项');
+          throw new Error(interfaceCopy('此配置项为必填项'));
         }
         if (typeof value === 'string') {
           if (property.minLength !== undefined && value.length < property.minLength) {
-            throw new Error(`至少输入 ${property.minLength} 个字符`);
+            throw new Error(interfaceCopy('至少输入 {{v0}} 个字符', { v0: property.minLength }));
           }
           if (property.maxLength !== undefined && value.length > property.maxLength) {
-            throw new Error(`最多输入 ${property.maxLength} 个字符`);
+            throw new Error(interfaceCopy('最多输入 {{v0}} 个字符', { v0: property.maxLength }));
           }
           if (property.format === 'uri' && value && !/^https?:\/\//i.test(value)) {
-            throw new Error('请输入有效的 HTTP(S) 地址');
+            throw new Error(interfaceCopy('请输入有效的 HTTP(S) 地址'));
           }
         }
       }
@@ -421,19 +442,19 @@ function configurationFieldRules(
 
 function configurationSourceLabel(source: PluginConfigurationView['effective']['source']) {
   return {
-    none: '未配置',
-    tenant: '使用租户配置',
-    user: '使用个人配置',
-    mixed: '混合配置'
+    none: interfaceCopy('未配置'),
+    tenant: interfaceCopy('使用租户配置'),
+    user: interfaceCopy('使用个人配置'),
+    mixed: interfaceCopy('混合配置')
   }[source];
 }
 
 function configurationStatusLabel(status: PluginConfigurationView['configuration']['status']) {
   return {
-    unconfigured: '当前作用域未配置',
-    checking: '校验中',
-    active: '已生效',
-    invalid: '配置无效',
-    disabled: '已停用'
+    unconfigured: interfaceCopy('当前作用域未配置'),
+    checking: interfaceCopy('校验中'),
+    active: interfaceCopy('已生效'),
+    invalid: interfaceCopy('配置无效'),
+    disabled: interfaceCopy('已停用')
   }[status];
 }

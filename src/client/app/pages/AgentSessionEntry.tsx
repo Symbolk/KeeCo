@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { ContentState } from '@keeco/components/basic';
 import { Link, Navigate } from 'react-router-dom';
@@ -12,6 +13,8 @@ export function AgentSessionEntry({
   runtimeSessionId: string;
   title: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [result, setResult] = useState<{ key: string; sessionId: string; agentId: string }>();
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -37,11 +40,11 @@ export function AgentSessionEntry({
         layout="fill"
         tone="error"
         title={error}
-        actions={<Link to="/">返回首页</Link>}
+        actions={<Link to="/">{interfaceCopy('返回首页')}</Link>}
       />
     );
   if (result?.key !== runtimeSessionId)
-    return <ContentState layout="fill" busy title="正在打开会话…" />;
+    return <ContentState layout="fill" busy title={interfaceCopy('正在打开会话…')} />;
   return (
     <Navigate
       to={`/session/${encodeURIComponent(result.sessionId)}`}

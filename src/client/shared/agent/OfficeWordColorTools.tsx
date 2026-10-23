@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type KeyboardEvent } from 'react';
 import { Button, Tooltip } from '@keeco/components/basic';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
@@ -115,9 +116,10 @@ export function OfficeWordColorTool({
   disabled?: boolean;
   onChange?: (color: string) => void;
 }) {
+  useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const shading = kind === 'shading';
-  const label = shading ? '底纹颜色' : '文字颜色';
+  const label = shading ? interfaceCopy('底纹颜色') : interfaceCopy('文字颜色');
   const unavailable = shading || disabled || !onChange;
   const current = value?.toUpperCase();
   const lastColor = recent[0] || value || (shading ? '#FFFF00' : '#263445');
@@ -134,7 +136,7 @@ export function OfficeWordColorTool({
           type="text"
           role="option"
           aria-label={color}
-          title={shading ? `${color} · 底纹颜色暂未接入` : color}
+          title={shading ? interfaceCopy('{{v0}} · 底纹颜色暂未接入', { v0: color }) : color}
           aria-selected={current === color}
           disabled={unavailable}
           tabIndex={index === Math.max(0, colors.indexOf(current || '')) ? 0 : -1}
@@ -149,7 +151,13 @@ export function OfficeWordColorTool({
   );
   return (
     <span className="office-word-split-command">
-      <Tooltip title={shading ? '底纹颜色 · 此功能暂未接入' : `文字颜色 · 应用 ${lastColor}`}>
+      <Tooltip
+        title={
+          shading
+            ? interfaceCopy('底纹颜色 · 此功能暂未接入')
+            : interfaceCopy('文字颜色 · 应用 {{v0}}', { v0: lastColor })
+        }
+      >
         <span>
           <Button
             type="text"
@@ -174,8 +182,8 @@ export function OfficeWordColorTool({
             type="text"
             size="small"
             className="office-word-split-arrow"
-            aria-label={`${label} 更多选项`}
-            title={`${label} 更多选项`}
+            aria-label={interfaceCopy('{{v0}} 更多选项', { v0: label })}
+            title={interfaceCopy('{{v0}} 更多选项', { v0: label })}
             aria-expanded={expanded}
             onMouseDown={(event) => event.preventDefault()}
           >
@@ -183,20 +191,30 @@ export function OfficeWordColorTool({
           </Button>
         )}
       >
-        <div className="office-word-color-panel" role="group" aria-label={`${label}色板`}>
-          <Tooltip title={shading ? '无颜色 · 底纹颜色暂未接入' : '默认 · 默认颜色重置暂未接入'}>
+        <div
+          className="office-word-color-panel"
+          role="group"
+          aria-label={interfaceCopy('{{v0}}色板', { v0: label })}
+        >
+          <Tooltip
+            title={
+              shading
+                ? interfaceCopy('无颜色 · 底纹颜色暂未接入')
+                : interfaceCopy('默认 · 默认颜色重置暂未接入')
+            }
+          >
             <span className="office-word-color-reset" tabIndex={0}>
               <Button type="text" disabled>
-                {shading ? '无颜色' : '默认'}
+                {shading ? interfaceCopy('无颜色') : interfaceCopy('默认')}
               </Button>
             </span>
           </Tooltip>
-          {swatches(tones, `${label}分级色`)}
-          <div className="office-word-color-label">标准色</div>
-          {swatches(standard, `${label}标准色`)}
-          <div className="office-word-color-label">最近使用</div>
+          {swatches(tones, interfaceCopy('{{v0}}分级色', { v0: label }))}
+          <div className="office-word-color-label">{interfaceCopy('标准色')}</div>
+          {swatches(standard, interfaceCopy('{{v0}}标准色', { v0: label }))}
+          <div className="office-word-color-label">{interfaceCopy('最近使用')}</div>
           <div className="office-word-color-recent">
-            {swatches(recent, `${label}最近使用`)}
+            {swatches(recent, interfaceCopy('{{v0}}最近使用', { v0: label }))}
             {Array.from({ length: Math.max(0, 10 - recent.length) }, (_, index) => (
               <span className="office-word-empty-color" key={index} aria-hidden />
             ))}
@@ -204,13 +222,13 @@ export function OfficeWordColorTool({
           <div className="office-word-custom-color">
             <ColorInput
               placement="right"
-              aria-label={`${label}更多颜色`}
+              aria-label={interfaceCopy('{{v0}}更多颜色', { v0: label })}
               value={value || '#263445'}
               disabled={unavailable}
               onChange={(color) => pick(color, false)}
             >
               <span className="office-word-color-wheel" aria-hidden />
-              <span>更多颜色</span>
+              <span>{interfaceCopy('更多颜色')}</span>
               <ChevronRight size={12} aria-hidden />
             </ColorInput>
           </div>

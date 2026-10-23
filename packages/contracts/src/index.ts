@@ -539,3 +539,4 @@ export * from './system-calendar.js';
 export * from './asset-localization.js';
 
 export type { ConversationSpec } from './graph-definition.js';
+export * from './user-terminal.js';

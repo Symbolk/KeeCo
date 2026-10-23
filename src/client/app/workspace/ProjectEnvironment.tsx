@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ProjectEnvironmentCache, ProjectEnvironmentReview } from '@keeco/contracts';
 import { Button, TextInput } from '@keeco/components/basic';
@@ -13,7 +14,8 @@ import {
 } from '../session/projectApi';
 import './ProjectEnvironment.css';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : interfaceCopy('操作失败，请重试。');
 const bytes = (value: number) =>
   value < 1024
     ? `${value} B`
@@ -21,15 +23,21 @@ const bytes = (value: number) =>
       ? `${(value / 1024).toFixed(1)} KB`
       : `${(value / 1024 / 1024).toFixed(1)} MB`;
 function state(review?: ProjectEnvironmentReview) {
-  if (!review?.record || review.record.status === 'cleared') return '未准备';
-  if (review.record.status === 'preparing') return '准备中';
-  if (!review.current) return '依赖已变化';
-  return { prepared: '已就绪', failed: '准备失败', interrupted: '已中断' }[review.record.status];
+  if (!review?.record || review.record.status === 'cleared') return interfaceCopy('未准备');
+  if (review.record.status === 'preparing') return interfaceCopy('准备中');
+  if (!review.current) return interfaceCopy('依赖已变化');
+  return {
+    prepared: interfaceCopy('已就绪'),
+    failed: interfaceCopy('准备失败'),
+    interrupted: interfaceCopy('已中断')
+  }[review.record.status];
 }
 export function ProjectEnvironment({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   return <EnvironmentView key={projectId} projectId={projectId} />;
 }
 function EnvironmentView({ projectId }: { projectId: string }) {
+  useInterfaceLanguage();
   const rootId = useId();
   const [root, setRoot] = useState('');
   const [inputRoot, setInputRoot] = useState('');
@@ -71,7 +79,10 @@ function EnvironmentView({ projectId }: { projectId: string }) {
         environment.value.record.status !== 'preparing'
       )
         setNotice((value) =>
-          value.startsWith('已开始准备') || value.startsWith('已请求取消') ? '' : value
+          value.startsWith(interfaceCopy('已开始准备')) ||
+          value.startsWith(interfaceCopy('已请求取消'))
+            ? ''
+            : value
         );
       if (
         (usage.status === 'fulfilled' && usage.value.preparing.length) ||
@@ -122,21 +133,23 @@ function EnvironmentView({ projectId }: { projectId: string }) {
   const preparingCurrentRoot = pending.some((record) => record.root === root);
   const ready = !preparingCurrentRoot && review?.record?.status === 'prepared' && review.current;
   return (
-    <section className="project-environment" aria-label="项目依赖">
+    <section className="project-environment" aria-label={interfaceCopy('项目依赖')}>
       <header>
         <div>
           <Package size={20} />
-          <h2>项目依赖</h2>
+          <h2>{interfaceCopy('项目依赖')}</h2>
         </div>
         <Button
-          aria-label="刷新依赖状态"
+          aria-label={interfaceCopy('刷新依赖状态')}
           disabled={busy}
           onClick={() => setReload((value) => value + 1)}
         >
           <RefreshCw size={16} />
         </Button>
       </header>
-      <p className="project-environment-intro">准备项目所需的软件包，供会话中的构建和测试使用。</p>
+      <p className="project-environment-intro">
+        {interfaceCopy('准备项目所需的软件包，供会话中的构建和测试使用。')}
+      </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -146,35 +159,37 @@ function EnvironmentView({ projectId }: { projectId: string }) {
           setReload((value) => value + 1);
         }}
       >
-        <label htmlFor={rootId}>依赖目录</label>
+        <label htmlFor={rootId}>{interfaceCopy('依赖目录')}</label>
         <div>
           <TextInput
             id={rootId}
-            placeholder="项目根目录"
+            placeholder={interfaceCopy('项目根目录')}
             value={inputRoot}
             disabled={busy}
             onChange={(event) => setInputRoot(event.target.value)}
           />
           <Button htmlType="submit" disabled={busy}>
-            查看
+            {interfaceCopy('查看')}
           </Button>
         </div>
-        <small>默认使用项目根目录；子项目可填写相对路径，如 apps/web。</small>
+        <small>{interfaceCopy('默认使用项目根目录；子项目可填写相对路径，如 apps/web。')}</small>
       </form>
-      {loading ? <p role="status">读取依赖状态…</p> : null}
+      {loading ? <p role="status">{interfaceCopy('读取依赖状态…')}</p> : null}
       {error && <p role="alert">{error}</p>}
       {review && (
         <div className="project-environment-summary">
           <div className="project-environment-state">
-            <strong>{preparingCurrentRoot ? '准备中' : state(review)}</strong>
-            <span>npm · {review.packageCount} 个软件包</span>
+            <strong>{preparingCurrentRoot ? interfaceCopy('准备中') : state(review)}</strong>
+            <span>
+              npm · {review.packageCount} {interfaceCopy(' 个软件包')}
+            </span>
           </div>
           <p>
             {ready
-              ? '当前锁文件对应的依赖已缓存，可在项目会话中运行构建和测试。'
+              ? interfaceCopy('当前锁文件对应的依赖已缓存，可在项目会话中运行构建和测试。')
               : !review.current && review.record?.status === 'prepared'
-                ? '锁文件已变化，请更新依赖后再运行构建和测试。'
-                : '依照 package-lock.json 下载固定版本的软件包。'}
+                ? interfaceCopy('锁文件已变化，请更新依赖后再运行构建和测试。')
+                : interfaceCopy('依照 package-lock.json 下载固定版本的软件包。')}
           </p>
           {review.record?.error && <p role="status">{review.record.error}</p>}
           <Button
@@ -196,75 +211,89 @@ function EnvironmentView({ projectId }: { projectId: string }) {
                 });
                 command.current = { binding: '', key: '' };
                 if (record.status === 'failed' || record.status === 'interrupted')
-                  throw Error(record.error ?? '依赖准备未完成');
+                  throw Error(record.error ?? interfaceCopy('依赖准备未完成'));
                 setNotice(
                   record.status === 'preparing'
-                    ? '已开始准备，可切换页签后回来查看。'
-                    : '依赖已准备完成。'
+                    ? interfaceCopy('已开始准备，可切换页签后回来查看。')
+                    : interfaceCopy('依赖已准备完成。')
                 );
               }).catch(() => {});
             }}
           >
             <Download size={16} />
-            {ready ? '已准备当前依赖' : review.record ? '更新依赖' : '准备依赖'}
+            {ready
+              ? interfaceCopy('已准备当前依赖')
+              : review.record
+                ? interfaceCopy('更新依赖')
+                : interfaceCopy('准备依赖')}
           </Button>
           <details>
-            <summary>准备方式</summary>
+            <summary>{interfaceCopy('准备方式')}</summary>
             <p>
-              从公共 npm
-              仓库下载并校验软件包，随后在隔离环境中离线安装；安装时不会运行生命周期脚本。需要安装脚本的依赖可能无法使用。
+              {interfaceCopy(
+                '从公共 npm 仓库下载并校验软件包，随后在隔离环境中离线安装；安装时不会运行生命周期脚本。需要安装脚本的依赖可能无法使用。'
+              )}
             </p>
             <p>
-              依赖摘要：<code>{review.digest}</code>
+              {interfaceCopy('依赖摘要：')}
+              <code>{review.digest}</code>
             </p>
           </details>
         </div>
       )}
       {pending.map((record) => (
         <div className="project-environment-pending" key={record.id}>
-          <span>正在准备：{record.root || '项目根目录'}</span>
+          <span>
+            {interfaceCopy('正在准备：')}
+            {record.root || interfaceCopy('项目根目录')}
+          </span>
           <Button
             disabled={busy}
             onClick={() => {
               void act(async () => {
                 const result = await cancelProjectEnvironment(projectId, record.id);
                 setNotice(
-                  result.requested ? '已请求取消，正在等待准备任务停止。' : '准备任务已结束。'
+                  result.requested
+                    ? interfaceCopy('已请求取消，正在等待准备任务停止。')
+                    : interfaceCopy('准备任务已结束。')
                 );
               }).catch(() => {});
             }}
           >
             <Square size={14} />
-            取消准备
+            {interfaceCopy('取消准备')}
           </Button>
         </div>
       ))}
       {actionError && <p role="alert">{actionError}</p>}
       {notice && <p role="status">{notice}</p>}
       {cache && (
-        <section className="project-environment-cache" aria-label="依赖缓存">
-          <h3>本项目缓存</h3>
+        <section className="project-environment-cache" aria-label={interfaceCopy('依赖缓存')}>
+          <h3>{interfaceCopy('本项目缓存')}</h3>
           <p>
-            {bytes(cache.bytes)} · {cache.archives} 个归档
+            {bytes(cache.bytes)} · {cache.archives} {interfaceCopy(' 个归档')}
           </p>
           <p>
-            本机缓存总上限 {bytes(cache.limitBytes)}
-            。清理后再次执行需要重新准备；项目源码与历史执行记录会保留。
+            {interfaceCopy('本机缓存总上限 ')}
+            {bytes(cache.limitBytes)}
+            {interfaceCopy('。清理后再次执行需要重新准备；项目源码与历史执行记录会保留。')}
           </p>
           <ConfirmActionButton
-            aria-label="清理缓存"
+            aria-label={interfaceCopy('清理缓存')}
             disabled={busy || pending.length > 0 || (!cache.bytes && !review?.record)}
-            confirmTitle="清理本项目依赖缓存？"
-            confirmContent="会清理本项目所有依赖目录的缓存。源码和历史执行记录不会被删除；后续命令需要重新准备依赖。"
+            confirmTitle={interfaceCopy('清理本项目依赖缓存？')}
+            confirmContent={interfaceCopy(
+              '会清理本项目所有依赖目录的缓存。源码和历史执行记录不会被删除；后续命令需要重新准备依赖。'
+            )}
             onConfirm={() =>
               act(async () => {
                 await clearProjectEnvironmentCache(projectId);
-                setNotice('本项目依赖缓存已清理。');
+                setNotice(interfaceCopy('本项目依赖缓存已清理。'));
               })
             }
           >
             <Trash2 size={15} />
-            清理缓存
+            {interfaceCopy('清理缓存')}
           </ConfirmActionButton>
         </section>
       )}

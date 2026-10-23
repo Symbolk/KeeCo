@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LoadingOutlined } from '@ant-design/icons';
 import { Button as AntButton, Input, type ButtonProps } from 'antd';
 import { Check, Copy, Save } from 'lucide-react';
@@ -13,6 +14,7 @@ export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonPr
     { type, color, variant, className, loading, autoInsertSpace = false, ...props },
     ref
   ) {
+    useInterfaceLanguage();
     const loadingIcon = (
       <span aria-hidden="true">
         {(typeof loading === 'object' && loading.icon) || <LoadingOutlined />}
@@ -47,6 +49,7 @@ export const PrimaryActionButton = forwardRef<
   HTMLButtonElement | HTMLAnchorElement,
   PrimaryActionButtonProps
 >(function PrimaryActionButton(props, ref) {
+  useInterfaceLanguage();
   return (
     <Button
       {...props}
@@ -63,6 +66,7 @@ export function OutlineButton({
   depth = 0,
   ...props
 }: Omit<ButtonProps, 'style' | 'styles' | 'className'> & { depth?: number }) {
+  useInterfaceLanguage();
   return (
     <Button
       {...props}
@@ -79,6 +83,7 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> 
 }
 export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
   function IconButton({ label, className, ...props }, ref) {
+    useInterfaceLanguage();
     return (
       <Button
         aria-label={label}
@@ -100,9 +105,10 @@ export function CopyButton({
   value,
   onCopied,
   onCopyError,
-  children = '复制',
+  children = interfaceCopy('复制'),
   ...props
 }: CopyButtonProps) {
+  useInterfaceLanguage();
   const [copied, setCopied] = useState(false);
   const [pending, setPending] = useState(false);
   const running = useRef(false);
@@ -133,7 +139,7 @@ export function CopyButton({
         }
       }}
     >
-      {copied ? '已复制' : children}
+      {copied ? interfaceCopy('已复制') : children}
     </Button>
   );
 }
@@ -142,7 +148,8 @@ export type SaveButtonProps = Omit<
   ButtonProps,
   'type' | 'variant' | 'color' | 'className' | 'style' | 'styles'
 >;
-export function SaveButton({ children = '保存', ...props }: SaveButtonProps) {
+export function SaveButton({ children = interfaceCopy('保存'), ...props }: SaveButtonProps) {
+  useInterfaceLanguage();
   return (
     <Button
       icon={<Save size={16} />}

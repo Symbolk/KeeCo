@@ -58,7 +58,8 @@
     "infra:down": "docker compose -f deploy/compose.yaml down",
     "frontend:check": "node scripts/check-frontend-baseline.mjs",
     "frontend:import": "node scripts/import-frontend.mjs",
-    "build:test": "npm run build:server"
+    "build:test": "npm run build:server",
+    "postinstall": "node scripts/prepare-terminal-runtime.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.0.0",
@@ -79,6 +80,7 @@
   "allowScripts": {
     "core-js@3.50.0": true,
     "esbuild@0.28.2": true,
-    "fsevents@2.3.3": true
+    "fsevents@2.3.3": true,
+    "node-pty@1.1.0": true
   }
 }

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import type {
   RepositoryComparisonReference,
@@ -18,6 +19,7 @@ export function RepositoryIntegrateDialog({
   comparisonRevision: string;
   onClose(): void;
 }) {
+  useInterfaceLanguage();
   const workspace = useProjectOpen();
   const [review, setReview] = useState<RepositoryIntegrateReview>();
   const [result, setResult] = useState<RepositoryIntegrateResult>();
@@ -57,7 +59,7 @@ export function RepositoryIntegrateDialog({
     })()
       .catch((cause) => {
         if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : '无法审阅合入范围。');
+          setError(cause instanceof Error ? cause.message : interfaceCopy('无法审阅合入范围。'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -76,7 +78,7 @@ export function RepositoryIntegrateDialog({
         workspace?.beforeFileChange &&
         !(await workspace.beforeFileChange(reference.projectId, ''))
       ) {
-        setError('请先保存编辑器草稿，或完成正在进行的文件操作。');
+        setError(interfaceCopy('请先保存编辑器草稿，或完成正在进行的文件操作。'));
         return;
       }
       if (!alive.current) return;
@@ -97,13 +99,13 @@ export function RepositoryIntegrateDialog({
       if (alive.current) setResult(response.result);
     } catch (cause) {
       if (alive.current) {
-        setError(cause instanceof Error ? cause.message : '合入未完成。');
+        setError(cause instanceof Error ? cause.message : interfaceCopy('合入未完成。'));
         setReview(undefined);
         setAllowed(false);
         if (requested)
           setResult({
             state: 'unknown',
-            notice: '请先核对当前 Git 状态，部分文件或分支可能已更新。'
+            notice: interfaceCopy('请先核对当前 Git 状态，部分文件或分支可能已更新。')
           });
       }
     } finally {
@@ -118,7 +120,7 @@ export function RepositoryIntegrateDialog({
   return (
     <Modal
       open
-      title="合入远端更新"
+      title={interfaceCopy('合入远端更新')}
       overlaySize="standard"
       footer={null}
       onCancel={() => {
@@ -129,7 +131,7 @@ export function RepositoryIntegrateDialog({
         <p className="repository-integrate-source">
           {reference.owner}/{reference.repo} · {reference.branch}
         </p>
-        {loading && <p role="status">正在核对项目分支、文件和合入范围…</p>}
+        {loading && <p role="status">{interfaceCopy('正在核对项目分支、文件和合入范围…')}</p>}
         {error && <p role="alert">{error}</p>}
         {result ? (
           <>
@@ -141,27 +143,33 @@ export function RepositoryIntegrateDialog({
                   onClose();
                 }}
               >
-                查看源代码管理
+                {interfaceCopy('查看源代码管理')}
               </Button>
             )}
           </>
         ) : review ? (
           <>
             <p className="repository-integrate-target">
-              项目分支：{review.localBranch ?? '未选择'} · {review.localCommit?.slice(0, 10)} →{' '}
+              {interfaceCopy('项目分支：')}
+              {review.localBranch ?? interfaceCopy('未选择')} · {review.localCommit?.slice(0, 10)} →{' '}
               {review.remoteCommit.slice(0, 10)}
             </p>
             <p>
               {review.mode === 'fast-forward'
-                ? '将项目分支快进到此远端提交，同时更新工作文件。'
+                ? interfaceCopy('将项目分支快进到此远端提交，同时更新工作文件。')
                 : review.mode === 'merge'
-                  ? '两端历史已分叉。将生成合并结果，随后在源代码管理中审阅并完成合并提交；有冲突时先解决冲突。'
+                  ? interfaceCopy(
+                      '两端历史已分叉。将生成合并结果，随后在源代码管理中审阅并完成合并提交；有冲突时先解决冲突。'
+                    )
                   : review.mode === 'current'
-                    ? '项目已包含此远端提交。'
-                    : '当前无法合入。'}
+                    ? interfaceCopy('项目已包含此远端提交。')
+                    : interfaceCopy('当前无法合入。')}
             </p>
             <details>
-              <summary>查看 {review.affectedPaths.length} 个文件的合入范围</summary>
+              <summary>
+                {interfaceCopy('查看 ')}
+                {review.affectedPaths.length} {interfaceCopy(' 个文件的合入范围')}
+              </summary>
               <ul>
                 {review.affectedPaths.map((path) => (
                   <li key={path}>{path}</li>
@@ -178,7 +186,7 @@ export function RepositoryIntegrateDialog({
                     disabled={busy}
                     onChange={(event) => setAllowed(event.target.checked)}
                   >
-                    允许此连接合入当前项目
+                    {interfaceCopy('允许此连接合入当前项目')}
                   </Checkbox>
                   <div>
                     <Button
@@ -186,19 +194,23 @@ export function RepositoryIntegrateDialog({
                       disabled={!allowed || busy || loading}
                       onClick={() => void apply()}
                     >
-                      {busy ? '正在合入…' : '确认合入'}
+                      {busy ? interfaceCopy('正在合入…') : interfaceCopy('确认合入')}
                     </Button>
                   </div>
                 </>
               )
             )}
             {!busy && (
-              <Button onClick={() => setReload((value) => value + 1)}>重新核对合入范围</Button>
+              <Button onClick={() => setReload((value) => value + 1)}>
+                {interfaceCopy('重新核对合入范围')}
+              </Button>
             )}
           </>
         ) : (
           !loading && (
-            <Button onClick={() => setReload((value) => value + 1)}>重新核对合入范围</Button>
+            <Button onClick={() => setReload((value) => value + 1)}>
+              {interfaceCopy('重新核对合入范围')}
+            </Button>
           )
         )}
       </div>

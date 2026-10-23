@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Copy, Minus, Square, X } from 'lucide-react';
 import './WindowControls.css';
 
@@ -15,15 +16,16 @@ interface WindowControlsProps {
 export function WindowControls({
   closeLabel,
   minimizeLabel,
-  maximizeLabel = '最大化窗口',
+  maximizeLabel = interfaceCopy('最大化窗口'),
   maximized = false,
   collapsed = false,
   onClose,
   onMinimize,
   onMaximize
 }: WindowControlsProps) {
+  useInterfaceLanguage();
   return (
-    <div className="system-window-controls" role="group" aria-label="窗口操作">
+    <div className="system-window-controls" role="group" aria-label={interfaceCopy('窗口操作')}>
       <button
         type="button"
         className="system-window-minimize"

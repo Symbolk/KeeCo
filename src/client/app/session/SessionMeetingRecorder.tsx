@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic/Controls';
@@ -33,6 +34,8 @@ export function SessionMeetingRecorder({
   scope?: string;
   modelId?: string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const intelligence = useRef<MeetingIntelligenceController | null>(null);
   const model = useRef(modelId);
   model.current = modelId;
@@ -202,9 +205,9 @@ export function SessionMeetingRecorder({
   }
 
   return (
-    <section className="sess-meeting-recorder" aria-label="会议录音">
+    <section className="sess-meeting-recorder" aria-label={interfaceCopy('会议录音')}>
       <div className="sess-meeting-recorder-actions">
-        <strong>会议录音</strong>
+        <strong>{interfaceCopy('会议录音')}</strong>
         <span role="timer">{formatMeetingClock(elapsed)}</span>
         {snapshot.phase === 'recording' || snapshot.phase === 'stopping' ? (
           <Button
@@ -212,7 +215,9 @@ export function SessionMeetingRecorder({
             disabled={snapshot.phase === 'stopping'}
             onClick={() => void stop()}
           >
-            {snapshot.phase === 'stopping' ? '正在完成会议转写…' : '停止并保存会议录音'}
+            {snapshot.phase === 'stopping'
+              ? interfaceCopy('正在完成会议转写…')
+              : interfaceCopy('停止并保存会议录音')}
           </Button>
         ) : (
           <Button
@@ -220,18 +225,25 @@ export function SessionMeetingRecorder({
             disabled={starting || saving || live.busy}
             onClick={() => void start()}
           >
-            {starting ? '正在连接语音服务…' : saving ? '正在保存会议附件…' : '开始会议录音'}
+            {starting
+              ? interfaceCopy('正在连接语音服务…')
+              : saving
+                ? interfaceCopy('正在保存会议附件…')
+                : interfaceCopy('开始会议录音')}
           </Button>
         )}
         <Button htmlType="button" disabled={busy} onClick={onClose}>
-          关闭会议录音
+          {interfaceCopy('关闭会议录音')}
         </Button>
       </div>
       <p>
-        实时转写、AI 笔记与纪要同步更新。稳定文字保留在草稿中，单段录音接近 10 MB
-        时自动保存，可继续录制。
+        {interfaceCopy(
+          '实时转写、AI 笔记与纪要同步更新。稳定文字保留在草稿中，单段录音接近 10 MB 时自动保存，可继续录制。'
+        )}
       </p>
-      {!busy && !audioUrl ? <Link to="/settings?section=voice">设置语音服务</Link> : null}
+      {!busy && !audioUrl ? (
+        <Link to="/settings?section=voice">{interfaceCopy('设置语音服务')}</Link>
+      ) : null}
       <MeetingLiveWorkspace
         snapshot={live}
         interim={snapshot.interimText}
@@ -243,9 +255,9 @@ export function SessionMeetingRecorder({
       {message ? <p role="status">{message}</p> : null}
       {audioUrl ? (
         <div className="sess-meeting-recorder-actions">
-          <audio controls src={audioUrl} aria-label="会议录音回放" />
+          <audio controls src={audioUrl} aria-label={interfaceCopy('会议录音回放')} />
           <a href={audioUrl} download="会议录音.webm">
-            下载会议录音
+            {interfaceCopy('下载会议录音')}
           </a>
         </div>
       ) : null}

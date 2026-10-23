@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { apiGet } from '@keeco/shared/api';
@@ -15,6 +16,8 @@ export function SystemOverview({
   /** The authenticated actor; without both ids the sync view stays off. */
   identity?: SyncStatusIdentity;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   // Unified Sessions use HTTP/SSE. The retired collaboration socket is not
   // evidence of their availability and must not be opened by the desktop.
   const readiness = useQuery({
@@ -27,12 +30,12 @@ export function SystemOverview({
     refetchOnWindowFocus: 'always'
   });
   const state = !signedIn
-    ? { label: '未登录', tone: 'offline' }
+    ? { label: interfaceCopy('未登录'), tone: 'offline' }
     : readiness.isPending
-      ? { label: '检查中', tone: 'pending' }
+      ? { label: interfaceCopy('检查中'), tone: 'pending' }
       : readiness.isError || readiness.data?.ready !== true
-        ? { label: '服务暂不可用', tone: 'warning' }
-        : { label: '服务可用', tone: 'ready' };
+        ? { label: interfaceCopy('服务暂不可用'), tone: 'warning' }
+        : { label: interfaceCopy('服务可用'), tone: 'ready' };
   const host = useHostStatus();
   // Cross-entry sync queue facts, read from the frozen status view. This is a
   // display of server-owned durable state, never a local guess: a refused or
@@ -47,13 +50,17 @@ export function SystemOverview({
   // is named here only as its own scope (never a global sign-out).
   const connections = useConnections(signedIn);
   return (
-    <section className="system-overview" aria-label="系统概览" title="服务、同步与本地能力状态">
-      <span className="system-overview-label">系统概览</span>
+    <section
+      className="system-overview"
+      aria-label={interfaceCopy('系统概览')}
+      title={interfaceCopy('服务、同步与本地能力状态')}
+    >
+      <span className="system-overview-label">{interfaceCopy('系统概览')}</span>
       <span
         className="system-overview-status"
         data-tone={state.tone}
         role="status"
-        aria-label={`服务状态：${state.label}`}
+        aria-label={interfaceCopy('服务状态：{{v0}}', { v0: state.label })}
       >
         <i aria-hidden="true" />
         {state.label}
@@ -63,7 +70,7 @@ export function SystemOverview({
           className="system-overview-host"
           data-tone={host.tone}
           role="status"
-          aria-label={`本机状态：${host.label}`}
+          aria-label={interfaceCopy('本机状态：{{v0}}', { v0: host.label })}
           title={host.title}
         >
           <i aria-hidden="true" />
@@ -75,7 +82,7 @@ export function SystemOverview({
           className="system-overview-sync"
           data-tone={sync.data.summary.tone}
           role="status"
-          aria-label={`同步状态：${sync.data.summary.label}`}
+          aria-label={interfaceCopy('同步状态：{{v0}}', { v0: sync.data.summary.label })}
           title={[
             sync.data.summary.detail,
             ...sync.data.detailLines.map((line) => line.detail)
@@ -90,7 +97,7 @@ export function SystemOverview({
           className="system-overview-connections"
           data-tone={connections.data.summary.tone}
           role="status"
-          aria-label={`连接来源：${connections.data.summary.label}`}
+          aria-label={interfaceCopy('连接来源：{{v0}}', { v0: connections.data.summary.label })}
           title={
             connections.data.failureBanner === null
               ? connections.data.summary.detail
@@ -106,7 +113,7 @@ export function SystemOverview({
           className="system-overview-runtime"
           data-tone={runtime.data.summary.tone}
           role="status"
-          aria-label={`本地能力：${runtime.data.summary.label}`}
+          aria-label={interfaceCopy('本地能力：{{v0}}', { v0: runtime.data.summary.label })}
           title={runtime.data.summary.detail}
         >
           <i aria-hidden="true" />
@@ -123,6 +130,8 @@ export function SystemOverview({
  * never imply a local backend that is not there.
  */
 function useHostStatus(): ReturnType<typeof hostSummary> {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [status, setStatus] = useState<HostStatusSnapshot | null>(null);
   useEffect(() => {
     const bridge = readHostBridge();

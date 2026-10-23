@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ArrowRight, Search, Globe, Monitor } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -31,6 +33,8 @@ export function InteractionResourcesPane({
   kind?: InteractionResourceSummary['kind'];
   onOpenResource?: (resource: InteractionResourceSummary) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [resources, setResources] = useState<InteractionResourceSummary[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +110,7 @@ export function InteractionResourcesPane({
 
   if (selected)
     return (
-      <div className="sess-side-content" aria-label="浏览器交互">
+      <div className="sess-side-content" aria-label={interfaceCopy('浏览器交互')}>
         <InteractionView
           resourceId={selected}
           onStopped={() => {
@@ -123,13 +127,13 @@ export function InteractionResourcesPane({
             void refresh();
           }}
         >
-          返回资源列表
+          {interfaceCopy('返回资源列表')}
         </ControlButton>
       </div>
     );
 
   return (
-    <div className="sess-side-content" aria-label="交互资源列表">
+    <div className="sess-side-content" aria-label={interfaceCopy('交互资源列表')}>
       {kind === 'browser' ? (
         <form
           className="ix-browser-start"
@@ -139,11 +143,11 @@ export function InteractionResourcesPane({
           }}
         >
           <Globe size={32} strokeWidth={1.5} aria-hidden />
-          <h2>浏览器</h2>
+          <h2>{interfaceCopy('浏览器')}</h2>
           <div className="ix-start-address">
             <input
-              aria-label="网址"
-              placeholder="输入网址"
+              aria-label={interfaceCopy('网址')}
+              placeholder={interfaceCopy('输入网址')}
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               required
@@ -153,22 +157,22 @@ export function InteractionResourcesPane({
             <ControlButton
               htmlType="submit"
               variant="text"
-              aria-label="打开网页"
+              aria-label={interfaceCopy('打开网页')}
               disabled={launching || !url.trim()}
             >
               <ArrowRight size={18} />
             </ControlButton>
           </div>
-          {launching ? <p role="status">正在打开…</p> : null}
+          {launching ? <p role="status">{interfaceCopy('正在打开…')}</p> : null}
         </form>
       ) : kind === 'computer' ? (
         <div className="ix-computer-start">
-          <h2>打开应用</h2>
+          <h2>{interfaceCopy('打开应用')}</h2>
           <label className="ix-app-search">
             <Search size={16} aria-hidden />
             <input
-              aria-label="搜索本机应用"
-              placeholder="搜索本机应用"
+              aria-label={interfaceCopy('搜索本机应用')}
+              placeholder={interfaceCopy('搜索本机应用')}
               value={appSearch}
               onChange={(event) => setAppSearch(event.target.value)}
               autoFocus
@@ -190,10 +194,10 @@ export function InteractionResourcesPane({
                 </ControlButton>
               ))}
           </div>
-          {launching ? <p role="status">正在打开应用…</p> : null}
+          {launching ? <p role="status">{interfaceCopy('正在打开应用…')}</p> : null}
         </div>
       ) : (
-        <p className="sess-ix-status">运行中的页面与桌面</p>
+        <p className="sess-ix-status">{interfaceCopy('运行中的页面与桌面')}</p>
       )}
       {error ? (
         <p className="sess-ix-error" role="alert">
@@ -201,10 +205,12 @@ export function InteractionResourcesPane({
         </p>
       ) : null}
       {kind && (!resources || resources.length === 0) ? null : resources === null ? (
-        <p className="sess-ix-empty">正在读取交互资源…</p>
+        <p className="sess-ix-empty">{interfaceCopy('正在读取交互资源…')}</p>
       ) : resources.length === 0 ? (
         <p className="sess-ix-empty">
-          暂无运行中的页面或桌面。让智能体打开网页或应用后，即可在标签页中观看和接管。
+          {interfaceCopy(
+            '暂无运行中的页面或桌面。让智能体打开网页或应用后，即可在标签页中观看和接管。'
+          )}
         </p>
       ) : (
         <ul className="ix-resource-list">
@@ -217,7 +223,9 @@ export function InteractionResourcesPane({
                 onClick={() => (onOpenResource ? onOpenResource(row) : setSelected(row.resourceId))}
               >
                 {KIND_LABEL[row.kind]}
-                <span className="ix-resource-time">{new Date(row.updatedAt).toLocaleString()}</span>
+                <span className="ix-resource-time">
+                  {new Date(row.updatedAt).toLocaleString(interfaceLocale())}
+                </span>
               </ControlButton>
             </li>
           ))}

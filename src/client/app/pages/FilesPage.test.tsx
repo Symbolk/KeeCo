@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FilesPage from './FilesPage';
@@ -56,6 +56,12 @@ const entry = (id: string, kind: string, name: string) => ({
   version: 1,
   updatedAt: '2026-09-27T00:00:00Z'
 });
+async function doubleClick(target: HTMLElement | Promise<HTMLElement>) {
+  const element = await target;
+  await act(async () => {
+    fireEvent.doubleClick(element);
+  });
+}
 function BrowserHarness() {
   const location = useLocation();
   return (
@@ -92,7 +98,7 @@ describe('desktop-style file browser', () => {
         <BrowserHarness />
       </MemoryRouter>
     );
-    await screen.findByRole('button', { name: /项目资料/ });
+    await screen.findByRole('button', { name: /^项目资料$/ });
     const sidebar = screen.getByRole('navigation', { name: '工作空间位置' });
     const navigation = within(sidebar);
     fireEvent.click(navigation.getByRole('button', { name: '共享资料' }));
@@ -122,7 +128,7 @@ describe('desktop-style file browser', () => {
       hasMore: false,
       directoriesReady: true
     });
-    await screen.findByRole('button', { name: /项目资料/ });
+    await screen.findByRole('button', { name: /^项目资料$/ });
     expect(screen.getByRole('navigation', { name: '工作空间位置' })).toBe(sidebar);
     expect(navigation.getByRole('button', { name: '我的文件' }).getAttribute('aria-current')).toBe(
       'page'
@@ -134,16 +140,16 @@ describe('desktop-style file browser', () => {
         <BrowserHarness />
       </MemoryRouter>
     );
-    await screen.findByRole('button', { name: /项目资料/ });
+    await screen.findByRole('button', { name: /^项目资料$/ });
     expect(container.querySelector('.file-system-entries[data-layout="grid"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '列表视图' }));
     expect(container.querySelector('.file-system-entries[data-layout="list"]')).toBeTruthy();
-    fireEvent.doubleClick(screen.getByRole('button', { name: /项目资料/ }));
-    await screen.findByRole('button', { name: /调研报告/ });
+    await doubleClick(screen.getByRole('button', { name: /^项目资料$/ }));
+    await screen.findByRole('button', { name: /^调研报告$/ });
     expect(screen.getByRole('button', { name: '列表视图' }).getAttribute('aria-pressed')).toBe(
       'true'
     );
-    fireEvent.doubleClick(screen.getByRole('button', { name: /调研报告/ }));
+    await doubleClick(screen.getByRole('button', { name: /^调研报告$/ }));
     await screen.findByLabelText('文档渲染器');
     fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
     expect(screen.getByRole('button', { name: '列表视图' }).getAttribute('aria-pressed')).toBe(
@@ -154,8 +160,10 @@ describe('desktop-style file browser', () => {
         name: '我的文件'
       })
     );
-    await screen.findByRole('button', { name: /项目资料/ });
-    await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files?layout=list'));
+    await screen.findByRole('button', { name: /^项目资料$/ });
+    await waitFor(() =>
+      expect(screen.getByLabelText('页面地址').textContent).toBe('/files?layout=list')
+    );
   });
   it('keeps the directory tree visible while opening a document in the shared editor', async () => {
     render(
@@ -163,8 +171,8 @@ describe('desktop-style file browser', () => {
         <BrowserHarness />
       </MemoryRouter>
     );
-    fireEvent.doubleClick(await screen.findByRole('button', { name: /项目资料/ }));
-    fireEvent.doubleClick(await screen.findByRole('button', { name: /调研报告/ }));
+    await doubleClick(screen.findByRole('button', { name: /^项目资料$/ }));
+    await doubleClick(screen.findByRole('button', { name: /^调研报告$/ }));
     expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-document-id')).toBe(
       'doc'
     );
@@ -197,9 +205,11 @@ describe('desktop-style file browser', () => {
       'attachment'
     );
     fireEvent.click(screen.getByRole('button', { name: '关闭文档' }));
-    await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe(
-      '/files?folderId=folder&layout=list'
-    ));
+    await waitFor(() =>
+      expect(screen.getByLabelText('页面地址').textContent).toBe(
+        '/files?folderId=folder&layout=list'
+      )
+    );
     await waitFor(() => expect(screen.queryByLabelText('文档渲染器')).toBeNull());
   });
   it('returns to the root from breadcrumbs without duplicate navigation controls', async () => {
@@ -208,16 +218,16 @@ describe('desktop-style file browser', () => {
         <BrowserHarness />
       </MemoryRouter>
     );
-    fireEvent.doubleClick(await screen.findByRole('button', { name: /项目资料/ }));
-    await screen.findByRole('button', { name: /调研报告/ });
+    await doubleClick(screen.findByRole('button', { name: /^项目资料$/ }));
+    await screen.findByRole('button', { name: /^调研报告$/ });
     expect(screen.queryByRole('button', { name: '上一级文件夹' })).toBeNull();
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
         name: '我的文件'
       })
     );
-    await screen.findByRole('button', { name: /项目资料/ });
-    await waitFor(() => expect(screen.queryByRole('button', { name: /调研报告/ })).toBeNull());
+    await screen.findByRole('button', { name: /^项目资料$/ });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^调研报告$/ })).toBeNull());
     await waitFor(() => expect(screen.getByLabelText('页面地址').textContent).toBe('/files'));
   });
 });

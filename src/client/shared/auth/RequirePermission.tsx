@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Navigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { BrandLoading } from '@keeco/components/basic/BrandLoading';
@@ -30,11 +31,13 @@ export function RequirePermission({
   externalLoginPath,
   children
 }: RequirePermissionProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user, status } = useAuth();
   const allowed = useCan(perm);
 
   if (status === 'loading') {
-    return <BrandLoading label="正在验证登录状态" />;
+    return <BrandLoading label={interfaceCopy('正在验证登录状态')} />;
   }
 
   if (!user) {

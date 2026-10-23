@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConnectServiceForm } from '../../../connections/ConnectServiceForm';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useAuth } from '@keeco/shared/auth';
@@ -40,6 +41,8 @@ export function ConnectorConfigRow({
   onChange: (spec: AgentSpec) => void;
   disabled?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const bindings = spec.connectorBindings ?? [];
@@ -69,8 +72,10 @@ export function ConnectorConfigRow({
         <Compass size={16} />
       </span>
       <div className="agent-plugin-row-copy">
-        <strong>连接器</strong>
-        <Typography.Text type="secondary">选择外部账号及允许智能体执行的操作</Typography.Text>
+        <strong>{interfaceCopy('连接器')}</strong>
+        <Typography.Text type="secondary">
+          {interfaceCopy('选择外部账号及允许智能体执行的操作')}
+        </Typography.Text>
         {bindings.map((binding) => {
           const account = accounts.data?.connections.find(
             (item) => item.connectionId === binding.connectionId
@@ -81,12 +86,14 @@ export function ConnectorConfigRow({
                 {account?.accountLabel ?? binding.connectorId} · {binding.operations.join('、')}
               </span>
               {account && account.status !== 'active' ? (
-                <Typography.Text type="danger">授权已失效，请重新选择</Typography.Text>
+                <Typography.Text type="danger">
+                  {interfaceCopy('授权已失效，请重新选择')}
+                </Typography.Text>
               ) : null}
               <ConfirmActionButton
                 type="text"
                 disabled={disabled}
-                aria-label={`移除连接器 ${binding.connectorId}`}
+                aria-label={interfaceCopy('移除连接器 {{v0}}', { v0: binding.connectorId })}
                 icon={<X size={14} />}
                 confirmTitle="从当前配置移除连接器？"
                 confirmContent="后续任务将不再使用此连接器，外部账号授权仍保留。"
@@ -98,17 +105,19 @@ export function ConnectorConfigRow({
           );
         })}
         {accounts.error ? (
-          <Typography.Text type="danger">账号授权暂时无法读取</Typography.Text>
+          <Typography.Text type="danger">{interfaceCopy('账号授权暂时无法读取')}</Typography.Text>
         ) : null}
       </div>
       <Button type="text" disabled={disabled} onClick={() => setOpen(true)}>
-        选择连接器
+        {interfaceCopy('选择连接器')}
       </Button>
-      <Drawer title="连接器账号" open={open} onClose={close} overlaySize="compact">
-        {accounts.isLoading || catalog.isLoading ? <p role="status">正在读取账号…</p> : null}
+      <Drawer title={interfaceCopy('连接器账号')} open={open} onClose={close} overlaySize="compact">
+        {accounts.isLoading || catalog.isLoading ? (
+          <p role="status">{interfaceCopy('正在读取账号…')}</p>
+        ) : null}
         {accounts.error || catalog.error ? (
           <p role="alert">
-            无法读取连接器，请稍后重试。
+            {interfaceCopy('无法读取连接器，请稍后重试。')}
             <Button
               type="text"
               onClick={() => {
@@ -116,14 +125,14 @@ export function ConnectorConfigRow({
                 void catalog.refetch();
               }}
             >
-              重试
+              {interfaceCopy('重试')}
             </Button>
           </p>
         ) : null}
         {!accounts.isLoading &&
         !accounts.error &&
         !accounts.data?.connections.some((item) => item.kind === 'service') ? (
-          <Empty description="暂无已连接账号" />
+          <Empty description={interfaceCopy('暂无已连接账号')} />
         ) : null}
         {(catalog.data?.connectors ?? [])
           .filter((connector) => connector.kind === 'service')
@@ -138,8 +147,8 @@ export function ConnectorConfigRow({
                 <h3>{connector.title}</h3>
                 <Select
                   style={{ width: '100%' }}
-                  aria-label={`${connector.title} 账号`}
-                  placeholder="选择已授权账号"
+                  aria-label={interfaceCopy('{{v0}} 账号', { v0: connector.title })}
+                  placeholder={interfaceCopy('选择已授权账号')}
                   allowClear
                   disabled={disabled}
                   value={selected?.connectionId}
@@ -164,7 +173,7 @@ export function ConnectorConfigRow({
                 />
                 {account && selected ? (
                   <Checkbox.Group
-                    aria-label={`${connector.title} 允许的操作`}
+                    aria-label={interfaceCopy('{{v0}} 允许的操作', { v0: connector.title })}
                     value={selected.operations}
                     disabled={disabled || account.status !== 'active'}
                     options={connector.operations

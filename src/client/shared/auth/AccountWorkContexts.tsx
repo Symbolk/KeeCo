@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../api/endpoints';
 import { useAuth } from './useCurrentUser';
@@ -7,6 +8,8 @@ const stateLabels = { active: '已加入', invited: '待加入', suspended: '已
 
 /** Display only memberships owned by the authenticated account. */
 export function AccountWorkContexts() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const { user } = useAuth();
   const contexts = useQuery({
     queryKey: ['auth', 'workContexts', user?.id],
@@ -15,19 +18,21 @@ export function AccountWorkContexts() {
     retry: false
   });
   return (
-    <section className="settings-detail-section" aria-label="企业与团队">
+    <section className="settings-detail-section" aria-label={interfaceCopy('企业与团队')}>
       <div className="settings-detail-heading">
-        <h3>企业与团队</h3>
+        <h3>{interfaceCopy('企业与团队')}</h3>
       </div>
-      <p className="settings-detail-help">已加入的企业与团队为你提供更多资源与权限。</p>
+      <p className="settings-detail-help">
+        {interfaceCopy('已加入的企业与团队为你提供更多资源与权限。')}
+      </p>
       {contexts.isLoading ? (
         <p className="settings-detail-help" role="status">
-          正在读取企业与团队…
+          {interfaceCopy('正在读取企业与团队…')}
         </p>
       ) : null}
       {contexts.isError ? (
         <p className="settings-detail-help" role="alert">
-          企业与团队读取失败，请稍后重试。
+          {interfaceCopy('企业与团队读取失败，请稍后重试。')}
         </p>
       ) : null}
       {contexts.data?.contexts
@@ -48,7 +53,7 @@ export function AccountWorkContexts() {
       !contexts.data.contexts.some(
         (context) => context.kind === 'organization' || context.kind === 'team'
       ) ? (
-        <p>尚未加入企业或团队。</p>
+        <p>{interfaceCopy('尚未加入企业或团队。')}</p>
       ) : null}
     </section>
   );

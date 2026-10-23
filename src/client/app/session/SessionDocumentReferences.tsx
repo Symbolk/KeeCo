@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Button, Popover } from '@keeco/components/basic';
 import { ChevronDown, FileText, Focus, Presentation, Sheet, X } from 'lucide-react';
@@ -6,12 +7,30 @@ import { isPdfSourceRange } from '../../shared/agent/officeAgentContext';
 import { sameOfficeSelection, type OfficeSelection } from '../../shared/api/office';
 
 const selectionNames: Record<string, string> = {
-  docx: '文档选区',
-  xlsx: '表格选区',
-  pptx: '幻灯片选区',
-  pdf: 'PDF 选区'
+  get docx() {
+    return interfaceCopy('文档选区');
+  },
+  get xlsx() {
+    return interfaceCopy('表格选区');
+  },
+  get pptx() {
+    return interfaceCopy('幻灯片选区');
+  },
+  get pdf() {
+    return interfaceCopy('PDF 选区');
+  }
 };
-const intents = { suggest: '先看建议', analyze: '仅分析', edit: '直接修改' } as const;
+const intents = {
+  get suggest() {
+    return interfaceCopy('先看建议');
+  },
+  get analyze() {
+    return interfaceCopy('仅分析');
+  },
+  get edit() {
+    return interfaceCopy('直接修改');
+  }
+} as const;
 
 /** Staged document context belongs inside the message composer, beside the
  * request it qualifies. Source and permissions stay available on demand. */
@@ -33,6 +52,7 @@ export function SessionDocumentReferences({
     intent: NonNullable<SessionDocumentReference['intent']>
   ) => void;
 }) {
+  useInterfaceLanguage();
   const [expanded, setExpanded] = useState(false);
   if (!references.length) return null;
   const shown = expanded ? references : references.slice(-3);
@@ -46,12 +66,14 @@ export function SessionDocumentReferences({
     ).values()
   ];
   return (
-    <section className="sess-document-references" aria-label="引用的文档范围">
+    <section className="sess-document-references" aria-label={interfaceCopy('引用的文档范围')}>
       {references.length > 1 ? (
         <div className="sess-document-reference-summary">
           <span>
-            {references.length} 个引用
-            {references.some((entry) => entry.annotations.length) ? ' · 批注随消息发送' : ''}
+            {references.length} {interfaceCopy(' 个引用')}
+            {references.some((entry) => entry.annotations.length)
+              ? interfaceCopy(' · 批注随消息发送')
+              : ''}
           </span>
           {references.length > 3 ? (
             <Button
@@ -60,7 +82,9 @@ export function SessionDocumentReferences({
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
             >
-              {expanded ? '收起' : `展开全部 ${references.length} 项`}
+              {expanded
+                ? interfaceCopy('收起')
+                : interfaceCopy('展开全部 {{v0}} 项', { v0: references.length })}
               <ChevronDown size={12} aria-hidden />
             </Button>
           ) : null}
@@ -74,7 +98,7 @@ export function SessionDocumentReferences({
                 reference.annotations.some((note) => note.id === annotation.id)
               ).length
             }{' '}
-            处引用 · 同一条批注
+            {interfaceCopy('处引用 · 同一条批注')}
           </small>
           <p>{annotation.text}</p>
         </div>
@@ -107,7 +131,7 @@ export function SessionDocumentReferences({
                       {selection.name}
                     </strong>
                     <span>{selection.label}</span>
-                    <small>点击定位到文档中的引用位置</small>
+                    <small>{interfaceCopy('点击定位到文档中的引用位置')}</small>
                   </div>
                 }
               >
@@ -116,11 +140,14 @@ export function SessionDocumentReferences({
                   htmlType="button"
                   className="sess-document-source-chip"
                   data-format={selection.format}
-                  aria-label={`定位引用 ${selection.name} · ${selection.label}`}
+                  aria-label={interfaceCopy('定位引用 {{v0}} · {{v1}}', {
+                    v0: selection.name,
+                    v1: selection.label
+                  })}
                   onClick={() => onFocus(selection)}
                 >
                   <Icon size={13} aria-hidden />
-                  <span>{selectionNames[selection.format] ?? '文本选区'}</span>
+                  <span>{selectionNames[selection.format] ?? interfaceCopy('文本选区')}</span>
                 </Button>
               </Popover>
               <div className="sess-document-reference-idea">
@@ -140,9 +167,9 @@ export function SessionDocumentReferences({
                     <strong>{selection.name}</strong>
                     <span>{selection.label}</span>
                     <label>
-                      处理方式
+                      {interfaceCopy('处理方式')}
                       <select
-                        aria-label={`处理方式 ${selection.label}`}
+                        aria-label={interfaceCopy('处理方式 {{v0}}', { v0: selection.label })}
                         value={intent}
                         disabled={disabled || sourceOnly}
                         onChange={(event) =>
@@ -152,21 +179,25 @@ export function SessionDocumentReferences({
                           )
                         }
                       >
-                        {!sourceOnly && <option value="suggest">先看建议</option>}
-                        <option value="analyze">仅分析</option>
-                        {!sourceOnly && <option value="edit">直接修改并保存</option>}
+                        {!sourceOnly && (
+                          <option value="suggest">{interfaceCopy('先看建议')}</option>
+                        )}
+                        <option value="analyze">{interfaceCopy('仅分析')}</option>
+                        {!sourceOnly && (
+                          <option value="edit">{interfaceCopy('直接修改并保存')}</option>
+                        )}
                       </select>
                     </label>
                     <small>
                       {intent === 'edit'
-                        ? '发送后，AI 可直接修改此范围并保存。'
+                        ? interfaceCopy('发送后，AI 可直接修改此范围并保存。')
                         : intent === 'analyze'
-                          ? 'AI 仅分析引用内容，不修改文档。'
-                          : 'AI 生成修改建议，由你核对后应用。'}
+                          ? interfaceCopy('AI 仅分析引用内容，不修改文档。')
+                          : interfaceCopy('AI 生成修改建议，由你核对后应用。')}
                     </small>
                     <Button type="text" htmlType="button" onClick={() => onFocus(selection)}>
                       <Focus size={14} aria-hidden />
-                      定位原文
+                      {interfaceCopy('定位原文')}
                     </Button>
                   </div>
                 }
@@ -175,8 +206,8 @@ export function SessionDocumentReferences({
                   type="text"
                   htmlType="button"
                   className="sess-document-reference-mode"
-                  aria-label={`引用设置 ${selection.label}`}
-                  title="引用设置"
+                  aria-label={interfaceCopy('引用设置 {{v0}}', { v0: selection.label })}
+                  title={interfaceCopy('引用设置')}
                   disabled={disabled}
                 >
                   {intents[intent]}
@@ -187,7 +218,7 @@ export function SessionDocumentReferences({
                 type="text"
                 htmlType="button"
                 className="sess-document-reference-remove"
-                aria-label={`移除文档引用 ${selection.label}`}
+                aria-label={interfaceCopy('移除文档引用 {{v0}}', { v0: selection.label })}
                 disabled={disabled}
                 onClick={() => onRemove(reference)}
               >

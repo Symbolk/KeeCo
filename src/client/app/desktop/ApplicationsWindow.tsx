@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, ContentState, IconButton } from '@keeco/components/basic';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -76,6 +77,8 @@ function toEntry(application: DesktopMenuApplication): LauncherEntry {
 }
 
 export default function ApplicationsWindow() {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const { user } = useAuth();
   const management = useManagementScopes(user);
@@ -120,7 +123,8 @@ export default function ApplicationsWindow() {
       if (
         management.some((other) => other.id !== application.id && other.name === application.name)
       )
-        entry.scopeLabel = application.scope === 'tenant' ? '当前工作区' : '全局';
+        entry.scopeLabel =
+          application.scope === 'tenant' ? interfaceCopy('当前工作区') : interfaceCopy('全局');
       entryById.set(application.id, entry);
     }
     const entriesFor = (ids: string[]) =>
@@ -134,10 +138,14 @@ export default function ApplicationsWindow() {
       entries: entriesFor(group.applicationIds)
     }));
     // 固定区保持可用，但不抢占工作应用、个人中心的前两位。
-    grouped.splice(2, 0, { id: 'pinned', name: '常用', entries: entriesFor(prefs.pinned) });
+    grouped.splice(2, 0, {
+      id: 'pinned',
+      name: interfaceCopy('常用'),
+      entries: entriesFor(prefs.pinned)
+    });
     return grouped.filter((section) => section.entries.length > 0);
     // accessContext 由 user 派生；prefs 是挂载/身份变化时的快照。
-  }, [user, prefs, catalogPreview, management.scopes]);
+  }, [user, prefs, catalogPreview, management.scopes, interfaceLanguage]);
 
   const results = useMemo<MenuSearchMatch[]>(() => {
     const keyword = query.trim().toLocaleLowerCase();
@@ -175,7 +183,7 @@ export default function ApplicationsWindow() {
           }))
       }));
     return [...localResults, ...searchMenuGroups(searchable, query)];
-  }, [query, sections, user, catalogPreview, management.scopes]);
+  }, [query, sections, user, catalogPreview, management.scopes, interfaceLanguage]);
 
   useEffect(() => {
     setActiveResult(0);
@@ -253,25 +261,29 @@ export default function ApplicationsWindow() {
           type="search"
           value={query}
           onChange={(value) => setQuery(value)}
-          placeholder="搜索应用与菜单"
-          aria-label="搜索应用与菜单"
+          placeholder={interfaceCopy('搜索应用与菜单')}
+          aria-label={interfaceCopy('搜索应用与菜单')}
         />
       </div>
       {management.error && (
         <ContentState
-          title="暂时无法读取管理应用"
-          description="个人应用仍可使用，请重试读取管理授权。"
+          title={interfaceCopy('暂时无法读取管理应用')}
+          description={interfaceCopy('个人应用仍可使用，请重试读取管理授权。')}
           actions={
             <Button type="text" onClick={management.reload}>
-              重新读取授权
+              {interfaceCopy('重新读取授权')}
             </Button>
           }
         />
       )}
       {query ? (
-        <div className="applications-window-results" role="listbox" aria-label="菜单搜索结果">
+        <div
+          className="applications-window-results"
+          role="listbox"
+          aria-label={interfaceCopy('菜单搜索结果')}
+        >
           {results.length === 0 && (
-            <p className="applications-window-empty">没有匹配的应用或菜单</p>
+            <p className="applications-window-empty">{interfaceCopy('没有匹配的应用或菜单')}</p>
           )}
           {results.map((match, index) => (
             <ControlButton
@@ -285,7 +297,7 @@ export default function ApplicationsWindow() {
             >
               <span className="applications-window-result-title">
                 {match.title}
-                {match.pending && <em>待接通</em>}
+                {match.pending && <em>{interfaceCopy('待接通')}</em>}
               </span>
               <small>{match.sourcePath}</small>
             </ControlButton>
@@ -297,7 +309,9 @@ export default function ApplicationsWindow() {
             <section key={section.id} aria-label={section.name}>
               <h3>
                 {section.name}
-                <span>{section.entries.length} 项</span>
+                <span>
+                  {section.entries.length} {interfaceCopy(' 项')}
+                </span>
               </h3>
               <div className="applications-window-grid">
                 {section.entries.map((entry) => {
@@ -323,7 +337,7 @@ export default function ApplicationsWindow() {
                         <span className="applications-window-card-text">
                           <strong>
                             <span>{entry.application.name}</span>
-                            {entry.application.pending && <em>待接通</em>}
+                            {entry.application.pending && <em>{interfaceCopy('待接通')}</em>}
                           </strong>
                           <small>
                             {entry.scopeLabel && `${entry.scopeLabel} · `}
@@ -336,8 +350,12 @@ export default function ApplicationsWindow() {
                           htmlType="button"
                           className="applications-window-pin"
                           aria-pressed={pinned}
-                          label={pinned ? `从常用区移除${entryName}` : `固定${entryName}到常用区`}
-                          title={pinned ? '取消固定' : '固定到常用'}
+                          label={
+                            pinned
+                              ? interfaceCopy('从常用区移除{{v0}}', { v0: entryName })
+                              : interfaceCopy('固定{{v0}}到常用区', { v0: entryName })
+                          }
+                          title={pinned ? interfaceCopy('取消固定') : interfaceCopy('固定到常用')}
                           onClick={() => togglePin(entry.registryId!)}
                           size="small"
                           icon={pinned ? <PinOff size={13} /> : <Pin size={13} />}

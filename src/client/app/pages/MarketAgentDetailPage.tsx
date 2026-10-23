@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic';
 import { Bot } from 'lucide-react';
@@ -14,6 +15,7 @@ import { MarketAgentResources } from './MarketAgentResources';
 import { MarketDetailLayout } from './MarketDetailLayout';
 
 export default function MarketAgentDetailPage() {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const signedIn = useSignedIn();
@@ -24,13 +26,17 @@ export default function MarketAgentDetailPage() {
       <div className="market-skill-detail-shell">
         <QueryState
           layout="fill"
-          emptyActions={<a href="/market/agents">返回智能体目录</a>}
+          emptyActions={<a href="/market/agents">{interfaceCopy('返回智能体目录')}</a>}
           data={agent}
           isLoading={signedIn && query.isLoading}
           error={query.error}
           isEmpty={(item) => !item}
-          emptyDescription="没有找到该智能体"
-          empty={!signedIn ? <GuestAccessEmpty description="登录后查看智能体" /> : undefined}
+          emptyDescription={interfaceCopy('没有找到该智能体')}
+          empty={
+            !signedIn ? (
+              <GuestAccessEmpty description={interfaceCopy('登录后查看智能体')} />
+            ) : undefined
+          }
           onRetry={() => void query.refetch()}
         >
           {(item) => {
@@ -57,14 +63,23 @@ export default function MarketAgentDetailPage() {
                 }
                 tags={profile.tags}
                 onBack={() => navigate('/market/agents', { replace: true })}
-                backLabel="返回智能体目录"
+                backLabel={interfaceCopy('返回智能体目录')}
                 facts={[
-                  ...(item.publisher ? [{ label: '发布者', value: item.publisher }] : []),
-                  ...(item.releaseVersion ? [{ label: '版本', value: item.releaseVersion }] : []),
-                  { label: '来源', value: item.source || '当前工作区' },
+                  ...(item.publisher
+                    ? [{ label: interfaceCopy('发布者'), value: item.publisher }]
+                    : []),
+                  ...(item.releaseVersion
+                    ? [{ label: interfaceCopy('版本'), value: item.releaseVersion }]
+                    : []),
                   {
-                    label: '更新',
-                    value: item.updatedAt ? formatFullDateTime(item.updatedAt) : '未提供'
+                    label: interfaceCopy('来源'),
+                    value: item.source || interfaceCopy('当前工作区')
+                  },
+                  {
+                    label: interfaceCopy('更新'),
+                    value: item.updatedAt
+                      ? formatFullDateTime(item.updatedAt)
+                      : interfaceCopy('未提供')
                   }
                 ]}
                 actions={
@@ -81,14 +96,14 @@ export default function MarketAgentDetailPage() {
                         })
                       }
                     >
-                      使用智能体
+                      {interfaceCopy('使用智能体')}
                     </PrimaryActionButton>
                     {item.listTags?.includes('mine') && item.agentDefinitionId && (
                       <Button
                         type="text"
                         onClick={() => navigate(marketAgentEditorHref(item.agentDefinitionId))}
                       >
-                        编辑
+                        {interfaceCopy('编辑')}
                       </Button>
                     )}
                   </>
@@ -103,21 +118,27 @@ export default function MarketAgentDetailPage() {
                   items: [
                     {
                       key: 'overview',
-                      label: '介绍',
+                      label: interfaceCopy('介绍'),
                       children: (
                         <ResourceDocument
                           className="market-skill-overview"
-                          markdown={profile.description || '发布者尚未提供详细介绍。'}
+                          markdown={
+                            profile.description || interfaceCopy('发布者尚未提供详细介绍。')
+                          }
                           documentTitle={profile.name}
                         >
-                          <h2>使用方式</h2>
-                          <p>点击“使用智能体”后，在会话中描述任务并提供需要的资料。</p>
+                          <h2>{interfaceCopy('使用方式')}</h2>
+                          <p>
+                            {interfaceCopy(
+                              '点击“使用智能体”后，在会话中描述任务并提供需要的资料。'
+                            )}
+                          </p>
                         </ResourceDocument>
                       )
                     },
                     {
                       key: 'capabilities',
-                      label: '能力与资源',
+                      label: interfaceCopy('能力与资源'),
                       children: <MarketAgentResources plugins={plugins} skills={skills} />
                     }
                   ]

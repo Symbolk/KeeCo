@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Form, Input, InputNumber, Select } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 import { FormSection } from '../basic/FormLayout';
@@ -89,13 +90,15 @@ export function ProviderConfigFields({
   prefixFields,
   suffixFields
 }: ProviderConfigFieldsProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <>
       {prefixFields}
 
-      <FormSection title="基础信息">
+      <FormSection title={interfaceCopy('基础信息')}>
         <Form.Item
-          label="供应商标识"
+          label={interfaceCopy('供应商标识')}
           name="providerKey"
           rules={[
             { required: true, message: '请输入供应商标识' },
@@ -108,29 +111,33 @@ export function ProviderConfigFields({
           <Input disabled={editing} placeholder={providerKeyPlaceholder} />
         </Form.Item>
         <Form.Item
-          label="显示名称"
+          label={interfaceCopy('显示名称')}
           name="name"
           rules={[{ required: true, message: '请输入供应商名称' }]}
         >
           <Input placeholder={namePlaceholder} />
         </Form.Item>
         {showStatus ? (
-          <Form.Item label="状态" name="status" rules={[{ required: true, message: '请选择状态' }]}>
+          <Form.Item
+            label={interfaceCopy('状态')}
+            name="status"
+            rules={[{ required: true, message: '请选择状态' }]}
+          >
             <Select
               options={[
-                { label: '启用', value: 'active' },
-                { label: '停用', value: 'disabled' }
+                { label: interfaceCopy('启用'), value: 'active' },
+                { label: interfaceCopy('停用'), value: 'disabled' }
               ]}
             />
           </Form.Item>
         ) : null}
       </FormSection>
 
-      <FormSection title="连接与凭据">
+      <FormSection title={interfaceCopy('连接与凭据')}>
         <Form.Item
-          label="连接地址"
+          label={interfaceCopy('连接地址')}
           name="baseUrl"
-          extra="请包含 API 版本路径，例如 https://api.example.com/v1 或 …/v1beta"
+          extra={interfaceCopy('请包含 API 版本路径，例如 https://api.example.com/v1 或 …/v1beta')}
           rules={[
             { required: true, message: '请输入连接地址' },
             {
@@ -153,13 +160,13 @@ export function ProviderConfigFields({
           extra={apiKeyExtra}
         >
           <Input.Password
-            placeholder={apiKeyPlaceholder ?? (editing ? '留空保持不变' : 'sk-...')}
+            placeholder={apiKeyPlaceholder ?? (editing ? interfaceCopy('留空保持不变') : 'sk-...')}
             autoComplete="new-password"
           />
         </Form.Item>
       </FormSection>
 
-      <FormSection title="限流">
+      <FormSection title={interfaceCopy('限流')}>
         <Form.Item
           label="RPM"
           name="rpmLimit"
@@ -169,7 +176,7 @@ export function ProviderConfigFields({
             min={limitsOptional ? 0 : 1}
             precision={0}
             style={{ width: '100%' }}
-            placeholder={limitsOptional ? '0 表示不限' : undefined}
+            placeholder={limitsOptional ? interfaceCopy('0 表示不限') : undefined}
           />
         </Form.Item>
         <Form.Item
@@ -181,7 +188,7 @@ export function ProviderConfigFields({
             min={limitsOptional ? 0 : 1}
             precision={0}
             style={{ width: '100%' }}
-            placeholder={limitsOptional ? '0 表示不限' : undefined}
+            placeholder={limitsOptional ? interfaceCopy('0 表示不限') : undefined}
           />
         </Form.Item>
       </FormSection>

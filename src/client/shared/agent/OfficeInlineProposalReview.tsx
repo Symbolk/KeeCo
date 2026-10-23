@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Popover } from '@keeco/components/basic';
@@ -96,6 +97,8 @@ export function OfficeInlineProposalReview({
   compact?: boolean;
   proposal: OfficeInlineProposal;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const partialIndexes = proposal.onConfirmChange
     ? (wordProposalPartialIndexes(proposal.after, changeKey) ??
@@ -137,14 +140,17 @@ export function OfficeInlineProposalReview({
       onOpenChange={setOpen}
       classNames={{ root: 'office-float-overlay office-inline-proposal-overlay' }}
       content={
-        <section className="office-inline-proposal-panel" aria-label={`${label}的 AI 修改`}>
+        <section
+          className="office-inline-proposal-panel"
+          aria-label={interfaceCopy('{{v0}}的 AI 修改', { v0: label })}
+        >
           <header>
             <span className="office-inline-proposal-emblem" aria-hidden>
               <Sparkles size={15} />
             </span>
             <div>
               <strong>{label}</strong>
-              <small>AI 修改待核对 · 提案尚未写入文档</small>
+              <small>{interfaceCopy('AI 修改待核对 · 提案尚未写入文档')}</small>
             </div>
           </header>
           <OfficeProposalChanges
@@ -155,7 +161,11 @@ export function OfficeInlineProposalReview({
           />
           {proposal.changeCount > 1 ? (
             <Disclosure className="office-inline-proposal-all">
-              <Disclosure.Summary>查看提案全部 {proposal.changeCount} 处变化</Disclosure.Summary>
+              <Disclosure.Summary>
+                {interfaceCopy('查看提案全部 ')}
+                {proposal.changeCount}
+                {interfaceCopy(' 处变化')}
+              </Disclosure.Summary>
               <OfficeProposalChanges
                 before={proposal.before}
                 after={proposal.after}
@@ -165,12 +175,18 @@ export function OfficeInlineProposalReview({
           ) : null}
           {relatedCellLabels.length > 0 ? (
             <p className="office-inline-proposal-related">
-              此操作还将采纳{relatedCellLabels.slice(0, 4).join('、')}
-              {relatedCellLabels.length > 4 ? ` 等 ${relatedCellLabels.length} 个关联单元格` : ''}。
+              {interfaceCopy('此操作还将采纳')}
+              {relatedCellLabels.slice(0, 4).join('、')}
+              {relatedCellLabels.length > 4
+                ? interfaceCopy(' 等 {{v0}} 个关联单元格', { v0: relatedCellLabels.length })
+                : ''}
+              。
             </p>
           ) : null}
           {proposal.decisionDisabled ? (
-            <p className="office-inline-proposal-hint">先保存或撤销当前编辑，再处理这份提案。</p>
+            <p className="office-inline-proposal-hint">
+              {interfaceCopy('先保存或撤销当前编辑，再处理这份提案。')}
+            </p>
           ) : null}
           <footer>
             {partialIndexes ? (
@@ -185,10 +201,10 @@ export function OfficeInlineProposalReview({
               >
                 <Check size={13} aria-hidden />
                 {relatedCells
-                  ? '采纳此单元格及关联修改'
+                  ? interfaceCopy('采纳此单元格及关联修改')
                   : changeKey.startsWith('cell:')
-                    ? '仅采纳此单元格'
-                    : '仅采纳此段落'}
+                    ? interfaceCopy('仅采纳此单元格')
+                    : interfaceCopy('仅采纳此段落')}
               </ControlButton>
             ) : null}
             <ControlButton
@@ -200,7 +216,7 @@ export function OfficeInlineProposalReview({
               }}
             >
               <X size={13} aria-hidden />
-              不采用整份提案
+              {interfaceCopy('不采用整份提案')}
             </ControlButton>
             <ControlButton
               htmlType="button"
@@ -212,7 +228,7 @@ export function OfficeInlineProposalReview({
               }}
             >
               <Check size={13} aria-hidden />
-              采纳整份提案
+              {interfaceCopy('采纳整份提案')}
             </ControlButton>
           </footer>
         </section>
@@ -221,13 +237,13 @@ export function OfficeInlineProposalReview({
       <ControlButton
         htmlType="button"
         className={`office-inline-proposal-trigger${compact ? ' is-compact' : ''}`}
-        aria-label={`查看${label}的 AI 修改`}
+        aria-label={interfaceCopy('查看{{v0}}的 AI 修改', { v0: label })}
         aria-expanded={open}
         onMouseDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
       >
         <Sparkles size={compact ? 12 : 13} aria-hidden />
-        {compact ? null : <span>查看 AI 修改</span>}
+        {compact ? null : <span>{interfaceCopy('查看 AI 修改')}</span>}
       </ControlButton>
     </Popover>
   );

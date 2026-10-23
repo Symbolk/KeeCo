@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
@@ -14,21 +15,22 @@ export function FilePreviewDialog({
   onClose: () => void;
   registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
+  useInterfaceLanguage();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { kind, office } = filePreviewPresentation(entry);
   const unsupported = !office && kind === 'other';
-  const failed = failure || (unsupported ? '此文件格式目前无法渲染。' : '');
+  const failed = failure || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
   return (
     <Modal
       open
-      title={failed ? '无法渲染' : entry.name}
+      title={failed ? interfaceCopy('无法渲染') : entry.name}
       overlaySize={failed ? 'compact' : 'full'}
       className="file-preview-dialog"
       footer={failed ? undefined : null}
       onCancel={onClose}
       onOk={onClose}
-      okText="知道了"
+      okText={interfaceCopy('知道了')}
       cancelButtonProps={{ style: { display: 'none' } }}
       mask={{ closable: false }}
       destroyOnHidden
@@ -46,7 +48,7 @@ export function FilePreviewDialog({
                 setAttempt((value) => value + 1);
               }}
             >
-              重试文件预览
+              {interfaceCopy('重试文件预览')}
             </Button>
           )}
         </div>

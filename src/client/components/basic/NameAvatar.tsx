@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { CSSProperties, HTMLAttributes } from 'react';
 import './NameAvatar.css';
 
@@ -16,7 +17,7 @@ export interface NameAvatarProps extends Omit<
 
 export function NameAvatar({
   fullText,
-  fallbackText = DEFAULT_FALLBACK_TEXT,
+  fallbackText = interfaceCopy(DEFAULT_FALLBACK_TEXT),
   color,
   backgroundColor,
   size,
@@ -27,6 +28,7 @@ export function NameAvatar({
   'aria-label': ariaLabel,
   ...spanProps
 }: NameAvatarProps) {
+  useInterfaceLanguage();
   const normalizedText = fullText?.trim() ?? '';
   const text = formatNameAvatarText(normalizedText, fallbackText);
   const avatarStyle = {
@@ -40,7 +42,12 @@ export function NameAvatar({
     <span
       {...spanProps}
       aria-hidden={ariaHidden}
-      aria-label={ariaHidden ? undefined : (ariaLabel ?? `${normalizedText || '用户'}头像`)}
+      aria-label={
+        ariaHidden
+          ? undefined
+          : (ariaLabel ??
+            interfaceCopy('{{v0}}头像', { v0: normalizedText || interfaceCopy('用户') }))
+      }
       className={['name-avatar', className].filter(Boolean).join(' ')}
       style={avatarStyle}
       title={title ?? (normalizedText || undefined)}
@@ -52,9 +59,9 @@ export function NameAvatar({
 
 export function formatNameAvatarText(
   value?: string | null,
-  fallbackText = DEFAULT_FALLBACK_TEXT
+  fallbackText = interfaceCopy(DEFAULT_FALLBACK_TEXT)
 ): string {
-  const fallback = fallbackText.trim() || DEFAULT_FALLBACK_TEXT;
+  const fallback = fallbackText.trim() || interfaceCopy(DEFAULT_FALLBACK_TEXT);
   const trimmed = value?.trim() ?? '';
   if (!trimmed) return fallback;
 

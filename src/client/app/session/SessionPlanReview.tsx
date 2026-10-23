@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import type { SessionPlanReference, SessionPlanReview as Plan } from '@keeco/contracts';
 import { Modal } from '@keeco/components/basic';
@@ -22,6 +23,8 @@ export function SessionPlanReview({
   onExecute(reference: SessionPlanReference): Promise<boolean | undefined>;
   onRevise(): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [plan, setPlan] = useState<Plan | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,23 +51,24 @@ export function SessionPlanReview({
     return (
       <p className="sess-notice" role="alert">
         {error}
-        <Button onClick={() => setReload((n) => n + 1)}>重试</Button>
+        <Button onClick={() => setReload((n) => n + 1)}>{interfaceCopy('重试')}</Button>
       </p>
     );
   if (!plan || active) return null;
   if (plan.reference.projectId !== projectId)
     return (
       <p className="sess-notice">
-        会话项目已改变，请重新整理方案。<Button onClick={onRevise}>继续规划</Button>
+        {interfaceCopy('会话项目已改变，请重新整理方案。')}
+        <Button onClick={onRevise}>{interfaceCopy('继续规划')}</Button>
       </p>
     );
   return (
     <div className="sess-plan-review">
       <Button className="sess-text-button" onClick={() => setOpen(true)}>
-        审阅实施方案
+        {interfaceCopy('审阅实施方案')}
       </Button>
       <Modal
-        title="实施方案"
+        title={interfaceCopy('实施方案')}
         overlaySize="wide"
         open={open}
         onCancel={() => !busy && setOpen(false)}
@@ -77,7 +81,7 @@ export function SessionPlanReview({
               onRevise();
             }}
           >
-            继续完善方案
+            {interfaceCopy('继续完善方案')}
           </Button>,
           <Button
             key="execute"
@@ -97,12 +101,14 @@ export function SessionPlanReview({
               }
             }}
           >
-            {busy ? '正在提交…' : '按此方案执行'}
+            {busy ? interfaceCopy('正在提交…') : interfaceCopy('按此方案执行')}
           </Button>
         ]}
       >
         <SessionMessageText text={plan.markdown} />
-        <p className="sess-muted">执行将沿用输入框中选择的模型、技能和审批设置，草稿及附件会保留。</p>
+        <p className="sess-muted">
+          {interfaceCopy('执行将沿用输入框中选择的模型、技能和审批设置，草稿及附件会保留。')}
+        </p>
         {disabledReason && <p role="status">{disabledReason}</p>}
       </Modal>
     </div>

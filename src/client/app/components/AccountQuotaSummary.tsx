@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AccountQuota } from '@keeco/shared/api';
 import { Progress } from '@keeco/components/basic';
 import { formatBillingPeriodRange } from '@keeco/components/advanced';
@@ -10,31 +11,42 @@ export default function AccountQuotaSummary({
   data?: AccountQuota[];
   hasError: boolean;
 }) {
-  if (hasError) return <p role="status">额度读取失败，请稍后重试</p>;
-  if (!data) return <p role="status">正在读取额度</p>;
-  if (!data.length) return <p>暂无企业提供的额度；个人自配供应商不扣平台额度</p>;
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
+  if (hasError) return <p role="status">{interfaceCopy('额度读取失败，请稍后重试')}</p>;
+  if (!data) return <p role="status">{interfaceCopy('正在读取额度')}</p>;
+  if (!data.length) return <p>{interfaceCopy('暂无企业提供的额度；个人自配供应商不扣平台额度')}</p>;
   return (
-    <div aria-label="各费用来源额度">
+    <div aria-label={interfaceCopy('各费用来源额度')}>
       {data.map((entry) => (
-        <section key={entry.tenantId} aria-label={`${entry.tenantName}额度`}>
+        <section
+          key={entry.tenantId}
+          aria-label={interfaceCopy('{{v0}}额度', { v0: entry.tenantName })}
+        >
           <strong>
-            {entry.tenantName} · {entry.kind === 'personal' ? '个人额度' : '企业提供的额度'}
+            {entry.tenantName} ·{' '}
+            {entry.kind === 'personal'
+              ? interfaceCopy('个人额度')
+              : interfaceCopy('企业提供的额度')}
           </strong>
           {entry.status !== 'available' ? (
             <p role="status">
               {entry.status === 'authentication_required'
-                ? '需完成企业认证后查看额度'
+                ? interfaceCopy('需完成企业认证后查看额度')
                 : entry.status === 'not_configured'
-                  ? '未设置企业额度'
-                  : '额度暂时无法读取'}
+                  ? interfaceCopy('未设置企业额度')
+                  : interfaceCopy('额度暂时无法读取')}
             </p>
           ) : (
             <>
               {entry.quota.billingPeriod && (
-                <p>账期 {formatBillingPeriodRange(entry.quota.billingPeriod)}</p>
+                <p>
+                  {interfaceCopy('账期 ')}
+                  {formatBillingPeriodRange(entry.quota.billingPeriod)}
+                </p>
               )}
               <QuotaAmount
-                label="费用"
+                label={interfaceCopy('费用')}
                 used={entry.quota.usedCostCents}
                 limit={entry.quota.costLimitCents}
                 format={formatCost}
@@ -64,13 +76,18 @@ function QuotaAmount({
   limit: number;
   format: (value: number) => string;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <div className="profile-quota-line">
       <div>
-        <span>{label} · 已用 / 额度</span>
+        <span>
+          {label}
+          {interfaceCopy(' · 已用 / 额度')}
+        </span>
       </div>
       <strong>
-        {format(used)} / {limit > 0 ? format(limit) : '未设上限'}
+        {format(used)} / {limit > 0 ? format(limit) : interfaceCopy('未设上限')}
       </strong>
       {limit > 0 && (
         <Progress

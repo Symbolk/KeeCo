@@ -1,6 +1,5 @@
 import type { Composition } from '@keeco/plugins';
-import { createCodingSkillsPlugin } from '@keeco/plugins/builtin/coding';
-import { createMeetingSkillsPlugin } from '@keeco/plugins/builtin/meeting-skills';
+import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
@@ -13,6 +12,36 @@ import {
 } from '@keeco/plugins/builtin/skills';
 import { artifactsSkillAccess, skillAuthorityOf } from '@keeco/execution-plane';
 import { registerSkillRoutes } from './skill.js';
+import { StandardSkillOwner } from './standard-skill-owner.js';
+import { SqliteStandardSkillOwnerStore } from './standard-skill-owner-store.js';
+
+export async function createLocalSkillService(db: SqliteDatabase, artifacts: ArtifactService) {
+  return new SkillService(
+    await SqliteSkillStore.open(db),
+    undefined,
+    artifactsSkillAccess(artifacts)
+  );
+}
+
+/** Standard-plugin admission guards mount after the plugin and tool storage migrations. */
+export async function createLocalSkillServices(
+  db: SqliteDatabase,
+  artifacts: ArtifactService,
+  existingService?: SkillService
+) {
+  const service = existingService ?? (await createLocalSkillService(db, artifacts));
+  const publications = new SkillPublicationService(
+    service,
+    await SqliteSkillPublicationStore.open(db)
+  );
+  const owner = new StandardSkillOwner(
+    await SqliteStandardSkillOwnerStore.open(db),
+    artifacts,
+    service,
+    publications
+  );
+  return { service, publications, owner };
+}
 
 export async function openLocalSkills(options: {
   app: FastifyInstance;
@@ -20,32 +49,24 @@ export async function openLocalSkills(options: {
   db: SqliteDatabase;
   artifacts: ArtifactService;
   standard?: StandardPluginService;
+  services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
+  prepareMeetingSkills(tenantId: string): Promise<void>;
   actor(): Promise<{ tenantId: string; userId: string } | null>;
 }) {
-  const service = new SkillService(
-    await SqliteSkillStore.open(options.db),
-    undefined,
-    artifactsSkillAccess(options.artifacts)
-  );
-  const publications = new SkillPublicationService(
-    service,
-    await SqliteSkillPublicationStore.open(options.db)
-  );
+  const { service, publications, owner } =
+    options.services ?? (await createLocalSkillServices(options.db, options.artifacts));
   const coding = await options.composition.mount({
     name: '@keeco/plugins/builtin/coding',
-    plugin: createCodingSkillsPlugin(service)
-  });
-  const meetings = await options.composition.mount({
-    name: '@keeco/plugins/builtin/meeting-skills',
-    plugin: createMeetingSkillsPlugin(service)
+    plugin: createCodingPlugin(service)
   });
   registerSkillRoutes(options.app, {
     prepareCatalog: async (tenantId) => {
       await coding.ctx.codingSkills.ensure(tenantId);
-      await meetings.ctx.meetingSkills.ensure(tenantId);
+      await options.prepareMeetingSkills(tenantId);
     },
     service,
     publications,
+    standardSkillPublication: (tenantId, key) => owner.publicationOf(tenantId, key),
     ...(options.standard ? { standard: options.standard } : {}),
     enterpriseSource: async () => false,
     resolveActor: (request) => request.localActor,

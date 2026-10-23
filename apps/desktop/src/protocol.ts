@@ -11,6 +11,8 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 
 /** IPC channels the renderer is allowed to use. Nothing else is registered. */
 export const HOST_IPC = {
+  getLanguage: 'keeco-host:get-language',
+  setLanguage: 'keeco-host:set-language',
   getUpdate: 'keeco-host:get-update',
   checkUpdate: 'keeco-host:check-update',
   downloadUpdate: 'keeco-host:download-update',
@@ -126,6 +128,8 @@ export interface PickFilesOptions {
 
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  getLanguage?(): Promise<'zh-CN' | 'en-US'>;
+  setLanguage?(language: 'zh-CN' | 'en-US'): Promise<void>;
   getUpdate(): Promise<DesktopUpdateSnapshot>;
   checkUpdate(): Promise<DesktopUpdateSnapshot>;
   downloadUpdate(): Promise<DesktopUpdateSnapshot>;
@@ -190,6 +194,8 @@ export interface ControlErrorBody {
 }
 
 export interface ControlHostInfo {
+  /** Enables user-only PTYs in this host's managed backend, never renderer IPC execution. */
+  userTerminals?: boolean;
   appVersion: string;
   platform: string;
   arch: string;

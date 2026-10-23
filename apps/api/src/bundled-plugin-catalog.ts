@@ -45,11 +45,12 @@ export interface BundledPluginDocument {
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
   [
-    'coding-skills',
-    '编程技能',
-    '提供需求分析、开发验证、Git 管理和代码审查的版本化技能。',
-    ['代码', '技能']
+    'meeting',
+    '会议',
+    '在共享会话中录音、转写和整理会议，内含纪要核对、需求、问题与行动分析技能。',
+    ['会议', '技能']
   ],
+  ['coding', '编程', '提供需求分析、开发验证、Git 管理和代码审查的版本化技能。', ['代码', '技能']],
   [
     'creator-registry',
     '创建流程注册',

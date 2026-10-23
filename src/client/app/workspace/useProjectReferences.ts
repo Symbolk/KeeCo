@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import type { ProjectMaterialView } from '@keeco/contracts';
 import { getProject, listProjectMaterials } from '../session/projectApi';
@@ -9,6 +10,7 @@ export function announceProjectReferencesChanged(projectId: string) {
 // UI location only, deliberately outside the valid relative file-path namespace.
 export const projectReferenceKey = (id: string) => `/reference/${id}`;
 export function useProjectReferences(projectId: string) {
+  useInterfaceLanguage();
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{
     projectId: string;
@@ -49,7 +51,7 @@ export function useProjectReferences(projectId: string) {
             projectId,
             references: [],
             active: false,
-            error: error instanceof Error ? error.message : '项目参考加载失败'
+            error: error instanceof Error ? error.message : interfaceCopy('项目参考加载失败')
           });
       });
     return () => {

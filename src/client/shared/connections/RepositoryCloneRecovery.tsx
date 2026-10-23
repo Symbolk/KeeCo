@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal, PrimaryActionButton } from '@keeco/components/basic';
@@ -12,6 +13,8 @@ export function RepositoryCloneRecovery({
   job: RepositoryCloneView;
   onRecovered(): Promise<unknown>;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalog = useQuery({
     queryKey: ['connections-catalog'],
     retry: false,
@@ -81,10 +84,10 @@ export function RepositoryCloneRecovery({
           setError('');
         }}
       >
-        检查保留的下载
+        {interfaceCopy('检查保留的下载')}
       </Button>
       <Modal
-        title="恢复仓库项目"
+        title={interfaceCopy('恢复仓库项目')}
         open={open}
         overlaySize="compact"
         onCancel={() => {
@@ -95,29 +98,36 @@ export function RepositoryCloneRecovery({
         <p>
           {job.repository} · {job.destination}
         </p>
-        <p>检查已保留的下载内容。确认完整且可用后，可继续创建原项目，无需再次下载。</p>
+        <p>
+          {interfaceCopy(
+            '检查已保留的下载内容。确认完整且可用后，可继续创建原项目，无需再次下载。'
+          )}
+        </p>
         {review?.unavailableReason && <p role="status">{review.unavailableReason}</p>}
         {review?.revision && (
           <p role="status">
             {review.destinationKind === 'local-folder' ? (
-              <>已核对原本地仓库目录。现有文件及修改会直接保留，</>
+              <>{interfaceCopy('已核对原本地仓库目录。现有文件及修改会直接保留，')}</>
             ) : (
               <>
-                已核对 {review.fileCount} 个文件，共{' '}
+                {interfaceCopy('已核对 ')}
+                {review.fileCount}
+                {interfaceCopy(' 个文件，共')}{' '}
                 {(review.totalBytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })}{' '}
                 KiB。
               </>
             )}
-            恢复后项目名称为“{review.projectName}”。
+            {interfaceCopy('恢复后项目名称为“')}
+            {review.projectName}”。
           </p>
         )}
         {error && <p role="alert">{error}</p>}
         <div className="repository-browser-actions">
           <PrimaryActionButton loading={busy} onClick={() => void run(Boolean(review?.revision))}>
-            {review?.revision ? '允许并恢复项目' : '允许并检查下载'}
+            {review?.revision ? interfaceCopy('允许并恢复项目') : interfaceCopy('允许并检查下载')}
           </PrimaryActionButton>
           <Button disabled={busy} onClick={() => setOpen(false)}>
-            关闭
+            {interfaceCopy('关闭')}
           </Button>
         </div>
       </Modal>

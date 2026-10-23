@@ -1163,5 +1163,27 @@
     "returnCenter": "Back to Platform Center",
     "returnCenterHint": "Return to platform tenant management",
     "logoutHint": "End the current session"
+  },
+  "errors": {
+    "network_unavailable": "Network request failed. Check your connection and backend service.",
+    "authentication_required": "Please sign in first.",
+    "terminal_unavailable": "Local terminals are unavailable in this environment.",
+    "terminal_control_lost": "This window does not control terminal input. Take control again.",
+    "terminal_request_conflict": "This creation request was used for another terminal.",
+    "terminal_closed": "The terminal has ended. Create a new terminal.",
+    "terminal_shell_unavailable": "The selected shell is unavailable. Choose another shell.",
+    "terminal_limit": "The terminal limit has been reached.",
+    "terminal_input_limit": "The input is too long and was not sent.",
+    "terminal_close_unconfirmed": "Process termination is not confirmed. Please retry.",
+    "terminal_cleanup_failed": "Some terminal processes have not been confirmed as terminated.",
+    "terminal_session_denied": "The conversation is inaccessible or archived.",
+    "terminal_project_archived": "Restore the project before opening a terminal.",
+    "terminal_directory_unavailable": "The project folder is inaccessible.",
+    "asr_unavailable": "The transcription model is unavailable or access has expired. Choose another model.",
+    "model_not_authorized": "The selected model is unavailable. Check access or choose another model.",
+    "sandbox_unavailable": "No agent debugging sandbox is available in this environment.",
+    "permission_denied": "You do not have permission to perform this operation.",
+    "incomplete_gateway_stream": "The model stream ended before completion. Please retry.",
+    "language_save_failed": "Could not save the language preference. Please retry."
   }
 }

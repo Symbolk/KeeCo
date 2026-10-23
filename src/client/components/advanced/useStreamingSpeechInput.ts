@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   StreamingSpeechCapture,
@@ -13,6 +14,7 @@ export function useStreamingSpeechInput({
 }: {
   onTranscriptChange: (committed: string, interim: string) => void;
 }) {
+  useInterfaceLanguage();
   const supported = useMemo(streamingSpeechCaptureSupported, []);
   const [status, setStatus] = useState<SpeechInputStatus>(supported ? 'idle' : 'unsupported');
   const [error, setError] = useState<string>();
@@ -89,7 +91,7 @@ export function useStreamingSpeechInput({
     } catch (cause) {
       if (captureRef.current === capture) captureRef.current = null;
       if (!desiredListeningRef.current) return;
-      fail(cause instanceof Error ? cause.message : '无法启动流式语音识别');
+      fail(cause instanceof Error ? cause.message : interfaceCopy('无法启动流式语音识别'));
     }
   }, [emitTranscript, fail, supported]);
 

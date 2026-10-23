@@ -164,8 +164,10 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       const parsed = contentSchema.parse(content);
       if (
         dependencies.length ||
-        localizedAsset(parsed, 'zh-CN').name !== candidate.draft.name ||
-        localizedAsset(parsed, 'zh-CN').description !== candidate.draft.summary ||
+        creatorDigest(assetLocalization(parsed)) !==
+          creatorDigest(
+            assetLocalization({ name: candidate.draft.name, description: candidate.draft.summary })
+          ) ||
         creatorDigest(parsed.authoringExecution ?? null) !==
           creatorDigest(candidate.snapshot['authoringExecution'] ?? null) ||
         instruction(parsed) !== candidate.snapshot['instruction']
@@ -221,8 +223,8 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           ? { authoring: { authoringExecution: content.authoringExecution } }
           : {}),
         entityId: skill.id,
-        name: localizedAsset(skill, 'zh-CN').name,
-        summary: localizedAsset(skill, 'zh-CN').description,
+        name: skill.name,
+        summary: skill.description,
         digest,
         version:
           input.previous?.digest === digest
@@ -322,8 +324,8 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
           ? { authoring: { authoringExecution: content.authoringExecution } }
           : {}),
         entityId: skill.id,
-        name: localizedAsset(skill, 'zh-CN').name,
-        summary: localizedAsset(skill, 'zh-CN').description,
+        name: skill.name,
+        summary: skill.description,
         digest,
         version:
           input.previous?.digest === digest

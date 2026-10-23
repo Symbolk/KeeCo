@@ -1,3 +1,4 @@
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import type { PriceCurrency } from './api';
 
 export type ModelPriceDisplayUnit = '1k' | '1m';
@@ -101,7 +102,7 @@ export function formatModelTokenPrice(
   if (minorPer1k == null || !Number.isFinite(minorPer1k) || minorPer1k < 0) return '未配置';
   const symbol = currency === 'USD' ? '$' : '￥';
   const amount = modelPriceFromMinorPer1k(minorPer1k, displayUnit);
-  return `${symbol}${amount.toLocaleString('zh-CN', {
+  return `${symbol}${amount.toLocaleString(interfaceLocale(), {
     minimumFractionDigits: displayUnit === '1m' ? 2 : 4,
     maximumFractionDigits: displayUnit === '1m' ? 4 : 6
   })}/${displayUnit === '1m' ? '1M' : '1K'}`;

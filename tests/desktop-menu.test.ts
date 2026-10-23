@@ -108,3 +108,30 @@ describe('desktop application menu', () => {
     expect(send).toHaveBeenLastCalledWith(HOST_IPC.menuReady, false);
   });
 });
+
+it('switches every native destination and command while retaining routes and accelerators', () => {
+  const navigate = vi.fn();
+  const options = {
+    platform: 'darwin',
+    packaged: true,
+    navigate,
+    quit: vi.fn(),
+    show: vi.fn(),
+    checkUpdate: vi.fn()
+  };
+  const english = flatten(applicationMenu({ ...options, language: 'en-US' }));
+  expect(english.find((item) => item.id === 'check-update')?.label).toBe('Check for Updates…');
+  expect(english.find((item) => item.id === 'navigate:/market')?.label).toBe('Store');
+  expect(english.find((item) => item.role === 'copy')?.accelerator).toBeUndefined();
+  expect(
+    english.find((item) => item.id === 'navigate:/settings?section=appearance')?.accelerator
+  ).toBe('CmdOrCtrl+,');
+  expect(
+    english.filter((item) => item.label).some((item) => /\p{Script=Han}/u.test(item.label!))
+  ).toBe(false);
+  expect(
+    flatten(applicationMenu({ ...options, language: 'zh-CN' })).find(
+      (item) => item.id === 'navigate:/market'
+    )?.label
+  ).toBe('应用商店');
+});

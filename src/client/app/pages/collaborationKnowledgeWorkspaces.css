@@ -52,29 +52,29 @@
   background: color-mix(in srgb, var(--app-muted) 10%, transparent);
 }
 
-.collaboration-member-workspace[aria-label='会话资料'] .collaboration-member-invite,
-.collaboration-member-workspace[aria-label='会话能力'] .collaboration-member-invite,
-.collaboration-member-workspace[aria-label='会话记忆'] .collaboration-member-invite {
+.collaboration-member-workspace[data-control='session-materials'] .collaboration-member-invite,
+.collaboration-member-workspace[data-control='session-capabilities'] .collaboration-member-invite,
+.collaboration-member-workspace[data-control='session-memory'] .collaboration-member-invite {
   display: none;
 }
 
 @container (max-width: 620px) {
-  .collaboration-member-workspace[aria-label='会话资料']
+  .collaboration-member-workspace[data-control='session-materials']
     .collaboration-member-table
     th:nth-child(4),
-  .collaboration-member-workspace[aria-label='会话资料']
+  .collaboration-member-workspace[data-control='session-materials']
     .collaboration-member-table
     td:nth-child(4),
-  .collaboration-member-workspace[aria-label='会话资料']
+  .collaboration-member-workspace[data-control='session-materials']
     .collaboration-member-table
     th:nth-child(5),
-  .collaboration-member-workspace[aria-label='会话资料']
+  .collaboration-member-workspace[data-control='session-materials']
     .collaboration-member-table
     td:nth-child(5),
-  .collaboration-member-workspace[aria-label='会话能力']
+  .collaboration-member-workspace[data-control='session-capabilities']
     .collaboration-member-table
     th:nth-child(3),
-  .collaboration-member-workspace[aria-label='会话能力']
+  .collaboration-member-workspace[data-control='session-capabilities']
     .collaboration-member-table
     td:nth-child(3) {
     display: none;

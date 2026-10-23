@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Checkbox, Input } from '@keeco/components/basic';
@@ -13,6 +15,8 @@ import {
 } from '@keeco/contracts';
 
 export function useRepositoryPushCapability(provider: string, operation = 'push') {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const catalog = useQuery({
     queryKey: ['connections-catalog'],
     retry: false,
@@ -42,6 +46,8 @@ export function RepositoryPushControls({
   connection: ManagedConnection;
   project: { id: string; branch?: string };
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const client = useQueryClient();
   const storageKey = `keeco:repository-push:${JSON.stringify([connection.ownerAccountId, connection.connectionId, project.id, repository.fullName])}`;
   const [submitted, setSubmitted] = useState<RepositoryPushRequest | undefined>(() => {
@@ -243,14 +249,15 @@ export function RepositoryPushControls({
     result;
   const synchronized = review?.remoteCommit === review?.sourceCommit && !!review;
   return (
-    <section className="repository-push" aria-label="推送当前项目">
+    <section className="repository-push" aria-label={interfaceCopy('推送当前项目')}>
       <p>
-        推送当前项目中的已提交改动到 <strong>{repository.fullName}</strong>。
+        {interfaceCopy('推送当前项目中的已提交改动到 ')}
+        <strong>{repository.fullName}</strong>。
       </p>
       <label>
-        远端分支
+        {interfaceCopy('远端分支')}
         <Input
-          aria-label="推送目标分支"
+          aria-label={interfaceCopy('推送目标分支')}
           value={branch}
           disabled={busy || !!submitted}
           onChange={(event) => {
@@ -268,31 +275,35 @@ export function RepositoryPushControls({
           loading={busy && !review}
           onClick={() => void loadReview()}
         >
-          审阅待推送提交
+          {interfaceCopy('审阅待推送提交')}
         </Button>
       )}
-      {!allowed && <small>审阅时将启用此连接的推送范围读取和本人推送记录查询。</small>}
-      {repository.archived && <p role="alert">仓库已归档，无法推送。</p>}
+      {!allowed && (
+        <small>{interfaceCopy('审阅时将启用此连接的推送范围读取和本人推送记录查询。')}</small>
+      )}
+      {repository.archived && <p role="alert">{interfaceCopy('仓库已归档，无法推送。')}</p>}
       {review && (
         <>
           <div className="repository-push-route">
             <span>
-              项目 · {review.sourceBranch}
+              {interfaceCopy('项目 · ')}
+              {review.sourceBranch}
               <code>{review.sourceCommit.slice(0, 10)}</code>
             </span>
             <span aria-hidden="true">→</span>
             <span>
-              远端 · {review.branch}
-              <code>{review.remoteCommit?.slice(0, 10) ?? '首次发布'}</code>
+              {interfaceCopy('远端 · ')}
+              {review.branch}
+              <code>{review.remoteCommit?.slice(0, 10) ?? interfaceCopy('首次发布')}</code>
             </span>
           </div>
           {review.unavailableReason ? (
             <p role="alert">{review.unavailableReason}</p>
           ) : synchronized ? (
-            <p role="status">此提交已与远端同步。</p>
+            <p role="status">{interfaceCopy('此提交已与远端同步。')}</p>
           ) : (
             <>
-              <ul className="repository-push-commits" aria-label="待推送提交">
+              <ul className="repository-push-commits" aria-label={interfaceCopy('待推送提交')}>
                 {review.commits.map((item) => (
                   <li key={item.commit}>
                     <code>{item.commit.slice(0, 8)}</code>
@@ -301,7 +312,9 @@ export function RepositoryPushControls({
                 ))}
               </ul>
               {review.truncated && (
-                <small>仅展示前 100 条提交；本次将推送完整的已审阅提交历史。</small>
+                <small>
+                  {interfaceCopy('仅展示前 100 条提交；本次将推送完整的已审阅提交历史。')}
+                </small>
               )}
               {!submitted && !unresolved && (
                 <>
@@ -311,7 +324,7 @@ export function RepositoryPushControls({
                       disabled={busy}
                       onChange={(event) => setConsent(event.target.checked)}
                     >
-                      允许此连接推送代码
+                      {interfaceCopy('允许此连接推送代码')}
                     </Checkbox>
                   )}
                   <Button
@@ -322,7 +335,7 @@ export function RepositoryPushControls({
                     }
                     onClick={() => void submit()}
                   >
-                    确认推送
+                    {interfaceCopy('确认推送')}
                   </Button>
                 </>
               )}
@@ -333,13 +346,15 @@ export function RepositoryPushControls({
       {(submitted || unresolved) && (
         <p role="status">
           {observed?.verification
-            ? `原请求：${labels[observed.status]}`
+            ? interfaceCopy('原请求：{{v0}}', { v0: labels[observed.status] })
             : (observed?.message ??
-              (observed ? labels[observed.status] : '推送已提交，结果待确认。'))}{' '}
+              (observed
+                ? labels[observed.status]
+                : interfaceCopy('推送已提交，结果待确认。')))}{' '}
           {(!observed || ['pending', 'unknown'].includes(observed.status)) &&
           !observed?.message &&
           !observed?.verification?.matches
-            ? '请查询原推送记录或检查远端分支；不会自动重发。'
+            ? interfaceCopy('请查询原推送记录或检查远端分支；不会自动重发。')
             : ''}
         </p>
       )}
@@ -351,7 +366,7 @@ export function RepositoryPushControls({
             loading={busy}
             onClick={() => void verify((submitted ?? unresolved)!.commandKey)}
           >
-            核验当前推送
+            {interfaceCopy('核验当前推送')}
           </Button>
         )}
       {observed &&
@@ -370,47 +385,52 @@ export function RepositoryPushControls({
               }
             }}
           >
-            重新审阅
+            {interfaceCopy('重新审阅')}
           </Button>
         )}
       {error && <p role="alert">{error}</p>}
       {allowed && (
         <div className="repository-submissions">
           <div className="repository-browser-actions">
-            <strong>最近推送</strong>
+            <strong>{interfaceCopy('最近推送')}</strong>
             <Button
               disabled={records.isFetching || currentSubmission.isFetching}
               onClick={() => void refreshRecords()}
             >
-              刷新推送记录
+              {interfaceCopy('刷新推送记录')}
             </Button>
           </div>
-          {records.isPending && <p role="status">正在读取推送记录…</p>}
+          {records.isPending && <p role="status">{interfaceCopy('正在读取推送记录…')}</p>}
           {records.error && <p role="alert">{records.error.message}</p>}
           {currentSubmission.error && <p role="alert">{currentSubmission.error.message}</p>}
-          {records.data?.submissions.length === 0 && <small>当前项目尚无推送记录。</small>}
+          {records.data?.submissions.length === 0 && (
+            <small>{interfaceCopy('当前项目尚无推送记录。')}</small>
+          )}
           {records.data?.submissions.map((item) => (
             <div className="repository-submission" key={item.id}>
               <strong>{item.branch}</strong>
               <code>{item.sourceCommit.slice(0, 10)}</code>
               <span>
-                {item.verification && '原请求：'}
+                {item.verification && interfaceCopy('原请求：')}
                 {labels[item.status]}
               </span>
               <small>
                 {!item.verification?.matches && item.message
                   ? item.message
-                  : new Date(item.createdAt).toLocaleString('zh-CN')}
+                  : new Date(item.createdAt).toLocaleString(interfaceLocale())}
               </small>
               {item.verification && <VerificationNotice submission={item} />}
               {['pending', 'unknown'].includes(item.status) &&
                 item.commandKey !== submitted?.commandKey && (
                   <Button
                     disabled={busy}
-                    aria-label={`核验 ${item.branch} ${item.sourceCommit.slice(0, 8)}`}
+                    aria-label={interfaceCopy('核验 {{v0}} {{v1}}', {
+                      v0: item.branch,
+                      v1: item.sourceCommit.slice(0, 8)
+                    })}
                     onClick={() => void verify(item.commandKey)}
                   >
-                    核验远端提交
+                    {interfaceCopy('核验远端提交')}
                   </Button>
                 )}
             </div>
@@ -422,13 +442,18 @@ export function RepositoryPushControls({
 }
 
 function VerificationNotice({ submission }: { submission: RepositoryPushSubmission }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const verification = submission.verification!;
   return (
     <small className="repository-push-verification" role="status">
       {verification.matches
-        ? '核验时远端已指向目标提交。'
-        : `核验时远端指向 ${verification.observedCommit.slice(0, 10)}，与目标提交不同；原请求结果仍未确认。`}{' '}
-      上次核验：{new Date(verification.checkedAt).toLocaleString('zh-CN')}
+        ? interfaceCopy('核验时远端已指向目标提交。')
+        : interfaceCopy('核验时远端指向 {{v0}}，与目标提交不同；原请求结果仍未确认。', {
+            v0: verification.observedCommit.slice(0, 10)
+          })}{' '}
+      {interfaceCopy('上次核验：')}
+      {new Date(verification.checkedAt).toLocaleString(interfaceLocale())}
     </small>
   );
 }

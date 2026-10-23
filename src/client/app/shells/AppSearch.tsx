@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery } from '@tanstack/react-query';
 import { useAgentCatalog, usePluginMarketOffers, useSelfSkills } from '@keeco/shared/hooks';
@@ -38,6 +39,8 @@ export function AppSearch({
   onOpen: () => void;
   onClose: () => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
@@ -91,7 +94,7 @@ export function AppSearch({
       (collaboration) => ({
         kind: 'collaboration',
         id: collaboration.id,
-        title: collaboration.title || '未命名会话',
+        title: collaboration.title || interfaceCopy('未命名会话'),
         href: `/session/${encodeURIComponent(collaboration.id)}`
       }),
       appSearchLimits.collaboration
@@ -145,9 +148,16 @@ export function AppSearch({
       appSearchLimits.marketplace
     );
     return [...collaborations, ...agents, ...skills, ...plugins];
-  }, [agentsQuery.data, pluginsQuery.data, query, collaborationsQuery.data, skillsQuery.data]);
+  }, [
+    agentsQuery.data,
+    pluginsQuery.data,
+    query,
+    collaborationsQuery.data,
+    skillsQuery.data,
+    interfaceLanguage
+  ]);
 
-  const sections = useMemo(() => groupAppSearchItems(items), [items]);
+  const sections = useMemo(() => groupAppSearchItems(items), [items, interfaceLanguage]);
   const searching =
     collaborationsQuery.isLoading ||
     (marketplaceEnabled &&
@@ -186,8 +196,8 @@ export function AppSearch({
             ref={inputRef}
             className="app-app-search-input"
             value={keyword}
-            placeholder="搜索..."
-            aria-label="搜索会话、智能体、技能或插件"
+            placeholder={interfaceCopy('搜索...')}
+            aria-label={interfaceCopy('搜索会话、智能体、技能或插件')}
             onChange={(value) => setKeyword(value)}
             onPressEnter={() => {
               if (items[0]) openItem(items[0]);
@@ -196,7 +206,7 @@ export function AppSearch({
           <Button
             className="app-app-search-close"
             type="text"
-            aria-label="关闭搜索"
+            aria-label={interfaceCopy('关闭搜索')}
             icon={<X size={16} aria-hidden />}
             onClick={onClose}
           />
@@ -206,10 +216,10 @@ export function AppSearch({
           {!signedIn ? (
             <GuestAccessEmpty description={t('auth.searchAfterLogin')} />
           ) : searching && sections.length === 0 ? (
-            <p className="app-app-search-empty">正在搜索…</p>
+            <p className="app-app-search-empty">{interfaceCopy('正在搜索…')}</p>
           ) : sections.length === 0 ? (
             <p className="app-app-search-empty">
-              {query ? '没有匹配的会话或集市结果' : '暂无最近会话'}
+              {query ? interfaceCopy('没有匹配的会话或集市结果') : interfaceCopy('暂无最近会话')}
             </p>
           ) : (
             sections.map((section) => {
@@ -247,11 +257,13 @@ export function AppSearchButton({
   onClick: () => void;
   children?: ReactNode;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   return (
     <Button
       className="app-app-sidebar-search"
       type="text"
-      aria-label="搜索"
+      aria-label={interfaceCopy('搜索')}
       icon={<Search size={16} aria-hidden />}
       onClick={onClick}
     >

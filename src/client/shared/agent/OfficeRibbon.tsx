@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useId } from 'react';
 
@@ -13,6 +14,7 @@ export function OfficeRibbon({
   onChange: (value: string) => void;
   label: string;
 }) {
+  useInterfaceLanguage();
   const id = useId();
   return (
     <div className="office-ribbon-tabs" role="tablist" aria-label={label}>
@@ -42,7 +44,7 @@ export function OfficeRibbon({
             event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
           }}
         >
-          {tab}
+          {interfaceCopy(tab)}
         </ControlButton>
       ))}
     </div>

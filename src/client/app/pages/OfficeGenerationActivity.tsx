@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
 import { useOfficePreview } from '@keeco/shared/agent';
@@ -20,6 +21,8 @@ export function OfficeGenerationActivity({
   failed?: boolean;
   nextPage?: boolean;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const direct = officeGenerationReceipt(output);
   const reference = officeGenerationReference(output);
   const [loaded, setLoaded] = useState<ReturnType<typeof officeGenerationReceipt>>();
@@ -87,7 +90,7 @@ export function OfficeGenerationActivity({
   }, [documentId, changed]);
   if (!receipt)
     return reference ? (
-      <section className="office-generation" aria-label="逐页生成过程">
+      <section className="office-generation" aria-label={interfaceCopy('逐页生成过程')}>
         <header>
           <strong>{reference.title}</strong>
           <span>
@@ -95,7 +98,7 @@ export function OfficeGenerationActivity({
           </span>
         </header>
         <p className="office-generation-status" role="status">
-          {error ? '暂时无法读取文档大纲。' : '正在读取文档大纲…'}
+          {error ? interfaceCopy('暂时无法读取文档大纲。') : interfaceCopy('正在读取文档大纲…')}
         </p>
         {error ? (
           <ControlButton
@@ -103,7 +106,7 @@ export function OfficeGenerationActivity({
             htmlType="button"
             onClick={() => setRetry((value) => value + 1)}
           >
-            重新读取
+            {interfaceCopy('重新读取')}
           </ControlButton>
         ) : null}
       </section>
@@ -134,7 +137,7 @@ export function OfficeGenerationActivity({
             slideId: page.slideId,
             blockId: page.blockId,
             sheetId: page.sheetId,
-            label: `第 ${index + 1} 页 · ${page.title}`
+            label: interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: index + 1, v1: page.title })
           });
       }}
     />

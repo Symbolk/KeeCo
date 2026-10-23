@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StandardPluginManagement } from './StandardPluginManagement';
 import { copyTextToClipboard } from '@keeco/components/basic';
@@ -31,6 +32,7 @@ import './MarketPluginDetailPage.css';
 import { MarketPluginDocument } from './MarketPluginDocument';
 
 export default function MarketPluginDetailPage() {
+  useInterfaceLanguage();
   return (
     <CollaborationThemeProvider>
       <MarketPluginDetailContent />
@@ -39,6 +41,7 @@ export default function MarketPluginDetailPage() {
 }
 
 function MarketPluginDetailContent() {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
@@ -90,7 +93,7 @@ function MarketPluginDetailContent() {
   const [acceptance, setAcceptance] = useState<PluginInstallAcceptance | null>(null);
   async function installFromCatalog(document: PluginDisplayDocument) {
     if (!document.release || document.release.catalogOnly) {
-      void message.warning('该条目还没有可安装发行');
+      void message.warning(interfaceCopy('该条目还没有可安装发行'));
       return;
     }
     try {
@@ -102,7 +105,7 @@ function MarketPluginDetailContent() {
         scopeId: user?.tenantId
       });
       if (plan.blockers.length > 0) {
-        void message.warning(plan.blockers.join('；') || '当前无法安装');
+        void message.warning(plan.blockers.join('；') || interfaceCopy('当前无法安装'));
         return;
       }
       const submit = async () => {
@@ -117,27 +120,27 @@ function MarketPluginDetailContent() {
           );
           setAcceptance(accepted);
           if (accepted.state === 'waiting_input') {
-            void message.info('安装计划已接受，请填写远程服务地址。');
+            void message.info(interfaceCopy('安装计划已接受，请填写远程服务地址。'));
             return;
           }
-          void message.success('安装请求已受理。');
+          void message.success(interfaceCopy('安装请求已受理。'));
         } catch (error) {
-          void message.error(error instanceof Error ? error.message : '安装失败');
+          void message.error(error instanceof Error ? error.message : interfaceCopy('安装失败'));
         }
       };
       if (plan.dependencyLocks.length > 0) {
         modal.confirm({
-          title: '确认依赖修订',
+          title: interfaceCopy('确认依赖修订'),
           content: dependencyReviewContent(plan),
-          okText: '确认安装',
-          cancelText: '取消',
+          okText: interfaceCopy('确认安装'),
+          cancelText: interfaceCopy('取消'),
           onOk: submit
         });
         return;
       }
       await submit();
     } catch (error) {
-      void message.error(error instanceof Error ? error.message : '安装失败');
+      void message.error(error instanceof Error ? error.message : interfaceCopy('安装失败'));
     }
   }
   const loading =
@@ -157,7 +160,7 @@ function MarketPluginDetailContent() {
         {offerId ? (
           <QueryState
             layout="fill"
-            emptyActions={<a href="/market/plugins">返回插件目录</a>}
+            emptyActions={<a href="/market/plugins">{interfaceCopy('返回插件目录')}</a>}
             isLoading={loading}
             error={error}
             data={offerQuery.data}
@@ -179,14 +182,14 @@ function MarketPluginDetailContent() {
               void catalogQuery.refetch();
               void offerQuery.refetch();
             }}
-            emptyDescription="没有找到该插件"
+            emptyDescription={interfaceCopy('没有找到该插件')}
           >
             {(detail) => (
               <div className="market-plugin-detail lk-plugin">
                 <MarketPluginDocument
                   document={offerDetailToDisplay(detail)}
                   onBack={() => navigate(marketPathForTab('plugins'), { replace: true })}
-                  backLabel="返回插件集市"
+                  backLabel={interfaceCopy('返回插件集市')}
                   onAction={
                     catalogDocument
                       ? (code) => {
@@ -202,14 +205,14 @@ function MarketPluginDetailContent() {
                     items: [
                       {
                         key: 'overview',
-                        label: '介绍',
+                        label: interfaceCopy('介绍'),
                         children: <OverviewPane detail={detail} />
                       },
                       {
                         key: 'dependencies',
                         label: (
                           <span className="market-plugin-tab-label">
-                            依赖
+                            {interfaceCopy('依赖')}
                             <span aria-hidden>{detail.offer.dependencies.length}</span>
                           </span>
                         ),
@@ -243,8 +246,8 @@ function MarketPluginDetailContent() {
         ) : (
           <ContentState
             layout="fill"
-            title="缺少插件编号"
-            actions={<a href="/market/plugins">返回插件目录</a>}
+            title={interfaceCopy('缺少插件编号')}
+            actions={<a href="/market/plugins">{interfaceCopy('返回插件目录')}</a>}
           />
         )}
       </div>
@@ -265,6 +268,7 @@ function CatalogInstallDetail({
   acceptance?: PluginInstallAcceptance | null;
   onAcceptance?: (value: PluginInstallAcceptance) => void;
 }) {
+  useInterfaceLanguage();
   const { message, modal } = App.useApp();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -289,7 +293,7 @@ function CatalogInstallDetail({
         document={document}
         documentationFiles={documentationFiles}
         onBack={onBack}
-        backLabel="返回插件集市"
+        backLabel={interfaceCopy('返回插件集市')}
         onAction={(code) => {
           const release = document.release;
           if (code !== 'install' || !release || release.catalogOnly) {
@@ -305,7 +309,7 @@ function CatalogInstallDetail({
                 scopeId: user?.tenantId
               });
               if (plan.blockers.length > 0) {
-                void message.warning(plan.blockers.join('；') || '当前无法安装');
+                void message.warning(plan.blockers.join('；') || interfaceCopy('当前无法安装'));
                 return;
               }
               const submit = async () => {
@@ -320,27 +324,31 @@ function CatalogInstallDetail({
                   );
                   remember(accepted);
                   if (accepted.state === 'waiting_input') {
-                    void message.info('安装计划已接受，请填写远程服务地址。');
+                    void message.info(interfaceCopy('安装计划已接受，请填写远程服务地址。'));
                     return;
                   }
-                  void message.success('安装请求已受理。');
+                  void message.success(interfaceCopy('安装请求已受理。'));
                 } catch (error) {
-                  void message.error(error instanceof Error ? error.message : '安装失败');
+                  void message.error(
+                    error instanceof Error ? error.message : interfaceCopy('安装失败')
+                  );
                 }
               };
               if (plan.dependencyLocks.length > 0) {
                 modal.confirm({
-                  title: '确认依赖修订',
+                  title: interfaceCopy('确认依赖修订'),
                   content: dependencyReviewContent(plan),
-                  okText: '确认安装',
-                  cancelText: '取消',
+                  okText: interfaceCopy('确认安装'),
+                  cancelText: interfaceCopy('取消'),
                   onOk: submit
                 });
                 return;
               }
               await submit();
             } catch (error) {
-              void message.error(error instanceof Error ? error.message : '安装失败');
+              void message.error(
+                error instanceof Error ? error.message : interfaceCopy('安装失败')
+              );
             }
           })();
         }}
@@ -371,16 +379,23 @@ function CatalogInstallDetail({
 }
 
 function dependencyReviewContent(plan: PluginInstallPlan) {
-  const kinds = { plugin: '插件', skill: '技能', agent: '智能体', workflow: '工作流' };
+  const kinds = {
+    plugin: interfaceCopy('插件'),
+    skill: interfaceCopy('技能'),
+    agent: interfaceCopy('智能体'),
+    workflow: interfaceCopy('工作流')
+  };
   return (
     <div className="market-plugin-dependency-review">
-      <p>此安装计划引用以下已固定的依赖修订，请核对来源和内容摘要。</p>
+      <p>{interfaceCopy('此安装计划引用以下已固定的依赖修订，请核对来源和内容摘要。')}</p>
       <ul>
         {[...plan.dependencyLocks]
           .sort((left, right) => (left.installOrder ?? 0) - (right.installOrder ?? 0))
           .map((lock) => (
             <li key={`${lock.kind}:${lock.sourceNamespace}:${lock.key}`}>
-              {lock.installOrder ? `第 ${lock.installOrder} 步 · ` : null}
+              {lock.installOrder
+                ? interfaceCopy('第 {{v0}} 步 · ', { v0: lock.installOrder })
+                : null}
               {kinds[lock.kind]} · {lock.sourceNamespace}/{lock.key}
               {lock.version ? ` · ${lock.version}` : null}
               <br />
@@ -399,6 +414,7 @@ function RemoteBindForm({
   acceptance: PluginInstallAcceptance;
   onBound: (value: Pick<PluginInstallAcceptance, 'state' | 'currentStep'>) => void;
 }) {
+  useInterfaceLanguage();
   const { message } = App.useApp();
   const [endpoint, setEndpoint] = useState('');
   if (acceptance.installationHandle) {
@@ -413,15 +429,15 @@ function RemoteBindForm({
     return (
       <p className="market-plugin-file-empty" role="status">
         {acceptance.state === 'succeeded'
-          ? '远程服务已绑定。'
-          : `安装状态：${acceptance.currentStep}`}
+          ? interfaceCopy('远程服务已绑定。')
+          : interfaceCopy('安装状态：{{v0}}', { v0: acceptance.currentStep })}
       </p>
     );
   }
   return (
     <form
       className="market-plugin-overview"
-      aria-label="绑定远程服务"
+      aria-label={interfaceCopy('绑定远程服务')}
       onSubmit={(event) => {
         event.preventDefault();
         void (async () => {
@@ -432,18 +448,18 @@ function RemoteBindForm({
             });
             onBound({ state: bound.state, currentStep: bound.currentStep });
             if (bound.health !== 'healthy') {
-              void message.warning('已记录地址，但远程握手尚未确认健康。');
+              void message.warning(interfaceCopy('已记录地址，但远程握手尚未确认健康。'));
               return;
             }
-            void message.success('远程服务已绑定。');
+            void message.success(interfaceCopy('远程服务已绑定。'));
           } catch (error) {
-            void message.error(error instanceof Error ? error.message : '绑定失败');
+            void message.error(error instanceof Error ? error.message : interfaceCopy('绑定失败'));
           }
         })();
       }}
     >
       <label>
-        远程服务地址
+        {interfaceCopy('远程服务地址')}
         <TextInput
           value={endpoint}
           onChange={(event) => setEndpoint(event.target.value)}
@@ -452,13 +468,14 @@ function RemoteBindForm({
         />
       </label>
       <Button htmlType="submit" type="primary" size="small">
-        绑定并握手
+        {interfaceCopy('绑定并握手')}
       </Button>
     </form>
   );
 }
 
 function QueuedInstallationStatus({ operationHandle }: { operationHandle: string }) {
+  useInterfaceLanguage();
   const status = useQuery({
     queryKey: ['plugin-installation-operation', operationHandle],
     queryFn: ({ signal }) => pluginMarketApi.getInstallationOperation(operationHandle, signal),
@@ -473,7 +490,8 @@ function QueuedInstallationStatus({ operationHandle }: { operationHandle: string
   if (status.isError) {
     return (
       <p role="alert">
-        暂时无法读取安装状态。<Button onClick={() => void status.refetch()}>重试</Button>
+        {interfaceCopy('暂时无法读取安装状态。')}
+        <Button onClick={() => void status.refetch()}>{interfaceCopy('重试')}</Button>
       </p>
     );
   }
@@ -481,14 +499,14 @@ function QueuedInstallationStatus({ operationHandle }: { operationHandle: string
   const state = operation?.executionState ?? operation?.state;
   const label =
     state === 'succeeded'
-      ? '插件已安装，尚未激活。'
+      ? interfaceCopy('插件已安装，尚未激活。')
       : state === 'failed'
-        ? '安装未完成，请在安装管理中查看详情或重试。'
+        ? interfaceCopy('安装未完成，请在安装管理中查看详情或重试。')
         : state === 'cancelled'
-          ? '安装已取消。'
+          ? interfaceCopy('安装已取消。')
           : state === 'cancelling'
-            ? '正在取消安装。'
-            : '正在安装插件…';
+            ? interfaceCopy('正在取消安装。')
+            : interfaceCopy('正在安装插件…');
   return (
     <p className="market-plugin-file-empty" role="status">
       {label}
@@ -497,15 +515,16 @@ function QueuedInstallationStatus({ operationHandle }: { operationHandle: string
 }
 
 function PluginActions({ detail }: { detail: PluginOfferDetail }) {
+  useInterfaceLanguage();
   const { message } = App.useApp();
   const identity = detail.offer.ref.offerId;
 
   async function copyText(text: string, ok: string) {
     try {
-      if (!(await copyTextToClipboard(text))) throw new Error('复制失败');
+      if (!(await copyTextToClipboard(text))) throw new Error(interfaceCopy('复制失败'));
       void message.success(ok);
     } catch {
-      void message.error('复制失败，请手动复制');
+      void message.error(interfaceCopy('复制失败，请手动复制'));
     }
   }
 
@@ -514,35 +533,38 @@ function PluginActions({ detail }: { detail: PluginOfferDetail }) {
       <Button
         type="text"
         size="small"
-        aria-label="复制标识"
+        aria-label={interfaceCopy('复制标识')}
         icon={<CopyOutlined aria-hidden />}
-        onClick={() => void copyText(identity, '标识已复制')}
+        onClick={() => void copyText(identity, interfaceCopy('标识已复制'))}
       >
-        复制标识
+        {interfaceCopy('复制标识')}
       </Button>
     </div>
   );
 }
 
 function OverviewPane({ detail }: { detail: PluginOfferDetail }) {
+  useInterfaceLanguage();
   const operations = detail.offer.interface.allowedOperations;
   const abilities = detail.offer.display.abilities;
   const contributions = contributionRows(detail.offer.contributions);
   const declaredAbilities = sameStringSet(abilities, operations) ? [] : abilities;
   const rows = [
-    operations.length ? { label: '允许的操作', value: operations } : undefined,
-    declaredAbilities.length ? { label: '声明能力', value: declaredAbilities } : undefined
+    operations.length ? { label: interfaceCopy('允许的操作'), value: operations } : undefined,
+    declaredAbilities.length
+      ? { label: interfaceCopy('声明能力'), value: declaredAbilities }
+      : undefined
   ].filter((row): row is { label: string; value: string[] } => Boolean(row));
 
   if (rows.length === 0 && contributions.length === 0) {
-    return <p className="market-plugin-file-empty">未声明允许的操作和贡献</p>;
+    return <p className="market-plugin-file-empty">{interfaceCopy('未声明允许的操作和贡献')}</p>;
   }
 
   return (
     <article className="market-plugin-overview">
       <div className="market-plugin-contract-surface">
         {rows.length ? (
-          <dl className="market-plugin-spec" aria-label="插件契约">
+          <dl className="market-plugin-spec" aria-label={interfaceCopy('插件契约')}>
             {rows.map((row) => (
               <div key={row.label}>
                 <dt>{row.label}</dt>
@@ -556,7 +578,7 @@ function OverviewPane({ detail }: { detail: PluginOfferDetail }) {
           </dl>
         ) : null}
         {contributions.length ? (
-          <dl className="market-plugin-spec" aria-label="插件贡献">
+          <dl className="market-plugin-spec" aria-label={interfaceCopy('插件贡献')}>
             {contributions.map((contribution) => (
               <div key={contribution.id}>
                 <dt>{contribution.kind}</dt>
@@ -582,23 +604,26 @@ function DependenciesPane({
   names: Record<string, string>;
   onOpen: (reference: ExactOfferRef) => void;
 }) {
+  useInterfaceLanguage();
   if (dependencies.length === 0) {
-    return <p className="market-plugin-file-empty">不依赖其他插件</p>;
+    return <p className="market-plugin-file-empty">{interfaceCopy('不依赖其他插件')}</p>;
   }
 
   return (
-    <section className="market-plugin-overview" aria-label="依赖的其他插件">
+    <section className="market-plugin-overview" aria-label={interfaceCopy('依赖的其他插件')}>
       <dl className="market-plugin-spec">
         {dependencies.map((dependency) => (
           <div key={`${dependency.offerId}@${dependency.revisionId}`}>
-            <dt>插件</dt>
+            <dt>{interfaceCopy('插件')}</dt>
             <dd>
               <Button
                 type="link"
                 onClick={() => onOpen(dependency)}
-                aria-label={`查看插件 ${names[dependency.offerId] || '依赖插件'}`}
+                aria-label={interfaceCopy('查看插件 {{v0}}', {
+                  v0: names[dependency.offerId] || interfaceCopy('依赖插件')
+                })}
               >
-                {names[dependency.offerId] || '查看依赖插件'}
+                {names[dependency.offerId] || interfaceCopy('查看依赖插件')}
               </Button>
             </dd>
           </div>

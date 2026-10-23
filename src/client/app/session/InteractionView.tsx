@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   useCallback,
   useEffect,
@@ -79,6 +81,8 @@ export function InteractionView({
   onStopped,
   onAnnotate
 }: InteractionViewProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [facts, setFacts] = useState<InteractionStateFacts | null>(null);
   const [takeover, setTakeover] = useState<InteractionTakeoverResult | null>(null);
   const [address, setAddress] = useState('');
@@ -694,16 +698,18 @@ export function InteractionView({
     return (
       <section
         className={`sess-interaction-workspace ix-surface ix-surface-${resourceKind ?? 'browser'}`}
-        aria-label={resourceKind === 'computer' ? '应用窗口' : '浏览器窗口'}
+        aria-label={
+          resourceKind === 'computer' ? interfaceCopy('应用窗口') : interfaceCopy('浏览器窗口')
+        }
       >
         <div className="ix-surface-chrome">
           {resourceKind === 'browser' ? (
-            <nav className="ix-browser-navigation" aria-label="浏览器导航">
+            <nav className="ix-browser-navigation" aria-label={interfaceCopy('浏览器导航')}>
               <ControlButton
                 variant="text"
                 size="small"
-                aria-label="后退"
-                title="后退"
+                aria-label={interfaceCopy('后退')}
+                title={interfaceCopy('后退')}
                 disabled={!controllerToken || busy || stopped || !history.canGoBack}
                 onClick={() => void navigateBrowser('back')}
               >
@@ -712,8 +718,8 @@ export function InteractionView({
               <ControlButton
                 variant="text"
                 size="small"
-                aria-label="前进"
-                title="前进"
+                aria-label={interfaceCopy('前进')}
+                title={interfaceCopy('前进')}
                 disabled={!controllerToken || busy || stopped || !history.canGoForward}
                 onClick={() => void navigateBrowser('forward')}
               >
@@ -722,8 +728,8 @@ export function InteractionView({
               <ControlButton
                 variant="text"
                 size="small"
-                aria-label="刷新"
-                title="刷新"
+                aria-label={interfaceCopy('刷新')}
+                title={interfaceCopy('刷新')}
                 disabled={!controllerToken || busy || stopped}
                 onClick={() => void navigateBrowser('reload')}
               >
@@ -745,8 +751,8 @@ export function InteractionView({
             >
               <Globe size={15} aria-hidden />
               <input
-                aria-label="浏览器地址"
-                placeholder="输入网址"
+                aria-label={interfaceCopy('浏览器地址')}
+                placeholder={interfaceCopy('输入网址')}
                 value={address}
                 onFocus={() => {
                   editingAddress.current = true;
@@ -769,7 +775,7 @@ export function InteractionView({
               disabled={busy}
               onClick={() => void handleTakeover()}
             >
-              接管
+              {interfaceCopy('接管')}
             </ControlButton>
           ) : null}
           {!stopped ? (
@@ -777,10 +783,13 @@ export function InteractionView({
               trigger={['click']}
               menu={{
                 items: [
-                  ...(humanMode ? [{ key: 'release', label: '结束接管' }] : []),
+                  ...(humanMode ? [{ key: 'release', label: interfaceCopy('结束接管') }] : []),
                   {
                     key: 'stop',
-                    label: resourceKind === 'computer' ? '停止应用' : '停止浏览器',
+                    label:
+                      resourceKind === 'computer'
+                        ? interfaceCopy('停止应用')
+                        : interfaceCopy('停止浏览器'),
                     danger: true
                   }
                 ],
@@ -790,13 +799,13 @@ export function InteractionView({
                 }
               }}
             >
-              <ControlButton variant="text" size="small" aria-label="更多操作">
+              <ControlButton variant="text" size="small" aria-label={interfaceCopy('更多操作')}>
                 <MoreHorizontal size={18} />
               </ControlButton>
             </Dropdown>
           ) : null}
         </div>
-        <div ref={surfaceCanvas} className="ix-surface-canvas" aria-label="画面">
+        <div ref={surfaceCanvas} className="ix-surface-canvas" aria-label={interfaceCopy('画面')}>
           {frame && !stopped ? (
             <>
               <img
@@ -816,7 +825,7 @@ export function InteractionView({
               <textarea
                 ref={keyboardInput}
                 className="ix-surface-keyboard"
-                aria-label="页面键盘输入"
+                aria-label={interfaceCopy('页面键盘输入')}
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
@@ -887,12 +896,12 @@ export function InteractionView({
           ) : (
             <div className="ix-surface-placeholder" role="status">
               {stopped
-                ? '已停止'
+                ? interfaceCopy('已停止')
                 : error
-                  ? '暂时无法显示画面'
+                  ? interfaceCopy('暂时无法显示画面')
                   : laneStatus === 'closed'
-                    ? '正在恢复连接…'
-                    : '正在打开…'}
+                    ? interfaceCopy('正在恢复连接…')
+                    : interfaceCopy('正在打开…')}
             </div>
           )}
         </div>
@@ -909,7 +918,7 @@ export function InteractionView({
       className="sess-interaction-view"
       style={layout === 'panel' ? { maxWidth: overlayWidth(overlaySize) } : undefined}
       tabIndex={0}
-      aria-label="交互控制"
+      aria-label={interfaceCopy('交互控制')}
       onKeyDown={(event) => {
         if (layout === 'panel' && event.key === 'Escape' && !busy) void handleStop();
       }}
@@ -930,7 +939,7 @@ export function InteractionView({
           }}
         />
       ) : null}
-      <div className="sess-ix-frame" aria-label="画面">
+      <div className="sess-ix-frame" aria-label={interfaceCopy('画面')}>
         {frame ? (
           <>
             <img
@@ -969,29 +978,36 @@ export function InteractionView({
               }}
             />
             <details className="sess-ix-diagnostics">
-              <summary>连接详情</summary>
+              <summary>{interfaceCopy('连接详情')}</summary>
               <dl>
-                <dt>最新帧</dt>
+                <dt>{interfaceCopy('最新帧')}</dt>
                 <dd>
                   #{frame.frameId}（rev {frame.revision}，{frame.byteSize} B，{frame.mimeType}）
                 </dd>
-                <dt>帧引用</dt>
+                <dt>{interfaceCopy('帧引用')}</dt>
                 <dd>{frame.dataRef}</dd>
-                <dt>丢帧标记</dt>
-                <dd>{frame.missed ? `${frame.missed} 帧` : '无'}</dd>
-                <dt>累计接收</dt>
-                <dd>{frameCount} 帧</dd>
+                <dt>{interfaceCopy('丢帧标记')}</dt>
+                <dd>
+                  {frame.missed
+                    ? interfaceCopy('{{v0}} 帧', { v0: frame.missed })
+                    : interfaceCopy('无')}
+                </dd>
+                <dt>{interfaceCopy('累计接收')}</dt>
+                <dd>
+                  {frameCount}
+                  {interfaceCopy(' 帧')}
+                </dd>
               </dl>
             </details>
           </>
         ) : (
           <p className="sess-ix-empty">
-            正在等待画面；若资源已停止，请从新标签页打开其他页面或桌面。
+            {interfaceCopy('正在等待画面；若资源已停止，请从新标签页打开其他页面或桌面。')}
           </p>
         )}
       </div>
       <details className="sess-ix-tools" open={layout === 'panel'}>
-        <summary>目标操作与标注</summary>
+        <summary>{interfaceCopy('目标操作与标注')}</summary>
         <InteractionTargetPicker
           dom={observation?.dom ?? null}
           controllerToken={controllerToken ?? ''}
@@ -1015,12 +1031,12 @@ export function InteractionView({
           }
         />
       </details>
-      <section className="sess-ix-deliveries" aria-label="已交付文件">
-        <p className="sess-ix-status">已交付文件</p>
+      <section className="sess-ix-deliveries" aria-label={interfaceCopy('已交付文件')}>
+        <p className="sess-ix-status">{interfaceCopy('已交付文件')}</p>
         {deliveries === null ? (
-          <p className="sess-ix-empty">正在读取交付记录…</p>
+          <p className="sess-ix-empty">{interfaceCopy('正在读取交付记录…')}</p>
         ) : deliveries.length === 0 ? (
-          <p className="sess-ix-empty">暂无交付文件。</p>
+          <p className="sess-ix-empty">{interfaceCopy('暂无交付文件。')}</p>
         ) : (
           <ul className="ix-resource-list">
             {deliveries.map((row) => (
@@ -1028,7 +1044,7 @@ export function InteractionView({
                 <span>
                   {row.displayName} · {formatBytes(row.byteSize)}
                   <span className="ix-resource-time">
-                    {new Date(row.createdAt).toLocaleTimeString()}
+                    {new Date(row.createdAt).toLocaleTimeString(interfaceLocale())}
                   </span>
                 </span>
               </li>
@@ -1044,7 +1060,7 @@ export function InteractionView({
             disabled={busy}
             onClick={() => void handleResume()}
           >
-            交还代理
+            {interfaceCopy('交还代理')}
           </ControlButton>
         ) : (
           <ControlButton
@@ -1053,7 +1069,7 @@ export function InteractionView({
             disabled={busy}
             onClick={() => void handleTakeover()}
           >
-            人工接管
+            {interfaceCopy('人工接管')}
           </ControlButton>
         )}
         <ControlButton
@@ -1062,7 +1078,7 @@ export function InteractionView({
           disabled={busy}
           onClick={() => void handleStop()}
         >
-          停止（Esc）
+          {interfaceCopy('停止（Esc）')}
         </ControlButton>
         <ControlButton
           variant="text"
@@ -1070,7 +1086,7 @@ export function InteractionView({
           disabled={busy}
           onClick={() => void refreshObservation()}
         >
-          重新观察
+          {interfaceCopy('重新观察')}
         </ControlButton>
         <ControlButton
           variant="text"
@@ -1078,7 +1094,7 @@ export function InteractionView({
           disabled={laneStatus === 'connecting'}
           onClick={() => setReconnectTick((tick) => tick + 1)}
         >
-          重新连接画面
+          {interfaceCopy('重新连接画面')}
         </ControlButton>
       </footer>
       {laneNotice ? <p className="sess-ix-notice">{laneNotice}</p> : null}

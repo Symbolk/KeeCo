@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { CommunityModelHubBootstrap } from '../shared/hooks/useCommunityModelHub';
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
@@ -43,7 +44,7 @@ async function startApplication() {
           <RouterProvider router={router} />
           {import.meta.env.DEV && new URLSearchParams(location.search).has('designSuite') ? (
             <aside
-              aria-label="设计联调数据"
+              aria-label={interfaceCopy('设计联调数据')}
               style={{
                 position: 'fixed',
                 bottom: 8,
@@ -58,7 +59,7 @@ async function startApplication() {
                 pointerEvents: 'none'
               }}
             >
-              设计联调 · 本地演示数据
+              {interfaceCopy('设计联调 · 本地演示数据')}
             </aside>
           ) : null}
         </AuthProvider>

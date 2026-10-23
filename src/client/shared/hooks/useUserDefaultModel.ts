@@ -1,3 +1,6 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { localizedText, type AssetText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@keeco/shared/auth';
 import { useEffect } from 'react';
@@ -6,17 +9,22 @@ import { apiQuery, apiUpdate } from '../api/client';
 export interface UserDefaultModel {
   defaultModelId: string;
   effectiveModelId: string | null;
-  displayName: string | null;
+  displayName: AssetText | null;
   available: boolean;
 }
 export function useUserDefaultModel() {
   const { user, status } = useAuth();
+  const { i18n } = useTranslation();
   const accountId = user?.accountId;
   const key = ['account', accountId, 'default-model'] as const;
   const client = useQueryClient();
   const query = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => apiQuery<UserDefaultModel>('/api/self/v1/models/default', { signal }),
+    select: (data) => ({
+      ...data,
+      displayName: data.displayName == null ? null : localizedText(data.displayName, i18n.language)
+    }),
     enabled: status === 'authenticated' && Boolean(accountId),
     staleTime: 0,
     refetchInterval: 30_000
@@ -48,18 +56,20 @@ export function useUserDefaultModel() {
     ...query,
     save,
     label: query.isError
-      ? '默认模型读取失败'
+      ? interfaceCopy('默认模型读取失败')
       : query.data?.available
-        ? `${query.data.displayName ?? query.data.effectiveModelId} · 默认`
+        ? interfaceCopy('{{v0}} · 默认', {
+            v0: query.data.displayName ?? query.data.effectiveModelId
+          })
         : query.isLoading
-          ? '正在读取默认模型'
-          : '默认模型不可用',
+          ? interfaceCopy('正在读取默认模型')
+          : interfaceCopy('默认模型不可用'),
     errorMessage: query.isError
-      ? '默认模型读取失败，请重试。'
+      ? interfaceCopy('默认模型读取失败，请重试。')
       : query.data && !query.data.available
         ? query.data.defaultModelId.startsWith('connected/')
-          ? '所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。'
-          : '尚无可用的默认模型。请选择已有模型，或连接模型服务。'
+          ? interfaceCopy('所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。')
+          : interfaceCopy('尚无可用的默认模型。请选择已有模型，或连接模型服务。')
         : undefined
   };
 }

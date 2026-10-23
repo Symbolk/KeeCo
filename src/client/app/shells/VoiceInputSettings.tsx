@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ChoiceCard } from '@keeco/components/basic/ChoiceCard';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
@@ -19,14 +20,22 @@ import './VoiceInputSettings.css';
 const modes = [
   {
     value: 'browser',
-    label: '浏览器识别',
-    hint: '无需填写密钥，支持情况取决于当前浏览器。',
+    get label() {
+      return interfaceCopy('浏览器识别');
+    },
+    get hint() {
+      return interfaceCopy('无需填写密钥，支持情况取决于当前浏览器。');
+    },
     icon: Globe
   },
   {
     value: 'stream',
-    label: '流式识别',
-    hint: '使用语音服务实时转写，可配置自己的服务。',
+    get label() {
+      return interfaceCopy('流式识别');
+    },
+    get hint() {
+      return interfaceCopy('使用语音服务实时转写，可配置自己的服务。');
+    },
     icon: Radio
   }
 ] as const;
@@ -38,6 +47,7 @@ export function VoiceInputSettings({
   purpose?: 'dictation' | 'meeting';
   showIntro?: boolean;
 }) {
+  useInterfaceLanguage();
   const desktopHost = Boolean(readHostBridge());
   const { t } = useTranslation();
   const fieldId = useId();
@@ -61,7 +71,7 @@ export function VoiceInputSettings({
         }
       })
       .catch(() => {
-        if (!cancelled) setError('无法读取语音设置，请重试。');
+        if (!cancelled) setError(interfaceCopy('无法读取语音设置，请重试。'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -103,9 +113,9 @@ export function VoiceInputSettings({
     setNotice('');
     try {
       setSaved(await updateAsrPreference({ mode }));
-      setNotice('识别方式已保存');
+      setNotice(interfaceCopy('识别方式已保存'));
     } catch {
-      setError('识别方式保存失败，请重试。');
+      setError(interfaceCopy('识别方式保存失败，请重试。'));
     } finally {
       setSaving(false);
     }
@@ -126,9 +136,9 @@ export function VoiceInputSettings({
       });
       setSaved(preference);
       setDraft({});
-      setNotice('个人语音服务已保存');
+      setNotice(interfaceCopy('个人语音服务已保存'));
     } catch {
-      setError('语音服务保存失败，请检查配置后重试。');
+      setError(interfaceCopy('语音服务保存失败，请检查配置后重试。'));
     } finally {
       setSaving(false);
     }
@@ -138,12 +148,14 @@ export function VoiceInputSettings({
     <div className="voice-settings" aria-busy={loading || saving}>
       {purpose === 'meeting' ? (
         <p className="voice-settings-help">
-          语音服务负责实时转写，AI 整理使用会话模型。保存配置后，开始录音时验证连接。
+          {interfaceCopy(
+            '语音服务负责实时转写，AI 整理使用会话模型。保存配置后，开始录音时验证连接。'
+          )}
         </p>
       ) : showIntro ? (
         <header className="voice-settings-intro">
-          <h3>语音输入</h3>
-          <p>在输入框中点击麦克风，将语音转换为文字。</p>
+          <h3>{interfaceCopy('语音输入')}</h3>
+          <p>{interfaceCopy('在输入框中点击麦克风，将语音转换为文字。')}</p>
         </header>
       ) : null}
       {error ? (
@@ -158,22 +170,26 @@ export function VoiceInputSettings({
                 setReload((value) => value + 1);
               }}
             >
-              重新加载
+              {interfaceCopy('重新加载')}
             </Button>
           ) : null}
         </div>
       ) : null}
       {loading ? (
-        <p role="status">正在读取语音设置…</p>
+        <p role="status">{interfaceCopy('正在读取语音设置…')}</p>
       ) : saved ? (
         <>
           {purpose !== 'meeting' ? (
             <section className="voice-settings-section" aria-labelledby={`${fieldId}-mode`}>
               <div className="voice-settings-heading">
-                <h3 id={`${fieldId}-mode`}>识别方式</h3>
-                <span>选择后自动保存</span>
+                <h3 id={`${fieldId}-mode`}>{interfaceCopy('识别方式')}</h3>
+                <span>{interfaceCopy('选择后自动保存')}</span>
               </div>
-              <div className="voice-settings-modes" role="radiogroup" aria-label="识别方式">
+              <div
+                className="voice-settings-modes"
+                role="radiogroup"
+                aria-label={interfaceCopy('识别方式')}
+              >
                 {modes.map(({ value, label, hint, icon: Icon }) => (
                   <ChoiceCard
                     key={value}
@@ -181,7 +197,9 @@ export function VoiceInputSettings({
                     value={value}
                     label={label}
                     description={
-                      value === 'browser' && desktopHost ? '会议和桌面语音使用流式识别。' : hint
+                      value === 'browser' && desktopHost
+                        ? interfaceCopy('会议和桌面语音使用流式识别。')
+                        : hint
                     }
                     checked={saved.mode === value}
                     disabled={saving || (desktopHost && value === 'browser')}
@@ -195,37 +213,47 @@ export function VoiceInputSettings({
           {saved.mode === 'browser' && purpose !== 'meeting' ? (
             <p className="voice-settings-help">
               {desktopHost
-                ? '桌面应用不支持浏览器识别，请选择流式识别并配置语音服务。首次使用时，请允许 KeeCo 访问麦克风。'
-                : '首次使用时，请允许浏览器访问麦克风。如果当前浏览器不支持语音识别，可切换为流式识别。'}
+                ? interfaceCopy(
+                    '桌面应用不支持浏览器识别，请选择流式识别并配置语音服务。首次使用时，请允许 KeeCo 访问麦克风。'
+                  )
+                : interfaceCopy(
+                    '首次使用时，请允许浏览器访问麦克风。如果当前浏览器不支持语音识别，可切换为流式识别。'
+                  )}
             </p>
           ) : (
             <section className="voice-settings-section" aria-labelledby={`${fieldId}-service`}>
               <div className="voice-settings-heading">
-                <h3 id={`${fieldId}-service`}>个人语音服务</h3>
+                <h3 id={`${fieldId}-service`}>{interfaceCopy('个人语音服务')}</h3>
                 <span className="voice-settings-status">
-                  {saved.configured ? '已配置' : '未配置'}
+                  {saved.configured ? interfaceCopy('已配置') : interfaceCopy('未配置')}
                 </span>
               </div>
               <p className="voice-settings-help">
                 {saved.configured && saved.provider
-                  ? `当前使用：${providerName(saved.provider)}。个人配置优先用于语音输入。`
+                  ? interfaceCopy('当前使用：{{v0}}。个人配置优先用于语音输入。', {
+                      v0: providerName(saved.provider)
+                    })
                   : desktopHost
-                    ? '配置自己的语音服务即可使用。录音仅在你启动语音输入后发送到所选服务，密钥加密保存在本机。'
-                    : '配置自己的语音服务即可使用。未配置时，系统会尝试使用已授权的语音服务。'}
+                    ? interfaceCopy(
+                        '配置自己的语音服务即可使用。录音仅在你启动语音输入后发送到所选服务，密钥加密保存在本机。'
+                      )
+                    : interfaceCopy(
+                        '配置自己的语音服务即可使用。未配置时，系统会尝试使用已授权的语音服务。'
+                      )}
               </p>
               <form
                 className="voice-settings-form"
-                aria-label="个人语音服务"
+                aria-label={interfaceCopy('个人语音服务')}
                 onSubmit={(event) => {
                   event.preventDefault();
                   void saveConfig();
                 }}
               >
                 <div className="voice-settings-field">
-                  <label htmlFor={`${fieldId}-provider`}>服务提供方</label>
+                  <label htmlFor={`${fieldId}-provider`}>{interfaceCopy('服务提供方')}</label>
                   <Select<AsrProviderKey>
                     id={`${fieldId}-provider`}
-                    aria-label="服务提供方"
+                    aria-label={interfaceCopy('服务提供方')}
                     value={provider}
                     disabled={saving}
                     getPopupContainer={() => document.body}
@@ -257,8 +285,8 @@ export function VoiceInputSettings({
                         (typeof value === 'string' && !field.secret ? value : ''),
                       placeholder:
                         field.secret && stored
-                          ? '留空保留已保存值'
-                          : field.placeholder || `输入 ${label}`,
+                          ? interfaceCopy('留空保留已保存值')
+                          : field.placeholder || interfaceCopy('输入 {{v0}}', { v0: label }),
                       onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
                         setDraft((current) => ({ ...current, [field.name]: event.target.value }));
                         setNotice('');
@@ -269,8 +297,8 @@ export function VoiceInputSettings({
                         <label htmlFor={controlProps.id}>
                           {label}
                           <span>
-                            {field.required ? '必填' : '选填'}
-                            {field.secret && stored ? ' · 已保存' : ''}
+                            {field.required ? interfaceCopy('必填') : interfaceCopy('选填')}
+                            {field.secret && stored ? interfaceCopy(' · 已保存') : ''}
                           </span>
                         </label>
                         {field.secret ? (
@@ -283,9 +311,9 @@ export function VoiceInputSettings({
                   })}
                 </div>
                 <footer className="voice-settings-footer">
-                  <p>已保存的密钥留空可保留原值。更换服务后需重新填写。</p>
+                  <p>{interfaceCopy('已保存的密钥留空可保留原值。更换服务后需重新填写。')}</p>
                   <SaveButton htmlType="submit" loading={saving} disabled={!complete || !dirty}>
-                    保存语音服务
+                    {interfaceCopy('保存语音服务')}
                   </SaveButton>
                 </footer>
               </form>

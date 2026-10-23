@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryPullCreate } from './RepositoryPullCreate';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +25,8 @@ export function RepositoryPullList({
   connection: ManagedConnection;
   onOpen(): void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const navigate = useNavigate();
   const workspace = useProjectOpen();
   const client = useQueryClient();
@@ -82,25 +85,25 @@ export function RepositoryPullList({
   }
   if (!allowed)
     return (
-      <section aria-label="合并请求">
-        <p>允许此连接读取合并请求和文件差异后，可以在工作区审阅代码。</p>
+      <section aria-label={interfaceCopy('合并请求')}>
+        <p>{interfaceCopy('允许此连接读取合并请求和文件差异后，可以在工作区审阅代码。')}</p>
         <Button disabled={granting} onClick={() => void grant()}>
-          允许读取合并请求
+          {interfaceCopy('允许读取合并请求')}
         </Button>
         {grantError && <p role="alert">{grantError}</p>}
       </section>
     );
   return (
-    <section className="repository-browser" aria-label="合并请求">
+    <section className="repository-browser" aria-label={interfaceCopy('合并请求')}>
       <RepositoryPullCreate repository={repository} connection={connection} onOpen={open} />
       <div className="repository-browser-toolbar">
         <Select
-          aria-label="合并请求状态"
+          aria-label={interfaceCopy('合并请求状态')}
           value={state}
           options={[
-            { value: 'open', label: '待合并' },
-            { value: 'closed', label: '已关闭' },
-            { value: 'all', label: '全部' }
+            { value: 'open', label: interfaceCopy('待合并') },
+            { value: 'closed', label: interfaceCopy('已关闭') },
+            { value: 'all', label: interfaceCopy('全部') }
           ]}
           onChange={(value) => {
             setState(value);
@@ -108,14 +111,14 @@ export function RepositoryPullList({
           }}
         />
         <Button disabled={query.isFetching} onClick={() => void query.refetch()}>
-          刷新合并请求
+          {interfaceCopy('刷新合并请求')}
         </Button>
       </div>
-      {query.isPending && <p role="status">正在读取合并请求…</p>}
+      {query.isPending && <p role="status">{interfaceCopy('正在读取合并请求…')}</p>}
       {query.isError && (
         <p role="alert">
           {query.error.message}
-          <Button onClick={() => void query.refetch()}>重试</Button>
+          <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
         </p>
       )}
       {!query.isError && (
@@ -126,30 +129,32 @@ export function RepositoryPullList({
               <span>
                 <strong>{pull.title}</strong>
                 <small>
-                  #{pull.number} · {pull.author || '未知作者'} ·{' '}
+                  #{pull.number} · {pull.author || interfaceCopy('未知作者')} ·{' '}
                   {pull.state === 'merged'
-                    ? '已合并'
+                    ? interfaceCopy('已合并')
                     : pull.state === 'closed'
-                      ? '已关闭'
+                      ? interfaceCopy('已关闭')
                       : pull.draft
-                        ? '草稿'
-                        : '待合并'}
+                        ? interfaceCopy('草稿')
+                        : interfaceCopy('待合并')}
                 </small>
               </span>
             </Button>
           ))}
         </div>
       )}
-      {!query.isError && query.data?.pulls.length === 0 && <p>当前筛选下没有合并请求。</p>}
+      {!query.isError && query.data?.pulls.length === 0 && (
+        <p>{interfaceCopy('当前筛选下没有合并请求。')}</p>
+      )}
       <div className="repository-browser-actions">
         {page > 1 && (
           <Button disabled={query.isFetching} onClick={() => setPage(page - 1)}>
-            上一页
+            {interfaceCopy('上一页')}
           </Button>
         )}
         {!query.isError && query.data?.hasMore && (
           <Button disabled={query.isFetching} onClick={() => setPage(page + 1)}>
-            下一页
+            {interfaceCopy('下一页')}
           </Button>
         )}
       </div>

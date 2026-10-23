@@ -1,3 +1,5 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { FileText, Folder } from 'lucide-react';
 import { useState } from 'react';
@@ -19,6 +21,7 @@ export function ReferenceFilesBrowser({
   onRefresh?: () => void | Promise<unknown>;
   onDownload?: (item: CollaborationReferenceItem) => void | Promise<unknown>;
 }) {
+  useInterfaceLanguage();
   const [folder, setFolder] = useState('');
   const [search, setSearch] = useState('');
   const folderParts = (value: string) =>
@@ -56,7 +59,9 @@ export function ReferenceFilesBrowser({
       name: item.title,
       source: item,
       icon: <FileText size={34} />,
-      modified: item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : undefined,
+      modified: item.updatedAt
+        ? new Date(item.updatedAt).toLocaleDateString(interfaceLocale())
+        : undefined,
       type: item.mediaType?.split('/').at(-1),
       size: item.sizeBytes ? `${(item.sizeBytes / 1024).toFixed(1)} KB` : undefined
     });
@@ -75,8 +80,8 @@ export function ReferenceFilesBrowser({
       toolbar={
         <UnifiedSearchInput
           type="search"
-          aria-label={`搜索${label}`}
-          placeholder="搜索文件"
+          aria-label={interfaceCopy('搜索{{v0}}', { v0: label })}
+          placeholder={interfaceCopy('搜索文件')}
           value={search}
           onChange={(value) => setSearch(value)}
         />

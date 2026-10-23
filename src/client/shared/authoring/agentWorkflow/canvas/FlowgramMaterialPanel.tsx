@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   WorkflowDocument,
   WorkflowDragService,
@@ -48,6 +49,8 @@ export function FlowgramMaterialPanel({
   onAdd,
   securityMaterial
 }: FlowgramMaterialPanelProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [keyword, setKeyword] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [draggingKey, setDraggingKey] = useState<WorkflowCatalogMaterialKey>();
@@ -70,7 +73,15 @@ export function FlowgramMaterialPanel({
         }
         return true;
       }),
-    [context, expanded, keyword, securityMaterial, showAdvanced, workflowDocument]
+    [
+      context,
+      expanded,
+      keyword,
+      securityMaterial,
+      showAdvanced,
+      workflowDocument,
+      interfaceLanguage
+    ]
   );
 
   useEffect(
@@ -152,10 +163,13 @@ export function FlowgramMaterialPanel({
   return (
     <section
       className={['agent-workbench-catalog', expanded ? 'is-expanded' : 'is-compact'].join(' ')}
-      aria-label="节点组件"
+      aria-label={interfaceCopy('节点组件')}
     >
       <div className="agent-workbench-panel-heading agent-workbench-material-panel-heading">
-        <Tooltip title={expanded ? '收起节点库' : '展开节点库'} placement="right">
+        <Tooltip
+          title={expanded ? interfaceCopy('收起节点库') : interfaceCopy('展开节点库')}
+          placement="right"
+        >
           <Button
             type="text"
             size="small"
@@ -167,13 +181,13 @@ export function FlowgramMaterialPanel({
                 <PanelLeftOpen size={16} aria-hidden />
               )
             }
-            aria-label={expanded ? '收起节点库' : '展开节点库'}
+            aria-label={expanded ? interfaceCopy('收起节点库') : interfaceCopy('展开节点库')}
             onClick={() => onExpandedChange?.(!expanded)}
           />
         </Tooltip>
         {expanded ? (
           <div>
-            <strong>节点组件</strong>
+            <strong>{interfaceCopy('节点组件')}</strong>
           </div>
         ) : null}
         {expanded && !keyword.trim() ? (
@@ -181,22 +195,26 @@ export function FlowgramMaterialPanel({
             type="text"
             size="small"
             className="agent-workbench-catalog-scope-toggle"
-            aria-label={showAdvanced ? '只显示常用节点' : '显示高级节点'}
+            aria-label={
+              showAdvanced ? interfaceCopy('只显示常用节点') : interfaceCopy('显示高级节点')
+            }
             aria-pressed={showAdvanced}
             onClick={() => setShowAdvanced((current) => !current)}
           >
-            {showAdvanced ? '只看常用' : '高级节点'}
+            {showAdvanced ? interfaceCopy('只看常用') : interfaceCopy('高级节点')}
           </Button>
         ) : null}
-        <span aria-label={`${visible.length} 个可用节点`}>{visible.length}</span>
+        <span aria-label={interfaceCopy('{{v0}} 个可用节点', { v0: visible.length })}>
+          {visible.length}
+        </span>
       </div>
       {expanded ? (
         <UnifiedSearchInput
           allowClear
           value={keyword}
 
-          placeholder="搜索节点"
-          aria-label="搜索节点"
+          placeholder={interfaceCopy('搜索节点')}
+          aria-label={interfaceCopy('搜索节点')}
           onChange={(value) => setKeyword(value)}
         />
       ) : null}
@@ -207,7 +225,7 @@ export function FlowgramMaterialPanel({
             if (materials.length === 0) return null;
             return (
               <div className="agent-workbench-material-group" key={group}>
-                <Text type="secondary">{group}</Text>
+                <Text type="secondary">{interfaceCopy(group)}</Text>
                 <div className="agent-workbench-material-list">
                   {materials.map((material, index) => {
                     const Icon = material.icon;
@@ -215,8 +233,14 @@ export function FlowgramMaterialPanel({
                       <Tooltip
                         title={
                           <span className="agent-workbench-material-tooltip">
-                            <strong>{material.title}</strong>
-                            <span>{material.disabledReason ?? material.description}</span>
+                            <strong>
+                              {interfaceCopy(
+                                material.title === '开始' ? '工作流开始节点' : material.title
+                              )}
+                            </strong>
+                            <span>
+                              {material.disabledReason ?? interfaceCopy(material.description)}
+                            </span>
                           </span>
                         }
                         placement={!expanded && index % 2 === 0 ? 'left' : 'right'}
@@ -241,14 +265,22 @@ export function FlowgramMaterialPanel({
                             event.stopPropagation();
                             addMaterial(material);
                           }}
-                          aria-label={`添加${material.title}节点`}
+                          aria-label={interfaceCopy('添加{{v0}}节点', {
+                            v0: interfaceCopy(
+                              material.title === '开始' ? '工作流开始节点' : material.title
+                            )
+                          })}
                         >
                           <span className="agent-workbench-material-icon">
                             <Icon size={17} aria-hidden />
                           </span>
                           <span className="agent-workbench-material-copy">
-                            <strong>{material.title}</strong>
-                            <small>{material.description}</small>
+                            <strong>
+                              {interfaceCopy(
+                                material.title === '开始' ? '工作流开始节点' : material.title
+                              )}
+                            </strong>
+                            <small>{interfaceCopy(material.description)}</small>
                           </span>
                         </Button>
                       </Tooltip>
@@ -261,7 +293,7 @@ export function FlowgramMaterialPanel({
         ) : (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="没有匹配的节点"
+            description={interfaceCopy('没有匹配的节点')}
             className="agent-workbench-material-empty"
           />
         )}
@@ -279,7 +311,7 @@ function createDragPreview(material: NodeMaterial, source: HTMLElement) {
 
   const copy = document.createElement('span');
   const title = document.createElement('strong');
-  title.textContent = material.title;
+  title.textContent = interfaceCopy(material.title === '开始' ? '工作流开始节点' : material.title);
   copy.append(title);
   preview.append(copy);
 

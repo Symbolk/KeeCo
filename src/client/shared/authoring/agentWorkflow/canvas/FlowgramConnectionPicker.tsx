@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -29,12 +30,14 @@ export function FlowgramConnectionPicker({
   onSelect,
   onClose
 }: FlowgramConnectionPickerProps) {
+  const interfaceLanguage = useInterfaceLanguage();
+  void interfaceLanguage;
   const [keyword, setKeyword] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const visible = useMemo(() => {
     return selectCanvasCatalogMaterials(keyword, showAdvanced);
-  }, [keyword, showAdvanced]);
+  }, [keyword, showAdvanced, interfaceLanguage]);
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const list = listRef.current;
@@ -54,7 +57,7 @@ export function FlowgramConnectionPicker({
       className="agent-workbench-connection-picker"
       data-flowgram-connection-picker
       data-flowgram-node-interactive
-      aria-label="选择下一个节点"
+      aria-label={interfaceCopy('选择下一个节点')}
       position={position}
       overlaySize="navigation"
       onClose={onClose}
@@ -64,7 +67,7 @@ export function FlowgramConnectionPicker({
     >
       <header>
         <div>
-          <strong>选择下一个节点</strong>
+          <strong>{interfaceCopy('选择下一个节点')}</strong>
           <Text type="secondary" ellipsis={{ tooltip: `${sourceTitle} · ${sourcePort}` }}>
             {sourceTitle} · {workflowControlPortLabel(sourcePort)}
           </Text>
@@ -73,7 +76,7 @@ export function FlowgramConnectionPicker({
           type="text"
           size="small"
           icon={<X size={15} aria-hidden />}
-          aria-label="关闭下一步选择"
+          aria-label={interfaceCopy('关闭下一步选择')}
           onClick={onClose}
         />
       </header>
@@ -82,15 +85,15 @@ export function FlowgramConnectionPicker({
         allowClear
         value={keyword}
 
-        placeholder="搜索节点"
-        aria-label="搜索下一个节点"
+        placeholder={interfaceCopy('搜索节点')}
+        aria-label={interfaceCopy('搜索下一个节点')}
         onChange={(value) => setKeyword(value)}
       />
       <div
         ref={listRef}
         className="agent-workbench-connection-picker-list"
         role="list"
-        aria-label="可选节点"
+        aria-label={interfaceCopy('可选节点')}
         tabIndex={0}
         onKeyDown={handleListKeyDown}
       >
@@ -106,15 +109,18 @@ export function FlowgramConnectionPicker({
                   <Icon size={16} aria-hidden />
                 </span>
                 <span>
-                  <strong>{title}</strong>
-                  <small>{description}</small>
+                  <strong>{interfaceCopy(title === '开始' ? '工作流开始节点' : title)}</strong>
+                  <small>{interfaceCopy(description)}</small>
                 </span>
                 <ArrowRight size={14} aria-hidden />
               </ControlButton>
             </div>
           ))
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的节点" />
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={interfaceCopy('没有匹配的节点')}
+          />
         )}
       </div>
       {!keyword.trim() ? (
@@ -123,11 +129,13 @@ export function FlowgramConnectionPicker({
             type="link"
             size="small"
             className="agent-workbench-connection-picker-scope"
-            aria-label={showAdvanced ? '只显示常用节点' : '显示高级节点'}
+            aria-label={
+              showAdvanced ? interfaceCopy('只显示常用节点') : interfaceCopy('显示高级节点')
+            }
             aria-pressed={showAdvanced}
             onClick={() => setShowAdvanced((current) => !current)}
           >
-            {showAdvanced ? '只看常用' : '高级节点'}
+            {showAdvanced ? interfaceCopy('只看常用') : interfaceCopy('高级节点')}
           </Button>
         </footer>
       ) : null}

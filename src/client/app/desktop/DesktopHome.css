@@ -1112,3 +1112,13 @@ html.theme-dark .os-mobile-navigation {
 a.home-mobile-header-button {
   text-decoration: none;
 }
+
+/* 极矮触摸视口（横屏软键盘）：与 HomeOverview.css / AgentInputComposer.css
+   的同一条件配对——该高度只够自压缩后的 composer（输入行、发送与项目
+   选择器保持可达），非输入导航条整体让位。display:none 不卸载组件：草稿
+   与全部处理器保留，高度恢复后头部即回归。 */
+@media (max-height: 320px) and (pointer: coarse) {
+  .home-mobile-header {
+    display: none;
+  }
+}

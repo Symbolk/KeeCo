@@ -239,7 +239,13 @@ function meResponseFromAccount(view: NativeAccountView): Response | null {
     email: owner.email,
     displayName: owner.displayName,
     status: owner.status,
-    roles: owner.roles
+    roles: owner.roles,
+    // The native container serves no webpage presence endpoint (the trusted
+    // host is the authority there, same vocabulary as the local server's
+    // LOCAL_UNAVAILABLE_FEATURES): report the login-presence heartbeat
+    // unavailable so the auth layer never opens a WebSocket from a container
+    // document. Removed only when a trusted presence source actually exists.
+    unavailableFeatures: ['loginPresence']
   });
 }
 

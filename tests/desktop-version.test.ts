@@ -31,12 +31,12 @@ it.each([
   expect(isDesktopVersion(value)).toBe(false);
 });
 
-it('defaults to 0.0.8-beta with a matching workspace lock', () => {
+it('defaults to 0.0.9-beta with a matching workspace lock', () => {
   const pkg = JSON.parse(
     readFileSync(new URL('../apps/desktop/package.json', import.meta.url), 'utf8')
   );
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
-  expect(pkg.version).toBe('0.0.8-beta');
+  expect(pkg.version).toBe('0.0.9-beta');
   expect(lock.packages['apps/desktop'].version).toBe(pkg.version);
 });
 

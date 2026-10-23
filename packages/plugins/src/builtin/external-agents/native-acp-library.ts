@@ -1,11 +1,13 @@
-import { basename, isAbsolute } from 'node:path';
-import { userInfo } from 'node:os';
+import { basename, isAbsolute, join } from 'node:path';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { userInfo, tmpdir } from 'node:os';
 import type { ExternalAgentLibrary, NativeAgentHistory } from '@keeco/contracts';
 import { NativeHistoryCollector } from './native-history.js';
 import { object } from './rpc.js';
 import { DesktopAgentRpc, record } from './desktop-rpc.js';
-import { spawnProtocolProcess } from '@keeco/agent-runtime';
+import { spawnProtocolProcess, nativeDesktopProfile } from '@keeco/agent-runtime';
 import { discoverNativeAcp, type NativeAcpProvider } from './native-acp-config.js';
+import { authenticateNativeAcp } from './native-acp-auth.js';
 import type { DesktopAgentConnectionConfig } from './desktop-connection.js';
 
 type CatalogClient = {
@@ -26,7 +28,7 @@ export class NativeAcpLibrary {
     this.closed = true;
     await Promise.allSettled([...this.clients].map((client) => client.close()));
   }
-  private async client(): Promise<CatalogClient> {
+  private async client(project?: string): Promise<CatalogClient> {
     if (this.connect) return this.connect();
     const { config, installed } =
       this.configured !== undefined
@@ -34,15 +36,44 @@ export class NativeAcpLibrary {
         : await discoverNativeAcp(this.provider, userInfo().homedir, process.env.PATH ?? '');
     if (!config?.nativeAcp)
       throw new Error(installed ? 'native_catalog_unavailable' : 'native_catalog_not_found');
+    let temporary: string | undefined;
+    let command = config.executable,
+      args = config.nativeAcp.args;
+    if (this.provider === 'cursor') {
+      temporary = await realpath(await mkdtemp(join(tmpdir(), 'keeco-cursor-catalog-')));
+      try {
+        const directory = join(temporary, 'profile'),
+          emptyProject = join(temporary, 'workspace');
+        await mkdir(directory);
+        await mkdir(emptyProject);
+        const sandbox = await nativeDesktopProfile({
+          directory,
+          project: project ?? emptyProject,
+          executable: config.executable,
+          runtimeExecutable: config.executable,
+          readRoots: config.nativeAcp.readRoots,
+          stateRoots: config.nativeAcp.stateRoots,
+          socketRoot: directory,
+          allowRuntimeChildren: false
+        });
+        command = sandbox.command;
+        args = [...sandbox.args, ...args];
+      } catch (error) {
+        await rm(temporary, { recursive: true, force: true });
+        throw error;
+      }
+    }
     const owner = spawnProtocolProcess({
-      command: config.executable,
-      args: config.nativeAcp.args,
+      command,
+      args,
       cwd: userInfo().homedir,
       env: {
         HOME: userInfo().homedir,
         PATH: process.env.PATH,
         PYTHONDONTWRITEBYTECODE: '1',
         HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
+        NO_OPEN_BROWSER: '1',
+        ...(temporary ? { TMPDIR: join(temporary, 'profile') } : {}),
         ...config.nativeAcp.environment
       }
     });
@@ -62,7 +93,12 @@ export class NativeAcpLibrary {
       request: async (method, params) => record(await transport.request(method, params, 30_000)),
       close: async () => {
         transport.fail();
-        if (!(await owner.close()).released) throw new Error('external_agent_cleanup_unconfirmed');
+        try {
+          if (!(await owner.close()).released)
+            throw new Error('external_agent_cleanup_unconfirmed');
+        } finally {
+          if (temporary) await rm(temporary, { recursive: true, force: true });
+        }
       }
     };
   }
@@ -71,7 +107,7 @@ export class NativeAcpLibrary {
     if (this.closed) throw new Error('native_catalog_plugin_closed');
     const source = (await this.read()).sessions.find((row) => row.externalRef === ref);
     if (!source?.projectPath) throw new Error('native_session_not_found');
-    const rpc = await this.client();
+    const rpc = await this.client(source.projectPath);
     if (this.closed) {
       await rpc.close();
       throw new Error('native_catalog_plugin_closed');
@@ -90,6 +126,7 @@ export class NativeAcpLibrary {
         !rpc.notifications
       )
         return { state: 'unsupported', messages: [], truncated: false };
+      await authenticateNativeAcp(this.provider, init, rpc.request.bind(rpc));
       rpc.notifications.add((method, params) => {
         if (method === 'session/update' && params.sessionId === ref)
           history.acp(record(params.update));
@@ -103,6 +140,26 @@ export class NativeAcpLibrary {
     } finally {
       this.clients.delete(rpc);
       await rpc.close();
+    }
+  }
+  async authentication(): Promise<'signed-in' | 'signed-out' | 'error'> {
+    if (this.closed || this.provider !== 'cursor') return 'error';
+    let rpc: CatalogClient | undefined;
+    try {
+      rpc = await this.client();
+      if (this.closed) throw new Error('native_catalog_plugin_closed');
+      this.clients.add(rpc);
+      const init = await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+      if (init.protocolVersion !== 1) return 'error';
+      await authenticateNativeAcp(this.provider, init, rpc.request.bind(rpc));
+      return 'signed-in';
+    } catch (error) {
+      return [-32602, -32000].includes(Number(record(error).protocolCode)) ? 'signed-out' : 'error';
+    } finally {
+      if (rpc) {
+        this.clients.delete(rpc);
+        await rpc.close();
+      }
     }
   }
   async read(): Promise<ExternalAgentLibrary> {
@@ -131,6 +188,7 @@ export class NativeAcpLibrary {
       const capabilities = object(init.agentCapabilities ?? {});
       if (!object(capabilities.sessionCapabilities ?? {}).list)
         return { ...result, state: 'unsupported' };
+      await authenticateNativeAcp(this.provider, init, rpc.request.bind(rpc));
       const seen = new Set<string>();
       const paths = new Set<string>();
       const references = new Set<string>();
@@ -195,7 +253,15 @@ export class NativeAcpLibrary {
         state: 'ready',
         truncated: !!cursor,
         projects: [...paths].map((path) => ({ path, name: basename(path) || path })),
-        protocol: { name: 'acp', version: '1', verifiedMethods: ['initialize', 'session/list'] }
+        protocol: {
+          name: 'acp',
+          version: '1',
+          verifiedMethods: [
+            'initialize',
+            ...(this.provider === 'cursor' ? ['authenticate'] : []),
+            'session/list'
+          ]
+        }
       };
     } catch (error) {
       return {

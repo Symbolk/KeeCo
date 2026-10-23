@@ -624,7 +624,7 @@ export class SqliteRunStore implements RunStore {
             json(input.budget),
             json({ callsCreated: 0, attemptsCreated: 0 }),
             json({ active: false, reason: null, targetCheckpointId: null }),
-            json(null),
+            json(input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null),
             input.binding === null ? null : json(input.binding),
             ...(this.compositionAdmission ? ([scope, scope, scope] as SqliteValue[]) : []),
             input.executionKind ?? 'legacy',

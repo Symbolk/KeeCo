@@ -20,6 +20,20 @@ testplatform.tlaic.ac.cn {
 		header @installers Content-Disposition "attachment"
 		file_server browse
 	}
+	# Queue module-preload bursts below the supervised host's 32-transfer limit.
+	# A separate asset pool keeps long-lived API/WebSocket connections independent.
+	@uiAssets {
+		path /assets/*
+		method GET HEAD
+	}
+	handle @uiAssets {
+		reverse_proxy keeco-test-api:4310 {
+			transport http {
+				max_conns_per_host 8
+				keepalive 4s
+			}
+		}
+	}
 	handle {
 		reverse_proxy keeco-test-api:4310 {
 			flush_interval -1

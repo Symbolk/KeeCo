@@ -95,6 +95,8 @@ export interface IsolatedTargetOptions {
    * no selection can fall back to a bare local target for sandbox runs.
    */
   modelTarget?: ExecutionTarget;
+  /** Trusted package dependency roots, never supplied by the model. */
+  dependencyReadRoots?: readonly string[];
 }
 
 type ReadyResponse = { ready: true; tools: number };
@@ -179,6 +181,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
   private readonly hostPath: string;
   private readonly onEvent: (name: string, message: string) => void;
   private readonly modelTarget: ExecutionTarget | null;
+  private readonly dependencyReadRoots: readonly string[];
   private trustedSession: HostSession | null = null;
   private scratchRoots: string[] = [];
 
@@ -193,6 +196,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     this.hostPath = options.hostPath ?? HOST_PATH;
     this.onEvent = options.onEvent ?? (() => undefined);
     this.modelTarget = options.modelTarget ?? null;
+    this.dependencyReadRoots = options.dependencyReadRoots ?? [];
     this.entries = new Map(options.tools.map((tool) => [tool.id, tool]));
   }
 
@@ -565,7 +569,8 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       ...macosSystemReadRoots(),
       ...nodeRuntimeReadRoots(),
       scratchDir,
-      ...extra
+      ...extra,
+      ...(this.dependencyReadRoots)
     ]);
   }
 

@@ -35,7 +35,14 @@ type GraphPreparedCall = Omit<CreateCallInput, 'callId' | 'runId' | 'idempotency
 export type GraphPortAdvanceResult =
   GraphPortPollResult | { kind: 'call'; sequence: number; call: GraphPreparedCall };
 
+export type GraphDriverPort = {
+  [K in 'initial' | 'rebase' | 'pendingRequests' | 'accept' | 'advance']: (
+    ...args: Parameters<GraphDriver[K]>
+  ) => ReturnType<GraphDriver[K]> | Promise<ReturnType<GraphDriver[K]>>;
+};
+
 export interface GraphExecutionPort {
+  driver?(plan: GraphPlan, run: RunRecord): GraphDriverPort;
   /** Derive the next call from durable receipts. The driver alone commits
    * intents, under the same generation/version CAS as the node checkpoint.
    * null keeps the existing single-call/poll path. */
@@ -106,11 +113,12 @@ export class GraphRunDriver {
     const loaded = await this.options.execution.load(run);
     if (!loaded) throw new Error('context_graph_plan_unavailable');
     this.checkBinding(run, loaded.plan);
-    const driver = new GraphDriver(loaded.plan);
+    const driver =
+      this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
     const identity = call.input.graphRequest as { key: string; sequence?: number };
-    const request = driver
-      .pendingRequests(run.driverState)
-      .find((entry) => entry.key === identity.key);
+    const request = (await driver.pendingRequests(run.driverState)).find(
+      (entry) => entry.key === identity.key
+    );
     if (!request) throw new Error('context_graph_node_changed');
     let prepared: GraphPreparedCall;
     if (identity.sequence !== undefined) {
@@ -184,8 +192,9 @@ export class GraphRunDriver {
       // supplementary message. This follows the verified plan, not its title.
       if (!loaded.plan.nodes.some(({ node }) => node.kind === 'AgentStep'))
         return { outcome: 'steer_not_supported' };
-      const driver = new GraphDriver(loaded.plan);
-      const state = driver.rebase(run.driverState, run.leaseGeneration);
+      const driver =
+        this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
+      const state = await driver.rebase(run.driverState, run.leaseGeneration);
       if (state.runId !== run.id)
         throw new GraphDriverError(
           'graph_state_invalid',
@@ -199,9 +208,9 @@ export class GraphRunDriver {
       if (!input.text) return { outcome: 'appended', runId };
       if (run.status !== 'running') return { outcome: 'run_not_live', status: run.status };
       if (run.barrier.active || state.status !== 'running') return { outcome: 'run_finalizing' };
-      const agents = driver
-        .pendingRequests(state)
-        .filter((request) => request.node.kind === 'AgentStep');
+      const agents = (await driver.pendingRequests(state)).filter(
+        (request) => request.node.kind === 'AgentStep'
+      );
       // No implicit choice between parallel agents. Leave the input deferred
       // until its target is unambiguous, or let Session report target_settled.
       if (agents.length !== 1) return { outcome: 'run_not_driver' };
@@ -219,7 +228,7 @@ export class GraphRunDriver {
         }
       ];
       // Revalidate the complete checkpoint, including its byte budget.
-      const next = driver.rebase(state, run.leaseGeneration);
+      const next = await driver.rebase(state, run.leaseGeneration);
       const committed = await store.commitDriver({
         runId,
         expectedVersion: run.driverVersion,
@@ -241,8 +250,9 @@ export class GraphRunDriver {
     const loaded = await this.options.execution.load(run);
     if (!loaded) return false;
     this.checkBinding(run, loaded.plan);
-    const driver = new GraphDriver(loaded.plan);
-    const state = driver.initial({
+    const driver =
+      this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
+    const state = await driver.initial({
       runId: run.id,
       generation: run.leaseGeneration,
       value: loaded.input
@@ -284,9 +294,10 @@ export class GraphRunDriver {
           'graph_state_invalid',
           'A persisted graph requires its sealed plan'
         );
-      const driver = new GraphDriver(loaded.plan);
+      const driver =
+        this.options.execution.driver?.(loaded.plan, run) ?? new GraphDriver(loaded.plan);
       this.checkBinding(run, loaded.plan);
-      let state = driver.rebase(run.driverState, run.leaseGeneration);
+      let state = await driver.rebase(run.driverState, run.leaseGeneration);
       if (state.runId !== run.id)
         throw new GraphDriverError(
           'graph_state_invalid',
@@ -337,7 +348,7 @@ export class GraphRunDriver {
       }
       // A receipt may have committed before the advancing process died.
       // Reconstruct continuation from exact key+generation, never node ID alone.
-      const pending = driver.pendingRequests(state);
+      const pending = await driver.pendingRequests(state);
       const polled = new Map<string, GraphPortAdvanceResult>();
       const advance = async (request: GraphNodeRequest) =>
         execution.advance?.(
@@ -390,7 +401,7 @@ export class GraphRunDriver {
           const result = polled.get(ready.key)!;
           if (result.kind !== 'ready') throw new Error('invalid graph poll result');
           const { kind: _kind, ...receipt } = result;
-          const accepted = driver.accept(state, {
+          const accepted = await driver.accept(state, {
             ...receipt,
             key: ready.key,
             runId: run.id,
@@ -443,12 +454,12 @@ export class GraphRunDriver {
                 request.attempt + call.attemptCount <= (run.budget.maxAttemptsPerCall ?? Infinity),
               attempts: Math.max(1, call.attemptCount)
             };
-          const accepted = driver.accept(state, receipt);
+          const accepted = await driver.accept(state, receipt);
           state = accepted.state;
           nodeTransitions.push(...accepted.nodeTransitions);
           changed = true;
         } else if (state.ready.length) {
-          const advanced = driver.advance(state);
+          const advanced = await driver.advance(state);
           state = advanced.state;
           changed = advanced.changed || changed;
           checkpointName = advanced.checkpointName;
@@ -473,15 +484,12 @@ export class GraphRunDriver {
         });
         return;
       }
-      const missing = driver
-        .pendingRequests(state)
-        .filter(
-          (request) =>
-            !calls.some(
-              (call) =>
-                call.idempotencyKey === request.key && call.generation === run.leaseGeneration
-            )
-        );
+      const missing = (await driver.pendingRequests(state)).filter(
+        (request) =>
+          !calls.some(
+            (call) => call.idempotencyKey === request.key && call.generation === run.leaseGeneration
+          )
+      );
       const intents: CreateCallInput[] = [];
       for (const request of missing) {
         const poll =
@@ -493,7 +501,7 @@ export class GraphRunDriver {
         if (poll && poll.kind !== 'call') {
           if (poll.kind === 'ready') {
             const { kind: _kind, ...receipt } = poll;
-            const accepted = driver.accept(state, {
+            const accepted = await driver.accept(state, {
               ...receipt,
               key: request.key,
               runId: run.id,

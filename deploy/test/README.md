@@ -15,9 +15,9 @@ The edge serves `/downloads/` directly from the read-only
 reviewed public installers, installation notes and SHA-256 checksums there;
 never use the private config, business attachments, or credentials directory.
 Versioned releases live under `desktop/v<version>/`. Desktop releases use one
-canonical SemVer everywhere, currently `0.0.8-beta` (major/minor/patch each
-0–999). Use `desktop/v0.0.8-beta/` and
-`KeeCo-0.0.8-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
+canonical SemVer everywhere, currently `0.0.9-beta` (major/minor/patch each
+0–999). Use `desktop/v0.0.9-beta/` and
+`KeeCo-0.0.9-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
 update metadata use the same version. Historical `0.1.0-beta.N` versions are
 higher under SemVer, so moving them to this reset series requires a complete
 installer and separate upgrade acceptance, without automatic downgrades.
@@ -221,3 +221,13 @@ credentialsFile: /run/keeco-credentials/secrets.json
 密钥由 `keeco-test-credentials.service` 从 `/etc/credstore.encrypted/keeco-test-secrets` 解密到 `/run/keeco-test-credentials/secrets.json`。安装并启用该 unit，使用 `systemd-creds encrypt --with-key=host --name=secrets.json` 将现有主密钥、所有历史解密密钥和既有兼容 pepper 导入系统凭据库；仅在内存管道中传递明文。首次迁移不得重新生成或丢弃已有密钥。凭据 JSON 字段为 `masterKey`、`previousMasterKeys`，以及需要时的 `legacyKeyPepper`、`legacyPasswordPepper`。运行 YAML 移除对应内嵌秘密后再设置 `credentialsFile`，两种来源不能并存。
 
 先确认凭据服务 active、容器 UID 1000 可读取 0600 凭据、持久目录可写，再切换镜像。unit 在主机启动时先于 Docker 准备凭据；不要把 `/run` 的明文文件复制进源码、镜像、发布包或普通配置导出。系统加密凭据与宿主保护密钥由运维管理，迁机时须按系统凭据恢复流程处理，不能只复制密文业务配置。
+
+## Static asset admission
+
+The GET/HEAD `/assets/*` proxy uses its own HTTP transport pool with at most
+eight upstream connections and four-second keep-alive. This queues module
+preload bursts below the supervised API host's 32 concurrent socket-transfer
+limit, while API and WebSocket traffic retain their separate transport. Do not
+raise or remove host admission limits to make browser startup pass. Validate
+and gracefully reload Caddy, then check repeated fresh browser loads and
+concurrent pages for failed assets; `/health/ready` alone is insufficient.

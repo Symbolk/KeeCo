@@ -15,6 +15,7 @@ it('keeps the plugin project and meeting session in native ownership across retr
   const boot = async () => {
     runtime = await startPersonalLocal(
       configSchema.parse({
+        calendarConnections: { outlook: { clientId: '11111111-2222-4333-8444-555555555555' } },
         identity: {
           mode: 'local-default',
           localOrigin: 'http://127.0.0.1',
@@ -53,6 +54,25 @@ it('keeps the plugin project and meeting session in native ownership across retr
   const command = (payload: object) => post('/api/v1/meeting-agenda', payload);
   try {
     await boot();
+    const discovery = await command({ action: 'discover-calendars' });
+    expect(discovery.statusCode, discovery.body).toBe(200);
+    expect(discovery.json().calendars).toEqual([]);
+    expect(discovery.json().providers).toContainEqual({ provider: 'google', state: 'configure' });
+    expect(discovery.json().providers).toContainEqual({ provider: 'outlook', state: 'authorize' });
+    const nativeStart = await command({ action: 'authorize-outlook' });
+    expect(nativeStart.statusCode).toBe(200);
+    const authorization = new URL(nativeStart.json().authorizeUrl);
+    const callback = new URL(authorization.searchParams.get('redirect_uri')!);
+    expect(callback.hostname).toBe('localhost');
+    const denied = await runtime!.app.inject({ url: `${callback.pathname}?state=${authorization.searchParams.get('state')}&error=access_denied`, headers: { host: callback.host } });
+    // 400 is the callback's rejected consent, proving the alias passed only its exact ingress.
+    expect(denied.statusCode).toBe(400);
+    expect(denied.headers['content-type']).toContain('text/html');
+    expect((await runtime!.app.inject({ url: '/api/public/v1/auth-mode', headers: { host: callback.host } })).statusCode).toBe(403);
+    expect((await runtime!.app.inject({ method: 'POST', url: callback.pathname, headers: { host: callback.host } })).statusCode).toBe(403);
+
+    expect((await command({ action: 'connect-calendars', calendars: [] })).statusCode).toBe(400);
+    expect((await runtime!.app.inject({ method: 'POST', url: '/api/v1/meeting-agenda', headers: { ...headers, origin: 'https://untrusted.invalid' }, payload: { action: 'discover-calendars' } })).statusCode).toBe(403);
     const feishu = await get('/api/v1/meeting-agenda/feishu');
     expect(feishu.statusCode, feishu.body).toBe(200);
     expect(feishu.json()).toMatchObject({ configured: false, phase: 'idle', connections: [] });

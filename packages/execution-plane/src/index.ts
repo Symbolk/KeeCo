@@ -134,3 +134,9 @@ export * from './repository-clone-store.js';
 export * from './repository-clones.js';
 export * from './repository-clone-import.js';
 export * from './project-repositories.js';
+
+export * from './authoring-execution.js';
+export * from './authoring-coding.js';
+export * from './authoring-interaction.js';
+
+export * from "./authoring-plugins.js";

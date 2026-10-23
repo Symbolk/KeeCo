@@ -62,6 +62,119 @@ function nav() {
     </MemoryRouter>
   );
 }
+it('unifies host-confirmed folder groups and lists every member session by activity', async () => {
+  api.list.mockResolvedValue({
+    available: true,
+    projects: projects.map((project) => ({ ...project, navigationGroupId: 'a' }))
+  });
+  api.sessions.mockImplementation(async (id: string) => ({
+    sessions: [
+      {
+        id: `session-${id}`,
+        title: `会话${id}`,
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: id === 'b' ? '2026-10-22' : '2026-10-21'
+      }
+    ]
+  }));
+  nav();
+  await screen.findByRole('link', { name: '会话b' });
+  expect(
+    [...document.querySelectorAll('.sess-project-tree-name')].map((node) => node.textContent)
+  ).toEqual(['项目a']);
+  expect(
+    [...document.querySelectorAll('.sess-history-entry')].map((node) => node.textContent)
+  ).toEqual(['会话b', '会话a']);
+  expect(api.sessions).toHaveBeenCalledWith('a');
+  expect(api.sessions).toHaveBeenCalledWith('b');
+  expect(api.assign).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '项目a 的更多操作' }));
+  const related = await screen.findByText('同目录的项目');
+  fireEvent.mouseEnter(related);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '项目b' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it('never infers grouping from duplicate project names or client paths', async () => {
+  api.list.mockResolvedValue({
+    available: true,
+    projects: projects.map((project) => ({
+      ...project,
+      name: 'existing-project',
+      localFolder: { path: '/same' }
+    }))
+  });
+  nav();
+  await waitFor(() =>
+    expect(screen.getAllByRole('link', { name: 'existing-project' })).toHaveLength(2)
+  );
+});
+it('does not reassign a session dropped into its own folder group', async () => {
+  api.list.mockResolvedValue({
+    available: true,
+    projects: projects.map((project) => ({ ...project, navigationGroupId: 'a' }))
+  });
+  api.detail.mockResolvedValue({
+    session: { id: 'old', title: '已有会话', projectId: 'b', revision: 1, lifecycle: 'open' }
+  });
+  nav();
+  const row = (await screen.findByRole('link', { name: '项目a' })).closest(
+    '.sess-project-tree-row'
+  )!;
+  fireEvent.drop(row, { dataTransfer: transfer(SESSION_DRAG_TYPE, 'old') });
+  await waitFor(() => expect(api.detail).toHaveBeenCalledWith('old'));
+  expect(api.assign).not.toHaveBeenCalled();
+});
+it('finds a grouped member by its name and restores member pins and active expansion', async () => {
+  localStorage.setItem(
+    'keeco.project.navigation.personal:owner',
+    JSON.stringify({ pinned: ['b'], collapsed: ['b'] })
+  );
+  api.list.mockResolvedValue({
+    available: true,
+    projects: projects.map((project) => ({ ...project, navigationGroupId: 'a' }))
+  });
+  api.sessions.mockImplementation(async (id: string) => ({
+    sessions: [
+      {
+        id: `session-${id}`,
+        title: `会话${id}`,
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: '2026-10-22'
+      }
+    ]
+  }));
+  render(
+    <MemoryRouter>
+      <ProjectNavigation
+        onOpen={() => {}}
+        activeProjectId="b"
+        activeId="session-b"
+        search="项目b"
+      />
+    </MemoryRouter>
+  );
+  const child = await screen.findByRole('link', { name: '会话b' });
+  expect(child.getAttribute('aria-current')).toBe('page');
+  expect(
+    within(screen.getByRole('region', { name: '置顶项目' })).getByRole('link', { name: '项目a' })
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: '收起项目 项目a' })).toBeTruthy();
+});
+it('reports a grouped member load failure instead of silently showing an incomplete group', async () => {
+  api.list.mockResolvedValue({
+    available: true,
+    projects: projects.map((project) => ({ ...project, navigationGroupId: 'a' }))
+  });
+  api.sessions.mockImplementation(async (id: string) => {
+    if (id === 'b') throw new Error('目录会话读取失败');
+    return { sessions: [] };
+  });
+  nav();
+  expect((await screen.findByRole('alert')).textContent).toContain('目录会话读取失败');
+  expect(screen.queryByText('暂无会话')).toBeNull();
+});
 it('drops a session into a project with a fresh revision without touching its draft or attachments', async () => {
   saveSessionDraft('owner', 'session:old', '未发送的内容');
   const refs = [

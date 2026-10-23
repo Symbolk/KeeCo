@@ -52,6 +52,10 @@ export interface CreatorAgentDomainOptions {
   };
   /** Executes the frozen graph with its explicit, private candidate Skill closure. */
   test: CreatorDomain['test'];
+  pinExecution?(
+    actor: CreatorActor,
+    policy: import('@keeco/contracts').AuthoringExecution
+  ): Promise<import('@keeco/contracts').AuthoringExecution>;
   /** Proves the dependency receipt resolves to the same bytes as the tested candidate. */
   verifySkillPublication(actor: CreatorActor, artifact: CreatorArtifact): Promise<void>;
 }
@@ -141,6 +145,14 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
     if (creatorDigest(closure) !== creatorDigest(candidate.snapshot['skills']))
       throw new CreatorError('creator_dependency_changed');
     await options.resources.validate(actor, authoring.resources, authoring.content);
+    if (
+      candidate.snapshot['evaluationExecution'] &&
+      options.pinExecution &&
+      spec.authoringExecution &&
+      creatorDigest(await options.pinExecution(actor, spec.authoringExecution)) !==
+        creatorDigest(candidate.snapshot['evaluationExecution'])
+    )
+      throw new CreatorError('creator_plugin_version_changed');
     const current = await owned(actor, candidate.draft.entityId);
     const mapped = dependencies.every((entry) => entry.publication)
       ? mapPublished(spec, dependencies)
@@ -329,6 +341,9 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
         schema: 'keeco.creator-agent-candidate/v1',
         actor: creatorActorIdentity(actor),
         spec,
+        ...(spec.authoringExecution && options.pinExecution
+          ? { evaluationExecution: await options.pinExecution(actor, spec.authoringExecution) }
+          : {}),
         resources: context(draft).resources,
         skills: dependencies.map((entry) => ({
           key: entry.key,

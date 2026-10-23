@@ -34,7 +34,9 @@ export interface SessionCreationView {
     summary: string;
     instruction: string;
     updatesExisting?: boolean;
+    sandbox?: boolean;
     research?: import('./research.js').AgentResearch;
+    authoringExecution?: import('./authoring-execution.js').AuthoringExecution;
     skillBindings?: { id: string; revisionId: string }[];
     references?: { title: string; content: string }[];
     dependencies: string[];

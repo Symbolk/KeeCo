@@ -899,6 +899,7 @@ export default function SessionComposerAdapter({
           externalProvider === 'workbuddy' ||
           externalProvider === 'deepseek-harness' ||
           externalProvider === 'hermes-agent' ||
+          externalProvider === 'cursor' ||
           externalProvider === 'openclaw') && (
           <ExternalProjectAccess
             key={`${user?.accountId}:${externalProvider}:${scope}`}

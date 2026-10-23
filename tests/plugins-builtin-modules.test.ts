@@ -643,7 +643,7 @@ describe('builtin project and session management tools', () => {
 });
 
 describe('builtin workflow authoring tools', () => {
-  it('keeps the five historical draft operations and their side effects', () => {
+  it('keeps historical workflow operations and adds bounded incremental authoring', () => {
     const tools = workflowAuthoringTools({
       workflows: {} as never,
       actor: async () => ({ tenantId: 'test', actor: 'test-user' })
@@ -653,16 +653,24 @@ describe('builtin workflow authoring tools', () => {
       'workflow-authoring.read',
       'workflow-authoring.create',
       'workflow-authoring.update_draft',
-      'workflow-authoring.validate'
+      'workflow-authoring.validate',
+      'workflow-authoring.catalog',
+      'workflow-authoring.snapshot',
+      'workflow-authoring.patch',
+      'workflow-authoring.check'
     ]);
     expect(tools.map((entry) => entry.sideEffect)).toEqual([
       'none',
       'none',
       'idempotent',
       'idempotent',
+      'none',
+      'none',
+      'none',
+      'idempotent',
       'none'
     ]);
-    expect(tools.map((entry) => entry.display?.provider)).toEqual(Array(5).fill('工作流设计'));
+    expect(tools.map((entry) => entry.display?.provider)).toEqual(Array(9).fill('工作流设计'));
   });
 
   it('refuses a create without a sealed dispatch id', async () => {

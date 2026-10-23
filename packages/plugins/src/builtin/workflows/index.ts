@@ -5,7 +5,7 @@ import type { BuiltinToolContribution } from '../types.js';
 import { workflowAuthoringTools } from './tools.js';
 
 /**
- * Workflows: the five `workflow-authoring.*` draft operations over
+ * Workflows: `workflow-authoring.*` draft operations over
  * `@keeco/agent-platform`'s WorkflowAuthoringService. Module construction owns
  * the store and service; the host only supplies the database pool and the
  * permission port.

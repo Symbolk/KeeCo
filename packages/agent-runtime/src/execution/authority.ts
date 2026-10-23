@@ -162,6 +162,7 @@ export interface ServiceAccountLivenessAuthority {
  */
 export interface ReleaseSpecView {
   readonly research?: AgentResearch;
+  readonly authoringExecution?: import('@keeco/contracts').AuthoringExecution;
   readonly workflowId?: string;
   readonly connectorBindings?: readonly import('@keeco/contracts').SessionConnectorSelection[];
   /** Server-proven published instruction bytes; never Session/user reference text. */
@@ -723,7 +724,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         const connectors = await this.agentConnectorTools(view.spec, principal);
         if (!connectors.ok) return connectors;
         const research = this.toolFacts(
-          researchCapabilities(view.spec.research),
+          [
+            ...researchCapabilities(view.spec.research),
+            ...(view.spec.authoringExecution?.tools ?? []).filter((id) => !id.startsWith('plugin.'))
+          ],
           view.graph!.runtimeRequirements
         );
         if (!research.ok) return research;
@@ -756,14 +760,24 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
               )
             : { ok: true as const, tools: [] as BoundTool[] };
         if (!sandboxTools.ok) return sandboxTools;
-        const sessionTools = await this.sessionToolFacts(principal, input.plugins ?? [], [
-          ...tools.tools,
-          ...connectors.tools,
-          ...research.tools,
-          ...sandboxTools.tools,
-          ...(workflowTool.tool ? [workflowTool.tool] : [])
-        ]);
+        const sessionTools = await this.sessionToolFacts(
+          principal,
+          [...(view.spec.authoringExecution?.plugins ?? []), ...(input.plugins ?? [])],
+          [
+            ...tools.tools,
+            ...connectors.tools,
+            ...research.tools,
+            ...sandboxTools.tools,
+            ...(workflowTool.tool ? [workflowTool.tool] : [])
+          ]
+        );
         if (!sessionTools.ok) return sessionTools;
+        if (
+          view.spec.authoringExecution?.tools.some(
+            (id) => !sessionTools.tools.some((tool) => tool.capability === id)
+          )
+        )
+          return refuse('plugin_operation_revoked', 'Required authoring tool unavailable');
         return {
           ok: true,
           binding: buildExecutionBinding({
@@ -798,6 +812,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     let graphRelease: InstalledReleaseView | null = null;
     let releaseSkills: BoundSkill[] = [];
     let releaseTools: BoundTool[] = [];
+    let releasePlugins: readonly SessionPluginSelection[] = [];
+    let requiredAuthoringTools: readonly string[] = [];
     if (agent) {
       const release = await this.resolveRelease(scope, agent, principal);
       if (!release.ok) return release;
@@ -809,6 +825,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       graphRelease = release.graphRelease;
       releaseSkills = release.skills;
       releaseTools = release.tools;
+      releasePlugins = release.graphRelease?.spec.authoringExecution?.plugins ?? [];
+      requiredAuthoringTools = release.graphRelease?.spec.authoringExecution?.tools ?? [];
     }
 
     // Installed-agent publications own their skill pins; a submission may
@@ -872,9 +890,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
     }
 
-    const sessionTools = await this.sessionToolFacts(principal, input.plugins ?? [], sealedTools);
+    const sessionTools = await this.sessionToolFacts(
+      principal,
+      [...releasePlugins, ...(input.plugins ?? [])],
+      sealedTools
+    );
     if (!sessionTools.ok) return sessionTools;
     sealedTools = sessionTools.tools;
+    if (requiredAuthoringTools.some((id) => !sealedTools.some((tool) => tool.capability === id)))
+      return refuse('plugin_operation_revoked', 'Required authoring tool unavailable');
 
     if (await this.hasHubSkills(principal.tenantId, releaseSkills))
       sealedTools = this.hubTools(sealedTools);
@@ -923,7 +947,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       !input.skills?.length &&
       principal.subject.kind === 'user' &&
       sealedTools.length === 1 &&
-      /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(
+      /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent|cursor)\.run$/.test(
         sealedTools[0]!.capability
       )
     ) {
@@ -1408,7 +1432,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!workflow.ok) return workflow;
     const connectors = await this.agentConnectorTools(spec, principal);
     if (!connectors.ok) return connectors;
-    const research = this.toolFacts(researchCapabilities(spec.research), requirements);
+    const research = this.toolFacts(
+      [
+        ...researchCapabilities(spec.research),
+        ...(spec.authoringExecution?.tools ?? []).filter((id) => !id.startsWith('plugin.'))
+      ],
+      requirements
+    );
     if (!research.ok) return research;
     const sandboxTools =
       requirements.deploymentTarget === 'sandbox'
@@ -1480,7 +1510,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         stableJSON(release.spec.executionRequirements) ||
       stableJSON(plan.definition.pluginBindings) !== stableJSON(release.spec.pluginBindings) ||
       stableJSON('research' in plan.definition ? (plan.definition.research ?? null) : null) !==
-        stableJSON(release.spec.research ?? null)
+        stableJSON(release.spec.research ?? null) ||
+      stableJSON(
+        'authoringExecution' in plan.definition
+          ? (plan.definition.authoringExecution ?? null)
+          : null
+      ) !== stableJSON(release.spec.authoringExecution ?? null)
     )
       throw new Error('Graph plan does not match its publication');
     const dependencies = plan.definition.dependencyRequirements.filter(

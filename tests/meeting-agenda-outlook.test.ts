@@ -24,7 +24,7 @@ const config = {
   clientId: '11111111-2222-4333-8444-555555555555',
   clientSecret: 'isolated-outlook-secret'
 };
-async function world() {
+async function world(product = false) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-outlook-'));
   clean.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'calendar.sqlite'));
@@ -140,7 +140,7 @@ async function world() {
     actor: async () => ({ ...actor, accountId: current }),
     localOrigin: 'http://127.0.0.1:4310'
   };
-  const auth = createOutlookAuth({ ...common, api });
+  const auth = createOutlookAuth({ ...common, api, ...(product ? { productClientId: config.clientId } : {}) });
   await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
   await db.query('INSERT INTO identity_accounts VALUES(?)', [actor.accountId]);
   const agendaStore = await createSqliteAgendaStore(db);
@@ -152,7 +152,7 @@ async function world() {
       if (id !== current) throw new Error('changed');
     }
   });
-  await auth.configure(actor.accountId, config);
+  if (!product) await auth.configure(actor.accountId, config);
   async function authorize(connectionId?: string) {
     const url = new URL((await auth.begin(actor.accountId, connectionId)).authorizeUrl);
     await auth.complete({ code: 'isolated-outlook-code', state: url.searchParams.get('state') });
@@ -395,3 +395,20 @@ it.each(['.', '..'])(
     expect(w.fetcher).toHaveBeenCalledTimes(calls);
   }
 );
+
+
+it('uses a product desktop client without per-user application setup and keeps refresh free of app secrets', async () => {
+  const w = await world(true);
+  expect(await w.auth.status(w.actor.accountId)).toMatchObject({ configured: true, phase: 'idle' });
+  await expect(w.auth.configure(w.actor.accountId, config)).rejects.toMatchObject({ statusCode: 403 });
+  const { url, id } = await w.authorize();
+  expect(url.searchParams.get('client_id')).toBe(config.clientId);
+  expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+  expect(new URL(url.searchParams.get('redirect_uri')!).hostname).toBe('localhost');
+  w.advance();
+  await w.auth.calendars(w.actor.accountId, id);
+  const exchanges = w.fetcher.mock.calls.filter(([input]) => String(input).endsWith('/token'));
+  expect(exchanges.length).toBeGreaterThanOrEqual(2);
+  expect(exchanges.some(([, init]) => new URLSearchParams(String(init?.body)).get('grant_type') === 'refresh_token')).toBe(true);
+  for (const [, init] of exchanges) expect(new URLSearchParams(String(init?.body)).has('client_secret')).toBe(false);
+});

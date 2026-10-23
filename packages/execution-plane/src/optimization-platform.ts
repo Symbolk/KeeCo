@@ -1,4 +1,18 @@
 import { localizedAsset } from '@keeco/contracts';
+import {
+  authoringExecutionSchema,
+  researchCapabilities,
+  type AgentResearch
+} from '@keeco/contracts';
+import type { ResearchTools } from '@keeco/plugins/builtin/research';
+import { createAuthoringResearchExecution } from './authoring-research.js';
+import {
+  executeAuthoringTools,
+  combineAuthoringExecutions,
+  authoringEvidenceMissing,
+  type AuthoringExecutionPort
+} from './authoring-execution.js';
+
 import { modelOriginForActor } from './goal-model-budget.js';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
@@ -80,7 +94,6 @@ const requireGraph = (raw: unknown): GraphAgentSpec => {
     !isGraphAgentSpec(spec) ||
     spec.pluginBindings.length ||
     spec.workflowId ||
-    spec.executionRequirements.sandbox ||
     spec.graph.nodes.filter((n) => n.kind === 'AgentStep').length !== 1 ||
     spec.graph.nodes.some((n) => !['Start', 'AgentStep', 'Output', 'End'].includes(n.kind)) ||
     spec.graph.nodes.some(
@@ -128,6 +141,13 @@ export function createPersonalOptimizationServices(options: {
   skills: SkillService;
   ako?: AkoService;
   evaluation?: EvaluationPort;
+  execution?: AuthoringExecutionPort;
+  sandbox?: import('./harness/workflow-runtime.js').SandboxLaneResolver;
+  graphDriver?: (
+    plan: import('@keeco/agent-runtime/graph').GraphPlan,
+    signal: AbortSignal
+  ) => import('@keeco/agent-runtime/graph').GraphDriverPort;
+  research?: ResearchTools;
 }) {
   const { skills, registry, pool } = options;
   if (!pool && !options.storage) throw new OptimizationError('optimization_storage_unavailable');
@@ -230,7 +250,7 @@ export function createPersonalOptimizationServices(options: {
     undefined,
     (plan) => {
       assertExecutableGraphPlan(plan);
-      graphRuntimeRequirements(plan.definition.executionRequirements, null);
+      graphRuntimeRequirements(plan.definition.executionRequirements, options.sandbox);
     }
   );
   const selectedModel = async (actor: OptimizationActor): Promise<ModelPin> => {
@@ -258,7 +278,37 @@ export function createPersonalOptimizationServices(options: {
       modelOutputTokens: pin.modelOutputTokens
     };
   };
+  const executionOf = (base: OptimizationBaseline) => {
+    const value =
+      base.snapshot['execution'] ??
+      (base.snapshot['manifest'] as { authoringExecution?: unknown } | undefined)
+        ?.authoringExecution ??
+      (base.snapshot['spec'] as { authoringExecution?: unknown } | undefined)?.authoringExecution;
+    return value ? authoringExecutionSchema.parse(value) : undefined;
+  };
   const validateResources = async (actor: OptimizationActor, base: OptimizationBaseline) => {
+    const spec = base.snapshot['spec'] as
+      { executionRequirements?: { sandbox?: boolean } } | undefined;
+    if (
+      spec?.executionRequirements?.sandbox &&
+      (!options.graphDriver || !options.sandbox?.()?.osIsolation)
+    )
+      throw new OptimizationError('optimization_sandbox_unavailable');
+    const execution = executionOf(base);
+    if (execution) {
+      if (!options.execution) throw new OptimizationError('optimization_tool_executor_unavailable');
+      await options.execution.validate(actor, execution);
+    }
+    const research = (base.snapshot['spec'] as { research?: AgentResearch } | undefined)?.research;
+    if (research && researchCapabilities(research).length) {
+      const available = options.research?.availability();
+      if (
+        !available ||
+        (research.sources.length && !available.webFetch) ||
+        (research.htmlReports && !available.htmlReports)
+      )
+        throw new OptimizationError('optimization_research_executor_required');
+    }
     const model = modelOf(base);
     const pin = await models.resolve(actor, model.revisionDigest);
     if (pin.catalogId !== model.identifier)
@@ -309,7 +359,13 @@ export function createPersonalOptimizationServices(options: {
           digest: document.manifestDigest,
           name: localizedAsset(skill, 'zh-CN').name,
           instruction: document.text,
-          snapshot: { manifest, model: await selectedModel(actor) }
+          snapshot: {
+            manifest,
+            ...(manifest.authoringExecution && options.execution?.pin
+              ? { execution: await options.execution.pin(actor, manifest.authoringExecution) }
+              : {}),
+            model: await selectedModel(actor)
+          }
         };
       }
       const agent = await ownedAgent(actor, id);
@@ -355,6 +411,9 @@ export function createPersonalOptimizationServices(options: {
         instruction: node.config.agentStep.instructions,
         snapshot: {
           spec,
+          ...(spec.authoringExecution && options.execution?.pin
+            ? { execution: await options.execution.pin(actor, spec.authoringExecution) }
+            : {}),
           draftVersion: draft.version,
           draftDigest: draft.digest,
           installationVersion: installed.installation.version,
@@ -374,6 +433,8 @@ export function createPersonalOptimizationServices(options: {
         kind === 'skill'
           ? (await options.evaluation?.catalog())?.find((plan) => plan.id === suiteId)
           : undefined;
+      if (benchmark && executionOf(await ports.capture(actor, kind, targetId)))
+        throw new OptimizationError('optimization_tool_benchmark_executor_required');
       if (benchmark)
         return {
           id: benchmark.id,
@@ -462,8 +523,8 @@ export function createPersonalOptimizationServices(options: {
           }),
           generate: {
             instructions: input.instructions,
-            transcript: [{ role: 'user', content: input.prompt }],
-            tools: [],
+            transcript: input.turn?.transcript ?? [{ role: 'user', content: input.prompt }],
+            tools: input.turn?.tools ?? [],
             stream: false,
             signal: input.signal,
             auditRequestId: input.auditId,
@@ -501,32 +562,94 @@ export function createPersonalOptimizationServices(options: {
             throw new OptimizationCallError(error.code, error.usage.totalTokens);
           throw error;
         });
-      if (typeof response.content !== 'string' || response.usage?.totalTokens === undefined)
+      if (
+        (typeof response.content !== 'string' &&
+          !(response.content === null && input.turn?.tools.length && response.toolCalls?.length)) ||
+        response.usage?.totalTokens === undefined
+      )
         throw new OptimizationError('optimization_usage_missing');
       return {
-        content: response.content,
+        content: response.content ?? '',
         totalTokens: response.usage.totalTokens,
-        modelFingerprint: response.modelFingerprint
+        modelFingerprint: response.modelFingerprint,
+        ...(response.toolCalls ? { toolCalls: response.toolCalls } : {})
       };
     },
     async execute(input) {
-      if (input.kind === 'skill') return input.call([input.instruction], input.prompt);
+      const declared = executionOf(input.baseline);
+      const research = (input.baseline.snapshot['spec'] as { research?: AgentResearch } | undefined)
+        ?.research;
+      const researchTools = researchCapabilities(research);
+      const policy =
+        declared || researchTools.length
+          ? {
+              ...declared,
+              tools: [...new Set([...(declared?.tools ?? []), ...researchTools])],
+              maxToolCalls: declared?.maxToolCalls ?? 24
+            }
+          : undefined;
+      const call: typeof input.call = policy
+        ? async (instructions, prompt) => {
+            if (declared && !options.execution)
+              throw new OptimizationError('optimization_tool_executor_unavailable');
+            if (researchTools.length && !options.research)
+              throw new OptimizationError('optimization_research_executor_required');
+            const port = combineAuthoringExecutions([
+              ...(declared && options.execution ? [options.execution] : []),
+              ...(research && options.research && researchTools.length
+                ? [
+                    createAuthoringResearchExecution({
+                      research: options.research,
+                      policy: research,
+                      operationId: newEntityId(),
+                      authorize: (actor) => authorize(actor)
+                    })
+                  ]
+                : [])
+            ]);
+            const result = await executeAuthoringTools({
+              port,
+              actor: input.actor,
+              policy,
+              prompt,
+              signal: input.signal,
+              call: (turn) =>
+                input.call(
+                  [...instructions, ...(research ? [`研究范围：${JSON.stringify(research)}`] : [])],
+                  prompt,
+                  turn
+                )
+            });
+            if (authoringEvidenceMissing(policy, result.toolEvidence).length)
+              throw new OptimizationError('optimization_tool_evidence_missing');
+            return {
+              ...result,
+              toolEvidence: result.toolEvidence.map((receipt) => ({ ...receipt }))
+            };
+          }
+        : input.call;
+      if (input.kind === 'skill') return call([input.instruction], input.prompt);
       const spec = withInstruction(input.baseline, input.instruction);
       const compiled = compileGraphSource(spec);
       if (!compiled.ok) throw new OptimizationError('optimization_graph_invalid');
-      const driver = new GraphDriver(compiled.plan);
-      let state = driver.initial({
+      if (spec.executionRequirements.sandbox && !options.graphDriver)
+        throw new OptimizationError('optimization_sandbox_unavailable');
+      const driver = spec.executionRequirements.sandbox
+        ? options.graphDriver!(compiled.plan, input.signal)
+        : new GraphDriver(compiled.plan);
+      let state = await driver.initial({
         runId: newEntityId(),
         generation: 1,
         value: parseGraphValue(JSON.stringify({ question: input.prompt }))
       });
+      const toolEvidence: Record<string, unknown>[] = [];
       let steps = 0,
         totalTokens = 0,
         modelFingerprint = '';
       while (state.status === 'running' && steps++ < 128) {
         input.signal.throwIfAborted();
-        state = driver.advance(state).state;
-        for (const request of driver.pendingRequests(state)) {
+        state = (await driver.advance(state)).state;
+        for (const request of await driver.pendingRequests(state)) {
           if (request.node.kind !== 'AgentStep')
             throw new OptimizationError('optimization_isolated_executor_required');
           const values = JSON.parse(encodeGraphValue(request.input)) as {
@@ -534,7 +657,7 @@ export function createPersonalOptimizationServices(options: {
           };
           if (values.messages.length !== 1 || values.messages[0]?.role !== 'user')
             throw new OptimizationError('optimization_graph_input_unsupported');
-          const result = await input.call(
+          const result = await call(
             [
               spec.instructions.system,
               ...spec.instructions.guardrails,
@@ -544,23 +667,26 @@ export function createPersonalOptimizationServices(options: {
             values.messages[0].content
           );
           totalTokens += result.totalTokens;
+          toolEvidence.push(...(result.toolEvidence ?? []));
           if (modelFingerprint && modelFingerprint !== result.modelFingerprint)
             throw new OptimizationError('optimization_model_drift');
           modelFingerprint = result.modelFingerprint;
-          state = driver.accept(state, {
-            key: request.key,
-            runId: request.runId,
-            generation: request.generation,
-            planDigest: request.planDigest,
-            outcome: 'succeeded',
-            port: 'success',
-            outputs: graphObject([
-              [
-                'response',
-                parseGraphValue(JSON.stringify({ text: result.content, tool_calls: [] }))
-              ]
-            ])
-          }).state;
+          state = (
+            await driver.accept(state, {
+              key: request.key,
+              runId: request.runId,
+              generation: request.generation,
+              planDigest: request.planDigest,
+              outcome: 'succeeded',
+              port: 'success',
+              outputs: graphObject([
+                [
+                  'response',
+                  parseGraphValue(JSON.stringify({ text: result.content, tool_calls: [] }))
+                ]
+              ])
+            })
+          ).state;
         }
       }
       if (state.status !== 'succeeded' || !state.output)
@@ -568,7 +694,7 @@ export function createPersonalOptimizationServices(options: {
       const output = JSON.parse(encodeGraphValue(state.output)) as { answer?: string };
       if (typeof output.answer !== 'string')
         throw new OptimizationError('optimization_graph_output_unsupported');
-      return { content: output.answer, totalTokens, modelFingerprint };
+      return { content: output.answer, totalTokens, modelFingerprint, toolEvidence };
     },
     check(output, check) {
       return checkOutput(output, checkSchema.parse(check));
@@ -717,6 +843,9 @@ export function createPersonalOptimizationServices(options: {
             skillId: body.skillId
           }))
         ],
+        execution: options.execution
+          ? await options.execution.catalog(actor)
+          : { tools: [], limitations: ['此宿主未装配隔离工具测试环境。'] },
         supported: {
           objective: 'quality',
           dimension: 'instruction',

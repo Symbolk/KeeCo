@@ -15,6 +15,7 @@ import type { createGovernedAdHocModelCall } from '../model-governance.js';
 import { GoalModelBudgetError } from '../goal-model-budget.js';
 import { resolveNativeCapacity, type NativeCapacityResolver } from './context.js';
 import { mapNativeModelRequest } from './models.js';
+import { codingResultView } from '../coding-current-run-context.js';
 
 export interface NativeRunCompaction {
   (input: {
@@ -64,14 +65,6 @@ declare module '@keeco/harness/runtime/session' {
 
 const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
 const SUMMARY_KIND = 'run-summary';
-const READBACK_PRUNABLE_TOOLS = new Set([
-  'project.files.read',
-  'project.files.list',
-  'project.files.search',
-  'project.git.status',
-  'project.git.diff',
-  'project.git.log'
-]);
 /** JSON stores may reorder object keys. Include message identities and array order. */
 // Do not use request.messages here: dispatch hashing omits its transport IDs.
 export const runCompactionSourceDigest = (source: readonly unknown[]): string =>
@@ -503,6 +496,13 @@ export function createNativeRunCompaction(
           .map((block) => [block.id, block.name] as const)
       )
     );
+    const argumentsByCall = new Map(
+      source.flatMap((message) =>
+        message.content
+          .filter((block) => block.type === 'tool-call')
+          .map((block) => [block.id, block.arguments] as const)
+      )
+    );
     const receiptIndex = source.flatMap((message) =>
       message.source.kind === SUMMARY_KIND
         ? (JSON.parse(
@@ -651,7 +651,6 @@ export function createNativeRunCompaction(
           message.role !== 'tool' ||
           message.isError ||
           !tool ||
-          !READBACK_PRUNABLE_TOOLS.has(tool) ||
           size(message.content) < 4096 ||
           message.content.some((block) => block.type !== 'text') ||
           patches.length >= 32
@@ -659,6 +658,20 @@ export function createNativeRunCompaction(
           continue;
         const event = session.eventAt(selected[index]!);
         if (event?.type !== 'tool/result') continue;
+        const original = message.content
+          .map((block) => (block.type === 'text' ? block.text : ''))
+          .join('');
+        const originalArguments = argumentsByCall.get(message.toolCallId);
+        if (
+          originalArguments === undefined ||
+          !codingResultView({
+            callId: message.toolCallId,
+            tool,
+            arguments: { content: originalArguments, encoding: 'recorded-json' },
+            result: { content: original, encoding: 'text' }
+          })
+        )
+          continue;
         if (!(await validatePruning())) return false;
         let evidence: RunToolEvidence | null;
         try {
@@ -670,11 +683,17 @@ export function createNativeRunCompaction(
           // A failed optional read must not cost one timeout per old result.
           return compact(input, false);
         }
-        if (!evidence || evidence.tool !== tool) continue;
+        if (!evidence?.arguments || evidence.tool !== tool) continue;
         try {
-          const original = message.content
-            .map((block) => (block.type === 'text' ? block.text : ''))
-            .join('');
+          if (
+            evidence.arguments.encoding === 'recorded-json'
+              ? evidence.arguments.content !== originalArguments
+              : !isDeepStrictEqual(
+                  JSON.parse(evidence.arguments.content),
+                  JSON.parse(originalArguments)
+                )
+          )
+            continue;
           if (
             evidence.result.encoding === 'stored-json'
               ? !isDeepStrictEqual(JSON.parse(original), JSON.parse(evidence.result.content))
@@ -684,26 +703,9 @@ export function createNativeRunCompaction(
         } catch {
           continue;
         }
-        const content: Message['content'] = [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              ...((receiptFacts(message) as Record<string, unknown> | null) ?? {}),
-              kind: 'historical-tool-result',
-              notice:
-                'Historical result body is stored in the original receipt. This is not current file state or proof of completion. Read the receipt for details; read current files before editing.',
-              callId: message.toolCallId,
-              tool,
-              read: {
-                tool: 'agent.result',
-                callId: evidence.callId,
-                part: 'result',
-                expectedDigest: historyContentDigest(evidence.result.content),
-                maxCharacters: 16000
-              }
-            })
-          }
-        ];
+        const view = codingResultView(evidence);
+        if (!view) continue;
+        const content: Message['content'] = [{ type: 'text', text: view }];
         if (size(content) >= size(message.content) * 0.5) continue;
         patches.push({ event, evidence, content });
       }

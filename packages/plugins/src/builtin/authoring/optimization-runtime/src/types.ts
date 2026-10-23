@@ -77,6 +77,7 @@ export interface OptimizationSuite {
   holdout: OptimizationExample[];
 }
 export interface OptimizationTrial {
+  toolEvidence?: Record<string, unknown>[];
   id: string;
   caseId: string;
   repeat: number;
@@ -192,6 +193,17 @@ export interface OptimizationStore {
     work: (job: OptimizationJob, save: () => Promise<void>) => Promise<T>
   ): Promise<T>;
 }
+export interface OptimizationModelTurn {
+  transcript: import('@keeco/agent-protocol').ModelGenerateRequest['transcript'];
+  tools: import('@keeco/agent-protocol').ModelToolSpec[];
+}
+export interface OptimizationModelResult {
+  content: string;
+  totalTokens: number;
+  modelFingerprint: string;
+  toolCalls?: import('@keeco/agent-protocol').ModelResponse['toolCalls'];
+  toolEvidence?: Record<string, unknown>[];
+}
 export interface OptimizationPorts {
   evaluation?: EvaluationPort;
   authorize(actor: OptimizationActor): Promise<void>;
@@ -219,7 +231,8 @@ export interface OptimizationPorts {
     signal: AbortSignal;
     auditId: string;
     responseFormat?: 'json_object';
-  }): Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
+    turn?: OptimizationModelTurn;
+  }): Promise<OptimizationModelResult>;
   execute(input: {
     actor: OptimizationActor;
     kind: OptimizationKind;
@@ -229,9 +242,10 @@ export interface OptimizationPorts {
     signal: AbortSignal;
     call: (
       instructions: string[],
-      prompt: string
-    ) => Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
-  }): Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
+      prompt: string,
+      turn?: OptimizationModelTurn
+    ) => Promise<OptimizationModelResult>;
+  }): Promise<OptimizationModelResult>;
   /** Conservative upper bound including provider context + output cap; missing bounds reject dispatch. */
   tokenReservation(baseline: OptimizationBaseline): number | Promise<number>;
   /** Read the exact owned provider receipt after an interrupted/failed call. Never replay it. */

@@ -23,6 +23,8 @@ import type { OutlookAuth } from './outlook-auth.js';
 import type { DingTalkAuth } from './dingtalk-auth.js';
 import type { CaldavAuth } from './caldav-auth.js';
 import { groupAgendaOccurrences } from './occurrences.js';
+import { discoverCalendars, calendarReferenceKey } from './discovery.js';
+import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';
 
 const instant = z.iso
   .datetime({ offset: true })
@@ -345,6 +347,31 @@ export function createAgendaService(options: AgendaServiceOptions) {
     syncFlights.set(key, work);
     return work;
   }
+  async function connectSystemCalendar(accountId: string, calendarId: string) {
+    await authorized(accountId, async () => {});
+    const result = await calendarCall({ action: 'list' });
+    const calendar = result.calendars?.find((item) => item.id === calendarId);
+    if (result.permission !== 'granted' || !calendar)
+      throw fail(403, '日历不可用，请重新授权并选择');
+    return authorized(accountId, async () => {
+      const old = (await options.store.sources(accountId)).find(
+        (item) => item.systemCalendarId === calendarId
+      );
+      const source: AgendaSource = {
+        ...old,
+        id: old?.id ?? newEntityId(),
+        provider: 'system-calendar',
+        label: calendar.title.slice(0, 100) || '系统日历',
+        createdAt: old?.createdAt ?? now(),
+        enabled: true,
+        connection: 'disconnected',
+        systemCalendarId: calendarId,
+        revision: (old?.revision ?? 0) + 1
+      };
+      await options.store.saveSource(accountId, source);
+      return source;
+    });
+  }
   async function connectProviderCalendar(
     accountId: string,
     provider: 'feishu' | 'google' | 'outlook' | 'dingtalk' | 'wecom' | 'tencent-meeting',
@@ -456,30 +483,56 @@ export function createAgendaService(options: AgendaServiceOptions) {
       await authorized(accountId, async () => {});
       return result;
     },
-    async connectSystemCalendar(accountId: string, calendarId: string) {
-      await authorized(accountId, async () => {});
-      const result = await calendarCall({ action: 'list' });
-      const calendar = result.calendars?.find((item) => item.id === calendarId);
-      if (result.permission !== 'granted' || !calendar)
-        throw fail(403, '日历不可用，请重新授权并选择');
-      return authorized(accountId, async () => {
-        const old = (await options.store.sources(accountId)).find(
-          (item) => item.systemCalendarId === calendarId
-        );
-        const source: AgendaSource = {
-          ...old,
-          id: old?.id ?? newEntityId(),
-          provider: 'system-calendar',
-          label: calendar.title.slice(0, 100) || '系统日历',
-          createdAt: old?.createdAt ?? now(),
-          enabled: true,
-          connection: 'disconnected',
-          systemCalendarId: calendarId,
-          revision: (old?.revision ?? 0) + 1
-        };
-        await options.store.saveSource(accountId, source);
-        return source;
+    connectSystemCalendar,
+    async discoverCalendars(accountId: string) {
+      const sources = await authorized(accountId, () => options.store.sources(accountId));
+      return discoverCalendars({
+        accountId,
+        sources,
+        systemCalendar: calendarCall,
+        validate: () => authorized(accountId, async () => {}),
+        providers: {
+          feishu: options.feishu,
+          google: options.google,
+          outlook: options.outlook,
+          dingtalk: options.dingtalk,
+          wecom: options.wecom,
+          'tencent-meeting': options.tencentMeeting
+        }
       });
+    },
+    async connectCalendars(
+      accountId: string,
+      references: AgendaCalendarReference[]
+    ): Promise<AgendaBatchConnection> {
+      if (!references.length || references.length > 32) throw fail(400, '每次请选择 1–32 本日历');
+      const unique = new Map(
+        references.map((reference) => [calendarReferenceKey(reference), reference])
+      );
+      const results: AgendaBatchConnection['results'] = [];
+      for (const reference of unique.values()) {
+        // Stop on account/plugin revocation; provider failures alone may be partial.
+        await authorized(accountId, async () => {});
+        try {
+          const source =
+            reference.provider === 'system-calendar'
+              ? await connectSystemCalendar(accountId, reference.calendarId)
+              : await connectProviderCalendar(
+                  accountId,
+                  reference.provider,
+                  reference.connectionId,
+                  reference.calendarId
+                );
+          results.push({ reference, sourceId: source.id });
+          // Existing sync flights serialize per source; persisted sources are also
+          // picked up by the Cordis timer after restart or a failed first read.
+          void syncCalendar(accountId, source.id).catch(() => {});
+        } catch {
+          results.push({ reference, error: '连接失败，请重新发现或授权' });
+        }
+      }
+      await authorized(accountId, async () => {});
+      return { results };
     },
     syncCalendar,
     connectProviderCalendar,

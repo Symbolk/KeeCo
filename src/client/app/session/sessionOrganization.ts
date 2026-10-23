@@ -46,7 +46,8 @@ export function announceSessionMetadataChanged(sessionId: string) {
 export async function moveSessionToProject(
   sessionId: string,
   projectId: string | null,
-  expectedProjectId?: string | null
+  expectedProjectId?: string | null,
+  unchangedProjectIds: readonly string[] = []
 ) {
   const detail = await getSessionDetail(sessionId);
   if ((detail.session.projectId ?? null) === projectId) return;
@@ -54,6 +55,8 @@ export async function moveSessionToProject(
     announceSessionMetadataChanged(sessionId);
     throw new Error('会话的项目归属已变化，请关闭后重新选择。');
   }
+  // Dropping into the same folder group must not move between its underlying projects.
+  if (detail.session.projectId && unchangedProjectIds.includes(detail.session.projectId)) return;
   await assignSessionProject(sessionId, projectId, detail.session.revision);
   announceSessionMetadataChanged(sessionId);
 }

@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
-const compositionConfigSchema = z.record(z.string(), z.json()).refine(
-  value => JSON.stringify(value).length <= 32768 && !JSON.stringify(value).includes('"__jsExpr"'),
-  { message: '插件配置必须是有界的普通 JSON 数据。' }
-);
+const compositionConfigSchema = z
+  .record(z.string(), z.json())
+  .refine(
+    (value) =>
+      JSON.stringify(value).length <= 32768 && !JSON.stringify(value).includes('"__jsExpr"'),
+    { message: '插件配置必须是有界的普通 JSON 数据。' }
+  );
 
 /** Select a registered application Cordis plugin or an installed Cordis package. */
 export const sessionPluginSelectionSchema = z.union([
@@ -12,6 +15,7 @@ export const sessionPluginSelectionSchema = z.union([
     // Observed version for new submissions; the server resolves the effective
     // installed version. Existing runs retain their sealed binding.
     controlVersion: z.number().int().positive(),
+    versionPolicy: z.enum(['installed-latest', 'pinned']).optional(),
     operations: z.array(z.string().min(1)).max(128).default([])
   }),
   z.strictObject({

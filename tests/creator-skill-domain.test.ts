@@ -54,6 +54,7 @@ function setup() {
     skills,
     publications,
     authorize,
+    validateExecution: authorize,
     async model() {
       return { identifier: 'fixture-model', revisionDigest: creatorDigest('fixture-model') };
     },
@@ -162,14 +163,22 @@ describe('Skill Creator domain and MCP integration', () => {
   it('freezes bounded reference snapshots in the tested and published Skill bytes', async () => {
     const f = setup();
     const references = [{ title: '口径说明', content: '销售增长率以不含税收入计算。' }];
+    const authoringExecution = {
+      tools: ['computer.open', 'computer.act'],
+      maxToolCalls: 4,
+      computerFixture: { text: '销售数据' }
+    };
     const job = await f.service.create(
       f.actor,
       'skill-creator',
-      { ...f.input, references },
+      { ...f.input, references, authoringExecution },
       'references'
     );
     const tested = await f.service.test(f.actor, job.id, job.version);
     const bytes = tested.artifacts[0]!.candidate!.snapshot['instruction'];
+    expect(tested.artifacts[0]!.candidate!.snapshot['authoringExecution']).toEqual(
+      authoringExecution
+    );
     expect(bytes).toContain(JSON.stringify(references));
     const prepared = await f.service.prepare(f.actor, job.id, tested.version);
     const published = await f.service.decide(f.actor, {
@@ -187,6 +196,14 @@ describe('Skill Creator domain and MCP integration', () => {
         )
       ).text
     ).toBe(bytes);
+    expect(
+      (
+        await f.skills.getRevision(
+          f.actor.tenantId,
+          published.artifacts[0]!.publication!.revisionId
+        )
+      ).manifest
+    ).toMatchObject({ authoringExecution });
     await expect(
       f.service.create(
         f.actor,

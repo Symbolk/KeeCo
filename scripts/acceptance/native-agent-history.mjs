@@ -12,7 +12,9 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-library-')));
-const evidence = resolve('.local/native-agent-history');
+const evidence = resolve(
+  process.env.KEECO_NATIVE_HISTORY_EVIDENCE ?? '.local/native-agent-history'
+);
 await mkdir(evidence, { recursive: true });
 const socket = createServer();
 await new Promise((done) => socket.listen(0, '127.0.0.1', done));
@@ -29,7 +31,16 @@ const report = {
   cleaned: false
 };
 let host, browser;
-const providers = ['workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent'];
+const supported = [
+  'workbuddy',
+  'deepseek-harness',
+  'openclaw',
+  'hermes-agent',
+  'kimi-work',
+  'cursor'
+];
+const providers = process.env.KEECO_NATIVE_HISTORY_PROVIDERS?.split(',') ?? supported.slice(0, 5);
+assert.ok(providers.length && providers.every((provider) => supported.includes(provider)));
 const daily = parse(await readFile(join(userInfo().homedir, '.keeco-dev/config.yaml'), 'utf8'));
 const launches = Object.fromEntries(
   Object.entries(daily.personal?.externalAgents ?? {}).map(([provider, launch]) => [
@@ -122,7 +133,13 @@ try {
       `${provider}: native user text rendered`
     );
     assert.ok(!text.includes('历史正文尚未在此显示'));
-    await page.screenshot({ path: join(evidence, `${provider}.png`), animations: 'disabled' });
+    // Native conversations can contain credentials pasted by their author.
+    // Verify the original DOM above; redact code blocks in retained evidence only.
+    await page.screenshot({
+      path: join(evidence, `${provider}.png`),
+      animations: 'disabled',
+      mask: [page.locator('pre')]
+    });
     const again = (await get(`/api/v1/sessions/${selected.id}`)).session;
     assert.deepEqual(again.nativeHistory.messages, before);
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -142,7 +159,11 @@ try {
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     true
   );
-  await page.screenshot({ path: join(evidence, 'narrow.png'), animations: 'disabled' });
+  await page.screenshot({
+    path: join(evidence, 'narrow.png'),
+    animations: 'disabled',
+    mask: [page.locator('pre')]
+  });
   report.passed = true;
 } finally {
   await browser?.close();

@@ -101,7 +101,7 @@ export function registerExternalAgentRoutes(
           available: false,
           authentication: 'not-checked',
           message: '',
-          ...(agent.installed ? { state: 'connection-required' } : {})
+          ...(agent.installed && agent.state !== 'unsupported' ? { state: 'connection-required' } : {})
         }))
       };
     return {

@@ -86,6 +86,8 @@ export class SessionRunAdmissionError extends Error {
 }
 
 export interface SubmitRunInput extends RunScope {
+  /** Host-owned bounded authoring tool session; no autonomous model loop. */
+  toolSession?: { ownerSessionId: string };
   sessionAdmission?: SessionRunAdmission;
   sessionContext?: import('../context.js').RunSessionContext;
   context?: RunContextReference;

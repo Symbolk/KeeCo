@@ -30,12 +30,16 @@ export interface CalendarAuthOptions {
     'connect' | 'listServices' | 'disconnect' | 'invoke' | 'updateCredential'
   >;
   localOrigin: string;
+  /** Trusted host provisioning only; user grants and attempts remain account-bound. */
+  productApp?: Record<string, unknown>;
 }
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** Account-bound OAuth state and PKCE secrets live only in the shared encrypted store. */
 export function createCalendarAuth(options: CalendarAuthOptions, provider: CalendarOAuthProvider) {
   const api = provider;
+  const productApp =
+    options.productApp === undefined ? undefined : provider.appSchema.parse(options.productApp);
   const connectorId = `${provider.id}-calendar`;
   const failure = () =>
     Object.assign(new Error(`${provider.label}授权未完成，请重新连接`), { statusCode: 409 });
@@ -149,7 +153,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       const available = await connections(actor);
       await actorFor(accountId);
       return {
-        configured: !!record,
+        configured: !!productApp || !!record,
         redirectUri,
         phase,
         connections: available.map((item) => ({
@@ -160,6 +164,8 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       };
     },
     async configure(accountId: string, input: unknown) {
+      await actorFor(accountId);
+      if (productApp) throw Object.assign(new Error('此连接由 KeeCo 管理'), { statusCode: 403 });
       const parsed = provider.appSchema.safeParse(input);
       if (!parsed.success)
         throw Object.assign(new Error(`请检查${provider.label}应用配置`), { statusCode: 400 });
@@ -183,11 +189,12 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       const saved = recordSchema.parse(
         await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
           await actorFor(accountId);
-          if (!raw) throw failure();
-          const record = recordSchema.parse(raw);
-          await revokeAttempt(actor, record.attempt);
+          const record = raw === undefined ? undefined : recordSchema.parse(raw);
+          const app = productApp ?? record?.app;
+          if (!app) throw failure();
+          await revokeAttempt(actor, record?.attempt);
           return {
-            app: record.app,
+            app,
             attempt: {
               stateHash: digest(state),
               verifier,

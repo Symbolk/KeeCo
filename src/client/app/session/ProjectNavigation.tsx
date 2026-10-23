@@ -4,7 +4,7 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
 import {
@@ -16,13 +16,13 @@ import {
   Plus,
   SquarePen
 } from 'lucide-react';
-import type { ProjectView } from '@keeco/contracts';
 import { useAuth } from '@keeco/shared/auth';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { listProjectSessions, projectHref } from './projectApi';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import type { SessionSummary } from './types';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
+import { projectNavigationGroups, type NavigationProject } from './projectNavigationGroups';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import type { SidebarDrag } from './sidebarDrag';
 import {
@@ -89,6 +89,17 @@ export function ProjectNavigation({
   knownSessions?: SessionSummary[];
 }) {
   const catalog = useProjectsCatalog();
+  const groupedProjects = useMemo(
+    () => projectNavigationGroups(catalog.projects),
+    [catalog.projects]
+  );
+  const navigationId = (id: string) =>
+    groupedProjects.find((project) => project.members.some((member) => member.id === id))?.id ?? id;
+  const memberIds = (project: NavigationProject) => project.members.map((member) => member.id);
+  const isPinned = (project: NavigationProject) =>
+    project.members.some((member) => preferences.pinned.includes(member.id));
+  const isCollapsed = (project: NavigationProject) =>
+    project.members.some((member) => preferences.collapsed.includes(member.id));
   const { user } = useAuth();
   const preferenceKey = `keeco.project.navigation.${user?.tenantId}:${user?.id}`;
   const [preferences, setPreferences] = useState(() => readPreferences(preferenceKey));
@@ -101,7 +112,13 @@ export function ProjectNavigation({
   const identity = organizationIdentity(user);
   const navigate = useNavigate();
   const location = useLocation();
-  const currentProject = activeProjectId || new URLSearchParams(location.search).get('project');
+  const requestedProject = activeProjectId || new URLSearchParams(location.search).get('project');
+  const currentProject = requestedProject ? navigationId(requestedProject) : null;
+  const currentMemberIds = JSON.stringify(
+    groupedProjects
+      .find((project) => project.id === currentProject)
+      ?.members.map((member) => member.id) ?? []
+  );
   useEffect(() => {
     onModeChange?.(preferences.mode);
   }, [preferences.mode, onModeChange]);
@@ -109,9 +126,11 @@ export function ProjectNavigation({
     if (!currentProject) return;
     setPreferences((value) => ({
       ...value,
-      collapsed: value.collapsed.filter((id) => id !== currentProject)
+      collapsed: value.collapsed.filter(
+        (id) => id !== currentProject && !(JSON.parse(currentMemberIds) as string[]).includes(id)
+      )
     }));
-  }, [currentProject]);
+  }, [currentProject, currentMemberIds]);
   function change(next: Partial<NavigationPreferences>) {
     setPreferences((value) => {
       const result = { ...value, ...next };
@@ -123,19 +142,25 @@ export function ProjectNavigation({
       return result;
     });
   }
-  const orderedProjects = [...catalog.projects].sort((a, b) => {
+  const orderedProjects = [...groupedProjects].sort((a, b) => {
     if (preferences.sort === 'manual') {
       const index = (id: string) =>
-        preferences.order.includes(id) ? preferences.order.indexOf(id) : Number.MAX_SAFE_INTEGER;
+        preferences.order.map(navigationId).includes(id)
+          ? preferences.order.map(navigationId).indexOf(id)
+          : Number.MAX_SAFE_INTEGER;
       const delta = index(a.id) - index(b.id);
       if (delta) return delta;
     }
     return preferences.sort === 'name'
       ? a.name.localeCompare(b.name, 'zh-CN')
       : (
-          knownSessions.find((session) => session.projectId === b.id)?.updatedAt ?? b.updatedAt
+          knownSessions.find((session) =>
+            b.members.some((member) => session.projectId === member.id)
+          )?.updatedAt ?? b.updatedAt
         ).localeCompare(
-          knownSessions.find((session) => session.projectId === a.id)?.updatedAt ?? a.updatedAt
+          knownSessions.find((session) =>
+            a.members.some((member) => session.projectId === member.id)
+          )?.updatedAt ?? a.updatedAt
         );
   });
   function reorder(source: string, target: string, after: boolean) {
@@ -151,14 +176,14 @@ export function ProjectNavigation({
       setNotice({ error: true, text: '无法保存项目顺序，请检查浏览器存储后重试。' });
     }
   }
-  async function dropSession(sessionId: string, project: ProjectView) {
+  async function dropSession(sessionId: string, project: NavigationProject) {
     if (moving.current || project.lifecycle !== 'active') return;
     moving.current = true;
     setMovingSession(true);
     setNotice({ error: false, text: `正在添加到「${project.name}」…` });
     try {
-      await moveSessionToProject(sessionId, project.id);
-      change({ collapsed: preferences.collapsed.filter((id) => id !== project.id) });
+      await moveSessionToProject(sessionId, project.id, undefined, memberIds(project));
+      change({ collapsed: preferences.collapsed.filter((id) => !memberIds(project).includes(id)) });
       setNotice({ error: false, text: `会话已归入「${project.name}」` });
     } catch (cause) {
       setNotice({ error: true, text: projectMessage(cause) });
@@ -172,10 +197,16 @@ export function ProjectNavigation({
     .filter(
       (project) =>
         !search ||
-        project.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+        project.members.some(
+          (member) =>
+            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
+              .toLocaleLowerCase()
+              .includes(search.toLocaleLowerCase())
+        ) ||
         knownSessions.some(
           (session) =>
-            session.projectId === project.id &&
+            project.members.some((member) => session.projectId === member.id) &&
             session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
         )
     );
@@ -199,16 +230,17 @@ export function ProjectNavigation({
             <h2>置顶</h2>
           </div>
           {orderedProjects
-            .filter(
-              (project) => preferences.pinned.includes(project.id) && project.lifecycle === 'active'
-            )
+            .filter((project) => isPinned(project) && project.lifecycle === 'active')
             .map((project) => (
               <ProjectActionsMenu
                 key={project.id}
                 project={project}
+                relatedProjects={project.members}
                 pinned
                 onPin={() =>
-                  change({ pinned: preferences.pinned.filter((id) => id !== project.id) })
+                  change({
+                    pinned: preferences.pinned.filter((id) => !memberIds(project).includes(id))
+                  })
                 }
                 beforeNavigate={beforeNavigate}
                 onOpen={onOpen}
@@ -222,7 +254,7 @@ export function ProjectNavigation({
                       onClick={onOpen}
                     >
                       <Pin size={14} />
-                      <NativeAgentBadge iconOnly source={project.externalAgent} />
+                      <ProjectSourceBadges project={project} />
                       <span>{project.name}</span>
                     </SidebarLink>
                     <div className="sess-project-hover-actions">{menuTrigger}</div>
@@ -302,7 +334,7 @@ export function ProjectNavigation({
                           : orderedProjects.map((project) => project.id)
                       });
                     if (key === 'collapse')
-                      change({ collapsed: catalog.projects.map((project) => project.id) });
+                      change({ collapsed: groupedProjects.map((project) => project.id) });
                     if (key === 'archive') setShowArchived((value) => !value);
                   }
                 }}
@@ -375,21 +407,19 @@ export function ProjectNavigation({
               }
               activeId={activeId}
               selected={!activeId && currentProject === project.id}
-              expanded={
-                preferences.mode === 'project' && !preferences.collapsed.includes(project.id)
-              }
+              expanded={preferences.mode === 'project' && !isCollapsed(project)}
               onToggle={() =>
                 change({
-                  collapsed: preferences.collapsed.includes(project.id)
-                    ? preferences.collapsed.filter((id) => id !== project.id)
+                  collapsed: isCollapsed(project)
+                    ? preferences.collapsed.filter((id) => !memberIds(project).includes(id))
                     : [...preferences.collapsed, project.id]
                 })
               }
-              pinned={preferences.pinned.includes(project.id)}
+              pinned={isPinned(project)}
               onPin={() =>
                 change({
-                  pinned: preferences.pinned.includes(project.id)
-                    ? preferences.pinned.filter((id) => id !== project.id)
+                  pinned: isPinned(project)
+                    ? preferences.pinned.filter((id) => !memberIds(project).includes(id))
                     : [...preferences.pinned, project.id]
                 })
               }
@@ -457,7 +487,7 @@ function ProjectTreeRow({
   reload,
   search
 }: {
-  project: ProjectView;
+  project: NavigationProject;
   identity: string;
   movingSession: boolean;
   onDropSession: (id: string) => void;
@@ -476,7 +506,7 @@ function ProjectTreeRow({
   search: string;
 }) {
   const [sessions, setSessions] = useState<
-    Awaited<ReturnType<typeof listProjectSessions>>['sessions']
+    (Awaited<ReturnType<typeof listProjectSessions>>['sessions'][number] & { projectId: string })[]
   >([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -514,14 +544,21 @@ function ProjectTreeRow({
       element.removeEventListener('keeco-sidebar-drop', dropped);
     };
   }, [identity, project.id, project.lifecycle, movingSession, onDropSession, onReorder]);
+  const projectIds = JSON.stringify(project.members.map((member) => member.id).sort());
   useEffect(() => {
     if (!expanded) return;
     let active = true;
     setLoading(true);
     setError('');
-    void listProjectSessions(project.id)
-      .then((result) => {
-        if (active) setSessions(result.sessions);
+    void Promise.all(
+      (JSON.parse(projectIds) as string[]).map(async (projectId) => {
+        const result = await listProjectSessions(projectId);
+        return result.sessions.map((session) => ({ ...session, projectId }));
+      })
+    )
+      .then((results) => {
+        if (active)
+          setSessions(results.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
       })
       .catch((error) => {
         if (active) setError(projectMessage(error));
@@ -532,13 +569,20 @@ function ProjectTreeRow({
     return () => {
       active = false;
     };
-  }, [project.id, expanded, reload, retry]);
+  }, [projectIds, expanded, reload, retry]);
   const matching = sessions
+    .filter((session) => project.members.some((member) => member.id === session.projectId))
     .filter((session) => session.lifecycle !== 'archived' || session.id === activeId)
     .filter(
       (session) =>
         !search ||
-        project.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+        project.members.some(
+          (member) =>
+            member.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+            (member.localFolder?.path ?? member.externalAgent?.projectPath ?? '')
+              .toLocaleLowerCase()
+              .includes(search.toLocaleLowerCase())
+        ) ||
         session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
     );
   const visible = search ? matching : matching.slice(0, limit);
@@ -548,6 +592,7 @@ function ProjectTreeRow({
     <div className="sess-project-tree-item">
       <ProjectActionsMenu
         project={project}
+        relatedProjects={project.members}
         pinned={pinned}
         onPin={onPin}
         onMoveUp={onMoveUp}
@@ -614,10 +659,12 @@ function ProjectTreeRow({
               to={projectHref(project.id)}
               onClick={onOpen}
               aria-current={selected ? 'page' : undefined}
-              title={project.name}
+              title={
+                project.localFolder?.path ?? project.externalAgent?.projectPath ?? project.name
+              }
             >
               <Folder size={15} />
-              <NativeAgentBadge iconOnly source={project.externalAgent} />
+              <ProjectSourceBadges project={project} />
               <span>{project.name}</span>
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
             </SidebarLink>
@@ -657,7 +704,7 @@ function ProjectTreeRow({
             </p>
           ) : null}
           {visible.map((session) => (
-            <SessionProjectMenu key={session.id} session={{ ...session, projectId: project.id }}>
+            <SessionProjectMenu key={session.id} session={session}>
               <SidebarLink
                 draggable={false}
                 className="sess-history-entry"
@@ -685,5 +732,20 @@ function ProjectTreeRow({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ProjectSourceBadges({ project }: { project: NavigationProject }) {
+  const sources = new Map(
+    project.members.flatMap((member) =>
+      member.externalAgent ? [[member.externalAgent.provider, member.externalAgent] as const] : []
+    )
+  );
+  return (
+    <>
+      {[...sources].map(([provider, source]) => (
+        <NativeAgentBadge key={provider} iconOnly source={source} />
+      ))}
+    </>
   );
 }

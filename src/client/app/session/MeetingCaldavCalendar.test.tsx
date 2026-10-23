@@ -21,14 +21,30 @@ beforeEach(() => {
     return { connectionId: 'backend-connection' };
   });
 });
-it.each([
-  ['wecom', '企业微信'],
-  ['tencent-meeting', '腾讯会议']
-] as const)(
-  'connects %s and selects a calendar without exposing its password',
-  async (provider, label) => {
-    const close = vi.fn(),
-      connected = vi.fn(async () => {});
+it.each(['wecom', 'tencent-meeting'] as const)(
+  'does not ask for sync credentials when %s web authorization is unavailable',
+  async (provider) => {
+    render(
+      <CaldavConnectionDialog
+        provider={provider}
+        open
+        onClose={() => {}}
+        onConnected={async () => {}}
+        assertActive={() => {}}
+      />
+    );
+    await screen.findByText('网页授权暂不可用，可通过已接入的系统日历同步。');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('同步密码')).toBeNull();
+    expect(state.command).not.toHaveBeenCalled();
+  }
+);
+it.each(['wecom', 'tencent-meeting'] as const)(
+  'retains selection and disconnection for an existing %s connection',
+  async (provider) => {
+    state.connected = true;
+    const connected = vi.fn(async () => {});
+    const close = vi.fn();
     render(
       <CaldavConnectionDialog
         provider={provider}
@@ -38,58 +54,23 @@ it.each([
         assertActive={() => {}}
       />
     );
-    fireEvent.change(await screen.findByLabelText(`${label}同步账号`), {
-      target: { value: 'calendar-user' }
-    });
-    const password = screen.getByLabelText(`${label}同步密码`);
-    expect(password.getAttribute('type')).toBe('password');
-    fireEvent.change(password, { target: { value: 'calendar-private-password' } });
-      fireEvent.click(screen.getByRole('button', { name: '连接' }));
+    fireEvent.click(await screen.findByRole('button', { name: '选择日历' }));
     await screen.findByText('我的日历');
-    expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
-      action: 'connect-caldav',
-      provider,
-      username: 'calendar-user',
-      password: 'calendar-private-password'
-    });
-    expect(screen.queryByDisplayValue('calendar-private-password')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: '同步' }));
+    fireEvent.click(screen.getByRole('button', { name: '同步' }));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
-    expect(connected).toHaveBeenCalledOnce();
-    expect(state.command).toHaveBeenLastCalledWith('/api/v1/meeting-agenda', {
+    expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
       action: 'connect-caldav-calendar',
       provider,
       connectionId: 'backend-connection',
       calendarId: 'https://provider.example/calendars/work/'
     });
+    fireEvent.click(screen.getByRole('button', { name: '断开' }));
+    await waitFor(() =>
+      expect(state.command).toHaveBeenLastCalledWith('/api/v1/meeting-agenda', {
+        action: 'disconnect-caldav',
+        provider,
+        connectionId: 'backend-connection'
+      })
+    );
   }
 );
-it('updates an existing password using its authoritative connection ID and clears the field after a failure', async () => {
-  state.connected = true;
-  render(
-    <CaldavConnectionDialog
-      provider="wecom"
-      open
-      onClose={() => {}}
-      onConnected={async () => {}}
-      assertActive={() => {}}
-    />
-  );
-  fireEvent.click(await screen.findByRole('button', { name: '更新密码' }));
-  const username = screen.getByLabelText('企业微信同步账号');
-  expect(username.getAttribute('readonly')).not.toBeNull();
-  fireEvent.change(screen.getByLabelText('企业微信同步密码'), {
-    target: { value: 'replacement-password' }
-  });
-  state.command.mockRejectedValueOnce(new Error('连接失败'));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await screen.findByRole('alert');
-  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/meeting-agenda', {
-    action: 'connect-caldav',
-    provider: 'wecom',
-    connectionId: 'backend-connection',
-    username: 'calendar-user',
-    password: 'replacement-password'
-  });
-  expect((screen.getByLabelText('企业微信同步密码') as HTMLInputElement).value).toBe('');
-});

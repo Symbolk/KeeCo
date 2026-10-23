@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal } from '@keeco/components/basic';
+import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 
 const path = '/api/v1/meeting-agenda';
@@ -14,12 +14,14 @@ export function CalendarConnectionDialog({
   open,
   onClose,
   onConnected,
+  returnAfterAuthorization = false,
   assertActive
 }: {
   provider?: 'feishu' | 'google' | 'outlook' | 'dingtalk';
   open: boolean;
   onClose: () => void;
   onConnected: () => Promise<void>;
+  returnAfterAuthorization?: boolean;
   assertActive: () => void;
 }) {
   const label =
@@ -30,12 +32,7 @@ export function CalendarConnectionDialog({
         : provider === 'outlook'
           ? 'Outlook'
           : '钉钉';
-  const idLabel = provider === 'feishu' ? 'App ID' : 'Client ID';
-  const secretLabel = provider === 'feishu' ? 'App Secret' : 'Client Secret';
   const [status, setStatus] = useState<Status>();
-  const [configure, setConfigure] = useState(false);
-  const [clientId, setClientId] = useState('');
-  const [secret, setSecret] = useState('');
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,6 +41,7 @@ export function CalendarConnectionDialog({
   const live = useRef(false);
   const pending = useRef(false);
   const generation = useRef(0);
+  const authorizationRequested = useRef(false);
   const load = useCallback(async () => {
     assertActive();
     const expected = generation.current;
@@ -51,13 +49,17 @@ export function CalendarConnectionDialog({
     if (live.current && generation.current === expected) {
       setStatus(next);
       if (next.phase === 'complete' || next.phase === 'failed') setUrl('');
+      if (next.phase === 'complete' && authorizationRequested.current && returnAfterAuthorization) {
+        authorizationRequested.current = false;
+        onClose();
+      }
     }
-  }, [assertActive, provider]);
+  }, [assertActive, provider, returnAfterAuthorization, onClose]);
   useEffect(() => {
     live.current = open;
     generation.current += 1;
     if (!open) {
-      setSecret('');
+      authorizationRequested.current = false;
       setUrl('');
       setSelected(undefined);
       setCalendars([]);
@@ -110,7 +112,7 @@ export function CalendarConnectionDialog({
     if (
       parsed.origin + parsed.pathname !==
       (provider === 'feishu'
-        ? 'https://open.feishu.cn/open-apis/authen/v1/authorize'
+        ? 'https://accounts.feishu.cn/open-apis/authen/v1/authorize'
         : provider === 'google'
           ? 'https://accounts.google.com/o/oauth2/v2/auth'
           : provider === 'outlook'
@@ -118,7 +120,10 @@ export function CalendarConnectionDialog({
             : 'https://login.dingtalk.com/oauth2/auth')
     )
       throw new Error('授权地址无效');
-    if (live.current) setUrl(parsed.toString());
+    if (live.current) {
+      authorizationRequested.current = true;
+      setUrl(parsed.toString());
+    }
   }
   return (
     <Modal
@@ -133,67 +138,8 @@ export function CalendarConnectionDialog({
         <p role="status">正在读取…</p>
       ) : (
         <>
-          {!status.configured || configure ? (
-            <form
-              className="meeting-agenda-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async () => {
-                  try {
-                    await apiCommand(path, {
-                      action: `configure-${provider}`,
-                      clientId: clientId.trim(),
-                      clientSecret: secret
-                    });
-                  } finally {
-                    setSecret('');
-                  }
-                  if (live.current) {
-                    setConfigure(false);
-                    setUrl('');
-                  }
-                });
-              }}
-            >
-              <label>
-                {idLabel}
-                <Input
-                  aria-label={`${label} ${idLabel}`}
-                  value={clientId}
-                  onChange={(event) => setClientId(event.target.value)}
-                  required
-                  maxLength={240}
-                />
-              </label>
-              <label>
-                {secretLabel}
-                <Input
-                  aria-label={`${label} ${secretLabel}`}
-                  type="password"
-                  autoComplete="off"
-                  value={secret}
-                  onChange={(event) => setSecret(event.target.value)}
-                  required
-                  maxLength={512}
-                />
-              </label>
-              <label>
-                回调地址
-                <Input aria-label={`${label}回调地址`} value={status.redirectUri} readOnly />
-              </label>
-              <p>
-                {provider === 'feishu'
-                  ? '在飞书应用中登记回调地址，并开通日历只读和离线访问权限。'
-                  : provider === 'google'
-                    ? '使用 Google Web 应用凭据，登记此回调地址并启用 Calendar API。'
-                    : provider === 'outlook'
-                      ? '使用支持个人与组织账号的 Entra Web 应用，登记回调地址并开通日历只读权限。'
-                      : '登记此回调地址，开通个人日历与日程读取权限。'}
-              </p>
-              <Button htmlType="submit" loading={busy}>
-                保存
-              </Button>
-            </form>
+          {!status.configured ? (
+            <p role="status">暂不可用</p>
           ) : (
             <>
               {url ? (
@@ -280,9 +226,7 @@ export function CalendarConnectionDialog({
               ))}
               {selected && (
                 <section aria-label={`${label}日历列表`}>
-                  <p>
-                    同步最近一天及未来 30 天的日程。
-                  </p>
+                  <p>同步最近一天及未来 30 天的日程。</p>
                   {calendars.length ? (
                     calendars.map((calendar) => (
                       <div className="meeting-agenda-source-row" key={calendar.id}>
@@ -310,9 +254,6 @@ export function CalendarConnectionDialog({
                   )}
                 </section>
               )}
-              <Button disabled={busy} onClick={() => setConfigure(true)}>
-                应用配置
-              </Button>
             </>
           )}
         </>

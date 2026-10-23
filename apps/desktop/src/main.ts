@@ -344,8 +344,10 @@ class DesktopHost {
     reminderLease.unref();
     app.once('will-quit', () => { clearInterval(reminderLease); agendaNotifications.dispose(); });
     const systemCalendar = createSystemCalendar(
-      join(process.resourcesPath, 'native', 'system-calendar'),
-      process.platform === 'darwin' && app.isPackaged
+      app.isPackaged
+        ? join(process.resourcesPath, 'native', 'system-calendar')
+        : join(app.getAppPath(), 'dist', 'native', 'system-calendar'),
+      process.platform === 'darwin'
     );
     app.once('will-quit', () => systemCalendar.dispose());
     this.control = await HostControlServer.start({

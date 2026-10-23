@@ -80,6 +80,24 @@ it('rejects executable links outside the public release host and duplicate targe
   expect(() => parseDesktopDownloads({ ...catalog, downloads: [entry, entry] })).toThrow();
 });
 
+it('keeps mobile QR publication pages available when the desktop catalog fails', async () => {
+  vi.stubGlobal('keecoHost', undefined);
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  render(<DesktopDownloadsPage />);
+  await screen.findByRole('alert');
+  expect(screen.getAllByText('准备中')).toHaveLength(2);
+  for (const [platform, title] of [
+    ['android', 'Android'],
+    ['ios', 'iOS']
+  ]) {
+    const link = screen.getByRole('link', { name: `${title} 发布页` });
+    expect(link.getAttribute('href')).toBe(
+      `https://testplatform.tlaic.ac.cn/downloads/mobile/${platform}/`
+    );
+    expect(link.querySelector('svg, canvas')).toBeTruthy();
+  }
+});
+
 it('opens architecture choices with hover or keyboard and exposes unavailable platforms honestly', async () => {
   vi.stubGlobal(
     'fetch',

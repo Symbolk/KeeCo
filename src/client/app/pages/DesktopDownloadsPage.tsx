@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
-import { AppleFilled, LinuxOutlined } from '@ant-design/icons';
+import { AndroidFilled, AppleFilled, LinuxOutlined } from '@ant-design/icons';
 import { ArrowDown } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
+import { Button, QRCode } from '@keeco/components/basic';
 import { Navigate } from 'react-router-dom';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import {
@@ -88,6 +88,30 @@ function WebDownloadsPage() {
           ))}
         </div>
       )}
+      <div className="mobile-downloads-list" aria-label="手机客户端下载">
+        {(['android', 'ios'] as const).map((platform) => {
+          const title = platform === 'android' ? 'Android' : 'iOS';
+          const url = `https://testplatform.tlaic.ac.cn/downloads/mobile/${platform}/`;
+          return (
+            <article className="mobile-downloads-card" key={platform}>
+              {platform === 'android' ? (
+                <AndroidFilled className="desktop-downloads-icon" aria-hidden />
+              ) : (
+                <AppleFilled className="desktop-downloads-icon" aria-hidden />
+              )}
+              <h2>{title} 客户端</h2>
+              <span className="desktop-downloads-unavailable">准备中</span>
+              <a href={url} target="_blank" rel="noreferrer" aria-label={`${title} 发布页`}>
+                <QRCode value={url} size={132} type="svg" bordered={false} />
+              </a>
+              <p>扫码查看发布状态</p>
+              <a className="mobile-downloads-link" href={url} target="_blank" rel="noreferrer">
+                在手机上查看
+              </a>
+            </article>
+          );
+        })}
+      </div>
     </section>
   );
 }

@@ -328,7 +328,8 @@ export class OptimizationService {
         instructions: string[],
         prompt: string,
         responseFormat?: 'json_object',
-        callSignal: AbortSignal = combined
+        callSignal: AbortSignal = combined,
+        turn?: import('./types.js').OptimizationModelTurn
       ) => {
         await alive();
         // The trusted host reserves the pinned joint input/completion context capacity.
@@ -356,6 +357,7 @@ export class OptimizationService {
             prompt,
             signal: callSignal,
             auditId: operationId,
+            ...(turn ? { turn } : {}),
             ...(responseFormat ? { responseFormat } : {})
           });
           if (
@@ -481,7 +483,8 @@ export class OptimizationService {
               instruction,
               prompt: item.prompt,
               signal: combined,
-              call
+              call: (instructions, prompt, turn) =>
+                call(instructions, prompt, undefined, combined, turn)
             });
             const failedChecks = item.checks.flatMap((check, index) =>
               this.ports.check(result.content, check) ? [] : [index]
@@ -493,6 +496,7 @@ export class OptimizationService {
               passed: failedChecks.length === 0,
               failedChecks,
               outputDigest: digest(result.content),
+              ...(result.toolEvidence ? { toolEvidence: result.toolEvidence } : {}),
               totalTokens: result.totalTokens,
               latencyMs: Math.round(performance.now() - started),
               modelFingerprint: result.modelFingerprint

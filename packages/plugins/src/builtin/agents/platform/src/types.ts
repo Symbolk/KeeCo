@@ -55,6 +55,8 @@ export type AgentPlatformErrorCode =
   | 'agent_approval_revoked'
   | 'agent_release_revoked'
   | 'workflow_import_invalid'
+  | 'workflow_patch_invalid'
+  | 'workflow_patch_graph_required'
   | 'workflow_authorization_mode_invalid'
   | 'construction_not_found'
   | 'construction_invalid'

@@ -57,7 +57,7 @@ function setup() {
       calls.push(request);
       if (request.auditRequestId.endsWith(':evaluate'))
         return judgment ?? JSON.stringify({ passed: pass, detail: 'fixture judge' });
-      if (request.research)
+      if (request.research || request.authoringExecution)
         toolReceipts.forEach((receipt) =>
           request.recordResearchEvidence?.(structuredClone(receipt))
         );
@@ -164,6 +164,30 @@ function researchInput(f: ReturnType<typeof setup>) {
 }
 
 describe('private candidate execution', () => {
+  it('requires actual Coding execution receipts for tool-assisted Skill normal cases', async () => {
+    const f = setup();
+    const snapshot = {
+      ...f.skill.candidate!.snapshot,
+      authoringExecution: { tools: ['project.files.write', 'project.process.run'], maxToolCalls: 4 }
+    };
+    const candidate = { ...f.skill.candidate!, snapshot, digest: creatorDigest(snapshot) };
+    const input = {
+      actor: f.actor,
+      candidate,
+      dependencies: [],
+      examples: f.skill.examples,
+      operationKey: 'tool-skill'
+    };
+    f.setOutput('The program returned 100%');
+    f.setToolReceipts([{ tool: 'project.files.write', ok: true }]);
+    expect((await f.test(input)).passed).toBe(false);
+    f.setToolReceipts([
+      { tool: 'project.files.write', ok: true },
+      { tool: 'project.process.run', ok: true, result: { exitCode: 0, stdout: '100%' } }
+    ]);
+    expect((await f.test({ ...input, operationKey: 'tool-skill-actual' })).passed).toBe(true);
+    expect(JSON.parse(f.calls.at(-1)!.transcript[0]!.content).toolEvidence).toHaveLength(2);
+  });
   it('reports execution and evaluation progress without claiming unfinished samples passed', async () => {
     const f = setup();
     const updates: unknown[] = [];

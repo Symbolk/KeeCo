@@ -22,6 +22,7 @@ import {
 } from './workflow-spec.js';
 import { fingerprintSpec, type ValidationIssue } from './spec.js';
 import { isGraphAgentSpec } from './graph-definition/index.js';
+import { applyWorkflowPatch } from './workflow-editing.js';
 import type { AgentPlatformStore } from './store.js';
 import {
   parseWorkflowImportSource,
@@ -266,6 +267,22 @@ export class WorkflowAuthoringService {
     };
     await this.store.saveWorkflowDraft(next, current.version);
     return next;
+  }
+
+  async patchDraft(input: {
+    tenantId: string;
+    workflowId: string;
+    actor: string;
+    expectedVersion: number;
+    operations: unknown;
+  }): Promise<WorkflowDraftRecord> {
+    requireValues(input.actor);
+    const current = await this.getDraft(input.tenantId, input.workflowId);
+    assertVersion(input.expectedVersion, current.version);
+    const spec = applyWorkflowPatch(current.spec, input.operations);
+    // saveDraft re-reads the version and the store performs CAS. A concurrent
+    // writer cannot be overwritten, including between our parse and commit.
+    return this.saveDraft({ ...input, spec });
   }
 
   async getEditorDocument(

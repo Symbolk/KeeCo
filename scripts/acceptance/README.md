@@ -66,7 +66,7 @@ Node 24 下先构建当前后端，再执行 `node scripts/acceptance/project-en
 
 - 会议技能与完整证据：构建当前 API 后，`node scripts/acceptance/meeting-skills.mjs` 使用独立 SQLite、附件、cookie 和当前 Vite 验证四个技能目录、详情、选择及刷新恢复，报告 `.local/meeting-skills-acceptance/report.json` 须 `passed=true`、`cleaned=true`。`npx vitest run tests/meeting-skills-harness.test.ts tests/meeting-evidence.test.ts tests/session-meeting-evidence.test.ts tests/meeting-skills.test.ts` 验证真实个人本地任务加载已发布技能、授权分页读满 85 段原文，以及版本、撤销、跨账号、草案漂移与回执重读边界。模型为确定性 HTTP 协议替身，不代表真实会议分析质量通过。
 
-- 原生历史正文：构建当前工作区后执行 `node scripts/acceptance/native-agent-history.mjs`。读取 WorkBuddy、DeepSeek Harness、OpenClaw、Hermes 已有真实会话，在独立 SQLite、附件和 cookie 中验证共享时间线、刷新和窄屏；不调用模型，不新建原生测试会话。结束清理临时宿主，核对 `.local/native-agent-history/report.json` 的 `passed=true`、`cleaned=true`。边界见 [验收记录](../../docs/reviews/2026-10-21-native-session-history.md)。
+- 原生历史正文：构建当前工作区后执行 `node scripts/acceptance/native-agent-history.mjs`。默认读取 WorkBuddy、DeepSeek Harness、OpenClaw、Hermes、Kimi Work 已有真实会话，在独立 SQLite、附件和 cookie 中验证共享时间线、刷新和窄屏；不调用模型，不新建原生测试会话。可用 `KEECO_NATIVE_HISTORY_PROVIDERS=kimi-work` 限定提供方（逗号分隔），用 `KEECO_NATIVE_HISTORY_EVIDENCE` 指定证据目录；Cursor 仅在原生认证可用后显式加入。结束清理临时宿主，核对报告的 `passed=true`、`cleaned=true`。边界见[原有提供方验收](../../docs/reviews/2026-10-21-native-session-history.md)与[新增提供方验收](../../docs/reviews/2026-10-22-native-agent-expansion.md)。
 
 - Codex 消息、工作步骤与工具活动：Node 24 构建当前 API、保持 5173 Vite 运行后，执行 `node scripts/acceptance/codex-presentation.mjs`。使用独立 SQLite、附件、cookie、临时宿主密钥与显式 App Server 协议夹具，验证流式进度、唯一最终回复、共享步骤／工具、刷新、宿主重启、窄屏及未认证读取拒绝；结束清理，报告 `.local/codex-presentation-acceptance/report.json` 须同时 `passed=true`、`cleaned=true`。不调用真实模型，不代替安装版或真实 Codex 验收。历史导入／重建／隔离由 `tests/native-catalog-plugin.test.ts` 和 `tests/session-sqlite.test.ts` 覆盖，详见 [验收记录](../../docs/reviews/2026-10-21-codex-session-presentation.md)。
 
@@ -568,3 +568,7 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 ## 资产双语化
 
 当前工作区后端和桌面宿主构建完成、5173 前端运行时，使用 Node 24 执行 `node scripts/acceptance/asset-localization.mjs`。独立 Electron 宿主、SQLite、附件、cookie、浏览器 profile 和钥匙串身份，验证语言菜单仅简体中文／English、资产列表切换、双语资料编辑、已发布修订不变和完整重启恢复。检查 `.local/asset-localization-acceptance/report.json` 同时 `passed=true`、`cleaned=true`；不会写入日常 `.keeco` 或 `.keeco-dev`。不代表安装包、在线 Web 或 PostgreSQL 迁移验收。
+日程集中发现同样由 `node --import tsx scripts/acceptance/meeting-agenda.mjs` 覆盖：复用已授权供应商连接与显式系统日历夹具，统一界面批量接入两本新日历、重新发现已保存来源且无重复；截图 `calendar-discovery.png`。真实插件／API／SQLite 参与，系统和供应商协议仍为替身，不能据此宣称六平台首次免配置或真实授权已完成。后端追加 `tests/meeting-agenda-discovery.test.ts`、`tests/system-calendar.test.ts`；前端追加 `app/session/MeetingAgendaDiscovery.test.tsx`，授权后自动返回由 `MeetingFeishuCalendar.test.tsx`、`MeetingCaldavCalendar.test.tsx` 覆盖。
+
+
+工作区日历能力验证：macOS 执行 node scripts/acceptance/meeting-agenda-dev-calendar.mjs，先完成服务端构建并通过 scripts/dev.ts 准备原生辅助程序。检查真实开发 Electron、私有宿主通道及 EventKit 的未授权状态与发现接口的 authorize 状态；仅在 OS 状态为 not-determined 时运行，不触发许可或读取日历内容。独立数据、附件、cookie、浏览器 profile、钥匙串身份在结束时清理，报告在 .local/meeting-agenda-dev-calendar/report.json。检查 passed、cleaned 与 errors，不能将权限入口可用当作真实授权/同步验收。

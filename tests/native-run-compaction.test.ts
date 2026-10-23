@@ -196,7 +196,7 @@ describe('native run compaction', () => {
       return {
         callId: `tool:${id}`,
         tool: 'project.files.read',
-        arguments: null,
+        arguments: { content: '{"path":"source.ts"}', encoding: 'stored-json' as const },
         result: { content: (message.content[0] as { text: string }).text, encoding: 'stored-json' }
       };
     });
@@ -321,7 +321,7 @@ describe('native run compaction', () => {
                 {
                   callId: `tool:${message.toolCallId}`,
                   tool: 'project.files.read',
-                  arguments: null,
+                  arguments: { content: '{"path":"source.ts"}', encoding: 'stored-json' as const },
                   result: {
                     content: (message.content[0] as { text: string }).text,
                     encoding: 'stored-json' as const
@@ -356,11 +356,13 @@ describe('native run compaction', () => {
       const original = evidence.get(event.data.message.toolCallId)!;
       const marker = JSON.parse((event.data.message.content[0] as { text: string }).text);
       expect(marker).toMatchObject({
-        kind: 'historical-tool-result',
         execution: { exitCode: expect.any(Number), timedOut: false },
-        read: {
-          callId: original.callId,
-          expectedDigest: historyContentDigest(original.result.content)
+        historicalEvidence: {
+          version: 'coding-current-run-v1',
+          read: {
+            callId: original.callId,
+            expectedDigest: historyContentDigest(original.result.content)
+          }
         }
       });
       expect(event.data.message.id).toBe(

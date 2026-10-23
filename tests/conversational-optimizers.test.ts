@@ -16,6 +16,7 @@ import {
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
+import { executeAuthoringTools } from '../packages/execution-plane/src/authoring-execution.js';
 function setup(kind: 'skill' | 'agent' = 'skill') {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
   const store = new MemoryOptimizationStore(),
@@ -135,6 +136,45 @@ it('reserves before IO and stops before exceeding call budget', async () => {
   expect(job.executions).toHaveLength(2);
   expect(job.review).toBeUndefined();
 });
+for (const kind of ['skill', 'agent'] as const)
+  it(`${kind}: accounts for every tool-loop model turn, retains receipts and closes on budget exhaustion`, async () => {
+    const f = setup(kind);
+    const invoke = vi.fn(async () => ({ ok: true })),
+      close = vi.fn(async () => {});
+    const tools = [{ id: 'fixture.execute', inputSchema: { type: 'object' } }];
+    f.ports.generate = vi.fn(async (input: Parameters<OptimizationPorts['generate']>[0]) => ({
+      content: input.turn?.transcript.some((m) => m.role === 'tool') ? 'OK' : '',
+      totalTokens: 10,
+      modelFingerprint: 'fixed',
+      toolCalls: input.turn?.transcript.some((m) => m.role === 'tool')
+        ? []
+        : [{ id: 'fixture-call', name: 'fixture.execute', arguments: '{}' }]
+    }));
+    f.ports.execute = (input) =>
+      executeAuthoringTools({
+        actor: input.actor,
+        policy: { tools: ['fixture.execute'], maxToolCalls: 3 },
+        prompt: input.prompt,
+        signal: input.signal,
+        port: {
+          catalog: async () => ({ tools, limitations: [] }),
+          validate: async () => {},
+          open: async () => ({ id: newEntityId(), tools, invoke, close })
+        },
+        call: (turn) => input.call([input.instruction], input.prompt, turn)
+      });
+    const ready = await f.prepare({ maxModelCalls: 2 });
+    const job = await f.service.run(f.actor, ready.id, ready.version);
+    expect(job.state).toBe('budget_exhausted');
+    expect(job.usage.calls).toBe(2);
+    expect(job.usage.tokens).toBe(20);
+    expect(invoke).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalled();
+    expect(job.executions?.[0]?.trial.toolEvidence).toMatchObject([
+      { tool: 'fixture.execute', invoked: true, ok: true }
+    ]);
+    expect(f.ports.adopt).not.toHaveBeenCalled();
+  });
 it('defaults to unlimited total tokens while still settling usage receipts', async () => {
   const f = setup();
   f.ports.tokenReservation = () => 300000;

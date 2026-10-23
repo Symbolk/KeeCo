@@ -104,6 +104,7 @@ interface FrameCapture {
 }
 
 interface ResourceSession {
+  readonly closeOwnedApplication?: () => Promise<void>;
   readonly resourceId: string;
   pid: number | null;
   windowId: number | null;
@@ -122,6 +123,13 @@ interface ResourceSession {
 }
 
 export interface CuaProviderDeps {
+  /** Trusted host-only launcher for an owned app (for example a disposable
+   * test fixture). Must resolve an exact allowlisted appRef, return a fresh
+   * process and clean up if launch fails. Never supplied by model arguments. */
+  readonly launchOwnedApplication?: (
+    appRef: string,
+    signal: AbortSignal
+  ) => Promise<{ pid: number; close(): Promise<void> }>;
   /** Client over the pinned binary (transport seams stay testable). */
   readonly client: CuaDriverCliClient;
   /** Resolved provider version — the manifest pin (0.34.1 today). */
@@ -253,19 +261,25 @@ export class CuaProvider implements Provider {
     let pid: number | null = null;
     let windowId: number | null = null;
     let launched = false;
+    let closeOwnedApplication: (() => Promise<void>) | undefined;
     const appRef = spec.appRef ?? null;
     if (appRef !== null) {
-      const launch = await this.expect(
-        'launch_app',
-        {
-          ...(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/.test(appRef)
-            ? { bundle_id: appRef }
-            : { name: appRef }),
-          creates_new_application_instance: true
-        },
-        'app launch refused'
-      );
-      const body = unwrap(launch);
+      const owned = await this.deps.launchOwnedApplication?.(appRef, _signal);
+      closeOwnedApplication = owned?.close;
+      const body: Record<string, unknown> =
+        owned ??
+        unwrap(
+          await this.expect(
+            'launch_app',
+            {
+              ...(/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/.test(appRef)
+                ? { bundle_id: appRef }
+                : { name: appRef }),
+              creates_new_application_instance: true
+            },
+            'app launch refused'
+          )
+        );
       pid = numberOr(body['pid'], null);
       if (pid === null) throw new Error('launch_app returned no pid');
       launched = true;
@@ -295,6 +309,7 @@ export class CuaProvider implements Provider {
       windowId,
       appRef,
       launched,
+      ...(closeOwnedApplication ? { closeOwnedApplication } : {}),
       // Both counters start at 0 so the first observation is revision 1 and
       // the first image frame is f1 (monotonic from the resource's birth).
       surfaceRevision: 0,
@@ -313,7 +328,8 @@ export class CuaProvider implements Provider {
         await this.resolveWindow(session);
         await this.focusWindow(session);
       } catch (error) {
-        await this.deps.client.call('kill_app', { pid: session.pid });
+        if (session.closeOwnedApplication) await session.closeOwnedApplication();
+        else await this.deps.client.call('kill_app', { pid: session.pid });
         throw error;
       }
     }
@@ -608,7 +624,12 @@ export class CuaProvider implements Provider {
       : 'user_stop';
     const leftovers: CloseReceipt['leftovers'] = [];
     if (session.launched && session.pid !== null) {
-      const kill = await this.deps.client.call('kill_app', { pid: session.pid });
+      const kill = session.closeOwnedApplication
+        ? await session
+            .closeOwnedApplication()
+            .then(() => ({ ok: true as const }))
+            .catch(() => ({ ok: false as const, message: 'owned application cleanup failed' }))
+        : await this.deps.client.call('kill_app', { pid: session.pid });
       if (!kill.ok)
         leftovers.push({
           kind: 'process',
@@ -662,7 +683,12 @@ export class CuaProvider implements Provider {
     let leftovers = 0;
     for (const session of sessions) {
       if (session.launched && session.pid !== null) {
-        const kill = await this.deps.client.call('kill_app', { pid: session.pid });
+        const kill = session.closeOwnedApplication
+          ? await session
+              .closeOwnedApplication()
+              .then(() => ({ ok: true }))
+              .catch(() => ({ ok: false }))
+          : await this.deps.client.call('kill_app', { pid: session.pid });
         if (!kill.ok) leftovers += 1;
       }
     }

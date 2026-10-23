@@ -75,6 +75,31 @@ export interface AgendaSnapshot {
   events: AgendaEvent[];
 }
 
+export type AgendaCalendarReference =
+  | { provider: 'system-calendar'; calendarId: string }
+  | {
+      provider: Exclude<AgendaProvider, 'system-calendar'>;
+      connectionId: string;
+      calendarId: string;
+    };
+export interface AgendaDiscoveredCalendar {
+  reference: AgendaCalendarReference;
+  title: string;
+  accountLabel: string;
+  sourceId?: string;
+  enabled: boolean;
+}
+export interface AgendaDiscovery {
+  calendars: AgendaDiscoveredCalendar[];
+  providers: {
+    provider: AgendaProvider;
+    state: 'ready' | 'authorize' | 'configure' | 'unavailable' | 'failed';
+  }[];
+}
+export interface AgendaBatchConnection {
+  results: { reference: AgendaCalendarReference; sourceId?: string; error?: string }[];
+}
+
 /** A bounded snapshot from the trusted calendar owner, not a renderer notification API. */
 export interface AgendaReminderBatch {
   accountId: string | null;

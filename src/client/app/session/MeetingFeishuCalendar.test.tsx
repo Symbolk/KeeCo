@@ -34,7 +34,7 @@ beforeEach(() => {
     if (input.action === 'authorize-feishu') {
       state.phase = 'pending';
       return {
-        authorizeUrl: 'https://open.feishu.cn/open-apis/authen/v1/authorize?state=test-state'
+        authorizeUrl: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=test-state'
       };
     }
     return {};
@@ -68,6 +68,30 @@ it('uses the same plugin dialog for Google calendar selection', async () => {
     })
   );
   await waitFor(() => expect(connected).toHaveBeenCalledOnce());
+});
+
+it('returns to central discovery after a new authorization without requiring individual calendar setup', async () => {
+  state.configured = true;
+  state.phase = 'complete';
+  state.command.mockImplementation(async () => ({
+    authorizeUrl: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize?state=current-attempt'
+  }));
+  const close = vi.fn();
+  render(
+    <CalendarConnectionDialog
+      provider="feishu"
+      open
+      returnAfterAuthorization
+      onClose={close}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  await screen.findByRole('button', { name: '连接飞书' });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '连接飞书' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.get.mock.calls.some(([path]) => String(path).endsWith('/calendars'))).toBe(false);
 });
 
 it('renews an active connection in place when provider permissions or configuration change', async () => {
@@ -169,7 +193,7 @@ it('shows all-day dates without a timezone shift and treats the end date as excl
     agendaTimeLabel({ ...event, calendarDates: { start: '2026-10-23', end: '2026-10-24' } })
   ).toBe('10月23日 · 全天');
 });
-it('keeps app-secret input local to configuration, uses explicit external consent and clears the field', async () => {
+it('shows unavailable providers without asking users for application credentials', async () => {
   render(
     <FeishuCalendarDialog
       open
@@ -179,22 +203,29 @@ it('keeps app-secret input local to configuration, uses explicit external consen
     />
   );
   const dialog = await screen.findByRole('dialog', { name: '飞书日历' });
-  fireEvent.change(await within(dialog).findByLabelText('飞书 App ID'), {
-    target: { value: 'cli_testapp' }
-  });
-  const secret = within(dialog).getByLabelText('飞书 App Secret');
-  expect(secret.getAttribute('type')).toBe('password');
-  fireEvent.change(secret, { target: { value: 'test-only-secret' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
-  fireEvent.click(await within(dialog).findByRole('button', { name: '连接飞书' }));
-  const link = await within(dialog).findByRole('link', { name: '前往飞书授权' });
-  expect(link.getAttribute('href')).toMatch(/^https:\/\/open.feishu.cn\//);
+  await within(dialog).findByText('暂不可用');
+  expect(within(dialog).queryByRole('textbox')).toBeNull();
+  expect(within(dialog).queryByText('应用配置')).toBeNull();
+  expect(state.command).not.toHaveBeenCalled();
+});
+it('offers external consent with no app configuration form', async () => {
+  state.configured = true;
+  render(
+    <FeishuCalendarDialog
+      open
+      onClose={() => {}}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '连接飞书' }));
+  const link = await screen.findByRole('link', { name: '前往飞书授权' });
+  expect(link.getAttribute('href')).toMatch(/^https:\/\/accounts.feishu.cn\//);
   expect(link.getAttribute('rel')).toContain('noreferrer');
-  expect(link.getAttribute('href')).not.toContain('test-only-secret');
-  fireEvent.click(within(dialog).getByRole('button', { name: '应用配置' }));
-  expect(
-    ((await within(dialog).findByLabelText('飞书 App Secret')) as HTMLInputElement).value
-  ).toBe('');
+  expect(screen.queryByText('应用配置')).toBeNull();
+  expect(state.command).toHaveBeenCalledExactlyOnceWith('/api/v1/meeting-agenda', {
+    action: 'authorize-feishu'
+  });
 });
 it('selects the provider calendar and delegates persistence to the native API', async () => {
   state.configured = true;

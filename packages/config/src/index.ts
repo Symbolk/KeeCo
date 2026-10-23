@@ -4,6 +4,8 @@ import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { PlatformPluginConfiguration } from './plugin-configuration.js';
+import { calendarProductAppsSchema } from './calendar-product-apps.js';
+export { calendarProductAppsSchema, resolveCalendarProductApps } from './calendar-product-apps.js';
 export {
   platformPluginConfiguration,
   platformPluginSettings,
@@ -17,7 +19,7 @@ const port = z.number().int().min(1).max(65535);
 // Trusted desktop launch metadata only. Native runtimes retain credential/model ownership.
 const nativeAcpPath = z.string().min(1).max(4096).refine(isAbsolute, 'absolute runtime path required');
 const nativeAcpConnectionSchema = z.strictObject({
-  provider: z.enum(['deepseek-harness', 'openclaw', 'hermes-agent']),
+  provider: z.enum(['deepseek-harness', 'openclaw', 'hermes-agent', 'cursor']),
   executable: nativeAcpPath, entrypoint: nativeAcpPath, resourceRoot: nativeAcpPath,
   home: nativeAcpPath, workspaceRoot: nativeAcpPath,
   nativeConfiguration: z.literal(true),
@@ -134,6 +136,8 @@ export const knowledgeConfigSchema = z
   });
 
 export const configSchema = z.strictObject({
+  /** Product-owned public desktop OAuth metadata. No secrets or arbitrary endpoints. */
+  calendarConnections: calendarProductAppsSchema.optional(),
   /** Benchmark-specific deployment settings are validated by their Cordis plugin. */
   evaluation: z.strictObject({ skillsbench: z.unknown().optional() }).optional(),
   /** Deployment environment for role behavior that must differ in production
@@ -1133,6 +1137,7 @@ export const configSchema = z.strictObject({
             .optional(),
           zcode: z.null().optional(),
           workbuddy: z.null().optional(),
+          cursor: nativeAcpConnectionSchema.refine((c) => c.provider === 'cursor').nullable().optional(),
           'deepseek-harness': nativeAcpConnectionSchema.refine((c) => c.provider === 'deepseek-harness').nullable().optional(),
           openclaw: nativeAcpConnectionSchema.refine((c) => c.provider === 'openclaw').nullable().optional(),
           'hermes-agent': nativeAcpConnectionSchema.refine((c) => c.provider === 'hermes-agent').nullable().optional(),

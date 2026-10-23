@@ -21,6 +21,21 @@ import {
  */
 
 describe('egress policy verdicts (unit)', () => {
+  it('fixture mode disables public HTTP and WebSocket access while preserving only the exact local origin', () => {
+    const policy = new EgressPolicy({
+      allowPublicNetwork: false,
+      devServices: [{ host: '127.0.0.1', port: 4567, label: 'fixture' }]
+    });
+    for (const url of [
+      'https://example.com',
+      'wss://example.com/socket',
+      'http://8.8.8.8',
+      'http://127.0.0.1:4568',
+      'http://192.168.1.1'
+    ])
+      expect(policy.check(url).allowed).toBe(false);
+    expect(policy.check('http://127.0.0.1:4567').allowed).toBe(true);
+  });
   it('classifies literal hosts without DNS', () => {
     expect(classifyHost('127.0.0.1')).toBe('loopback');
     expect(classifyHost('127.8.8.8')).toBe('loopback');

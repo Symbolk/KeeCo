@@ -71,6 +71,29 @@ async function world() {
   };
 }
 
+it('batch-connects idempotently, reports partial failure, starts sync and respects later disable', async () => {
+  const { service, source, account, store, read } = await world();
+  const discovery = await service.discoverCalendars(account);
+  expect(discovery.calendars[0]).toMatchObject({ sourceId: source.id, enabled: true });
+  await service.setEnabled(account, source.id, false);
+  const references = [{ provider: 'system-calendar' as const, calendarId: 'os-calendar' }];
+  const result = await service.connectCalendars(account, [...references, ...references, { provider: 'system-calendar', calendarId: 'missing' }]);
+  expect(result.results).toHaveLength(2);
+  expect(result.results[0]?.sourceId).toBe(source.id);
+  expect(result.results[1]?.error).toBeTruthy();
+  await vi.waitFor(async () => expect((await store.events(account))[0]?.title).toBe('同步会议'));
+  expect(await store.sources(account)).toHaveLength(1);
+  const id = (await store.events(account))[0]!.id;
+  await service.connectCalendars(account, references);
+  await vi.waitFor(async () => expect((await store.sources(account))[0]?.connection).toBe('connected'));
+  expect((await store.events(account))[0]!.id).toBe(id);
+  await service.setEnabled(account, source.id, false);
+  read.mockClear();
+  await service.syncCalendars(account);
+  expect(read).not.toHaveBeenCalled();
+  await expect(service.connectCalendars(account, [])).rejects.toThrow('1–32');
+});
+
 it('syncs actual SQLite state idempotently and distinguishes absence, cancellation and all-day events', async () => {
   const { service, source, account, read, store } = await world();
   await service.syncCalendar(account, source.id);

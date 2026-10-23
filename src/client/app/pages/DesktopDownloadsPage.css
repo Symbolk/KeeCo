@@ -84,6 +84,43 @@
 .desktop-downloads-link:hover {
   text-decoration: underline;
 }
+.mobile-downloads-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+.mobile-downloads-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 12px;
+  border: 1px solid var(--app-border, #e2e8f0);
+  border-radius: 20px;
+  background: var(--app-surface, #fff);
+}
+.mobile-downloads-card h2 {
+  margin: 8px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+.mobile-downloads-card p {
+  margin: 0;
+  font-size: 13px;
+}
+.mobile-downloads-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--app-primary);
+}
+.mobile-downloads-card a:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+}
 .desktop-downloads-face:focus-visible,
 .desktop-downloads-link:focus-visible {
   outline: 2px solid var(--app-primary);
@@ -91,7 +128,8 @@
   border-radius: 4px;
 }
 @media (max-width: 560px) {
-  .desktop-downloads-list {
+  .desktop-downloads-list,
+  .mobile-downloads-list {
     grid-template-columns: 1fr;
     max-width: 280px;
   }

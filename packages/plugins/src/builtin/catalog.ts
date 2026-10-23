@@ -202,7 +202,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'workflows',
     entrypoint: '@keeco/plugins/builtin/workflows',
-    operationCount: 5,
+    operationCount: 9,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/workflows',
     capabilities: [
@@ -210,7 +210,11 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'workflow-authoring.read',
       'workflow-authoring.create',
       'workflow-authoring.update_draft',
-      'workflow-authoring.validate'
+      'workflow-authoring.validate',
+      'workflow-authoring.catalog',
+      'workflow-authoring.snapshot',
+      'workflow-authoring.patch',
+      'workflow-authoring.check'
     ],
     load: lazy(() => import('./workflows/index.js'))
   },
@@ -350,7 +354,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 164;
+export const BUILTIN_OPERATION_BASELINE = 168;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

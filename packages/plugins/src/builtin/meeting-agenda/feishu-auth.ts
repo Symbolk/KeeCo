@@ -17,7 +17,7 @@ export function createFeishuAuth(options: FeishuAuthOptions) {
     label: '飞书',
     appSchema: feishuAppInput,
     credentialSchema: feishuCredential,
-    authorizationEndpoint: 'https://open.feishu.cn/open-apis/authen/v1/authorize',
+    authorizationEndpoint: 'https://accounts.feishu.cn/open-apis/authen/v1/authorize',
     scopes: FEISHU_CALENDAR_SCOPES,
     now: api.now,
     token: (app, grant) => api.token(feishuAppInput.parse(app), grant)

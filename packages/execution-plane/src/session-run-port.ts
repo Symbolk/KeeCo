@@ -274,7 +274,7 @@ export function createAgentRunSessionExecutionPort(options: {
       )
         return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       const externalAgent = input.externalAgent;
-      if (input.externalProjectGrantId && !['codex', 'zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(externalAgent ?? ''))
+      if (input.externalProjectGrantId && !['codex', 'zcode', 'workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(externalAgent ?? ''))
         return { ok: false, reason: 'external_project_unavailable' };
       if (externalAgent) {
         if (

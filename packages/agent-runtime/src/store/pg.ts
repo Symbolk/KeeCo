@@ -716,7 +716,7 @@ export class PgRunStore implements RunStore {
             JSON.stringify(input.budget),
             JSON.stringify({ callsCreated: 0, attemptsCreated: 0 }),
             JSON.stringify({ active: false, reason: null, targetCheckpointId: null }),
-            JSON.stringify(null),
+            JSON.stringify(input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null),
             input.binding === null ? null : JSON.stringify(input.binding),
             composition?.publicationId ?? null,
             composition?.generation ?? null,

@@ -68,6 +68,8 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
           : (Array.isArray(job.input['newSkills']) ? job.input['newSkills'] : []).find(
               (skill: Record<string, unknown>) => `skill.${String(skill['key'])}` === entry.key
             ));
+      const resources = entry.draft.authoring?.['resources'] as { execution?: unknown } | undefined;
+      const execution = resources?.execution ?? generated?.['authoringExecution'];
       return {
         key: entry.key,
         kind: entry.draft.kind,
@@ -75,6 +77,8 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
         name: entry.draft.name,
         summary: entry.draft.summary,
         instruction: typeof generated?.['instruction'] === 'string' ? generated['instruction'] : '',
+        ...(execution ? { authoringExecution: execution } : {}),
+        ...(entry.draft.kind === 'agent' ? { sandbox: generated?.['sandbox'] === true } : {}),
         ...(generated?.['target'] ? { updatesExisting: true } : {}),
         ...(entry.draft.kind === 'agent' && generated?.['research']
           ? { research: generated['research'] }
@@ -245,6 +249,25 @@ export function registerSessionCreatorRoutes(
     digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
     decision: z.enum(['publish', 'keep_draft', 'continue_refining'])
   });
+  app.post(`${base}/:jobId/execution`, (request, reply) =>
+    run(reply, async () => {
+      const actor = actorOf(request);
+      const { jobId } = z.object({ jobId: z.string().uuid() }).parse(request.params);
+      const input = z
+        .strictObject({ expectedVersion: z.number().int().nonnegative(), sandbox: z.boolean() })
+        .parse(request.body);
+      const job = await options.service.get(actor, jobId);
+      if (job.command !== 'agent-creator' || job.artifacts.some((a) => a.publication))
+        throw new CreatorError('creator_already_committed');
+      const content = job.artifacts.find((a) => a.draft.kind === 'agent')?.content;
+      const updated = await options.service.revise(actor, jobId, input.expectedVersion, {
+        ...job.input,
+        ...content,
+        sandbox: input.sandbox
+      });
+      return { creation: publicCreation(updated) };
+    })
+  );
   app.post(`${base}/:jobId/prepare`, (request, reply) =>
     run(reply, async () => {
       const actor = actorOf(request);

@@ -38,9 +38,12 @@ export const externalAgentDefinitions = [
     aliases: ['workbuddy'],
     installationUrl: 'https://www.workbuddy.ai/'
   }
-  , ...nativeAcpProviders.map((provider) => ({ provider, ...nativeAcpDefinitions[provider] }))
+  , ...nativeAcpProviders.map((provider) => ({ provider, ...nativeAcpDefinitions[provider] })),
+  { provider: 'kimi-work', name: 'Kimi Work', aliases: ['kimiwork', 'kimi-work', 'kimi办公'],
+    installationUrl: 'https://www.kimi.com/products/kimi-work' }
 ] as const;
 export type ExternalAgentConfigurations = {
+  cursor?: DesktopAgentConnectionConfig | null | undefined;
   'deepseek-harness'?: DesktopAgentConnectionConfig | null | undefined;
   openclaw?: DesktopAgentConnectionConfig | null | undefined;
   'hermes-agent'?: DesktopAgentConnectionConfig | null | undefined;
@@ -62,7 +65,8 @@ export class DesktopExternalAgentDiscovery {
     return Promise.resolve([]);
   }
 
-  async configuration(provider: ExternalAgentProvider) {
+  async configuration(provider: ExternalAgentProvider): Promise<CodexConnectionConfig | ClaudeConnectionConfig | OpenCodeConnectionConfig | DesktopAgentConnectionConfig | null> {
+    if (provider === 'kimi-work') return null;
     if (isNativeAcpProvider(provider)) return this.configured[provider] !== undefined
       ? this.configured[provider] : (await discoverNativeAcp(provider, this.root, this.path)).config;
     if (provider === 'codex')
@@ -78,6 +82,15 @@ export class DesktopExternalAgentDiscovery {
   async scan(): Promise<ExternalAgentAvailability[]> {
     return Promise.all(
       externalAgentDefinitions.map(async (definition) => {
+        if (definition.provider === 'kimi-work') {
+          const installed = await access('/Applications/Kimi.app/Contents/Resources/resources/daimon-bundle/app/daimon/dist/src/runner/cli.js').then(() => true, () => false);
+          const view: ExternalAgentAvailability = { ...definition, aliases: [...definition.aliases], installed,
+            available: false, state: installed ? 'unsupported' : 'not-installed',
+            message: installed ? '可查看已有会话，受控续聊尚未接通' : '未检测到 Kimi Work 桌面版',
+            authentication: 'not-checked' };
+          this.states.set(definition.provider, view);
+          return view;
+        }
         const config = await this.configuration(definition.provider);
         const disabled =
           this.configured[

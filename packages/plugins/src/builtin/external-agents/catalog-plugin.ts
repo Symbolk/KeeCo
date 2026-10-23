@@ -7,6 +7,7 @@ import { NativeAcpLibrary } from './native-acp-library.js';
 import { OpenClawNativeLibrary } from './openclaw-library.js';
 import { WorkBuddyNativeLibrary } from './workbuddy-library.js';
 import { DeepSeekNativeLibrary } from './deepseek-library.js';
+import { KimiWorkNativeLibrary } from './kimi-work-library.js';
 
 export interface NativeAgentCatalog {
   library: Pick<DesktopExternalAgentLibrary, 'read' | 'history'>;
@@ -26,7 +27,7 @@ export function createNativeAgentCatalogPlugin(input: {
   workspaceId: string;
   nativeAcp?: Pick<
     import('./discovery.js').ExternalAgentConfigurations,
-    'deepseek-harness' | 'openclaw' | 'hermes-agent'
+    'deepseek-harness' | 'openclaw' | 'hermes-agent' | 'cursor'
   >;
   library?: DesktopExternalAgentLibrary;
   ownedTurns?: ConstructorParameters<typeof NativeAgentCatalogLinks>[5];
@@ -42,6 +43,8 @@ export function createNativeAgentCatalogPlugin(input: {
           undefined,
           {
             codex: new CodexNativeLibrary(),
+            cursor: new NativeAcpLibrary('cursor', undefined, input.nativeAcp?.cursor),
+            'kimi-work': new KimiWorkNativeLibrary(),
             workbuddy: new WorkBuddyNativeLibrary(),
             'deepseek-harness': new DeepSeekNativeLibrary(input.nativeAcp?.['deepseek-harness']),
             openclaw: new OpenClawNativeLibrary(input.nativeAcp?.openclaw),

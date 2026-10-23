@@ -11,9 +11,12 @@ import {
 } from '@keeco/execution-plane';
 
 /** Conformance is the actually assembled node set; unsupported waits cannot be published as runnable. */
-export function assertLocalGraphPlan(plan: GraphPlan) {
+export function assertLocalGraphPlan(
+  plan: GraphPlan,
+  sandbox?: import('@keeco/execution-plane').SandboxLaneResolver
+) {
   assertExecutableGraphPlan(plan);
-  graphRuntimeRequirements(plan.definition.executionRequirements);
+  graphRuntimeRequirements(plan.definition.executionRequirements, sandbox);
   for (const kind of plan.requiredNodeKinds)
     if (['EventReceive', 'Question', 'HumanApproval'].includes(kind))
       throw new AgentPlatformError(
@@ -22,6 +25,7 @@ export function assertLocalGraphPlan(plan: GraphPlan) {
       );
 }
 export function createLocalGraphPort(options: {
+  sandbox?: import('@keeco/agent-runtime/graph').SandboxedGraphRuntime;
   db: SqliteDatabase;
   pins: AgentPinAuthority;
   debug?: import('@keeco/agent-runtime').AgentDebugAuthority;
@@ -31,6 +35,14 @@ export function createLocalGraphPort(options: {
   const waits = new GraphWaitInteractions(new SqliteGraphWaitPersistence(options.db));
   return new NativeGraphExecutionPort({
     agentPins: options.pins,
+    sandboxAgentStep: (args, signal) => {
+      if (!options.sandbox) throw new Error('graph_sandbox_unavailable');
+      return options.sandbox.nextAgentStep(args, signal);
+    },
+    sandboxDriver: (plan) => {
+      if (!options.sandbox) throw new Error('graph_sandbox_unavailable');
+      return options.sandbox.driver(plan);
+    },
     ...(options.sessionComposition ? { sessionComposition: options.sessionComposition } : {}),
     ...(options.debug ? { agentDebug: options.debug } : {}),
     interactions: {

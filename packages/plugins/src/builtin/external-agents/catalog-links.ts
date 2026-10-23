@@ -51,7 +51,7 @@ export class NativeAgentCatalogLinks {
     // Never accepts a client-supplied native ID. Caller has also checked session readership.
     const source = (await this.sources(actor, 'session', [sessionId]))[sessionId];
     if (!source?.sessionRef) return undefined;
-    const replaySnapshot = ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(
+    const replaySnapshot = ['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
       source.provider
     );
     if (replaySnapshot) {
@@ -163,7 +163,7 @@ export class NativeAgentCatalogLinks {
         {
           provider: String(row.provider) as ExternalAgentProvider,
           resumeSupported:
-            ['workbuddy', 'codex', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(
+            ['workbuddy', 'codex', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(
               String(row.provider)
             ) &&
             process.platform === 'darwin' &&

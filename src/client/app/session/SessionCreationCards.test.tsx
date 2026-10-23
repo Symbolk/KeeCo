@@ -390,3 +390,16 @@ it('shows native benchmark and no-Skill results separately from requirement exam
   expect(screen.getByText('历史测试记录').closest('details')?.open).toBe(false);
   expect(screen.getByLabelText('开放基准评价').textContent).toContain('server-evidence');
 });
+
+it('shows the saved sandbox selection and sends a versioned change without optimistic success', () => {
+  const onExecution = vi.fn();
+  const selected = { ...job, artifacts: [{ ...job.artifacts[1]!, sandbox: true }] };
+  render(
+    <SessionCreationCards creations={[selected]} onExecution={onExecution} onDecision={vi.fn()} />
+  );
+  const choice = screen.getByLabelText('智能体运行方式') as HTMLSelectElement;
+  expect(choice.value).toBe('sandbox');
+  fireEvent.change(choice, { target: { value: 'host' } });
+  expect(onExecution).toHaveBeenCalledWith(selected, false);
+  expect(choice.value).toBe('sandbox');
+});

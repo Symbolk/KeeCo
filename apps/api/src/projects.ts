@@ -10,6 +10,7 @@ import {
   projectGitIndexUpdateSchema
 } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { groupLocalProjectNavigation } from './project-navigation.js';
 import type { Pool } from 'pg';
 import type { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
 import type { LocalCodingService } from '@keeco/plugins/builtin/project-files';
@@ -227,12 +228,16 @@ export function registerProjectRoutes(
             'project',
             page.projects.map((p) => p.id)
           );
+          const entries = page.projects.map((project) => ({
+            ...project,
+            ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
+          }));
           return {
             ...page,
-            projects: page.projects.map((project) => ({
-              ...project,
-              ...(sources?.[project.id] ? { externalAgent: sources[project.id] } : {})
-            }))
+            projects:
+              request.localActor && localFolders
+                ? await groupLocalProjectNavigation(entries)
+                : entries
           };
         })
       );

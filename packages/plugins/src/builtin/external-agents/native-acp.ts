@@ -8,6 +8,7 @@ import type { DesktopHostInput } from './desktop-host.js';
 import type { DesktopProtocol } from './desktop-protocols.js';
 import { workspaceMcp } from './workspace-mcp.js';
 import { createOpenClawHost } from './openclaw-host.js';
+import { authenticateNativeAcp } from './native-acp-auth.js';
 import {
   deepseekModelPatch,
   deepseekModelArgs,
@@ -20,6 +21,7 @@ export function nativeAcpProtocol(
   rpc: DesktopAgentRpc,
   input: {
     cwd: string;
+    provider?: string;
     onActivity?: (event: import('./agent-presentation.js').PresentationEvent) => void;
     nativeSessionRef?: string;
     timeoutMs: number;
@@ -121,6 +123,8 @@ export function nativeAcpProtocol(
         )
       );
       if (init.protocolVersion !== 1) throw new Error('external_agent_acp_version_unsupported');
+      await authenticateNativeAcp(input.provider ?? '', init, (method, params) =>
+        rpc.request(method, params, 30_000));
       const capabilities = record(init.agentCapabilities);
       if (record(capabilities.mcpCapabilities).http !== true && !input.httpMcpCompatibility)
         throw new Error('external_agent_acp_workspace_mcp_unsupported');
@@ -400,6 +404,7 @@ export async function createNativeAcpHost(
         TMPDIR: input.home,
         PYTHONDONTWRITEBYTECODE: '1',
         HERMES_ACP_SKIP_CONFIGURED_MCP: '1',
+        NO_OPEN_BROWSER: '1',
         ...input.nativeAcp.environment,
         ...(deepseekPatch ? { [DSH_MODEL_TOKEN_ENV]: input.modelRelay!.token } : {}),
         ...(managedDirectory

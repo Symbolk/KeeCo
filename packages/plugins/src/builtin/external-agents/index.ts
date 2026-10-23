@@ -83,6 +83,7 @@ declare module '@keeco/cordis' {
   interface Context {
     deepseekHarnessConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
     openClawConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
+    cursorConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
     hermesAgentConnection: { tools: readonly BuiltinToolContribution[]; connection: DesktopAgentConnection };
     zcodeConnection: {
       tools: readonly BuiltinToolContribution[];
@@ -231,7 +232,7 @@ export function createDesktopAgentCordisPlugin(
   return createConnectionPlugin({
     ...input,
     provider: isNativeAcpProvider(provider) ? nativeAcpDefinitions[provider].name : provider === 'zcode' ? 'ZCode' : 'WorkBuddy',
-    service: ({ zcode: 'zcodeConnection', workbuddy: 'workbuddyConnection', 'deepseek-harness': 'deepseekHarnessConnection', openclaw: 'openClawConnection', 'hermes-agent': 'hermesAgentConnection' } as const)[provider],
+    service: ({ cursor: 'cursorConnection', zcode: 'zcodeConnection', workbuddy: 'workbuddyConnection', 'deepseek-harness': 'deepseekHarnessConnection', openclaw: 'openClawConnection', 'hermes-agent': 'hermesAgentConnection' } as const)[provider],
     name: `keeco-${provider}-connection`,
     capabilities: {
       run: `external.${provider}.run`,
@@ -256,7 +257,7 @@ function createConnectionPlugin(
     config: { timeoutMs: number };
     provider: string;
     service:
-      | 'deepseekHarnessConnection' | 'openClawConnection' | 'hermesAgentConnection'
+      | 'deepseekHarnessConnection' | 'openClawConnection' | 'hermesAgentConnection' | 'cursorConnection'
       | 'codexConnection'
       | 'claudeConnection'
       | 'openCodeConnection'

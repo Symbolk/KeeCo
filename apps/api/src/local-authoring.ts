@@ -1,4 +1,10 @@
+import { createLocalAuthoringBrowser } from './local-authoring-browser.js';
+import {
+  createLocalAuthoringComputer,
+  type AuthoringComputerDriver
+} from './local-authoring-computer.js';
 import { join } from 'node:path';
+import { toolUserArguments } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -24,6 +30,9 @@ import {
   createOptimizationNativeTools
 } from '@keeco/plugins/builtin/authoring';
 import {
+  createAuthoringCodingExecution,
+  combineAuthoringExecutions,
+  type AuthoringExecutionPort,
   CreatorCodeArchive,
   OptimizationCodeArchive,
   createPersonalCreatorServices,
@@ -36,12 +45,23 @@ import type { openLocalSkills } from './local-skills.js';
 import { SqliteSkillPublicationStore } from '@keeco/plugins/builtin/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
+import { WorkflowAuthoringService } from '@keeco/plugins/builtin/agents';
+import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
 
 export async function openLocalAuthoring(options: {
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
   root: string;
+  execution?: AuthoringExecutionPort;
+  plugins?: AuthoringExecutionPort;
+  sandbox?: import('@keeco/agent-runtime/graph').SandboxedGraphRuntime;
+  resolvePluginExecution?: Parameters<
+    typeof createPersonalCreatorServices
+  >[0]['resolvePluginExecution'];
+  sandboxImage?: string;
+  computerDriver?: AuthoringComputerDriver;
+  accountId?: (actor: { tenantId: string; userId: string }) => Promise<string>;
   catalog: ModelCatalogStore;
   sessions: SessionStore;
   skills: Awaited<ReturnType<typeof openLocalSkills>>;
@@ -141,7 +161,89 @@ export async function openLocalAuthoring(options: {
   const models = new SqliteModelPublicationRevisionStore(db);
   await models.initialize();
   const publications = await SqliteSkillPublicationStore.open(db);
+  const authorizeExecution: AuthoringExecutionPort['validate'] = async (actor) => {
+    if (!(await canAuthor(actor))) throw new CreatorError('creator_unauthorized');
+    const session = await options.sessions.getSession(actor, actor.sessionId);
+    if (
+      !session ||
+      session.ownerType !== 'human' ||
+      session.ownerId !== actor.userId ||
+      session.lifecycle !== 'open'
+    )
+      throw new CreatorError('creator_not_found');
+  };
+  const coding = createAuthoringCodingExecution({
+    ...(options.sandboxImage ? { image: options.sandboxImage } : {}),
+    authorize: authorizeExecution
+  });
+  const execution =
+    options.execution ??
+    combineAuthoringExecutions([
+      coding,
+      ...(options.plugins ? [options.plugins] : []),
+      ...(options.accountId
+        ? [
+            createLocalAuthoringBrowser({
+              authorize: authorizeExecution,
+              accountId: options.accountId
+            }),
+            createLocalAuthoringComputer({
+              authorize: authorizeExecution,
+              accountId: options.accountId,
+              ...(options.computerDriver ? { driver: options.computerDriver } : {})
+            })
+          ]
+        : [])
+    ]);
+  app.get('/api/v1/sessions/:sessionId/authoring-tool-approvals', async (request, reply) => {
+    const actor = request.localActor;
+    const { sessionId } = request.params as { sessionId: string };
+    if (!actor || !(await canAuthor(actor)))
+      return reply.code(401).send({ error: { code: 'authentication_required' } });
+    try {
+      await authorizeExecution({ ...actor, sessionId }, { tools: [], maxToolCalls: 1 });
+    } catch (error) {
+      if (error instanceof CreatorError && error.code === 'creator_not_found')
+        return reply.code(404).send({ error: { code: 'creator_not_found' } });
+      throw error;
+    }
+    const rows = await db.query(
+      `SELECT r.id AS run_id, c.id AS call_id, c.capability_id, c.input, c.approval
+      FROM agent_runs r JOIN agent_calls c ON c.run_id=r.id
+      WHERE r.tenant_id=? AND json_extract(r.input,'$.principal.subject.id')=?
+      AND json_extract(r.driver_state,'$.version')='authoring-tools/v1'
+      AND json_extract(r.driver_state,'$.ownerSessionId')=? AND r.status='running'
+      AND c.status='intended' AND json_extract(c.approval,'$.status')='pending'`,
+      [actor.tenantId, actor.userId, sessionId]
+    );
+    return {
+      approvals: rows.rows.map((row) => ({
+        runId: String(row.run_id),
+        callId: String(row.call_id),
+        capability: String(row.capability_id),
+        arguments: toolUserArguments(JSON.parse(String(row.input))),
+        requestDigest: JSON.parse(String(row.approval)).requestDigest as string
+      }))
+    };
+  });
   const host = createPersonalCreatorServices({
+    execution,
+    ...(options.sandbox
+      ? {
+          sandbox: () => ({
+            id: options.sandbox!.target.id,
+            osIsolation: options.sandbox!.available,
+            capabilityIds: []
+          }),
+          graphDriver: (
+            plan: import('@keeco/agent-runtime/graph').GraphPlan,
+            signal: AbortSignal
+          ) => options.sandbox!.driver(plan, signal)
+        }
+      : {}),
+    ...(options.resolvePluginExecution
+      ? { resolvePluginExecution: options.resolvePluginExecution }
+      : {}),
     registry,
     optimizers,
     models: options.catalog,
@@ -199,6 +301,23 @@ export async function openLocalAuthoring(options: {
   });
   const ako = await SqliteAkoStore.open(db);
   const optimization = createPersonalOptimizationServices({
+    execution,
+    ...(options.sandbox
+      ? {
+          sandbox: () => ({
+            id: options.sandbox!.target.id,
+            osIsolation: options.sandbox!.available,
+            capabilityIds: []
+          }),
+          graphDriver: (
+            plan: import('@keeco/agent-runtime/graph').GraphPlan,
+            signal: AbortSignal
+          ) => options.sandbox!.driver(plan, signal)
+        }
+      : {}),
+    ...(options.resolvePluginExecution
+      ? { resolvePluginExecution: options.resolvePluginExecution }
+      : {}),
     registry: optimizers,
     models: options.catalog,
     modelPolicy: new TenantScopeModelAccessPolicy(options.catalog, async (p) => [p]),
@@ -255,12 +374,28 @@ export async function openLocalAuthoring(options: {
     resolveActor: (req) => req.localActor ?? null,
     hasOtherInteraction: host.hasOtherInteraction
   });
+  const workflowTools = workflowAuthoringTools({
+    workflows: new WorkflowAuthoringService(options.agents.store),
+    canAccess: (who, workflow) => workflow.createdBy === who.actor,
+    actor: async (run) => {
+      const principal = run.input.principal;
+      const sessionId = run.input.sessionContext?.sessionId;
+      if (!principal || principal.subject.kind !== 'user' || !sessionId || principal.tenantId !== run.tenantId)
+        throw new CreatorError('creator_unauthorized');
+      await authorizeExecution({ tenantId: run.tenantId, userId: principal.subject.id, sessionId }, { tools: [], maxToolCalls: 1 });
+      const members = await options.sessions.listMemberships({ tenantId: run.tenantId }, sessionId);
+      if (members.some(member => member.status === 'active' && member.principalType === 'human' && member.principalId !== principal.subject.id))
+        throw new CreatorError('creator_unauthorized');
+      return { tenantId: run.tenantId, actor: principal.subject.id };
+    }
+  });
   return {
     ...host,
     ...combineDevelopmentServices(host, optimization),
     registry,
     optimization,
     tools: [
+      ...workflowTools,
       ...createCreatorNativeTools(
         { registry, service: () => host.service, catalog: (actor) => host.catalog(actor) },
         ['skill-creator', 'agent-creator']

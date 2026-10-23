@@ -777,6 +777,7 @@ class DesktopHost {
   }
 
   private async loadRenderer(): Promise<void> {
+    if (this.quitting) return;
     const window = this.window;
     const origin = this.origin;
     if (window === null || origin === null)
@@ -786,6 +787,7 @@ class DesktopHost {
     // that into the window looks like a crash, so the host reports the real
     // cause instead of showing an error document as the app.
     const contentType = await this.probeRenderer(origin);
+    if (this.quitting || window.isDestroyed()) return;
     if (!contentType.startsWith('text/html')) {
       throw new DesktopBootstrapError(
         'desktop_renderer_missing',
@@ -793,6 +795,7 @@ class DesktopHost {
       );
     }
     await window.loadURL(`${origin}/`);
+    if (this.quitting || window.isDestroyed()) return;
     window.show();
     window.focus();
   }
@@ -811,6 +814,9 @@ class DesktopHost {
   }
 
   private reportFatal(error: unknown): void {
+    // A pending navigation can reject while normal shutdown destroys the window.
+    // Do not create a new error window after the user has already quit.
+    if (this.quitting) return;
     const code =
       error instanceof DesktopBootstrapError
         ? error.code

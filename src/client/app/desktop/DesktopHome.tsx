@@ -2,7 +2,7 @@ import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { useQuery } from '@tanstack/react-query';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Bell, ChevronRight, Heart, MessageSquare, Search, Settings2 } from 'lucide-react';
+import { Bell, ChevronRight, Heart, MessageSquare, PanelLeft, Plus, Search, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -14,6 +14,7 @@ import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';
 import { useSessionView } from '../session/useSessionView';
+import { useSharedSessionLayout } from '../session/SessionLayout';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
 import { listSessions } from '../session/sessionApi';
@@ -135,6 +136,7 @@ function DesktopHomeShell({
   nativeAgentName
 }: DesktopHomeProps & { surface: SessionComposerSurface; nativeAgentName?: string }) {
   const mobile = useCompactViewport();
+  const sessionLayout = useSharedSessionLayout();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
@@ -352,9 +354,52 @@ function DesktopHomeShell({
     />
   );
 
+  // Compact phone header for the unified home: navigation, search and a fresh
+  // conversation reach the SAME handlers as the desktop shell (history drawer
+  // through the shared session layout, this panel's search dialog, the
+  // newConversation location chain that guards through surface.startFresh).
+  const homeMobileHeader = mobile && unified && (
+    <header className="home-mobile-header">
+      {sessionLayout && (
+        <button
+          type="button"
+          className="home-mobile-header-button"
+          aria-label={sessionLayout.historyOpen ? '收起项目与会话' : '打开项目与会话'}
+          aria-expanded={sessionLayout.historyOpen}
+          onClick={() => sessionLayout.toggleHistory()}
+        >
+          <PanelLeft size={19} aria-hidden />
+        </button>
+      )}
+      <h2 className="home-mobile-header-title">会话</h2>
+      <div className="home-mobile-header-actions">
+        <button
+          ref={searchButton}
+          type="button"
+          className="home-mobile-header-button"
+          aria-label="搜索工作空间"
+          aria-haspopup="dialog"
+          aria-expanded={searchOpen}
+          onClick={() => setSearchOpen(true)}
+        >
+          <Search size={19} aria-hidden />
+        </button>
+        <Link
+          to="/"
+          state={{ newConversation: true }}
+          className="home-mobile-header-button"
+          aria-label="新会话"
+        >
+          <Plus size={19} aria-hidden />
+        </Link>
+      </div>
+    </header>
+  );
+
   if (unified)
     return (
       <>
+        {homeMobileHeader}
         <HomeOverview
           nativeAgentName={nativeAgentName}
           composer={sessionComposeCard}

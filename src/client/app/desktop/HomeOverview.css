@@ -251,40 +251,44 @@
 }
 @container (max-width: 620px) {
   .workspace-home-content {
-    padding: 0 18px 16px;
+    padding: 0 14px 14px;
   }
   .workspace-home-scroll {
-    padding-top: 28px;
+    padding-top: 18px;
   }
   .home-start-intro {
-    margin-bottom: 24px;
+    margin-bottom: 16px;
   }
   .home-start-intro p {
     font-size: 13px;
   }
   .home-start-options {
     grid-template-columns: 1fr;
-    gap: 14px;
+    gap: 8px;
   }
+  /* 紧凑引导行：不设固定高度，文字换行或放大字号时整行随之增高，
+     文案永不因固定行高被裁剪。 */
   .workspace-home .home-entry {
     flex-direction: row;
     align-items: center;
-    min-height: 104px;
-    border-radius: 14px;
+    border-radius: 12px;
   }
   .home-entry-art {
-    flex: 0 0 112px;
-    width: 112px;
-    height: 104px;
+    flex: 0 0 72px;
+    width: 72px;
+    height: auto;
+    align-self: stretch;
     background: transparent;
   }
   .home-entry-art svg {
-    width: 112px;
+    width: 64px;
     max-width: 100%;
-    height: 90px;
+    height: auto;
   }
   .home-entry-copy {
-    padding: 16px 16px 16px 0;
+    min-width: 0;
+    padding: 12px 14px 12px 0;
+    gap: 4px;
   }
   .home-entry-copy strong {
     font-size: 15px;

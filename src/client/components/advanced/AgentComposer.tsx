@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes
 } from 'react';
+import { useThemeRevision } from '../basic/useThemeRevision';
 import './AgentComposer.css';
 import '../basic/foundations.css';
 
@@ -84,7 +85,12 @@ export interface AgentComposerInputProps extends Omit<
   submitDisabled?: boolean;
 }
 
-function resizeTextarea(textarea: HTMLTextAreaElement, minRows: number, maxRows: number) {
+function resizeTextarea(
+  textarea: HTMLTextAreaElement,
+  minRows: number,
+  maxRows: number,
+  reflow = false
+) {
   const styles = getComputedStyle(textarea);
   const parsedLineHeight = Number.parseFloat(styles.lineHeight);
   const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : 24;
@@ -100,6 +106,14 @@ function resizeTextarea(textarea: HTMLTextAreaElement, minRows: number, maxRows:
   const contentHeight = Math.max(textarea.scrollHeight, minHeight);
   textarea.style.height = `${Math.min(contentHeight, maxHeight)}px`;
   textarea.style.overflowY = contentHeight > maxHeight ? 'auto' : 'hidden';
+  // A reflow (font scale, rotation) re-wraps lines under a scrollTop kept
+  // from the OLD metrics, which shows half lines. Snap to the nearest whole
+  // row of the NEW metrics: the visible region stays, never a blanket jump
+  // to the top. Value-driven resizes leave the caret/user scroll untouched.
+  if (reflow && lineHeight > 0 && textarea.scrollTop > 0) {
+    const row = Math.round(textarea.scrollTop / lineHeight);
+    textarea.scrollTop = row * lineHeight;
+  }
 }
 
 /** Controlled textarea with consistent resize and Enter-to-submit behavior. */
@@ -135,9 +149,39 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
       [forwardedRef]
     );
 
+    const themeRevision = useThemeRevision();
+    const lastThemeRevision = useRef(themeRevision);
     useLayoutEffect(() => {
-      if (inputRef.current) resizeTextarea(inputRef.current, minRows, maxRows);
-    }, [maxRows, minRows, value]);
+      // Only an appearance change (not typing) re-anchors the scroll to a
+      // whole row; value-driven resizes keep the caret and user scroll as-is.
+      const reflow = lastThemeRevision.current !== themeRevision;
+      lastThemeRevision.current = themeRevision;
+      if (inputRef.current) resizeTextarea(inputRef.current, minRows, maxRows, reflow);
+    }, [maxRows, minRows, value, themeRevision]);
+    // Appearance font scale and viewport rotation re-wrap the SAME draft
+    // without touching value/minRows/maxRows, so the measured inline height
+    // would go stale and clip the current text. The theme revision covers
+    // typography changes; the box observer covers WIDTH-driven rewrap only —
+    // its own height changes while typing must not re-anchor the user's scroll.
+    useLayoutEffect(() => {
+      const textarea = inputRef.current;
+      if (!textarea || typeof ResizeObserver === 'undefined') return;
+      let frame = 0;
+      let lastWidth = textarea.clientWidth;
+      const observer = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        const widthChanged = textarea.clientWidth !== lastWidth;
+        lastWidth = textarea.clientWidth;
+        frame = requestAnimationFrame(() =>
+          resizeTextarea(textarea, minRows, maxRows, widthChanged)
+        );
+      });
+      observer.observe(textarea);
+      return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+      };
+    }, [minRows, maxRows]);
 
     return (
       <div className={joinClassNames('agent-composer__input-stack', wrapperClassName)}>

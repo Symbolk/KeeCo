@@ -429,6 +429,25 @@
   color: var(--sess-muted);
   font-size: 13px;
 }
+/* 我的 sheet 的职责分组：同一份账号条目的呈现分组。分组列表不再各自
+   内滚，整页随 Drawer 主体滚动；底部安全区落在最后一个分组之后。 */
+.workspace-mobile-sheet-group {
+  display: grid;
+  gap: 4px;
+}
+.workspace-mobile-sheet-group-title {
+  margin: 4px 6px 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sess-muted);
+}
+.workspace-mobile-sheet-group .workspace-mobile-sheet-list {
+  overflow-y: visible;
+  padding-bottom: 0;
+}
+.workspace-mobile-sheet-body > .workspace-mobile-sheet-group:last-of-type .workspace-mobile-sheet-list {
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
 .workspace-mobile-sheet-login {
   flex: 0 0 auto;
   min-height: 44px;

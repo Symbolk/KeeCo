@@ -2304,6 +2304,18 @@
   border-right: 0;
   padding: 0 2px max(10px, env(safe-area-inset-bottom, 0px)) 0;
 }
+/* 抽屉内的间距与对齐细化：工具行间距、分组标题与滚动留白。触达高度
+   （44px）由 MobileWorkspace 的窄屏规则统一提供，这里不重复覆盖。 */
+.sess-history-sheet .sess-history-tools {
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.sess-history-sheet .sess-history-scroll {
+  padding: 2px 0 12px;
+}
+.sess-history-sheet .sess-history-group h2 {
+  margin: 10px 8px 4px;
+}
 /* Document ideas share the message surface, without a second card shell. */
 .sess-document-references {
   width: 100%;

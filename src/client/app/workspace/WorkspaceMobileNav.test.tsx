@@ -291,6 +291,26 @@ describe('我的 sheet reuses account and settings entries', () => {
     expect(state.activate).toHaveBeenCalledWith('personal.center', '/profile');
   });
 
+  it('groups the same account entries by responsibility without adding entries', async () => {
+    const bar = setupAt('/');
+    fireEvent.click(within(bar).getByRole('button', { name: '个人中心' }));
+    const sheet = await screen.findByRole('dialog', { name: '个人中心' });
+    // Exactly the two responsibility groups, over the same three entries.
+    const groups = within(sheet).getAllByRole('heading');
+    expect(groups.map((group) => group.textContent)).toEqual(['账号', '设置与授权']);
+    const accountGroup = groups[0]!.closest('.workspace-mobile-sheet-group') as HTMLElement;
+    const settingsGroup = groups[1]!.closest('.workspace-mobile-sheet-group') as HTMLElement;
+    expect(within(accountGroup).getAllByRole('link')).toHaveLength(1);
+    expect(within(accountGroup).getByRole('link', { name: /^个人中心/ })).toBeTruthy();
+    expect(within(settingsGroup).getAllByRole('link')).toHaveLength(2);
+    expect(within(settingsGroup).getByRole('link', { name: /^系统设置/ })).toBeTruthy();
+    expect(within(settingsGroup).getByRole('link', { name: /^能力与授权/ })).toBeTruthy();
+    // No group presents an entry the catalog does not actually provide.
+    expect(within(sheet).getAllByRole('link')).toHaveLength(3);
+    // The sheet body keeps its stable id for host/iOS compatibility.
+    expect(sheet.querySelector('#workspace-mobile-account-sheet')).toBeTruthy();
+  });
+
   it('hardware back closes an open sheet through its own owner and reports consumed', async () => {
     installBackCarrier();
     render(<NativeBackFixture />);

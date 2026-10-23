@@ -34,6 +34,17 @@ const applicationSheetIds = new Set(
 /** Account-area entries on the 我的 tab, still the catalog's identity. */
 const accountSheetIds = ['profile', 'settings', 'authorizations'] as const;
 
+/**
+ * Responsibility grouping for the 我的 sheet — a presentation of the SAME
+ * account entries, never a second authority. A group renders only the ids
+ * that actually exist in the catalog above, so no decorative placeholder
+ * rows can appear.
+ */
+const accountEntryGroups = [
+  { id: 'account', label: '账号', entries: ['profile'] },
+  { id: 'preferences', label: '设置与授权', entries: ['settings', 'authorizations'] }
+] as const;
+
 export function useMobileNavActiveLocation(pathname: string, search = '') {
   return useMemo(() => {
     const application = applicationForLocation({ pathname, search });
@@ -266,31 +277,45 @@ export function WorkspaceMobileNav({
           if (!open) accountTabRef.current?.focus();
         }}
       >
+        {/* Sheet id, catalog entries and activateApplication handlers are
+            unchanged for host/iOS compatibility; this slice only adds the
+            group <section> presentation inside the existing sheet body. */}
         <div id={accountId} className="workspace-mobile-sheet-body">
-          <div className="workspace-mobile-sheet-list">
-            {accountEntries.map((entry) => {
-              const Icon = entry.icon;
-              return (
-                <Link
-                  key={entry.id}
-                  to={entry.href}
-                  className="workspace-mobile-sheet-item"
-                  aria-current={active.applicationId === entry.surfaceId ? 'page' : undefined}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setAccountOpen(false);
-                    activateApplication(entry.surfaceId, entry.href);
-                  }}
-                >
-                  <SharedApplicationGlyph icon={Icon} className="workspace-mobile-sheet-icon" />
-                  <span className="workspace-mobile-sheet-copy">
-                    <strong>{entry.name}</strong>
-                    <small>{entry.description}</small>
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
+          {accountEntryGroups.map((group) => {
+            const entries = accountEntries.filter((entry) =>
+              (group.entries as readonly string[]).includes(entry.id)
+            );
+            if (!entries.length) return null;
+            return (
+              <section key={group.id} className="workspace-mobile-sheet-group">
+                <h2 className="workspace-mobile-sheet-group-title">{group.label}</h2>
+                <div className="workspace-mobile-sheet-list">
+                  {entries.map((entry) => {
+                    const Icon = entry.icon;
+                    return (
+                      <Link
+                        key={entry.id}
+                        to={entry.href}
+                        className="workspace-mobile-sheet-item"
+                        aria-current={active.applicationId === entry.surfaceId ? 'page' : undefined}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          setAccountOpen(false);
+                          activateApplication(entry.surfaceId, entry.href);
+                        }}
+                      >
+                        <SharedApplicationGlyph icon={Icon} className="workspace-mobile-sheet-icon" />
+                        <span className="workspace-mobile-sheet-copy">
+                          <strong>{entry.name}</strong>
+                          <small>{entry.description}</small>
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
           {!signedIn ? (
             <button
               type="button"

@@ -1,3 +1,4 @@
+import { GraphDriver, SandboxedGraphRuntime } from '@keeco/agent-runtime/graph';
 import { createHash } from 'node:crypto';
 import { researchCapabilities } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
@@ -822,6 +823,14 @@ function modelResponseValue(
 }
 
 export interface WorkflowGraphPortOptions {
+  readonly sandboxAgentStep?: (
+    args: Parameters<typeof nextAgentStepDecision>,
+    signal?: AbortSignal
+  ) => Promise<ReturnType<typeof nextAgentStepDecision>>;
+  readonly sandboxDriver?: (
+    plan: import('@keeco/agent-runtime/graph').GraphPlan,
+    run: RunRecord
+  ) => import('@keeco/agent-runtime/graph').GraphDriverPort;
   readonly sessionComposition?: GraphSessionCompositionPort;
   readonly pool?: Pool;
   readonly interactions?: Pick<WorkflowInteractions, 'poll'>;
@@ -833,9 +842,20 @@ export interface WorkflowGraphPortOptions {
 }
 
 export class NativeGraphExecutionPort implements GraphExecutionPort {
+  private defaultSandbox: SandboxedGraphRuntime | undefined;
+  private graphSandbox() {
+    return (this.defaultSandbox ??= new SandboxedGraphRuntime());
+  }
   private readonly interactionPoll: Pick<WorkflowInteractions, 'poll'>;
   constructor(private readonly options: WorkflowGraphPortOptions) {
     this.interactionPoll = options.interactions ?? new WorkflowInteractions(this.pool, options.now);
+  }
+
+  driver(plan: import('@keeco/agent-runtime/graph').GraphPlan, run: RunRecord) {
+    if (run.binding?.targetRequirements.deploymentTarget === 'sandbox') {
+      return this.options.sandboxDriver?.(plan, run) ?? this.graphSandbox().driver(plan);
+    }
+    return new GraphDriver(plan);
   }
 
   private get pool(): Pool {
@@ -874,7 +894,15 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
           (entry) => entry.requestKey === request.key
         )
       : [];
-    const next = nextAgentStepDecision(transcript, calls, steers);
+    const next =
+      run.binding?.targetRequirements.deploymentTarget === 'sandbox'
+        ? await (() => {
+            return (
+              this.options.sandboxAgentStep?.([transcript, calls, steers], context?.signal) ??
+              this.graphSandbox().nextAgentStep([transcript, calls, steers], context?.signal)
+            );
+          })()
+        : nextAgentStepDecision(transcript, calls, steers);
     if (next.kind === 'waiting') return next;
     if (next.kind === 'failed' || next.kind === 'unknown') {
       await this.options.sessionComposition?.release(run.id, request.key);
@@ -932,6 +960,9 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
         tool.sessionPlugin ||
         tool.cordis ||
         research.includes(tool.capability) ||
+        (published &&
+          'authoringExecution' in published &&
+          published.authoringExecution?.tools.includes(tool.capability)) ||
         tool.workflow ||
         tool.connector ||
         (run.binding?.targetRequirements.deploymentTarget === 'sandbox' && !tool.plugin)

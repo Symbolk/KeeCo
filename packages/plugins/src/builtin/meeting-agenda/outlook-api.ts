@@ -10,11 +10,15 @@ export const OUTLOOK_CALENDAR_SCOPES = [
 export const outlookAppInput = z
   .object({
     clientId: z.string().uuid(),
-    clientSecret: z.string().min(8).max(512)
+    clientType: z.enum(['web', 'desktop']).default('web'),
+    clientSecret: z.string().min(8).max(512).optional()
   })
-  .strict();
+  .strict()
+  .refine((app) => app.clientType === 'desktop' || !!app.clientSecret, {
+    message: 'Web clients require a secret'
+  });
 export type OutlookApp = z.infer<typeof outlookAppInput>;
-export const outlookCredential = outlookAppInput.extend({
+export const outlookCredential = outlookAppInput.safeExtend({
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
   expiresAt: z.number(),
@@ -105,7 +109,7 @@ export function createOutlookCalendarApi(fetchImpl: typeof fetch = fetch, now = 
       undefined,
       {
         client_id: app.clientId,
-        client_secret: app.clientSecret,
+        ...(app.clientSecret ? { client_secret: app.clientSecret } : {}),
         scope: OUTLOOK_CALENDAR_SCOPES.join(' '),
         ...grant
       }
@@ -135,7 +139,8 @@ export function createOutlookCalendarApi(fetchImpl: typeof fetch = fetch, now = 
     const verified = await identity(value.access_token);
     return {
       clientId: app.clientId,
-      clientSecret: app.clientSecret,
+      clientType: app.clientType,
+      ...(app.clientSecret ? { clientSecret: app.clientSecret } : {}),
       ...verified,
       scopes,
       accessToken: value.access_token,

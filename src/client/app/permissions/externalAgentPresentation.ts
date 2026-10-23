@@ -6,6 +6,8 @@ const agentDescriptions: Record<ExternalAgentAvailability['provider'], string> =
   codex: '编写代码、修复问题与运行测试',
   'claude-code': '理解代码库、开发功能与排查问题',
   opencode: '编写代码、修改项目与运行命令',
+  cursor: '理解项目、编写代码与继续已有任务',
+  'kimi-work': '查看本机 Kimi Work 项目与会话',
   zcode: '辅助编码、项目开发与问题排查',
   workbuddy: '处理文件、整理资料与协助办公',
   'deepseek-harness': '编写代码、执行任务与验证结果',

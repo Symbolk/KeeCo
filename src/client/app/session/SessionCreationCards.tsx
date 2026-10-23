@@ -36,7 +36,8 @@ export function SessionCreationCards({
   onPrepare,
   onCancel,
   onResume,
-  onUse
+  onUse,
+  onExecution
 }: {
   creations: SessionCreationView[];
   busyId?: string | undefined;
@@ -50,6 +51,7 @@ export function SessionCreationCards({
   onPrepare?: (creation: SessionCreationView, artifactKeys?: string[]) => void;
   onCancel?: (creation: SessionCreationView) => void;
   onResume?: (creation: SessionCreationView) => void;
+  onExecution?: (creation: SessionCreationView, sandbox: boolean) => void;
   onUse?: (artifact: SessionCreationView['artifacts'][number]) => void;
 }) {
   if (!creations.length) return null;
@@ -113,12 +115,53 @@ export function SessionCreationCards({
                     <ChevronRight className="sess-creation-chevron" size={15} aria-hidden />
                   </Disclosure.Summary>
                   <div className="sess-creation-content">
+                    {artifact.kind === 'agent' && (
+                      <label>
+                        运行方式{' '}
+                        <select
+                          aria-label="智能体运行方式"
+                          value={artifact.sandbox ? 'sandbox' : 'host'}
+                          disabled={
+                            readOnly ||
+                            busyId === creation.id ||
+                            !onExecution ||
+                            Boolean(artifact.publication) ||
+                            ['testing', 'publishing', 'cancelling', 'cancelled'].includes(
+                              creation.state
+                            )
+                          }
+                          onChange={(event) =>
+                            onExecution?.(creation, event.target.value === 'sandbox')
+                          }
+                        >
+                          <option value="host">受控本机运行</option>
+                          <option value="sandbox">沙箱运行</option>
+                        </select>
+                        <p>更改后需重新测试；两种方式均遵守工具授权和审计。</p>
+                      </label>
+                    )}
                     <p className="sess-creation-description">{artifact.summary}</p>
                     {artifact.updatesExisting ? (
                       <p>
                         更新已有{artifact.kind === 'agent' ? '智能体' : '技能'}
                         ，确认发布后新版本生效。
                       </p>
+                    ) : null}
+                    {artifact.authoringExecution ? (
+                      <div>
+                        <p className="sess-creation-caption">所需工具与测试范围</p>
+                        <p>{artifact.authoringExecution.tools.join('、')}</p>
+                        <p>
+                          每个样例最多 {artifact.authoringExecution.maxToolCalls} 次工具调用。
+                          {artifact.authoringExecution.browserFixture
+                            ? ' 浏览器使用临时测试页面。'
+                            : ''}
+                          {artifact.authoringExecution.computerFixture
+                            ? ' 电脑操作使用本机专用测试窗口。'
+                            : ''}
+                          能力声明不授予权限，实际使用时仍检查授权。
+                        </p>
+                      </div>
                     ) : null}
                     {artifact.research ? (
                       <div>

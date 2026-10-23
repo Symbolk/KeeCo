@@ -1,3 +1,4 @@
+import { authoringExecutionSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import { agentResearchSchema } from '@keeco/contracts';
 import { creatorReferenceMaterials } from '@keeco/creator-runtime';
@@ -8,6 +9,7 @@ const example = z.strictObject({
   expectation: z.string().trim().min(1).max(4000)
 });
 export const agentCreatorInput = z.strictObject({
+  authoringExecution: authoringExecutionSchema.optional(),
   target: z
     .strictObject({ agentId: z.string().uuid(), expectedDraftVersion: z.number().int().positive() })
     .optional(),
@@ -25,6 +27,7 @@ export const agentCreatorInput = z.strictObject({
         description: z.string().trim().min(1).max(2000),
         instruction: z.string().trim().min(1).max(60000),
         references: creatorReferenceMaterials.optional(),
+        authoringExecution: authoringExecutionSchema.optional(),
         examples: z.array(example).min(1).max(5)
       })
     )

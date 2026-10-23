@@ -17,6 +17,8 @@ export const externalAgentProviderSchema = z.enum([
   'codex',
   'claude-code',
   'opencode',
+  'cursor',
+  'kimi-work',
   'zcode',
   'workbuddy',
   'deepseek-harness',
@@ -25,7 +27,7 @@ export const externalAgentProviderSchema = z.enum([
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
 export const externalAgentNames: Record<ExternalAgentProvider, string> = {
-  codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', zcode: 'ZCode',
+  codex: 'Codex', 'claude-code': 'Claude Code', opencode: 'OpenCode', cursor: 'Cursor', 'kimi-work': 'Kimi Work', zcode: 'ZCode',
   workbuddy: 'WorkBuddy', 'deepseek-harness': 'DeepSeek Harness', openclaw: 'OpenClaw', 'hermes-agent': 'Hermes Agent'
 };
 /** Native references are provenance, not KeeCo identity or resource authorization. */

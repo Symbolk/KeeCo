@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { ConnectorInvokeError } from '@keeco/connections';
 
-export const DINGTALK_CALENDAR_SCOPES = ['openid', 'Calendar.Event.Read'];
+// Calendar.Event.Read is a console API permission, not an OAuth login scope.
+export const DINGTALK_CALENDAR_SCOPES = ['openid'];
 /** External path segment, never a KeeCo entity identifier. */
 export const dingtalkReference = z
   .string()

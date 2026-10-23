@@ -1,6 +1,7 @@
 import { z } from 'zod';
 export * from './session-commands.js';
 export * from './research.js';
+export * from './authoring-execution.js';
 export * from './execution-options.js';
 export * from './session-office-scenario.js';
 import {

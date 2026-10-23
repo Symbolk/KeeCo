@@ -37,6 +37,7 @@ import { assertLocalGraphPlan } from './local-graph.js';
 
 /** Host adapters for the same authoring, server admission, publication and installed-release authority. */
 export async function openLocalAgents(options: {
+  sandbox?: import("@keeco/execution-plane").SandboxLaneResolver;
   app: FastifyInstance;
   db: SqliteDatabase;
   catalog: ModelCatalogStore;
@@ -45,6 +46,7 @@ export async function openLocalAgents(options: {
   skills: Awaited<ReturnType<typeof openLocalSkills>>;
   actor(): Promise<{ tenantId: string; userId: string } | null>;
 }) {
+  const checkGraph = (plan: import("@keeco/agent-runtime/graph").GraphPlan) => assertLocalGraphPlan(plan, options.sandbox);
   const store = await SqliteAgentPlatformStore.open(options.db);
   const authoring = new AgentAuthoringService(store);
   const lifecycle = new AgentLifecycleService(store);
@@ -74,7 +76,8 @@ export async function openLocalAgents(options: {
     store,
     models,
     skills: options.skills.publications,
-    checkGraph: assertLocalGraphPlan
+    checkGraph,
+    ...(options.sandbox ? { sandbox: options.sandbox } : {})
   });
   const builder = new NativeAgentBuildService(store, authorize);
   const admission = new AgentAdmissionService(
@@ -82,7 +85,7 @@ export async function openLocalAgents(options: {
     configurations,
     authorize,
     undefined,
-    assertLocalGraphPlan
+    checkGraph
   );
   const resolveActor = async (request: FastifyRequest) => {
     const actor = request.localActor;
@@ -129,7 +132,7 @@ export async function openLocalAgents(options: {
       const plan = compileSealedPlan(spec);
       if (!plan)
         throw new AgentPlatformError('native_execution_unsupported', 'Graph plan unavailable');
-      assertLocalGraphPlan(plan);
+      checkGraph(plan);
     },
     resolveActor: (request) => request.localActor
   });
@@ -144,10 +147,10 @@ export async function openLocalAgents(options: {
     models,
     pins: {
       async resolveInstalledRelease(input) {
-        const view = await agentPinAuthorityOf(lifecycle, configurations).resolveInstalledRelease(
+        const view = await agentPinAuthorityOf(lifecycle, configurations, options.sandbox).resolveInstalledRelease(
           input
         );
-        if (view.graph) assertLocalGraphPlan(view.graph.plan);
+        if (view.graph) checkGraph(view.graph.plan);
         return view;
       }
     } as ReturnType<typeof agentPinAuthorityOf>

@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { configPath, loadConfig } from '@keeco/config';
 import { DevelopmentBuildGate } from './dev-build-gate.js';
-import { prepareDevDesktopRuntime } from './dev-desktop-runtime.js';
+import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
 
 const filename = configPath(process.argv.slice(2));
 const config = await loadConfig(filename);
@@ -76,7 +76,10 @@ const buildGate = new DevelopmentBuildGate(() => {
 });
 function startApi() {
   if (stopping || !buildGate.canStart) return;
-  if (desktopLocal) copyFileSync('apps/desktop/src/preload.cjs', 'apps/desktop/dist/preload.cjs');
+  if (desktopLocal) {
+    prepareDevSystemCalendar();
+    copyFileSync('apps/desktop/src/preload.cjs', 'apps/desktop/dist/preload.cjs');
+  }
   api = desktopLocal
     ? spawn(
         electronBinary!,
@@ -145,6 +148,8 @@ compiler.once('exit', (code) => {
 const developmentRoot = 'packages/plugins/src/builtin/authoring';
 if (desktopLocal) {
   assetWatchers.push(watch('apps/desktop/src/preload.cjs', () => buildGate.requestRestart()));
+  assetWatchers.push(watch('apps/desktop/native', () => buildGate.requestRestart()));
+  assetWatchers.push(watch('scripts/release/build-system-calendar.mjs', () => buildGate.requestRestart()));
 }
 for (const entry of readdirSync(developmentRoot, { withFileTypes: true })) {
   const skills = join(developmentRoot, entry.name, 'skills');

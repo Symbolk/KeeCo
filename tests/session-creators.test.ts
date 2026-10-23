@@ -8,6 +8,7 @@ import {
   creatorDigest,
   type CreatorDomain
 } from '@keeco/creator-runtime';
+import { agentCreatorContribution } from '@keeco/agent-creator';
 import { skillCreatorContribution } from '@keeco/skill-creator';
 import {
   creatorHumanDecision,
@@ -18,20 +19,21 @@ const close: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of close.splice(0)) await cleanup();
 });
-async function fixture() {
+async function fixture(kind: 'agent' | 'skill' = 'skill') {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
   const registry = new CreatorRegistry();
   registry.register(skillCreatorContribution());
+  registry.register(agentCreatorContribution());
   let published = 0;
   let otherInteraction = false;
   const domain: CreatorDomain = {
-    async save({ content }) {
+    async save({ content, previous }) {
       return {
-        kind: 'skill',
-        entityId: newEntityId(),
+        kind,
+        entityId: previous?.entityId ?? newEntityId(),
         name: String(content['name']),
         summary: 'fixture',
-        version: 1,
+        version: (previous?.version ?? 0) + 1,
         digest: creatorDigest(content)
       };
     },
@@ -89,7 +91,7 @@ async function fixture() {
   const prepare = async (key = 'request') => {
     const job = await service.create(
       actor,
-      'skill-creator',
+      kind === 'agent' ? 'agent-creator' : 'skill-creator',
       {
         name: '技能',
         description: '用途',
@@ -322,4 +324,31 @@ it('binds continue-refining to the current card and never publishes it', async (
   expect(creatorHumanDecision('继续优化')).toBe('continue_refining');
   expect(creatorHumanDecision('继续修改')).toBe('continue_refining');
   expect(creatorHumanDecision('如果还能提升就继续优化')).toBeNull();
+});
+
+it('persists the user sandbox choice and invalidates old test and publication confirmations', async () => {
+  const f = await fixture('agent');
+  const before = await f.prepare();
+  const request = {
+    method: 'POST' as const,
+    url: `/api/v1/sessions/${f.actor.sessionId}/creations/${before.id}/execution`,
+    headers: { 'x-fixture-user': f.actor.userId },
+    payload: { expectedVersion: before.version, sandbox: true }
+  };
+  const changed = await f.app.inject(request);
+  expect(changed.statusCode, changed.body).toBe(200);
+  expect(changed.json().creation.artifacts[0].sandbox).toBe(true);
+  expect(changed.json().creation.confirmation).toBeUndefined();
+  const saved = await f.service.get(f.actor, before.id);
+  expect(saved.artifacts[0]!.evidence).toBeUndefined();
+  expect(saved.artifacts[0]!.candidate).toBeUndefined();
+  expect(saved.input.sandbox).toBe(true);
+  expect((await f.app.inject(request)).statusCode).toBe(409);
+  const read = await f.app.inject({
+    method: 'GET',
+    url: `/api/v1/sessions/${f.actor.sessionId}/creations`,
+    headers: request.headers
+  });
+  expect(read.json().creations[0].artifacts[0].sandbox).toBe(true);
+  expect(f.published()).toBe(0);
 });

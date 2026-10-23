@@ -24,7 +24,7 @@ const config = {
   clientId: 'isolated-google.apps.googleusercontent.com',
   clientSecret: 'isolated-google-secret'
 };
-async function world() {
+async function world(product = false) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-google-'));
   clean.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'calendar.sqlite'));
@@ -135,7 +135,7 @@ async function world() {
     actor: async () => ({ ...actor, accountId: current }),
     localOrigin: 'http://127.0.0.1:4310'
   };
-  const auth = createGoogleAuth({ ...common, api });
+  const auth = createGoogleAuth({ ...common, api, ...(product ? { productClientId: config.clientId } : {}) });
   await db.query('CREATE TABLE identity_accounts(id TEXT PRIMARY KEY)', []);
   await db.query('INSERT INTO identity_accounts VALUES(?)', [actor.accountId]);
   const agendaStore = await createSqliteAgendaStore(db);
@@ -147,7 +147,7 @@ async function world() {
       if (id !== current) throw new Error('changed');
     }
   });
-  await auth.configure(actor.accountId, config);
+  if (!product) await auth.configure(actor.accountId, config);
   async function authorize(connectionId?: string) {
     const url = new URL((await auth.begin(actor.accountId, connectionId)).authorizeUrl);
     await auth.complete({ code: 'isolated-google-code', state: url.searchParams.get('state') });
@@ -333,4 +333,35 @@ it('refuses insufficient consent and stops all reads after local revocation', as
   expect(w.fetcher).toHaveBeenCalledTimes(count);
   w.omitScope();
   await expect(w.authorize()).rejects.toThrow();
+});
+
+
+it('uses a product desktop client without per-user application setup and keeps refresh free of app secrets', async () => {
+  const w = await world(true);
+  expect(await w.auth.status(w.actor.accountId)).toMatchObject({ configured: true, phase: 'idle' });
+  await expect(w.auth.configure(w.actor.accountId, config)).rejects.toMatchObject({ statusCode: 403 });
+  const { url, id } = await w.authorize();
+  expect(url.searchParams.get('client_id')).toBe(config.clientId);
+  expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+  w.advance();
+  await w.auth.calendars(w.actor.accountId, id);
+  const exchanges = w.fetcher.mock.calls.filter(([input]) => String(input).endsWith('/token'));
+  expect(exchanges.length).toBeGreaterThanOrEqual(2);
+  expect(exchanges.some(([, init]) => new URLSearchParams(String(init?.body)).get('grant_type') === 'refresh_token')).toBe(true);
+  for (const [, init] of exchanges) expect(new URLSearchParams(String(init?.body)).has('client_secret')).toBe(false);
+});
+
+it('finishes a pending authorization with its original app after the bundled registration changes', async () => {
+  const w = await world(true);
+  const pending = new URL((await w.auth.begin(w.actor.accountId)).authorizeUrl);
+  w.auth.dispose();
+  const nextClient = 'isolated-next-product.apps.googleusercontent.com';
+  const updated = createGoogleAuth({ ...w.common, api: w.api, productClientId: nextClient });
+  await updated.complete({ code: 'isolated-code', state: pending.searchParams.get('state') });
+  const exchange = w.fetcher.mock.calls.find(([input]) => String(input).endsWith('/token'))!;
+  expect(new URLSearchParams(String(exchange[1]?.body)).get('client_id')).toBe(config.clientId);
+  const nextAttempt = new URL((await updated.begin(w.actor.accountId)).authorizeUrl);
+  expect(nextAttempt.searchParams.get('client_id')).toBe(nextClient);
+  await updated.cancel(w.actor.accountId);
+  updated.dispose();
 });

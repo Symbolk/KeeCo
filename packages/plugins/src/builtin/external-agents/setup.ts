@@ -11,6 +11,7 @@ import { runClaudeProcess } from './claude-process.js';
 import { codexLaunchArgs, readCodexAccount } from './codex.js';
 import { workbuddyBroker } from './workbuddy-native.js';
 import { isNativeAcpProvider } from './native-acp-config.js';
+import { NativeAcpLibrary } from './native-acp-library.js';
 
 type Provider = ExternalAgentProvider;
 type Login = {
@@ -128,6 +129,8 @@ export class DesktopExternalAgentSetup {
     const config = await this.discovery.configuration(provider);
     if (!config) throw new Error('external_agent_not_installed');
     const saved = await this.settings(accountId, provider);
+    if (provider === 'cursor' && saved?.auth_mode === 'keeco')
+      throw new Error('external_agent_model_source_unsupported');
     if (isNativeAcpProvider(provider)) return { ...config, nativeConfiguration: true,
       modelSource: saved?.auth_mode === 'keeco' ? 'keeco' as const : 'local' as const,
       ...(saved?.auth_mode === 'keeco' ? { model: String(saved.model) } : {}),
@@ -176,6 +179,7 @@ export class DesktopExternalAgentSetup {
       apiKey?: string | undefined;
     }
   ) {
+    if (provider === 'cursor' && input.authMode !== 'local') throw new Error('external_agent_model_source_unsupported');
     if (isNativeAcpProvider(provider) && !['local', 'keeco'].includes(input.authMode)) throw new Error('external_agent_native_login_managed_by_runtime');
     if (input.authMode === 'keeco' && (!isNativeAcpProvider(provider) || !input.model || input.apiKey || input.baseUrl)) throw new Error('external_agent_model_source_invalid');
     if (
@@ -322,7 +326,7 @@ export class DesktopExternalAgentSetup {
   }
 
   async check(accountId: string, provider: Provider): Promise<ExternalAgentSetup> {
-    if (isNativeAcpProvider(provider)) return { ...(await this.view(accountId, provider)), message: (await this.view(accountId, provider)).authMode === 'keeco' ? '使用 KeeCo 选定模型；实际授权在任务执行时校验' : '登录与模型由本机智能体管理，实际访问在委托任务时验证' };
+    if (isNativeAcpProvider(provider) && provider !== 'cursor') return { ...(await this.view(accountId, provider)), message: (await this.view(accountId, provider)).authMode === 'keeco' ? '使用 KeeCo 选定模型；实际授权在任务执行时校验' : '登录与模型由本机智能体管理，实际访问在委托任务时验证' };
     const key = this.key(accountId, provider);
     const pending = this.pendingChecks.get(key);
     if (pending) return pending;
@@ -342,6 +346,20 @@ export class DesktopExternalAgentSetup {
     const revision = this.revisions.get(key) ?? 0;
     try {
       const view = await this.view(accountId, provider);
+      if (provider === 'cursor') {
+        const config = await this.discovery.configuration(provider);
+        if (!config || !('nativeAcp' in config)) throw new Error('external_agent_not_installed');
+        const native = new NativeAcpLibrary('cursor', undefined, config);
+        try { view.authentication = await native.authentication(); }
+        finally { await native.close(); }
+        if (view.authentication !== 'signed-in') view.message = view.authentication === 'signed-out'
+          ? 'Cursor 原生连接尚未认证。请运行 cursor-agent login 后重新检查。'
+          : 'Cursor 原生连接检查失败，请确认安装版本和网络后重试。';
+        else delete view.message;
+        if ((this.revisions.get(key) ?? 0) !== revision) return this.view(accountId, provider);
+        this.checks.set(key, view);
+        return view;
+      }
       if (['opencode', 'zcode', 'workbuddy'].includes(provider)) {
         // ACP authentication is not a browser OAuth ceremony. Validate that the
         // host can decrypt this account's configured connection without launching it.

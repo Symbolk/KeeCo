@@ -13,3 +13,5 @@ identification only.
 - WorkBuddy icon: bundled `Contents/Resources/icon.icns` in WorkBuddy 5.8.3.
   Both are reduced PNGs used solely to identify the corresponding installed application.
 - Hermes Agent icon: NousResearch/hermes-agent, `website/static/img/favicon.svg` (MIT project); retained for application identification.
+- Cursor icon: installed Cursor desktop application's `cursor_blame_logo.svg`; retained for application identification.
+- Kimi Work icon: existing Kimi brand asset with a dark background for contrast; retained for application identification.

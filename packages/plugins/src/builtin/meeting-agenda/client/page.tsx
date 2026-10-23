@@ -15,6 +15,7 @@ import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { CalendarConnectionDialog } from './calendar-connection';
 import { CaldavConnectionDialog } from './caldav-connection';
+import { CalendarDiscoveryDialog } from './discovery';
 import { groupAgendaOccurrences } from '../occurrences';
 
 const path = '/api/v1/meeting-agenda';
@@ -48,6 +49,8 @@ export default function AgendaPage({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sourceForm, setSourceForm] = useState(false);
+  const [discoveryForm, setDiscoveryForm] = useState(false);
+  const returnToDiscovery = useRef(false);
   const [calendarForm, setCalendarForm] = useState(false);
   const [connectionForm, setConnectionForm] = useState<
     'feishu' | 'google' | 'outlook' | 'dingtalk' | 'wecom' | 'tencent-meeting'
@@ -229,6 +232,7 @@ export default function AgendaPage({
       <header className="meeting-agenda-header">
         {!embedded && <h1>日程</h1>}
         <div className="meeting-agenda-actions">
+          <Button onClick={() => setDiscoveryForm(true)}>自动发现日历</Button>
           <Button disabled={busy} onClick={() => void run(async () => {})}>
             刷新
           </Button>
@@ -240,7 +244,7 @@ export default function AgendaPage({
           >
             整理邀请
           </Button>
-          <Button onClick={() => setSourceForm(true)}>添加来源</Button>
+          <Button onClick={() => setSourceForm(true)}>手动添加</Button>
         </div>
       </header>
       {error && <p role="alert">{error}</p>}
@@ -382,21 +386,42 @@ export default function AgendaPage({
           }
         ]}
       />
+      {discoveryForm && (
+        <CalendarDiscoveryDialog
+          assertActive={assertActive}
+          onClose={() => setDiscoveryForm(false)}
+          onConnected={refresh}
+          onConnectProvider={(provider) => {
+            returnToDiscovery.current = true;
+            setDiscoveryForm(false);
+            setConnectionForm(provider);
+          }}
+        />
+      )}
       {connectionForm === 'wecom' || connectionForm === 'tencent-meeting' ? (
         <CaldavConnectionDialog
           key={connectionForm}
           provider={connectionForm}
           open
-          onClose={() => setConnectionForm(undefined)}
+          onClose={() => {
+            setConnectionForm(undefined);
+            setDiscoveryForm(returnToDiscovery.current);
+            returnToDiscovery.current = false;
+          }}
           onConnected={refresh}
           assertActive={assertActive}
         />
       ) : (
         <CalendarConnectionDialog
+          returnAfterAuthorization={returnToDiscovery.current}
           key={connectionForm ?? 'closed'}
           provider={connectionForm ?? 'feishu'}
           open={!!connectionForm}
-          onClose={() => setConnectionForm(undefined)}
+          onClose={() => {
+            setConnectionForm(undefined);
+            setDiscoveryForm(returnToDiscovery.current);
+            returnToDiscovery.current = false;
+          }}
           onConnected={refresh}
           assertActive={assertActive}
         />

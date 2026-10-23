@@ -23,6 +23,7 @@ export * from './lifecycle.js';
 export { AgentLifecycleService } from './lifecycle-service.js';
 export * from './workflow-spec.js';
 export { WorkflowAuthoringService } from './workflow-service.js';
+export * from './workflow-editing.js';
 export * from './runtime-modes.js';
 export * from './workflow-lifecycle.js';
 export { WorkflowLifecycleService } from './workflow-lifecycle-service.js';

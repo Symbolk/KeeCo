@@ -62,6 +62,7 @@ export function agentCreatorContribution(): CreatorContribution {
             dependencies: keys,
             content: {
               ...(data.target ? { target: data.target } : {}),
+              ...(data.authoringExecution ? { authoringExecution: data.authoringExecution } : {}),
               name: data.name,
               description: data.description,
               instruction: data.instruction,

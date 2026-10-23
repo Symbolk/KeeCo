@@ -3813,6 +3813,7 @@ async function buildAppCore(
       });
       optimizationServices = createPersonalOptimizationServices({
         pool,
+        research: researchTools,
         registry: optimizationRegistry,
         ...(skillEvaluation ? { evaluation: skillEvaluation.service } : {}),
         models: catalogStore,

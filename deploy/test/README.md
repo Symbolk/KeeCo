@@ -15,9 +15,9 @@ The edge serves `/downloads/` directly from the read-only
 reviewed public installers, installation notes and SHA-256 checksums there;
 never use the private config, business attachments, or credentials directory.
 Versioned releases live under `desktop/v<version>/`. Desktop releases use one
-canonical SemVer everywhere, currently `0.0.8-beta` (major/minor/patch each
-0–999). Use `desktop/v0.0.8-beta/` and
-`KeeCo-0.0.8-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
+canonical SemVer everywhere, currently `0.0.9-beta` (major/minor/patch each
+0–999). Use `desktop/v0.0.9-beta/` and
+`KeeCo-0.0.9-beta-<os>-<arch>.<ext>`; channel plans, download catalogs and signed
 update metadata use the same version. Historical `0.1.0-beta.N` versions are
 higher under SemVer, so moving them to this reset series requires a complete
 installer and separate upgrade acceptance, without automatic downgrades.

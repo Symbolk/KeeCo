@@ -8,10 +8,12 @@ import type { ProjectView } from '@keeco/contracts';
 import { announceProjectsChanged, getProject, projectHref, updateProject } from './projectApi';
 import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayout';
+import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
 /** The tree and pinned shortcuts expose the same context and keyboard menu. */
 export function ProjectActionsMenu({
   project,
+  relatedProjects = [],
   pinned,
   onPin,
   onMoveUp,
@@ -21,6 +23,7 @@ export function ProjectActionsMenu({
   children
 }: {
   project: ProjectView;
+  relatedProjects?: ProjectView[];
   pinned: boolean;
   onPin: () => void;
   onMoveUp?: () => void;
@@ -64,10 +67,32 @@ export function ProjectActionsMenu({
         onOpenChange={setOpen}
         menu={{
           items: [
+            ...(relatedProjects.length > 1
+              ? [
+                  {
+                    key: 'folder-projects',
+                    label: '同目录的项目',
+                    children: relatedProjects.map((member) => ({
+                      key: `project:${member.id}`,
+                      label: (
+                        <>
+                          <NativeAgentBadge iconOnly source={member.externalAgent} />
+                          {member.name}
+                        </>
+                      )
+                    }))
+                  },
+                  { type: 'divider' as const },
+                  { key: 'current-project', label: `当前操作项目：${project.name}`, disabled: true }
+                ]
+              : []),
             { key: 'compose', label: '新建会话', disabled: project.lifecycle !== 'active' },
             { key: 'overview', label: '项目概览' },
             { key: 'files', label: '浏览文件' },
-            { key: 'sessions', label: '查看全部会话' },
+            {
+              key: 'sessions',
+              label: relatedProjects.length > 1 ? '查看此项目会话' : '查看全部会话'
+            },
             { key: 'memory', label: '查看项目记忆' },
             { type: 'divider' },
             { key: 'pin', label: pinned ? '取消置顶' : '置顶项目' },
@@ -87,6 +112,11 @@ export function ProjectActionsMenu({
           onClick: ({ key }) => {
             setOpen(false);
             setError('');
+            if (key.startsWith('project:') && beforeNavigate()) {
+              navigate(projectHref(key.slice('project:'.length)));
+              onOpen();
+              return;
+            }
             if (key === 'files' && layout?.openProjectFiles) {
               layout.openProjectFiles(project.id, project.name);
               onOpen();

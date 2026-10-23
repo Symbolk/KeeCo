@@ -73,6 +73,7 @@
     "@keeco/intent-router": "0.1.0",
     "@keeco/evaluation": "0.1.0",
     "@keeco/bench-skillsbench": "0.1.0",
-    "@keeco/connections": "0.1.0"
+    "@keeco/connections": "0.1.0",
+    "@keeco/browser-use-playwright": "0.1.0"
   }
 }

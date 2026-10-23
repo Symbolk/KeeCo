@@ -1,3 +1,4 @@
+import { authoringExecutionSchema } from '@keeco/contracts';
 import { authoringGuidance, loadAuthoringSkill } from '@keeco/authoring-guidance';
 import type { Plugin } from '@keeco/cordis';
 import {
@@ -9,6 +10,7 @@ import { z } from 'zod';
 
 export const skillCreatorInput = z.strictObject({
   benchmarkPlanId: z.string().uuid().optional(),
+  authoringExecution: authoringExecutionSchema.optional(),
   target: z
     .strictObject({
       skillId: z.string().uuid(),
@@ -79,6 +81,7 @@ export function skillCreatorContribution(): CreatorContribution {
             content: {
               ...(data.benchmarkPlanId ? { benchmarkPlanId: data.benchmarkPlanId } : {}),
               ...(data.target ? { target: data.target } : {}),
+              ...(data.authoringExecution ? { authoringExecution: data.authoringExecution } : {}),
               name: data.name,
               description: data.description,
               instruction: data.instruction,

@@ -1,3 +1,4 @@
+import { authoringExecutionSchema, type AuthoringExecution } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { SkillError } from './types.js';
 
@@ -35,6 +36,7 @@ export interface SkillAssetEntry {
 }
 
 export interface SkillManifest {
+  authoringExecution?: AuthoringExecution;
   /** v1 inline entry document; empty for v2. */
   instructionTemplate?: string;
   /** v2 instruction asset path (always SKILL_ENTRY_PATH). */
@@ -172,6 +174,10 @@ export interface CanonicalManifestResult {
 }
 
 export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestResult {
+  const execution =
+    input.authoringExecution === undefined
+      ? undefined
+      : authoringExecutionSchema.parse(input.authoringExecution);
   const inputSchemaDigest = input.inputSchemaDigest.trim();
   const outputSchemaDigest = input.outputSchemaDigest.trim();
   const pluginKeys = normalizedIdentifiers(input.pluginKeys ?? []);
@@ -198,6 +204,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
   }
 
   const manifest: SkillManifest = {
+    ...(execution ? { authoringExecution: execution } : {}),
     ...(input.instructionTemplate !== undefined
       ? { instructionTemplate: input.instructionTemplate.trim() }
       : {}),
@@ -244,6 +251,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
       sizeBytes: asset.sizeBytes
     }));
   }
+  if (execution) wire['authoringExecution'] = execution;
   const body = JSON.stringify(wire);
   return { manifest, body, digest: sha256Digest(`${schemaVersion}\n${body}`), schemaVersion };
 }

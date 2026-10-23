@@ -63,6 +63,7 @@ export interface LocalHttpAppOptions {
   readonly host: string;
   /** The single configured UI origin (loopback). */
   readonly origin: string;
+  readonly callbackOrigins?: readonly { origin: string; path: string }[];
   readonly cookie: { name: string; secure: boolean };
   /** Live capability projection; closed over by GET /api/v1/system/local-runtime. */
   readonly status: () => LocalRuntimeStatus;
@@ -111,6 +112,7 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     mode: 'local-default',
     host: options.host,
     origin: options.origin,
+    ...(options.callbackOrigins ? { callbackOrigins: options.callbackOrigins } : {}),
     ...(options.devUi ? { additionalOrigins: options.devUi.additionalOrigins } : {}),
     accounts: options.accounts,
     cookie: options.cookie

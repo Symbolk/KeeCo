@@ -17,6 +17,8 @@ export const projectFolderUpdateSchema = z.strictObject({
   selectionToken: z.string().min(32).max(100).nullable()
 });
 export interface ProjectView {
+  /** Host-confirmed navigation grouping only; never replaces project ownership or grants. */
+  navigationGroupId?: string;
   externalAgent?: import('./external-agents.js').NativeAgentSource;
   id: string;
   name: string;

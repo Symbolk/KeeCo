@@ -1,3 +1,4 @@
+import { authoringExecutionSchema } from '@keeco/contracts';
 import { agentResearchSchema, sessionConnectorSelectionSchema } from '@keeco/contracts';
 // Definition grammar ported from the frozen first-party client.
 // Kept in the domain package: no runtime import from client/apps.
@@ -52,6 +53,7 @@ const plaintextSecretPattern =
 
 const AGENT_TOP_LEVEL_KEYS = [
   'research',
+  'authoringExecution',
   'apiVersion',
   'kind',
   'metadata',
@@ -1898,6 +1900,8 @@ function expressionChildren(expression: Expression): Expression[] {
 
 export function parseAgentSpec(value: unknown): AgentSpec {
   const spec = closedObject(value, '', AGENT_TOP_LEVEL_KEYS, AGENT_TOP_LEVEL_REQUIRED);
+  if (spec.authoringExecution !== undefined && !authoringExecutionSchema.safeParse(spec.authoringExecution).success)
+    fail('/authoringExecution', 'invalid required tool policy');
   if (spec.research !== undefined && !agentResearchSchema.safeParse(spec.research).success)
     fail('/research', 'invalid research source or delivery policy');
   if (spec.apiVersion !== AGENT_API_VERSION) {

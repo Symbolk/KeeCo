@@ -212,7 +212,7 @@ export const sessionSubmissionRequestSchema = z
       (!body.externalProjectGrantId ||
         body.externalAgent === 'codex' ||
         body.externalAgent === 'zcode' ||
-        body.externalAgent === 'workbuddy' || body.externalAgent === 'deepseek-harness' || body.externalAgent === 'hermes-agent' || body.externalAgent === 'openclaw') &&
+        body.externalAgent === 'workbuddy' || body.externalAgent === 'deepseek-harness' || body.externalAgent === 'hermes-agent' || body.externalAgent === 'openclaw' || body.externalAgent === 'cursor') &&
       (!body.externalAgent ||
       (['advance', 'queue'].includes(body.kind) &&
         !body.agentId &&

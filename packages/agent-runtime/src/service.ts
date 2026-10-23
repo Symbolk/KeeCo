@@ -665,9 +665,11 @@ export class AgentRunService {
     // F02.1: seal the execution authority with the resolved binding, before
     // the row exists — the sealed kind is part of the run's durable identity
     // and a duplicate submission returns the original row's kind.
-    const executionKind = directExternalCapability(binding.binding) ? 'legacy' : this.defaultExecutionKind
-      ? this.defaultExecutionKind({ binding: binding.binding })
-      : 'legacy';
+    const executionKind = directExternalCapability(binding.binding)
+      ? 'legacy'
+      : this.defaultExecutionKind
+        ? this.defaultExecutionKind({ binding: binding.binding })
+        : 'legacy';
     let result: SubmitOutcome;
     try {
       result = await this.store.submitRun({
@@ -827,6 +829,39 @@ export class AgentRunService {
     return { outcome: 'resolved' as const, binding: result.binding };
   }
 
+  /** Trusted authoring broker: persist a bounded tool-only session in the same
+   * ledger and dispatcher. A model cannot select this entrypoint or supply its binding. */
+  async openAuthoringToolSession(input: {
+    id: string;
+    taskId: string;
+    ownerSessionId: string;
+    binding: import('./execution/binding.js').ExecutionBinding;
+    prompt: string;
+  }) {
+    const binding = input.binding;
+    const scope = this.submissionScope(binding.principal);
+    const created = await this.store.submitRun({
+      runId: input.id,
+      taskId: input.taskId,
+      ...scope,
+      authority: this.authority,
+      idempotencyKey: input.id,
+      idempotencyDigest: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+      prompt: input.prompt,
+      tools: binding.tools.map((tool) => tool.capability),
+      budget: binding.budget,
+      binding,
+      principal: binding.principal,
+      history: null,
+      executionKind: 'legacy',
+      toolSession: { ownerSessionId: input.ownerSessionId },
+      now: this.now()
+    });
+    if (created.outcome !== 'created') throw new Error('authoring_run_conflict');
+    await this.initializeRun(created.run);
+    return (await this.store.getRun(created.run.id))!;
+  }
+
   async prepareModelSelection(
     input: RunSubmit,
     context: SubmissionContext
@@ -887,6 +922,10 @@ export class AgentRunService {
    */
   private async initializeRun(run: RunRecord): Promise<void> {
     if (!this.canServeRun(run)) return;
+    if ((run.driverState as { version?: unknown } | null)?.version === 'authoring-tools/v1') {
+      await this.store.advanceDriver(run.id, run.driverVersion, { status: 'running' }, this.now());
+      return;
+    }
     if (this.graph && (await this.graph.initialize(run))) return;
     if (run.binding?.graph) throw new Error('A sealed graph cannot fall back to the agent loop');
     let initial: DriverState;
@@ -954,11 +993,14 @@ export class AgentRunService {
         initial = this.pinDriver({
           ...this.driver.initialize(run.input.prompt),
           phase: 'tools',
-          pendingTools: [{
-            // Host request correlation, not a generated entity or model-produced call.
-            toolCallId: `direct:${run.id}`, name: direct,
-            arguments: JSON.stringify({ prompt: run.input.prompt })
-          }]
+          pendingTools: [
+            {
+              // Host request correlation, not a generated entity or model-produced call.
+              toolCallId: `direct:${run.id}`,
+              name: direct,
+              arguments: JSON.stringify({ prompt: run.input.prompt })
+            }
+          ]
         });
       }
     } catch {
@@ -3093,13 +3135,24 @@ export class AgentRunService {
     if (directExternalCapability(run.binding)) {
       const call = roundCalls.length === 1 ? roundCalls[0] : undefined;
       const result = call?.result;
-      if (!call || call.status !== 'succeeded' || result?.state !== 'completed' ||
-          typeof result.output !== 'string') {
-        await this.failRun(run, 'internal_error', '外部智能体未确认任务完成，请检查连接或审批结果。');
+      if (
+        !call ||
+        call.status !== 'succeeded' ||
+        result?.state !== 'completed' ||
+        typeof result.output !== 'string'
+      ) {
+        await this.failRun(
+          run,
+          'internal_error',
+          '外部智能体未确认任务完成，请检查连接或审批结果。'
+        );
         return;
       }
       await this.applyDriverTransition(state, run.driverVersion, runId, (current) => ({
-        ...current, phase: 'done', pendingTools: [], finalOutput: result.output as string
+        ...current,
+        phase: 'done',
+        pendingTools: [],
+        finalOutput: result.output as string
       }));
       await this.step(runId);
       return;

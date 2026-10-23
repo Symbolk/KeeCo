@@ -29,6 +29,8 @@ export interface DevServiceMapping {
 }
 
 export interface EgressPolicyOptions {
+  /** Authoring fixtures can prohibit every public destination. */
+  readonly allowPublicNetwork?: boolean;
   /** Loopback/private services allowed per project binding (§10.1). */
   readonly devServices?: readonly DevServiceMapping[];
   /** Extra public hosts always allowed regardless of other rules. */
@@ -88,10 +90,12 @@ export function classifyHost(host: string): 'loopback' | 'private' | 'public' {
 }
 
 export class EgressPolicy {
+  private readonly allowPublicNetwork: boolean;
   private readonly devServices: readonly DevServiceMapping[];
   private readonly allowedPublicHosts: ReadonlySet<string>;
 
   constructor(options: EgressPolicyOptions = {}) {
+    this.allowPublicNetwork = options.allowPublicNetwork !== false;
     this.devServices = options.devServices ?? [];
     this.allowedPublicHosts = new Set(
       (options.allowedPublicHosts ?? []).map((host) => host.toLowerCase())
@@ -112,6 +116,7 @@ export class EgressPolicy {
     const host = url.hostname.toLowerCase();
     const kind = classifyHost(host);
     if (kind === 'public') {
+      if (!this.allowPublicNetwork) return { allowed: false, reason: 'private_address' };
       if (this.allowedPublicHosts.size === 0 || this.allowedPublicHosts.has(host))
         return { allowed: true };
       // With an allowlist configured, unmapped public hosts are denied too.
@@ -129,7 +134,12 @@ export class EgressPolicy {
   }
 
   /** Install on a Playwright browser context: every request passes the gate. */
-  install(context: import('playwright').BrowserContext): Promise<void> {
+  async install(context: import('playwright').BrowserContext): Promise<void> {
+    if (!this.allowPublicNetwork)
+      await context.routeWebSocket('**/*', (route) => {
+        if (this.check(route.url()).allowed) route.connectToServer();
+        else route.close();
+      });
     return context
       .route('**/*', async (route) => {
         const verdict = this.check(route.request().url());

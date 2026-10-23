@@ -1,0 +1,299 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import type { RunRecord } from '@keeco/agent-runtime';
+import { configSchema } from '@keeco/config';
+import { SqliteAgentPlatformStore, WorkflowAuthoringService } from '@keeco/agent-platform';
+import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+
+it('authors an optional workflow through authorized session calls, audit and isolated SQLite recovery', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-local-workflow-'));
+  let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
+  let operation = 'create';
+  let argumentsForCall: Record<string, unknown> = { displayName: 'Optional isolated workflow' };
+  let beforeToolCall: (() => Promise<void>) | undefined;
+  const errors: string[] = [];
+  const observed: string[][] = [];
+  const receipts: string[] = [];
+  const wire = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as {
+      stream?: boolean;
+      tools?: { function: { name: string } }[];
+      messages: { role: string; tool_call_id?: string; content?: string }[];
+    };
+    errors.push(
+      ...body.messages
+        .filter((m) => m.role === 'tool' && m.content?.startsWith('Error:'))
+        .map((m) => m.content!)
+    );
+    observed.push((body.tools ?? []).map((t) => t.function.name));
+    receipts.push(...body.messages.filter((m) => m.role === 'tool').map((m) => m.content ?? ''));
+    const done = body.messages.some(
+      (m) => m.role === 'tool' && m.tool_call_id === `work-${operation}`
+    );
+    const tool = body.tools?.find(
+      (t) => t.function.name.includes('workflow') && t.function.name.endsWith(`_${operation}`)
+    );
+    if (tool && !done && beforeToolCall) {
+      const hook = beforeToolCall;
+      beforeToolCall = undefined;
+      await hook();
+    }
+    const discover = body.tools?.find((t) => t.function.name === 'agent_capabilities');
+    const call = !done && (tool ?? discover);
+    const fn = call
+      ? {
+          name: call.function.name,
+          arguments: JSON.stringify(
+            tool ? argumentsForCall : { names: [`workflow-authoring.${operation}`] }
+          )
+        }
+      : undefined;
+    const toolCalls = fn
+      ? [
+          {
+            index: 0,
+            id: tool ? `work-${operation}` : `discover-${operation}`,
+            type: 'function',
+            function: fn
+          }
+        ]
+      : undefined;
+    const usage = { prompt_tokens: 6, completion_tokens: 3, total_tokens: 9 };
+    if (!body.stream) {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: toolCalls ? null : '草稿处理完成，尚未运行或发布。',
+                ...(toolCalls ? { tool_calls: toolCalls } : {})
+              },
+              finish_reason: toolCalls ? 'tool_calls' : 'stop'
+            }
+          ],
+          usage
+        })
+      );
+    } else {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: toolCalls ? { tool_calls: toolCalls } : { content: '草稿处理完成，尚未运行或发布。' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: toolCalls ? 'tool_calls' : 'stop' }], usage })}\n\ndata: [DONE]\n\n`
+      );
+    }
+  });
+  await new Promise<void>((resolve) => wire.listen(0, '127.0.0.1', resolve));
+  const config = configSchema.parse({
+    personal: {
+      dataRoot: root,
+      externalAgents: {
+        codex: null,
+        claudeCode: null,
+        opencode: null,
+        zcode: null,
+        workbuddy: null
+      }
+    },
+    artifacts: { directory: join(root, 'attachments') },
+    identity: {
+      mode: 'local-default',
+      localOrigin: 'http://127.0.0.1',
+      cookieName: 'isolated_workflow_authoring'
+    },
+    logging: { level: 'silent' }
+  });
+  const key = randomBytes(32);
+  const options = {
+    admissionRuns: true,
+    hostKey: {
+      id: 'isolated-workflow',
+      state: async () => 'available' as const,
+      current: async () => ({ keyId: 'isolated-workflow', key }),
+      historical: async () => null,
+      close: async () => {}
+    }
+  };
+  try {
+    host = await startPersonalLocal(config, options);
+    const login = await host.accounts.localDefault({
+      ip: '127.0.0.1',
+      userAgent: 'isolated-workflow'
+    });
+    const headers = {
+      host: '127.0.0.1',
+      origin: 'http://127.0.0.1',
+      cookie: `${config.identity.cookieName}=${login.login.token}`
+    };
+    const api = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
+      const response = await host!.app.inject({
+        method,
+        url,
+        headers,
+        ...(payload ? { payload } : {})
+      });
+      expect(response.statusCode, response.body).toBe(status);
+      return response.json();
+    };
+    const provider = await api(
+      'POST',
+      '/api/v1/model-providers?scope=own',
+      {
+        providerKey: 'workflow-fixture',
+        name: 'Workflow fixture',
+        baseUrl: `http://127.0.0.1:${(wire.address() as { port: number }).port}/v1`,
+        apiKey: 'isolated-only'
+      },
+      201
+    );
+    const model = await api(
+      'POST',
+      '/api/v1/models?scope=own',
+      {
+        providerId: provider.data.id,
+        modelId: 'fixture',
+        displayName: 'Fixture',
+        upstreamModelId: 'fixture',
+        protocol: 'openai.chat',
+        contextLength: 32768,
+        maxOutputTokens: 512
+      },
+      201
+    );
+    await api('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
+    const required = [
+      'agent.capabilities',
+      ...['create', 'patch', 'check', 'snapshot', 'catalog'].map((op) => `workflow-authoring.${op}`)
+    ];
+    const capabilities = (
+      await api('GET', '/api/v1/account/capability-authorizations')
+    ).capabilities.filter((c: { id: string }) => required.includes(c.id));
+    expect(capabilities).toHaveLength(required.length);
+    await api('POST', '/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: capabilities.map(
+        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
+          capability: c.id,
+          revision: c.settingsRevision,
+          definitionDigest: c.definitionDigest
+        })
+      )
+    });
+    const service = new WorkflowAuthoringService(
+      await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
+    );
+    let tenantId = '';
+    const execute = async (op: string, args: Record<string, unknown>, denied = false) => {
+      operation = op;
+      argumentsForCall = args;
+      const draft = await api('POST', '/api/v1/session-drafts', {}, 201);
+      const turn = await api(
+        'POST',
+        '/api/v1/session-inputs',
+        {
+          submissionToken: draft.submissionToken,
+          kind: 'advance',
+          text: `在当前会话${op}可选工作流草稿，仅保存和检查，不发布。`
+        },
+        202
+      );
+      let lastRun: RunRecord | null = null;
+      for (let i = 0; i < 1000; i++) {
+        const row = (
+          await host!.runtime.context.sqliteDatabase.query(
+            'SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at DESC LIMIT 1',
+            [turn.sessionId]
+          )
+        ).rows[0];
+        lastRun = row ? await host!.runs!.store.getRun(String(row.id)) : null;
+        if (lastRun) {
+          tenantId = lastRun.tenantId;
+          if (['succeeded', 'failed', 'canceled'].includes(lastRun.status)) break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      expect(lastRun?.status, JSON.stringify({ failure: lastRun?.failure, errors })).toBe(
+        'succeeded'
+      );
+      const calls = (
+        await host!.runtime.context.sqliteDatabase.query(
+          'SELECT provider_or_tool, dispatch_state, intent, receipt FROM agent_call_correlations WHERE run_id=? AND kind=?',
+          [lastRun!.id, 'tool']
+        )
+      ).rows;
+      const called = calls.find((c) => c.provider_or_tool === `workflow-authoring.${op}`);
+      if (denied) {
+        expect(errors.length, JSON.stringify({ calls, receipts })).toBeGreaterThan(0);
+        if (called) expect(JSON.parse(String(called.receipt)).outcome).not.toBe('succeeded');
+        return null;
+      }
+      expect(called, JSON.stringify({ calls, observed, receipts, errors })).toBeDefined();
+      expect(called!.dispatch_state).toBe('completed');
+      const receipt = JSON.parse(String(called!.receipt));
+      expect(receipt.outcome, JSON.stringify(receipt)).toBe('succeeded');
+      const intent = JSON.parse(String(called!.intent));
+      expect(intent.executionPin.capability).toBe(`workflow-authoring.${op}`);
+      return receipt;
+    };
+    await execute('create', { displayName: 'Optional isolated workflow' });
+    const [workflow] = await service.listWorkflows(tenantId);
+    expect(workflow!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    await execute('patch', {
+      id: workflow!.id,
+      expectedVersion: 1,
+      operations: [{ op: 'describe', description: 'Only used when the Agent benefits.' }]
+    });
+    const check = await execute('check', { id: workflow!.id });
+    expect(JSON.stringify(check.result)).toContain('"compiled":true');
+    expect(JSON.stringify(check.result)).toContain('"executionStatus":"not_run"');
+    expect(errors).toEqual([]);
+    expect(await service.listRevisions(tenantId, workflow!.id)).toEqual([]);
+    const saved = await service.getDraft(tenantId, workflow!.id);
+    // Revoke after discovery: a loaded definition is not continuing authority.
+    beforeToolCall = async () => {
+      const current = (
+        await api('GET', '/api/v1/account/capability-authorizations')
+      ).capabilities.find((c: { id: string }) => c.id === 'workflow-authoring.patch');
+      await api('POST', '/api/v1/account/capability-settings/batch', {
+        enabled: false,
+        items: [
+          {
+            capability: current.id,
+            revision: current.settingsRevision,
+            definitionDigest: current.definitionDigest
+          }
+        ]
+      });
+    };
+    await execute(
+      'patch',
+      {
+        id: workflow!.id,
+        expectedVersion: saved.version,
+        operations: [{ op: 'describe', description: 'Must not persist after revocation.' }]
+      },
+      true
+    );
+    expect(beforeToolCall).toBeUndefined();
+    expect(await service.getDraft(tenantId, workflow!.id)).toEqual(saved);
+
+    const originalHost = host;
+    host = undefined;
+    await originalHost.close();
+    host = await startPersonalLocal(config, options);
+    const restored = new WorkflowAuthoringService(
+      await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
+    );
+    expect(await restored.getDraft(tenantId, workflow!.id)).toEqual(saved);
+  } finally {
+    await host?.close();
+    await new Promise<void>((resolve) => wire.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);

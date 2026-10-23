@@ -204,6 +204,15 @@ export function useSessionCreators(input: {
     onCancel: (creation: SessionCreationView) => {
       void cancel(creation).catch(() => {});
     },
+    onExecution: (creation: SessionCreationView, sandbox: boolean) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setBusyId(creation.id);
+      setError(undefined);
+      void apiCommand(`${base}/${encodeURIComponent(creation.id)}/execution`, { expectedVersion: creation.version, sandbox })
+        .catch(cause => { if (currentScope.current === scope) setError(cause instanceof Error ? cause.message : '运行方式未保存，请重试。'); })
+        .finally(async () => { inFlight.current = false; if (currentScope.current === scope) { setBusyId(undefined); await refetch(); } });
+    },
     onPrepare: (creation: SessionCreationView, artifactKeys?: string[]) => {
       void prepare(creation, artifactKeys);
     },

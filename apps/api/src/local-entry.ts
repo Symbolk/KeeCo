@@ -1,3 +1,5 @@
+import { SandboxedGraphRuntime } from "@keeco/agent-runtime/graph";
+import { createAuthoringPluginExecution } from "@keeco/execution-plane";
 import { SqliteHighlights } from '@keeco/highlights';
 import { registerHighlightsRoutes } from './highlights.js';
 import { SessionCommandPlugins } from './session-command-plugins.js';
@@ -164,7 +166,7 @@ import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
 import { userInfo } from 'node:os';
 import { existsSync } from 'node:fs';
 import process from 'node:process';
-import { configPath, loadConfig, type AppConfig } from '@keeco/config';
+import { configPath, loadConfig, resolveCalendarProductApps, type AppConfig } from '@keeco/config';
 import {
   ensurePersonalDataLayout,
   measurePersonalDataCapacity,
@@ -1305,6 +1307,20 @@ export async function startPersonalLocal(
   // model slice but an empty catalog now refuse model submissions AT ACCEPT
   // (model_unavailable) instead of converging a failure receipt at dispatch:
   // both honest, the former stricter (A04 二十二轮 behavior note).
+  // All IO remains brokered by the existing targets; only pure graph code is
+  // admitted to the OS worker. This delegate never reads model-owned authority.
+  let sandboxModelTarget: ExecutionTarget | null = null;
+  const sandbox = new SandboxedGraphRuntime({
+    id: 'sandbox-resource-broker', kind: 'local-trusted', trusted: true,
+    canExecute: (id) => [sandboxModelTarget, localTools, localMcp?.target, localData?.target].some(t => t?.canExecute(id)),
+    describeCapability: (id) => [sandboxModelTarget, localTools, localMcp?.target, localData?.target].map(t => t?.describeCapability(id)).find(Boolean) ?? null,
+    execute: (command, context) => {
+      const target = [sandboxModelTarget, localTools, localMcp?.target, localData?.target].find(t => t?.canExecute(command.capabilityId));
+      if (!target) throw new Error('sandbox_broker_capability_unavailable');
+      return target.execute(command, context);
+    }
+  });
+  const sandboxLane = () => ({ id: sandbox.target.id, osIsolation: sandbox.available, capabilityIds: [] });
   let identityDirectory: SqliteIdentityStore | undefined;
   const commandPlugins = new SessionCommandPlugins();
   let localData: Awaited<ReturnType<typeof mountLocalDataChat>> | undefined;
@@ -1328,6 +1344,7 @@ export async function startPersonalLocal(
           readonly target: ExecutionTarget;
           readonly scope: RunScope;
         }): Promise<ExecutionBindingAuthority | null> => {
+          sandboxModelTarget = target;
           const services = catalogServices.get();
           if (!services) return null;
           // Same lazy-open discipline as catalogAccounts above: reads happen
@@ -1350,8 +1367,10 @@ export async function startPersonalLocal(
               services.catalog
             ),
             identity: identityDirectory,
+            sandbox: sandboxLane,
             targets: [
               target,
+              sandbox.target,
               ...(localTools ? [localTools] : []),
               ...(localData ? [localData.target] : []),
               ...(localMcp ? [localMcp.target] : [])
@@ -1394,6 +1413,7 @@ export async function startPersonalLocal(
             }
           },
           toolTargets: () => [
+            sandbox.target,
             ...(localTools ? [localTools] : []),
             ...(localData ? [localData.target] : []),
             ...(localMcp ? [localMcp.target] : [])
@@ -1422,6 +1442,7 @@ export async function startPersonalLocal(
             localAgents
               ? createLocalGraphPort({
                   db: database,
+                  sandbox,
                   pins: localAgents.pins,
                   debug: localAgents.debug,
                   sessionComposition: localGraphCompositions,
@@ -1759,10 +1780,15 @@ export async function startPersonalLocal(
   const staticRoot =
     options.staticRoot ??
     staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
+  const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const app = createLocalHttpApp({
     loggingLevel: config.logging.level,
     host: '127.0.0.1',
     origin: config.identity.localOrigin!,
+    ...(calendarProductApps.outlook ? { callbackOrigins: [{
+      origin: config.identity.localOrigin!.replace('127.0.0.1', 'localhost'),
+      path: '/integrations/meeting-agenda/outlook/callback'
+    }] } : {}),
     cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },
     status,
     accounts,
@@ -1771,6 +1797,7 @@ export async function startPersonalLocal(
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
   app.addHook('onClose', () => commandPlugins.close());
+  app.addHook('onClose', () => sandbox.close());
   const readPerformance = createLocalPerformanceReader(layout);
   app.get('/api/v1/system/local-performance', async (request, reply) => {
     if (!request.localActor?.accountId) return reply.code(401).send();
@@ -2003,11 +2030,11 @@ export async function startPersonalLocal(
         return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
       }, localOrigin: config.identity.localOrigin! } } : {}),
       calendarAccount: async () => (await resolveActor())?.accountId ?? null,
-      ...(credentialStore ? { googleAuth: { store: credentialStore, actor: async () => {
+      ...(credentialStore ? { googleAuth: { ...(calendarProductApps.google ? { productClientId: calendarProductApps.google.clientId } : {}), store: credentialStore, actor: async () => {
         const actor = await resolveActor();
         return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
       }, localOrigin: config.identity.localOrigin! } } : {}),
-      ...(credentialStore ? { outlookAuth: { store: credentialStore, actor: async () => {
+      ...(credentialStore ? { outlookAuth: { ...(calendarProductApps.outlook ? { productClientId: calendarProductApps.outlook.clientId } : {}), store: credentialStore, actor: async () => {
         const actor = await resolveActor();
         return actor?.accountId ? { ...actor, accountId: actor.accountId } : null;
       }, localOrigin: config.identity.localOrigin! } } : {}),
@@ -2240,6 +2267,7 @@ export async function startPersonalLocal(
     });
     if (secrets)
       localAgents = await openLocalAgents({
+        sandbox: sandboxLane,
         app,
         db: database,
         catalog: runtime.context.personalLocalModelCatalog.catalog,
@@ -2250,6 +2278,45 @@ export async function startPersonalLocal(
       });
     if (localAgents && secrets)
       localAuthoring = await openLocalAuthoring({
+        sandbox,
+        ...(runtime.context.personalLocalRuns ? {
+          plugins: createAuthoringPluginExecution({
+            store: runtime.context.personalLocalRuns.store,
+            runs: async () => { const runs = await runtime.context.personalLocalRuns!.agent(); if (!runs) throw new Error('authoring_runtime_unavailable'); return runs; },
+            targets: () => [ ...(localTools ? [localTools] : []), ...(localMcp ? [localMcp.target] : []) ],
+            principal: actor => ({ tenantId: actor.tenantId, workspaceId: config.runtime.workspaceId, subject: { kind: 'user', id: actor.userId }, source: 'trusted-local', delegatedBy: null }),
+            authorize: async actor => {
+              const current = await resolveActor();
+              const session = await sessions.store.getSession(actor, actor.sessionId);
+              if (current?.tenantId !== actor.tenantId || current.userId !== actor.userId || session?.ownerId !== actor.userId || session.lifecycle !== 'open') throw new Error('authoring_unauthorized');
+            },
+            selections: async actor => (await readLocalCordisCatalog(actor)).flatMap(d => d.sessionExecution?.selection ? [d.sessionExecution.selection] : []).filter(s => 'installationId' in s),
+            compose: composeLocalPluginsLazy,
+            approval: { waiver: input => createSqliteSessionApprovalPolicy(database, runtime.context.personalLocalRuns!.store, sessionDocuments!, () => [], localPermissions).waiver(input) }
+          }),
+          resolvePluginExecution: async (actor, content) => {
+            const documents = await readLocalCordisCatalog(actor);
+            const plugins: SessionPluginSelection[] = [];
+            for (const requested of content.pluginSelections) {
+              const selection = documents.map(d => d.sessionExecution?.selection).find(s => s && 'installationId' in s && s.installationId === requested.installationHandle);
+              if (!selection || !('installationId' in selection)) throw new Error('authoring_plugin_unavailable');
+              const operations = requested.operations.map(op => `${requested.componentKey}#${op}`);
+              if (operations.some(op => !selection.operations.includes(op))) throw new Error('authoring_plugin_operation_unavailable');
+              const previous = plugins.find(p => 'installationId' in p && p.installationId === selection.installationId);
+              if (previous) previous.operations = [...new Set([...previous.operations, ...operations])];
+              else plugins.push({ ...selection, operations, versionPolicy: 'pinned' });
+            }
+            const composed = await composeLocalPluginsLazy({ tenantId: actor.tenantId, workspaceId: config.runtime.workspaceId, subject: { kind: 'user', id: actor.userId }, source: 'trusted-local', delegatedBy: null }, plugins);
+            return { ...content.authoringExecution, plugins, tools: [...new Set([...(content.authoringExecution?.tools ?? []), ...composed.tools.map(t => t.capability)])], maxToolCalls: content.authoringExecution?.maxToolCalls ?? 24 };
+          }
+        } : {}),
+        accountId: async (actor) => {
+          const id = await catalogAccounts.resolveAccountId(actor.tenantId, actor.userId);
+          if (!id) throw new Error('authoring_account_required');
+          return id;
+        },
+        ...(config.projects?.sandboxImage ? { sandboxImage: config.projects.sandboxImage } : {}),
+        ...(config.computerUse?.driverSocket ? { computerDriver: { driverBinary: config.computerUse.driverBinary, driverSocket: config.computerUse.driverSocket, driverSha256: config.computerUse.driverSha256, driverVersion: config.computerUse.driverVersion } } : {}),
         app,
         db: database,
         artifacts,
@@ -2427,7 +2494,7 @@ export async function startPersonalLocal(
           await project.validate();
           // Capture the native prefix before dispatch even when the user sends
           // directly without first opening the transcript in the UI.
-          if (['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw'].includes(provider)) {
+          if (['workbuddy', 'deepseek-harness', 'hermes-agent', 'openclaw', 'cursor'].includes(provider)) {
             await nativeCatalogLinks!.freezeHistory(actor, sessionId);
           }
           return source.sessionRef;
@@ -2490,7 +2557,7 @@ export async function startPersonalLocal(
         authority
       };
       const plugins = [
-        ...(['zcode', 'workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent'] as const).map((provider) =>
+        ...(['zcode', 'workbuddy', 'deepseek-harness', 'openclaw', 'hermes-agent', 'cursor'] as const).map((provider) =>
           createDesktopAgentCordisPlugin({
             ...shared,
             config: {
@@ -2558,7 +2625,8 @@ export async function startPersonalLocal(
         ...runtime.context.workbuddyConnection.tools,
         ...runtime.context.deepseekHarnessConnection.tools,
         ...runtime.context.openClawConnection.tools,
-        ...runtime.context.hermesAgentConnection.tools
+        ...runtime.context.hermesAgentConnection.tools,
+        ...runtime.context.cursorConnection.tools
       );
     }
     const modelOperations = secrets
@@ -2713,6 +2781,7 @@ export async function startPersonalLocal(
     ];
   };
   if (localMcp) await localMcp.mount(readLocalCordisCatalog);
+  async function composeLocalPluginsLazy(principal: Parameters<typeof resolveSessionPluginComposition>[2], selections: readonly SessionPluginSelection[]) { return composeLocalPlugins(principal, selections); }
   const composeLocalPlugins = async (
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
     selections: readonly SessionPluginSelection[]

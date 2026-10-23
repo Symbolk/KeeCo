@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Modal } from '@keeco/components/basic';
+import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 
 const path = '/api/v1/meeting-agenda';
@@ -19,10 +19,6 @@ export function CaldavConnectionDialog({
 }) {
   const label = provider === 'wecom' ? '企业微信' : '腾讯会议';
   const [connections, setConnections] = useState<Connection[]>();
-  const [form, setForm] = useState(false);
-  const [renew, setRenew] = useState<string>();
-  const [username, setUsername] = useState(''),
-    [password, setPassword] = useState('');
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string>();
@@ -31,14 +27,10 @@ export function CaldavConnectionDialog({
     pending = useRef(false);
   useEffect(() => {
     const current = ++generation.current;
-    setPassword('');
     setError('');
     setSelected(undefined);
     setCalendars([]);
     setConnections(undefined);
-    setForm(false);
-    setRenew(undefined);
-    setUsername('');
     if (open) {
       void (async () => {
         try {
@@ -98,90 +90,9 @@ export function CaldavConnectionDialog({
         <p role="status">正在读取…</p>
       ) : (
         <>
-          {form || !connections.length ? (
-            <form
-              className="meeting-agenda-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async (valid) => {
-                  let result;
-                  try {
-                    result = await apiCommand<{ connectionId: string }>(path, {
-                      action: 'connect-caldav',
-                      provider,
-                      username: username.trim(),
-                      password,
-                      ...(renew ? { connectionId: renew } : {})
-                    });
-                  } finally {
-                    setPassword('');
-                  }
-                  if (valid()) {
-                    setForm(false);
-                    setRenew(undefined);
-                    await select(result.connectionId, valid);
-                  }
-                });
-              }}
-            >
-              <label>
-                同步账号
-                <Input
-                  aria-label={`${label}同步账号`}
-                  value={username}
-                  readOnly={!!renew}
-                  onChange={(event) => setUsername(event.target.value)}
-                  required
-                  maxLength={512}
-                />
-              </label>
-              <label>
-                同步密码
-                <Input
-                  aria-label={`${label}同步密码`}
-                  type="password"
-                  autoComplete="off"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                  maxLength={1024}
-                />
-              </label>
-              <p>
-                {provider === 'wecom'
-                  ? '从企业微信「日程设置 → 同步至其他日历」获取。'
-                  : '从腾讯会议「设置 → 同步日历」获取。'}
-                仅用于读取日历。
-              </p>
-              <div className="meeting-agenda-actions">
-                <Button htmlType="submit" loading={busy}>
-                  {renew ? '保存' : '连接'}
-                </Button>
-                {!!connections.length && (
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setForm(false);
-                      setPassword('');
-                    }}
-                  >
-                    取消
-                  </Button>
-                )}
-              </div>
-            </form>
-          ) : (
+          <p role="status">网页授权暂不可用，可通过已接入的系统日历同步。</p>
+          {!!connections.length && (
             <>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setUsername('');
-                  setRenew(undefined);
-                  setForm(true);
-                }}
-              >
-                连接{label}
-              </Button>
               {connections.map((connection) => (
                 <div key={connection.id} className="meeting-agenda-source-row">
                   <span>
@@ -197,17 +108,6 @@ export function CaldavConnectionDialog({
                         选择日历
                       </Button>
                     )}
-                    <Button
-                      disabled={busy}
-                      onClick={() => {
-                        setUsername(connection.label);
-                        setRenew(connection.id);
-                        setForm(true);
-                        setPassword('');
-                      }}
-                    >
-                      更新密码
-                    </Button>
                     <Button
                       disabled={busy}
                       onClick={() =>

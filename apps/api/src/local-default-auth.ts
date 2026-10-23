@@ -40,6 +40,8 @@ export function registerLocalDefaultAuth(
     host: string;
     origin: string;
     additionalOrigins?: readonly string[];
+    /** Exact public OAuth callbacks only, not alternate UI/API origins. */
+    callbackOrigins?: readonly { origin: string; path: string }[];
     accounts: AccountIdentityService | LocalDefaultAccountFacade | null;
     cookie: { name: string; secure: boolean };
   }
@@ -75,8 +77,18 @@ export function registerLocalDefaultAuth(
     )
       throw new Error('Local origin aliases must be explicit loopback origins');
   }
+  const callbacks = (options.callbackOrigins ?? []).map((item) => ({ ...item, url: new URL(item.origin) }));
+  for (const item of callbacks) {
+    if (item.url.hostname !== 'localhost' || item.url.protocol !== origin.protocol ||
+        item.url.port !== origin.port || item.url.origin !== item.origin ||
+        !/^\/integrations\/meeting-agenda\/outlook\/callback$/.test(item.path))
+      throw new Error('Invalid native OAuth callback alias');
+  }
   const requestOrigin = (request: FastifyRequest) =>
-    origins.find((candidate) => candidate.host === request.headers.host);
+    origins.find((candidate) => candidate.host === request.headers.host) ??
+    (request.method === 'GET' ? callbacks.find((item) =>
+      item.url.host === request.headers.host && request.url.split('?')[0] === item.path
+    )?.url : undefined);
   const localRequest = (request: FastifyRequest) => {
     const forwarded = request.headers['x-forwarded-for'];
     return (

@@ -227,7 +227,7 @@ it('uses the documented authCode and read-only consent and encrypted credentials
   expect(url.origin + url.pathname).toBe('https://login.dingtalk.com/oauth2/auth');
   expect(url.searchParams.has('code_challenge')).toBe(false);
   expect(url.searchParams.has('code_challenge_method')).toBe(false);
-  expect(url.searchParams.get('scope')).toBe('openid Calendar.Event.Read');
+  expect(url.searchParams.get('scope')).toBe('openid');
   expect(url.searchParams.get('redirect_uri')).toBe(
     'http://127.0.0.1:4310/integrations/meeting-agenda/dingtalk/callback'
   );

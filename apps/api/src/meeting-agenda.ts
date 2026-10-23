@@ -4,6 +4,39 @@ import { calendarCallbackPage } from '@keeco/plugins/builtin/meeting-agenda';
 import { z } from 'zod';
 
 const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('discover-calendars') }).strict(),
+  z
+    .object({
+      action: z.literal('connect-calendars'),
+      calendars: z
+        .array(
+          z.discriminatedUnion('provider', [
+            z
+              .object({
+                provider: z.literal('system-calendar'),
+                calendarId: z.string().min(1).max(1024)
+              })
+              .strict(),
+            z
+              .object({
+                provider: z.enum([
+                  'feishu',
+                  'google',
+                  'outlook',
+                  'dingtalk',
+                  'wecom',
+                  'tencent-meeting'
+                ]),
+                connectionId: z.string().uuid(),
+                calendarId: z.string().min(1).max(1024)
+              })
+              .strict()
+          ])
+        )
+        .min(1)
+        .max(32)
+    })
+    .strict(),
   z
     .object({
       action: z.literal('connect-caldav'),
@@ -252,6 +285,10 @@ export function mountMeetingAgenda(
     const input = parsed.data;
     const current = service();
     switch (input.action) {
+      case 'discover-calendars':
+        return current.discoverCalendars(accountId);
+      case 'connect-calendars':
+        return current.connectCalendars(accountId, input.calendars);
       case 'connect-caldav':
         return caldav(input.provider).connect(
           accountId,

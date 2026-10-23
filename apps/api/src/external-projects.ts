@@ -23,6 +23,7 @@ export function registerExternalProjectRoutes(
       'workbuddy',
       'deepseek-harness',
       'hermes-agent',
+      'cursor',
       'openclaw'
     ]),
     id: z.string().uuid().optional()

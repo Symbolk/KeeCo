@@ -20,7 +20,11 @@ Web users open **我的 → 下载应用**, or `/download` without logging in. T
 reads the public catalog at
 `https://testplatform.tlaic.ac.cn/downloads/desktop/channels/beta/downloads.json`.
 It displays platform icons, titles and architecture download links; checksums and
-actual acceptance status stay in release records. Desktop hosts hide this entry
+actual acceptance status stay in release records. Android and iOS cards link by QR code to the stable public pages
+`/downloads/mobile/android/` and `/downloads/mobile/ios/`. Both currently state
+“准备中”; no mobile installer or store release is claimed. Static sources are in
+`deploy/test/mobile-downloads/`.
+Desktop hosts hide this entry
 and redirect old download routes to Settings → About.
 A failed catalog request offers retry and the stable
 download directory; it never invents a latest version.
@@ -80,7 +84,7 @@ Prepare local publication metadata with
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "version": "0.0.8-beta",
+  "version": "0.0.9-beta",
   "downloadRoot": "https://testplatform.tlaic.ac.cn/downloads/desktop/",
   "targets": [
     {
@@ -132,22 +136,22 @@ without simulated update transport.
 
 ## Test installer pipeline (2026-10-19)
 
-The current desktop version is **`0.0.8-beta`**. Use canonical SemVer
+The current desktop version is **`0.0.9-beta`**. Use canonical SemVer
 `MAJOR.MINOR.PATCH[-prerelease][+build]`, with each numeric core component from
 0 to 999 and no leading zeroes. The version in `apps/desktop/package.json` is
 the default for packaging and installed-app acceptance. The host, installer
 filenames, download catalogs and signed updater metadata all use this exact
 version; there is no display alias or custom comparison rule. For example,
-`KeeCo-0.0.8-beta-mac-arm64.dmg` is published under `desktop/v0.0.8-beta/`.
-Subsequent patch betas can use `0.0.9-beta`; iterations for the same release
-can use `0.0.8-beta.1`, and its stable release is `0.0.8`.
+`KeeCo-0.0.9-beta-mac-arm64.dmg` is published under `desktop/v0.0.9-beta/`.
+Subsequent patch betas can use `0.0.10-beta`; iterations for the same release
+can use `0.0.9-beta.1`, and its stable release is `0.0.9`.
 
-Historical `0.1.0-beta.N` records remain unchanged and sort above `0.0.8-beta`
+Historical `0.1.0-beta.N` records remain unchanged and sort above `0.0.9-beta`
 under standard SemVer. Moving those installations to the reset version series
 requires a complete installer and separate installed-upgrade acceptance; do not
 reinterpret their versions or enable automatic downgrades.
 
-`npm run desktop:package -- --platform darwin --arch arm64 --version 0.0.8-beta`
+`npm run desktop:package -- --platform darwin --arch arm64 --version 0.0.9-beta`
 builds the current workspace in a fresh `.local/desktop-release/<version>/<target>`
 directory. Use `--platform win32 --arch x64` for NSIS and `--platform darwin --arch x64`
 for Intel DMG. `--work <new-directory>` chooses a new build directory; existing
@@ -166,7 +170,7 @@ Mount the DMG read-only, copy KeeCo.app into a temporary installation directory,
 unmount it, then run:
 
 ```sh
-node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version 0.0.8-beta --evidence .local/desktop-acceptance
+node scripts/acceptance/desktop-package.mjs --app /absolute/test/KeeCo.app --version 0.0.9-beta --evidence .local/desktop-acceptance
 ```
 
 This launches the **installed binary** without a development backend override,
@@ -391,3 +395,10 @@ verified on a platform stays listed as unverified there.
   adaptation plus executor lane are **written** (`apps/mobile/README.md`) but
   there is no device implementation and no mobile app loop running on hardware.
 - Real IoT/wearable hardware models for device-host validation.
+
+
+### 工作区系统日历
+
+macOS 的 scripts/dev.ts 在启动宿主前编译 apps/desktop/native/system-calendar.swift 至工作区 apps/desktop/dist/native/system-calendar；Swift、内嵌 plist 或构建脚本变化后自动重编译与重启。源码及架构摘要用于跳过未变化的构建，构建失败不能启动旧辅助程序。开发 Electron 仅在确认 Info.plist 未绑定签名且资源未封装后添加日历用途声明，不重新签名或更换钥匙串身份。安装包沿用 resources/native 路径。
+
+用户点击“授权系统日历”后才请求许可。权限发现隔离验收：node scripts/acceptance/meeting-agenda-dev-calendar.mjs，要求本机日历尚未授权，使用临时 SQLite、附件、cookie、浏览器 profile 和独立钥匙串条目，结束清理，不创建来源或触发权限弹窗。此检查不等于真实日历读取或安装包验收。

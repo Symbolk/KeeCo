@@ -197,6 +197,7 @@ export type WorkflowNativeNodeKind = (typeof WORKFLOW_NATIVE_NODE_KINDS)[number]
 
 export interface AgentSpec {
   research?: import('./research.js').AgentResearch;
+  authoringExecution?: import('./authoring-execution.js').AuthoringExecution;
   /** Resource references are part of the immutable published definition. */
   workflowId?: string;
   connectorBindings?: import('./session-connectors.js').SessionConnectorSelection[];

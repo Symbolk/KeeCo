@@ -129,6 +129,7 @@ report.limits.push('DingTalk delegated OAuth, identity, primary/shared/subscribe
 report.limits.push('WeCom and Tencent Meeting CalDAV discovery and expanded events use explicit HTTP fixtures. No real synchronization password or provider calendar was accessed.');
 let calendarPermission = 'not-determined';
 const calendarEvents = [];
+const systemCalendarList = [{ id: 'acceptance-calendar', title: '我的系统日历', account: '隔离日历适配' }];
 let notificationTarget;
 const nativeNotifications = [];
 const native = new AgendaNotifications({
@@ -167,7 +168,7 @@ try {
           if (calendarPermission !== 'granted') return { permission: calendarPermission };
           return request.action === 'read'
             ? { permission: 'granted', events: calendarEvents }
-            : { permission: 'granted', calendars: [{ id: 'acceptance-calendar', title: '我的系统日历', account: '隔离日历适配' }] };
+            : { permission: 'granted', calendars: systemCalendarList };
         }
       }
     }
@@ -273,7 +274,7 @@ try {
   page.on('pageerror', (error) => report.errors.push(error.message));
   await page.goto(`${url}/__agenda`);
   await page.getByRole('heading', { name: '日程', exact: true }).waitFor();
-  await page.getByRole('button', { name: '添加来源', exact: true }).click();
+  await page.getByRole('button', { name: '手动添加', exact: true }).click();
   const sourceForm = page.getByRole('dialog', { name: '添加日程来源' });
   await sourceForm.getByLabel('来源名称').fill('我的工作日历');
   await sourceForm.getByRole('button', { name: '添加', exact: true }).click();
@@ -410,11 +411,11 @@ try {
   await page.getByRole('region', { name: '会议提醒' }).waitFor({ state: 'hidden' });
   assert.equal((await service.snapshot(accountId)).events.find(event => event.id === automatic.id).calendarMissing, true);
   report.checks.push('Explicit native calendar permission fixture, selected calendar sync, project meeting session and missing-event reminder withdrawal');
+  // Isolated provider fixture provisioning; users only see the authorization flow.
+  await service.feishu.configure(accountId, { clientId: 'cli_acceptance', clientSecret: 'isolated-app-secret' });
   await page.getByRole('button', { name: '连接飞书', exact: true }).click();
   const feishuDialog = page.getByRole('dialog', { name: '飞书日历', exact: true });
-  await feishuDialog.getByLabel('飞书 App ID').fill('cli_acceptance');
-  await feishuDialog.getByLabel('飞书 App Secret').fill('isolated-app-secret');
-  await feishuDialog.getByRole('button', { name: '保存', exact: true }).click();
+  assert.equal(await feishuDialog.getByRole('textbox').count(), 0);
   await feishuDialog.getByRole('button', { name: '连接飞书', exact: true }).click();
   const authorizationLink = feishuDialog.getByRole('link', { name: '前往飞书授权' });
   await authorizationLink.waitFor();
@@ -442,12 +443,12 @@ try {
   await feishuDialog.getByRole('button', { name: '断开', exact: true }).click();
   assert.ok(!(await service.due(accountId)).some(event => event.id === feishuEvent.id));
   await page.keyboard.press('Escape');
-  report.checks.push('Real plugin Feishu configuration, PKCE callback without app cookie, encrypted connection, selected calendar sync and shared project meeting; revoked connection withdraws reminders');
+  report.checks.push('Fixture-provisioned Feishu app, real plugin PKCE callback without app cookie, encrypted connection, selected calendar sync and shared project meeting; revoked connection withdraws reminders');
+  // Isolated provider fixture provisioning; users only see the authorization flow.
+  await service.google.configure(accountId, { clientId: 'isolated-calendar.apps.googleusercontent.com', clientSecret: 'isolated-google-secret' });
   await page.getByRole('button', { name: '连接 Google', exact: true }).click();
   const googleDialog = page.getByRole('dialog', { name: 'Google日历', exact: true });
-  await googleDialog.getByLabel('Google Client ID').fill('isolated-calendar.apps.googleusercontent.com');
-  await googleDialog.getByLabel('Google Client Secret').fill('isolated-google-secret');
-  await googleDialog.getByRole('button', { name: '保存', exact: true }).click();
+  assert.equal(await googleDialog.getByRole('textbox').count(), 0);
   await googleDialog.getByRole('button', { name: '连接Google', exact: true }).click();
   const googleLink = googleDialog.getByRole('link', { name: '前往Google授权' });
   await googleLink.waitFor();
@@ -479,11 +480,11 @@ try {
   assert.equal(cancelledGoogle.status, 'cancelled');
   assert.equal(cancelledGoogle.meetingBinding.sessionId, googleEvent.meetingBinding.sessionId);
   report.checks.push('Google shared plugin dialog, offline PKCE callback, selected calendar, shared project meeting and ID-only cancellation preserve entity/session IDs and withdraw reminders');
+  // Isolated provider fixture provisioning; users only see the authorization flow.
+  await service.outlook.configure(accountId, { clientId: '11111111-2222-4333-8444-555555555555', clientSecret: 'isolated-outlook-secret' });
   await page.getByRole('button', { name: '连接 Outlook', exact: true }).click();
   const outlookDialog = page.getByRole('dialog', { name: 'Outlook日历', exact: true });
-  await outlookDialog.getByLabel('Outlook Client ID').fill('11111111-2222-4333-8444-555555555555');
-  await outlookDialog.getByLabel('Outlook Client Secret').fill('isolated-outlook-secret');
-  await outlookDialog.getByRole('button', { name: '保存', exact: true }).click();
+  assert.equal(await outlookDialog.getByRole('textbox').count(), 0);
   await outlookDialog.getByRole('button', { name: '连接Outlook', exact: true }).click();
   const outlookLink = outlookDialog.getByRole('link', { name: '前往Outlook授权' });
   await outlookLink.waitFor();
@@ -516,17 +517,17 @@ try {
   assert.equal(cancelledOutlook.status, 'cancelled');
   assert.equal(cancelledOutlook.meetingBinding.sessionId, outlookEvent.meetingBinding.sessionId);
   report.checks.push('Outlook shared plugin dialog, offline PKCE callback, selected calendar, shared project meeting and ID-only cancellation preserve entity/session IDs and withdraw reminders');
+  // Isolated provider fixture provisioning; users only see the authorization flow.
+  await service.dingtalk.configure(accountId, { clientId: 'dingisolatedapp', clientSecret: 'isolated-dingtalk-secret' });
   await page.getByRole('button', { name: '连接钉钉', exact: true }).click();
   const dingtalkDialog = page.getByRole('dialog', { name: '钉钉日历', exact: true });
-  await dingtalkDialog.getByLabel('钉钉 Client ID').fill('dingisolatedapp');
-  await dingtalkDialog.getByLabel('钉钉 Client Secret').fill('isolated-dingtalk-secret');
-  await dingtalkDialog.getByRole('button', { name: '保存', exact: true }).click();
+  assert.equal(await dingtalkDialog.getByRole('textbox').count(), 0);
   await dingtalkDialog.getByRole('button', { name: '连接钉钉', exact: true }).click();
   const dingtalkLink = dingtalkDialog.getByRole('link', { name: '前往钉钉授权' });
   await dingtalkLink.waitFor();
   const dingtalkAuthorization = new URL(await dingtalkLink.getAttribute('href'));
   assert.equal(dingtalkAuthorization.origin + dingtalkAuthorization.pathname, 'https://login.dingtalk.com/oauth2/auth');
-  assert.equal(dingtalkAuthorization.searchParams.get('scope'), 'openid Calendar.Event.Read');
+  assert.equal(dingtalkAuthorization.searchParams.get('scope'), 'openid');
   assert.equal(dingtalkAuthorization.searchParams.has('code_challenge_method'), false);
   assert.equal(dingtalkCalls.length, 0);
   const dingtalkCallback = new URL(dingtalkAuthorization.searchParams.get('redirect_uri'));
@@ -557,18 +558,13 @@ try {
   assert.equal(cancelled钉钉.meetingBinding.sessionId, dingtalkEvent.meetingBinding.sessionId);
   report.checks.push('钉钉 shared plugin dialog, documented authCode callback with state, selected calendar, shared project meeting and ID-only cancellation preserve entity/session IDs and withdraw reminders');
   for (const [provider, label] of [['wecom', '企业微信'], ['tencent-meeting', '腾讯会议']]) {
+    // Compatibility fixture for an already-connected account, not a new web authorization.
+    await service[provider].connect(accountId, { username: 'calendar-user', password: 'isolated-calendar-password' });
     await page.getByRole('button', { name: `连接${label}`, exact: true }).click();
     const dialog = page.getByRole('dialog', { name: `${label}日历`, exact: true });
-    await dialog.getByLabel(`${label}同步账号`).fill('calendar-user');
-    await dialog.getByLabel(`${label}同步密码`).fill('isolated-calendar-password');
-    await dialog.getByRole('button', { name: '连接', exact: true }).click();
+    assert.equal(await dialog.getByRole('textbox').count(), 0);
+    await dialog.getByRole('button', { name: '选择日历', exact: true }).click();
     await dialog.getByText(`${label}同步例会`, { exact: true }).waitFor();
-    const before = (await service[provider].status(accountId)).connections[0].id;
-    await dialog.getByRole('button', { name: '更新密码', exact: true }).click();
-    await dialog.getByLabel(`${label}同步密码`).fill('isolated-calendar-password');
-    await dialog.getByRole('button', { name: '保存', exact: true }).click();
-    await dialog.getByText(`${label}同步例会`, { exact: true }).waitFor();
-    assert.equal((await service[provider].status(accountId)).connections[0].id, before);
     await dialog.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
     await page.screenshot({ path: join(output, `${provider}-calendar.png`), animations: 'disabled' });
     await dialog.getByRole('button', { name: '同步', exact: true }).click();
@@ -585,7 +581,7 @@ try {
     const cancelled = (await service.snapshot(accountId)).events.find(item => item.id === event.id);
     assert.equal(cancelled.status, 'cancelled');
     assert.equal(cancelled.meetingBinding.sessionId, event.meetingBinding.sessionId);
-    report.checks.push(`${label} CalDAV plugin form, encrypted connection, password renewal, selected-calendar sync, shared project meeting and cancellation preserve association`);
+    report.checks.push(`${label} existing CalDAV connection, no credential form, selected-calendar sync, shared project meeting and cancellation preserve association`);
   }
   const duplicateSources = await Promise.all(['google', 'outlook'].map(provider => service.createSource(accountId, { provider, label: `多来源验收 ${provider}` })));
   const duplicateInput = { externalId: 'isolated-cross-source-instance', title: '多来源同场例会', joinUrl: 'https://meet.google.com/abc-defg-hij', startsAt: new Date(Date.now() + 120000).toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), revisionAt: new Date().toISOString() };
@@ -619,6 +615,25 @@ try {
   assert.equal(preserved.length, 2);
   assert.equal(preserved.filter(event => event.meetingBinding).length, 1);
   report.checks.push('Exact cross-source occurrences display one card, route either reference to one native meeting, share one reminder and snooze, then separate on reschedule without merging source records');
+  systemCalendarList.push({ id: 'discovered-a', title: '发现日历一', account: '隔离日历适配' }, { id: 'discovered-b', title: '发现日历二', account: '隔离日历适配' });
+  const sourceCount = (await service.snapshot(accountId)).sources.length;
+  await page.getByRole('button', { name: '自动发现日历', exact: true }).click();
+  const discoveryDialog = page.getByRole('dialog', { name: '连接日历', exact: true });
+  await discoveryDialog.getByText('发现日历一', { exact: false }).waitFor();
+  for (const box of await discoveryDialog.getByRole('checkbox').all()) if (await box.isEnabled()) await box.uncheck();
+  await discoveryDialog.getByRole('checkbox', { name: /发现日历一/ }).check();
+  await discoveryDialog.getByRole('checkbox', { name: /发现日历二/ }).check();
+  assert.equal(await discoveryDialog.getByLabel(/Client Secret|App Secret|同步密码/).count(), 0);
+  await page.screenshot({ path: join(output, 'calendar-discovery.png'), animations: 'disabled' });
+  await discoveryDialog.getByRole('button', { name: '连接所选（2）', exact: true }).click();
+  await discoveryDialog.getByText('已添加 2 本日历，自动同步中', { exact: true }).waitFor();
+  await discoveryDialog.getByRole('button', { name: '重新发现', exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('label.meeting-agenda-discovery-item')].filter(label => /发现日历[一二]/.test(label.textContent)).every(label => label.querySelector('input')?.disabled));
+  const discoveredSources = (await service.snapshot(accountId)).sources;
+  assert.equal(discoveredSources.length, sourceCount + 2);
+  assert.equal(discoveredSources.filter(source => ['discovered-a', 'discovered-b'].includes(source.systemCalendarId)).length, 2);
+  await page.goto(`${url}/__agenda`);
+  report.checks.push('Central discovery reuses authorized connectors, adds two selected system calendars in one batch without credential fields, and rediscovers persisted source IDs without duplicates');
   const unsigned = await fetch(`${address}/api/v1/meeting-agenda`);
   assert.equal(unsigned.status, 401);
   service.dispose();

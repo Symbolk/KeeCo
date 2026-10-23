@@ -17,6 +17,7 @@ import { EgressPolicy, type DevServiceMapping } from './egress.js';
 
 /** Fixed launch configuration; the only place browser args are decided. */
 export interface LaunchOptions {
+  readonly allowPublicNetwork?: boolean;
   /** Root for per-resource profiles and download staging. */
   readonly rootDir: string;
   readonly headless?: boolean;
@@ -76,16 +77,25 @@ export async function launchIsolatedBrowser(input: {
   input.signal?.throwIfAborted();
   const profileDir = join(input.options.rootDir, 'profiles', input.resourceId);
   const downloadsDir = join(input.options.rootDir, 'downloads', input.resourceId);
-  const egress = new EgressPolicy(
-    input.options.devServices === undefined ? {} : { devServices: input.options.devServices }
-  );
+  const egress = new EgressPolicy({
+    ...(input.options.devServices === undefined ? {} : { devServices: input.options.devServices }),
+    ...(input.options.allowPublicNetwork === undefined
+      ? {}
+      : { allowPublicNetwork: input.options.allowPublicNetwork })
+  });
 
   const context = await chromium.launchPersistentContext(profileDir, {
     headless: input.options.headless ?? true,
+    ...(input.options.allowPublicNetwork === false ? { serviceWorkers: 'block' as const } : {}),
     acceptDownloads: true,
     viewport: input.options.viewport ?? { width: 1280, height: 800 },
     downloadsPath: downloadsDir,
-    args: [...CHROMIUM_LAUNCH_ARGS],
+    args: [
+      ...CHROMIUM_LAUNCH_ARGS,
+      ...(input.options.allowPublicNetwork === false
+        ? ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp']
+        : [])
+    ],
     timeout: input.options.closeTimeoutMs ?? 30_000
   });
   try {

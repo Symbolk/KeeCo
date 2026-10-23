@@ -115,8 +115,9 @@ export class StandardMcpSession {
       subjectKind: 'user' as const
     };
     const snapshot = await this.service.inspect(actor, selection.installationId);
-    if (selection.controlVersion !== snapshot.installation.controlVersion)
+    if (selection.versionPolicy === 'pinned' && selection.controlVersion !== snapshot.installation.controlVersion)
       throw new Error('MCP installation selection changed');
+    selection = { ...selection, controlVersion: snapshot.installation.controlVersion, versionPolicy: 'pinned' };
     if (
       !selection.operations.length ||
       new Set(selection.operations).size !== selection.operations.length

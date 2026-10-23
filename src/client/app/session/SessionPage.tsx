@@ -108,6 +108,7 @@ import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
 import { useSessionCreators } from './useSessionCreators';
+import { AuthoringToolApprovals } from './AuthoringToolApprovals';
 import { SessionCreationCards } from './SessionCreationCards';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
@@ -928,6 +929,7 @@ function SessionPageContent() {
         >
           {hasAuthoring ? (
             <div className="sess-changes-authoring">
+              {sessionId && <AuthoringToolApprovals sessionId={sessionId} enabled={state.session?.lifecycle === "open" && state.role === "owner" && (creators.creations.some(job => job.state === "testing") || optimizers.jobs.some(job => job.state === "running"))} />}
               <SessionOptimizationCards {...optimizers} />
               <SessionCreationCards
                 creations={creators.creations}
@@ -936,6 +938,7 @@ function SessionPageContent() {
                 readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
                 onDecision={creators.onDecision}
                 onPrepare={creators.onPrepare}
+                onExecution={creators.onExecution}
                 onCancel={creators.onCancel}
                 onResume={creators.onResume}
                 cancelBusyId={creators.cancelBusyId}

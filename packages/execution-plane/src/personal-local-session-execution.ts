@@ -36,6 +36,7 @@ import type { SessionTitleGeneration } from './session-title-generation.js';
  */
 
 export interface PersonalLocalSubmissionResolverOptions {
+  readonly sandbox?: ExecutionBindingAuthorityDeps["sandbox"];
   /** Same composition authority used by Web; only host-owned registrations are offered. */
   readonly sessionComposition?: ExecutionBindingAuthorityDeps['sessionComposition'];
   /** Host-composed authority for local and explicitly connected resources. */
@@ -99,6 +100,7 @@ export function createPersonalLocalSubmissionResolver(
     );
   return new ExecutionBindingAuthority({
     directExternalDelegation: true,
+    ...(options.sandbox ? { sandbox: options.sandbox } : {}),
     account: {
       userById: (userId) => options.identity.getUser(userId)
     },

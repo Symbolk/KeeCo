@@ -5,10 +5,10 @@ import { selectManualRelease } from '../apps/desktop/src/manual-update.js';
 
 it.each([
   '0.0.0',
-  '0.0.8-beta',
+  '0.0.9-beta',
   '12.123.456-beta.1',
   '999.999.999',
-  '0.0.8-beta+build.12',
+  '0.0.9-beta+build.12',
   '0.0.8+build-12'
 ])('accepts canonical SemVer %s without remapping', (version) =>
   expect(isDesktopVersion(version)).toBe(true)
@@ -18,25 +18,25 @@ it.each([
   '1000.0.0-beta',
   '0.1000.0-beta',
   '0.0.1000-beta',
-  '00.0.8-beta',
+  '00.0.9-beta',
   '0.0',
   '0.0.-1-beta',
-  '0.0.8-beta\n',
-  '../0.0.8-beta',
+  '0.0.9-beta\n',
+  '../0.0.9-beta',
   'beta-0.0.8',
-  'v0.0.8-beta',
-  '0.0.8-beta.01',
+  'v0.0.9-beta',
+  '0.0.9-beta.01',
   '0.0.8+'
 ])('rejects invalid release name %j', (value) => {
   expect(isDesktopVersion(value)).toBe(false);
 });
 
-it('defaults to 0.0.8-beta with a matching workspace lock', () => {
+it('defaults to 0.0.9-beta with a matching workspace lock', () => {
   const pkg = JSON.parse(
     readFileSync(new URL('../apps/desktop/package.json', import.meta.url), 'utf8')
   );
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
-  expect(pkg.version).toBe('0.0.8-beta');
+  expect(pkg.version).toBe('0.0.9-beta');
   expect(lock.packages['apps/desktop'].version).toBe(pkg.version);
 });
 
@@ -58,17 +58,17 @@ it('uses standard SemVer precedence without reordering historical versions', () 
     ['0.0.9-beta', '0.0.10-beta'],
     ['0.9.999-beta', '0.10.0-beta'],
     ['0.999.999-beta', '1.0.0-beta'],
-    ['0.0.8-beta', '0.1.0-beta.7'],
-    ['0.0.8-beta', '0.0.8-beta.1'],
-    ['0.0.8-beta.1', '0.0.8'],
-    ['0.0.8-beta', '0.0.9-beta+build.12']
+    ['0.0.9-beta', '0.1.0-beta.7'],
+    ['0.0.9-beta', '0.0.9-beta.1'],
+    ['0.0.9-beta.1', '0.0.8'],
+    ['0.0.9-beta', '0.0.9-beta+build.12']
   ]) {
     expect(selectManualRelease(catalog(next!), current!, 'darwin', 'arm64')?.version).toBe(next);
     expect(selectManualRelease(catalog(current!), next!, 'darwin', 'arm64')).toBeNull();
   }
-  expect(selectManualRelease(catalog('0.0.8-beta'), '0.0.8-beta', 'darwin', 'arm64')).toBeNull();
+  expect(selectManualRelease(catalog('0.0.9-beta'), '0.0.9-beta', 'darwin', 'arm64')).toBeNull();
   expect(
-    selectManualRelease(catalog('0.0.8-beta+build.12'), '0.0.8-beta', 'darwin', 'arm64')
+    selectManualRelease(catalog('0.0.9-beta+build.12'), '0.0.9-beta', 'darwin', 'arm64')
   ).toBeNull();
   expect(selectManualRelease(catalog('0.0.9-beta'), '0.0.8', 'darwin', 'arm64')).toBeNull();
 });

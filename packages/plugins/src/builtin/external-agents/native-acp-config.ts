@@ -4,11 +4,24 @@ import { dirname, join, delimiter } from 'node:path';
 import { userInfo } from 'node:os';
 import type { DesktopAgentConnectionConfig } from './desktop-connection.js';
 
-export const nativeAcpProviders = ['deepseek-harness', 'openclaw', 'hermes-agent'] as const;
+export const nativeAcpProviders = [
+  'deepseek-harness',
+  'openclaw',
+  'hermes-agent',
+  'cursor'
+] as const;
 export type NativeAcpProvider = (typeof nativeAcpProviders)[number];
 export const isNativeAcpProvider = (value: string): value is NativeAcpProvider =>
   nativeAcpProviders.some((provider) => provider === value);
 export const nativeAcpDefinitions = {
+  cursor: {
+    name: 'Cursor',
+    command: 'cursor-agent',
+    args: ['acp'],
+    state: '.cursor',
+    installationUrl: 'https://cursor.com/docs/cli/overview',
+    aliases: ['cursor', 'cursor-agent']
+  },
   'deepseek-harness': {
     name: 'DeepSeek Harness',
     command: 'dsh',
@@ -68,7 +81,7 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
       ))
     )
       continue;
-    const entrypoint = await realpath(candidate);
+    let entrypoint = await realpath(candidate);
     if (!(await stat(entrypoint)).isFile()) continue;
     const file = await open(entrypoint, 'r');
     const buffer = Buffer.alloc(512);
@@ -80,7 +93,26 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
     const shebang = buffer.toString('utf8').split('\n')[0] ?? '';
     let executable = entrypoint;
     let args: string[] = [...definition.args];
-    if (/^#!.*\bnode(?:\s|$)/.test(shebang)) {
+    if (provider === 'cursor' && /^#!.*\bbash\s*$/.test(shebang)) {
+      // The official distribution ships a shell launcher, Node and index.js
+      // together. Launch that fixed entrypoint directly, never interpret an
+      // arbitrary shell script or grant a shell inside the project sandbox.
+      const runtime = dirname(entrypoint);
+      executable = join(runtime, 'node');
+      entrypoint = join(runtime, 'index.js');
+      if (
+        !(await access(executable, constants.X_OK).then(
+          () => true,
+          () => false
+        )) ||
+        !(await stat(entrypoint).then(
+          (file) => file.isFile(),
+          () => false
+        ))
+      )
+        return { installed: true, config: null };
+      args = ['--use-system-ca', entrypoint, ...args];
+    } else if (/^#!.*\bnode(?:\s|$)/.test(shebang)) {
       executable = process.execPath;
       args = [entrypoint, ...args];
     } else if (/^#!\/[^\s]+\/python[\d.]*\s*$/.test(shebang)) {
@@ -98,10 +130,20 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
     }
     // Runtime owns its credentials. No reading, copying, or translating auth files.
     const state = join(home, definition.state);
-    const stateRoots = await access(state).then(
+    const stateRoots: string[] = await access(state).then(
       () => [state],
       () => []
     );
+    if (provider === 'cursor') {
+      const config = join(home, '.config/cursor');
+      if (
+        await access(config).then(
+          () => true,
+          () => false
+        )
+      )
+        stateRoots.push(config);
+    }
     let packageRoot = dirname(entrypoint);
     for (
       let parent = packageRoot, depth = 0;

@@ -195,7 +195,7 @@ export class InMemoryRunStore implements RunStore {
         usage: { callsCreated: 0, attemptsCreated: 0 },
         leaseGeneration: 1,
         barrier: { active: false, reason: null, targetCheckpointId: null },
-        driverState: null,
+        driverState: input.toolSession ? { version: 'authoring-tools/v1', ...input.toolSession } : null,
         driverVersion: 0,
         createdAt: now,
         updatedAt: now

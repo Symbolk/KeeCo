@@ -1,3 +1,5 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+
 /** Exact, serializable graph values. Numeric tokens never pass through a JS double. */
 export const GRAPH_VALUE_CODEC_VERSION = 'keeco-graph-value/v1';
 
@@ -128,7 +130,7 @@ export function parseGraphValue(
   limits: Partial<GraphEvaluationLimits> = {}
 ): GraphValue {
   const budget = new GraphEvaluationBudget(limits);
-  if (Buffer.byteLength(json, 'utf8') > budget.limits.maxBytes)
+  if (utf8ByteLength(json) > budget.limits.maxBytes)
     throw new GraphEvaluationError('graph_evaluation_budget', 'graph JSON exceeds byte limit');
   // Preflight nesting before JSON.parse builds the tree or runs recursive revivers.
   let depth = 0,
@@ -193,7 +195,7 @@ export function encodeGraphValue(
   const encode = (item: unknown, depth: number): string => {
     budget.visit(depth);
     const text = (value: string) => {
-      budget.visit(depth, Buffer.byteLength(value, 'utf8'));
+      budget.visit(depth, utf8ByteLength(value));
       return value;
     };
     const kind = graphDataProperty(item, 'kind');
@@ -245,7 +247,7 @@ export function encodeGraphValue(
     return invalid();
   };
   const json = encode(value, 0);
-  if (Buffer.byteLength(json, 'utf8') > budget.limits.maxBytes)
+  if (utf8ByteLength(json) > budget.limits.maxBytes)
     throw new GraphEvaluationError('graph_evaluation_budget', 'graph JSON exceeds byte limit');
   return json;
 }
@@ -268,7 +270,7 @@ export function chargeGraphValue(
     case 'string': {
       const text = graphDataProperty(value, 'value');
       if (typeof text !== 'string') return invalid();
-      budget.visit(depth, Buffer.byteLength(JSON.stringify(text), 'utf8'));
+      budget.visit(depth, utf8ByteLength(JSON.stringify(text)));
       return;
     }
     case 'boolean':
@@ -292,7 +294,7 @@ export function chargeGraphValue(
       const fields = graphDataProperty(value, 'fields');
       if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return invalid();
       for (const key of graphFieldNames(fields)) {
-        budget.visit(depth, Buffer.byteLength(JSON.stringify(key), 'utf8') + 2);
+        budget.visit(depth, utf8ByteLength(JSON.stringify(key)) + 2);
         chargeGraphValue(graphDataProperty(fields, key) as GraphValue, budget, depth + 1);
       }
       budget.visit(depth, 2);

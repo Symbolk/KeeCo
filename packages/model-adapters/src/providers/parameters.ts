@@ -1,4 +1,5 @@
 import { sha256Hex as portableSha256Hex } from '@keeco/contracts/sha256';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { z } from 'zod';
 
 const scalar = z.union([z.string().max(1024), z.number().finite(), z.boolean()]);
@@ -224,7 +225,7 @@ export function parameterProfileOf(
   }
   const raw = selected['parameterProfile'];
   if (raw === undefined || raw === null) return null;
-  if (Buffer.byteLength(JSON.stringify(raw)) > 64 * 1024) invalid();
+  if (utf8ByteLength(JSON.stringify(raw)) > 64 * 1024) invalid();
   const parsed = profileSchema.safeParse(raw);
   if (!parsed.success) invalid();
   const profile = parsed.data;
@@ -305,12 +306,12 @@ export function resolveModelParameters(
   if (
     !parsed.success ||
     Object.keys(parsed.data).length > 32 ||
-    Buffer.byteLength(JSON.stringify(parsed.data)) > 32 * 1024
+    utf8ByteLength(JSON.stringify(parsed.data)) > 32 * 1024
   )
     invalid();
   const values: Record<string, string | number | boolean> = {};
   for (const key of Object.keys(parsed.data)) {
-    if (Buffer.byteLength(JSON.stringify(parsed.data[key])) > 1024) invalid();
+    if (utf8ByteLength(JSON.stringify(parsed.data[key])) > 1024) invalid();
     if (!profile?.controls.some((control) => control.id === key)) invalid();
   }
   for (const control of profile?.controls ?? []) {

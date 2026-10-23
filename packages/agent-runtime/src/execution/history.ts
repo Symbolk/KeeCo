@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { isDriverState, type DriverState, type DriverTranscriptEntry } from '../domain/driver.js';
 import { isTerminalRun, type RunRecord } from '../domain/state.js';
 import type { RunScope, RunStore } from '../store/port.js';
@@ -103,31 +103,27 @@ export function projectRunTranscript(state: DriverState): DriverTranscriptEntry[
  * tampered finalOutput drifts the digest exactly like a tampered transcript.
  */
 export function driverTranscriptDigest(state: DriverState): string {
-  return `sha256:${createHash('sha256')
-    .update(
-      JSON.stringify({
-        version: state.version ?? 1,
-        iteration: state.iteration,
-        transcript: projectRunTranscript(state)
-      })
-    )
-    .digest('hex')}`;
+  return `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(
+    JSON.stringify({
+      version: state.version ?? 1,
+      iteration: state.iteration,
+      transcript: projectRunTranscript(state)
+    })
+  )}`;
 }
 
 /** Canonical digest over ordered references (the accepted-history identity). */
 export function referencesDigest(references: readonly RunHistoryReference[]): string {
-  return `sha256:${createHash('sha256')
-    .update(
-      JSON.stringify(
-        references.map((reference) => [
-          reference.runId,
-          reference.leaseGeneration,
-          reference.driverVersion,
-          reference.transcriptDigest
-        ])
-      )
+  return `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(
+    JSON.stringify(
+      references.map((reference) => [
+        reference.runId,
+        reference.leaseGeneration,
+        reference.driverVersion,
+        reference.transcriptDigest
+      ])
     )
-    .digest('hex')}`;
+  )}`;
 }
 
 /** Builds the reference for a run's CURRENT state; null when it carries no valid driver state. */

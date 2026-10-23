@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from './platform-facilities.js';
 import { z } from 'zod';
 import { runStatusSchema } from '@keeco/contracts';
 import type { RunWorkingSnapshot, WorkingRunIdentity } from './task-working-state.js';
@@ -92,7 +92,7 @@ function canonical(value: unknown): unknown {
 }
 const encoded = (value: unknown) => JSON.stringify(canonical(value));
 const digest = (value: unknown) =>
-  `sha256:${createHash('sha256').update(encoded(value)).digest('hex')}`;
+  `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(encoded(value))}`;
 const order = (a: z.infer<typeof fact>, b: z.infer<typeof fact>) =>
   a.recordedAt < b.recordedAt
     ? -1

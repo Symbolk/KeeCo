@@ -432,6 +432,20 @@ object TrustedHostHolder {
             val keystore = KeecoKeystore.open(appContext)
             val secretBox = KeecoSecretBox(keystore)
             val engine = try {
+                // BEFORE the engine exists no secrets face has run this boot,
+                // so nothing here can have minted or sealed yet: this is the
+                // one point where PRE-EXISTING database envelopes (sealed
+                // before the evidence record existed) can be detected through
+                // the same exclusive binding the engine is about to adopt.
+                // Census/evidence failures abort host creation typed (fail
+                // closed — an unreadable answer is never "no evidence"); the
+                // note routes the finding into the keystore's existing
+                // provisioning gate: intact legacy key preserved and usable,
+                // missing key the typed INVALIDATED loss, never a fresh
+                // mint over silently orphaned ciphertext.
+                if (KeecoLegacyEnvelopeCensus.survey(rawBinding)) {
+                    keystore.notePreexistingEnvelopeEvidence()
+                }
                 TrustedQuickJsEngine.create(bundle, dispatch, rawBinding, secretBox) { callId, json ->
                     sink.get()?.invoke(callId, json)
                 }
@@ -451,11 +465,23 @@ object TrustedHostHolder {
                     )
                 }
                 throw HolderException(
-                    (e as? TrustedQuickJsEngine.EngineFailure)?.code ?: "trusted_host_invalid",
+                    (e as? TrustedQuickJsEngine.EngineFailure)?.code
+                        ?: (e as? KeecoLegacyEnvelopeCensus.CensusFailure)?.code
+                        ?: (e as? KeecoKeystore.KeystoreFailure)?.let { "trusted_evidence_${it.kind}" }
+                        ?: "trusted_host_invalid",
                     e.message ?: "engine adoption failed"
                 )
             }
             val host = TrustedHost.adopt(engine)
+            // A realm quarantine (async-lane abort, lifecycle deadline)
+            // revokes readiness IMMEDIATELY and truthfully: the epoch bump
+            // demotes to NOT_READY atomically, then FAILED is published by
+            // the SAME generation — no stale READY can survive a fatal host.
+            host.fatalHandler = {
+                val gen = beginTransition()
+                publish(gen, Readiness.FAILED, "trusted_engine_fatal")
+                Log.e(TAG, "trusted engine fatal: readiness revoked")
+            }
             sink.set { callId, json -> host.onRawSettlement(callId, json) }
             val newHeld = HeldHost(host, keystore)
             held.set(newHeld)

@@ -35,9 +35,17 @@
  * What this module deliberately is NOT:
  * - Not a generic native fetch/SQL/eval proxy. Only the frozen operations
  *   `host.describe`, `account.bootstrap`, `account.current`, `session.list`,
- *   `session.create`, `session.history`, `model.settings.get`,
- *   `model.settings.save`, `agent.catalog` exist here, each with a strict
- *   payload; there is no pass-through of URLs, paths or arbitrary methods.
+ *   `session.create`, `session.history`, `session.draft.create`,
+ *   `session.input.submit` (the CANONICAL submission body, verbatim),
+ *   `session.submission.status`, `session.control`, `session.detail`,
+ *   `session.items`, `session.events`, `runtime.modes`,
+ *   `model.settings.get`, `model.settings.save`, `model.provider.save`,
+ *   `model.model.save`, `model.catalog`, `model.default.get`,
+ *   `model.default.save`, `agent.catalog`, and the phase 5d enterprise
+ *   `account.connection.*` family (list / authorization start·status·cancel
+ *   / preview·connect / revoke — the shared device-authorization flow core
+ *   inside the trusted engine) exist here, each with a strict payload; there
+ *   is no pass-through of URLs, paths or arbitrary methods.
  * - Not an account authority. `accountId`, owner user id, tenant, roles all
  *   come from the trusted engine's sanitized view of the REAL identity
  *   record; this module maps shapes only and fabricates nothing. No admin
@@ -275,6 +283,355 @@ function bridgeFailureResponse(error: unknown, path: string): Response {
   return transportFailureResponse(path);
 }
 
+// -- session stream (SSE semantics over the polled events op) ----------------
+
+/** Mirrors the desktop stream route: poll the durable tail every second. */
+const STREAM_POLL_INTERVAL_MS = 1000;
+/** Mirrors the desktop stream route: heartbeat every 15s while connected. */
+const STREAM_HEARTBEAT_MS = 15_000;
+/** Mirrors the desktop route's 2 MiB writable bound: buffered stream bytes. */
+const STREAM_BUFFER_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The `stream=1` response: a text/event-stream body whose frames are the
+ * SAME SessionStreamEnvelope stream the desktop SSE route writes —
+ * `id: <cursor>` + `event: session` + `data: <JSON with \n escaped>` — driven
+ * by the trusted `session.events` poll (durable cursor page + bounded preview
+ * tail in one settlement) instead of a raw socket.
+ *
+ * Semantics preserved from apps/api/src/session-events.ts: the route proves
+ * access BEFORE the stream opens — the pre-poll's null (session gone or
+ * foreign to this account) answers the shared 403 the reader's OWN error
+ * path maps to SESSION_REVOKED, never a 200 stream that closes and makes
+ * the shared reconnect loop spin forever. Then, per frame: an events page
+ * is emitted ONLY when it carries events, with its cursor as the SSE id;
+ * previews are transient frames with NO id (a reconnect never resumes from
+ * a preview); a preview-ring overflow past the poll cursor emits
+ * `resync_required` and STILL delivers the contiguous batch and advances the
+ * preview cursor — the settlement makes progress, and the skipped deltas are
+ * covered by the reader's resync reload, never presented as complete; a
+ * heartbeat every 15s; and a session that vanishes MID-stream closes like a
+ * socket close (the reader's reload policy owns discovery, as on desktop).
+ *
+ * Lifecycle: one owned teardown closure is reachable from caller abort
+ * (including a signal already aborted before subscription), consumer cancel
+ * and any poll failure. Every in-flight poll runs on an OWN AbortController,
+ * so cancel aborts it even when the caller supplied no signal — releaseLock
+ * is not cancel. Polls are serialized by ONE re-arming timer (a slow poll
+ * never queues an unbounded pile of interval followers), and writes respect
+ * bounded stream buffering: a consumer that stops draining past the byte
+ * budget closes the stream instead of buffering without end.
+ */
+async function sessionEventsStreamResponse(
+  bridge: MobileNativeBridge,
+  sessionId: string,
+  startCursor: string | undefined,
+  fromHead: boolean,
+  signal: AbortSignal | undefined,
+  path: string
+): Promise<Response> {
+  const encoder = new TextEncoder();
+  let cursor = startCursor;
+  let previewSeq = 0;
+  let closed = false;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+  // Frames staged by the pre-poll, before the stream (and its controller)
+  // exists; start() flushes them in order.
+  const staged: string[] = [];
+  // OWN controller: caller abort, consumer cancel and stream teardown all
+  // abort an in-flight poll, even when the caller supplied no signal.
+  const ownAbort = new AbortController();
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    if (pollTimer !== undefined) clearTimeout(pollTimer);
+    if (heartbeatTimer !== undefined) clearInterval(heartbeatTimer);
+    if (linked) signal?.removeEventListener('abort', forwardAbort);
+    ownAbort.abort();
+    try {
+      controllerRef?.close();
+    } catch {
+      // The consumer already tore the stream down; nothing to close.
+    }
+  };
+  // The caller's abort closes the stream DIRECTLY — an abort landing between
+  // two polls (nothing in flight to fail) must still end the read loop, not
+  // wait for a frame that will never come.
+  const forwardAbort = (): void => close();
+  let linked = false;
+  if (signal !== undefined) {
+    if (signal.aborted) close();
+    else {
+      signal.addEventListener('abort', forwardAbort, { once: true });
+      linked = true;
+    }
+  }
+  const requestSignal = ownAbort.signal;
+  const frame = (envelope: unknown, sseId?: string): string => {
+    const id = sseId !== undefined ? `id: ${sseId}\n` : '';
+    return `${id}event: session\ndata: ${JSON.stringify(envelope).replace(/\n/g, '\\n')}\n\n`;
+  };
+  const write = (envelope: unknown, sseId?: string): void => {
+    if (closed) return;
+    if (controllerRef === null) {
+      staged.push(frame(envelope, sseId));
+      return;
+    }
+    // Bounded buffering (the desktop route mirrors it with a 2 MiB
+    // writableLength check): a consumer that stops draining closes the
+    // stream instead of letting the tail buffer without end.
+    if ((controllerRef.desiredSize ?? 1) <= 0) {
+      close();
+      return;
+    }
+    controllerRef.enqueue(encoder.encode(frame(envelope, sseId)));
+  };
+  const applyOutcome = (outcome: Record<string, unknown>): void => {
+    const pageCursor = outcome['cursor'];
+    const policyRevision = outcome['policyRevision'];
+    if (typeof pageCursor !== 'string' || typeof policyRevision !== 'number') {
+      throw new Error('session.events poll contract violation');
+    }
+    const resyncRequired = outcome['resyncRequired'] === true;
+    const previewsTruncated = outcome['previewsTruncated'] === true;
+    if (resyncRequired || previewsTruncated) {
+      // Ring overflow past the poll cursor: tell the reader to reload its
+      // snapshot. Cursor advancement is reconciled with the repair below —
+      // the same settlement still delivers its contiguous batch and moves
+      // the preview cursor forward, so a truncated cursor cannot resync
+      // forever.
+      write({ kind: 'resync_required', reason: 'cursor_expired', policyRevision }, pageCursor);
+    }
+    if (!resyncRequired) {
+      // A durable-cursor resync emits the repair only (desktop parity); the
+      // reader reloads the log through its own snapshot path.
+      const events = outcome['events'];
+      if (Array.isArray(events) && events.length > 0) {
+        write(
+          {
+            kind: 'events',
+            page: { events, cursor: pageCursor, resyncRequired: false, policyRevision }
+          },
+          pageCursor
+        );
+      }
+    }
+    cursor = pageCursor;
+    const previews = outcome['previews'];
+    if (Array.isArray(previews)) {
+      for (const entry of previews) {
+        if (isObject(entry)) write({ kind: 'preview', frame: entry['frame'] });
+      }
+    }
+    const nextPreviewSeq = outcome['nextPreviewSeq'];
+    if (typeof nextPreviewSeq === 'number' && nextPreviewSeq > previewSeq) {
+      previewSeq = nextPreviewSeq;
+    }
+  };
+  const pollOnce = async (): Promise<'again' | 'done' | 'stop'> => {
+    const outcome = await bridge.request(
+      'session.events',
+      {
+        sessionId,
+        ...(cursor !== undefined ? { cursor } : {}),
+        previewSeq
+      },
+      { signal: requestSignal, timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS }
+    );
+    if (outcome === null) {
+      // Session gone/foreign for this owner MID-stream: close like a socket
+      // close — the reader reloads through its own policy, as on desktop.
+      return 'stop';
+    }
+    if (!isObject(outcome) || outcome['ok'] === false) {
+      // A contract violation or the entry's own typed verdict: close the
+      // stream honestly (never a fake empty success).
+      return 'stop';
+    }
+    applyOutcome(outcome);
+    return outcome['previewPending'] === true ? 'again' : 'done';
+  };
+  // Serialized tail: poll bursts and heartbeats keep their sequence.
+  let tail: Promise<void> = Promise.resolve();
+  let tailBusy = false;
+  const run = (step: () => Promise<void> | void): void => {
+    if (closed) return;
+    tailBusy = true;
+    const chain = tail
+      .then(async () => {
+        if (!closed) await step();
+      })
+      .catch(() => close())
+      .finally(() => {
+        if (tail === chain) tailBusy = false;
+      });
+    tail = chain;
+  };
+  const pollBurst = async (): Promise<void> => {
+    // A preview backlog drains in one tick instead of one bounded batch per
+    // second (64 rounds bound a runaway producer inside one tail step).
+    for (let rounds = 0; rounds < 64 && !closed; rounds += 1) {
+      let verdict: 'again' | 'done' | 'stop';
+      try {
+        verdict = await pollOnce();
+      } catch {
+        close();
+        return;
+      }
+      if (verdict === 'stop') {
+        close();
+        return;
+      }
+      if (verdict !== 'again') return;
+    }
+  };
+  const schedulePoll = (delay: number): void => {
+    // ONE armed timer at a time, re-armed only after the previous burst
+    // settled: a slow or deadline-stalled poll can never accumulate an
+    // unbounded queue of interval followers.
+    if (closed || pollTimer !== undefined) return;
+    pollTimer = setTimeout(() => {
+      pollTimer = undefined;
+      run(async () => {
+        await pollBurst();
+        if (!closed) schedulePoll(STREAM_POLL_INTERVAL_MS);
+      });
+    }, delay);
+  };
+  // PRE-POLL: prove the session is readable before a 200 stream exists, the
+  // same place the desktop route proves access before streamTail.
+  let opening: unknown;
+  try {
+    opening = await bridge.request(
+      'session.events',
+      {
+        sessionId,
+        ...(cursor !== undefined ? { cursor } : {}),
+        ...(fromHead && cursor === undefined ? { from: 'head' } : {}),
+        previewSeq
+      },
+      { signal: requestSignal, timeoutMs: MOBILE_NATIVE_BRIDGE_DEFAULT_DEADLINE_MS }
+    );
+  } catch (error) {
+    close();
+    if (signal?.aborted) throw callerAborted();
+    return bridgeFailureResponse(error, path);
+  }
+  if (opening === null) {
+    // Defensive wire lane (a settlement that carried nothing): the trusted
+    // domain's PRIMARY missing/foreign verdict is the typed refusal mapped
+    // below — this keeps an honest 403 even if a host ever settles null.
+    close();
+    return jsonResponse(403, {
+      error: { code: 'permission_denied', message: '无权访问该会话。' }
+    });
+  }
+  if (!isObject(opening)) {
+    close();
+    return transportFailureResponse(path);
+  }
+  // The entry's OWN verdict (missing → 404, foreign → 403): the honest status
+  // crosses to the shared reader — 403 takes its revoked-stop path directly,
+  // 404 mirrors the desktop stream-open behavior.
+  const openingRefusal = entryRefusalResponse(opening);
+  if (openingRefusal !== null) {
+    close();
+    return openingRefusal;
+  }
+  try {
+    applyOutcome(opening);
+  } catch {
+    close();
+    return transportFailureResponse(path);
+  }
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        controllerRef = controller;
+        // Teardown may already have run (a caller abort between the pre-poll
+        // and subscription): the fresh body must still END, never hang its
+        // reader on a stream nobody will write to again.
+        const endIfClosed = (): void => {
+          if (!closed) return;
+          try {
+            controller.close();
+          } catch {
+            // Already closed by a concurrent teardown path.
+          }
+        };
+        endIfClosed();
+        if (closed) return;
+        for (const pending of staged.splice(0)) {
+          if (closed) {
+            endIfClosed();
+            return;
+          }
+          controller.enqueue(encoder.encode(pending));
+        }
+        // A caller abort between the pre-poll and subscription is honored
+        // here — addEventListener alone would never fire for it.
+        if (requestSignal.aborted) {
+          close();
+          return;
+        }
+        schedulePoll(STREAM_POLL_INTERVAL_MS);
+        heartbeatTimer = setInterval(() => {
+          // One heartbeat in flight at a time, and never queued behind a
+          // busy tail (the poll lane keeps its own re-arming cadence).
+          if (closed || tailBusy) return;
+          run(() => {
+            write({ kind: 'heartbeat', at: new Date().toISOString() });
+          });
+        }, STREAM_HEARTBEAT_MS);
+      },
+      cancel() {
+        // Consumer teardown (reader.cancel or page unload): stop every timer
+        // and abort any in-flight poll through the OWN controller.
+        close();
+      }
+    },
+    {
+      highWaterMark: STREAM_BUFFER_BYTES,
+      size: (chunk: Uint8Array) => chunk.byteLength
+    }
+  );
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      'x-keeco-transport': 'mobile-native'
+    }
+  });
+}
+
+/**
+ * A trusted entry's typed refusal crossed as a successful result envelope
+ * (`{ ok: false, code, status, message }` — the service's OWN verdict). Maps
+ * to the shared error wire shape with the service's status code; the code
+ * and message cross verbatim, never softened into a success.
+ */
+function entryRefusalResponse(result: Record<string, unknown>): Response | null {
+  if (result['ok'] !== false) return null;
+  const status = typeof result['status'] === 'number' ? result['status'] : 409;
+  const code = typeof result['code'] === 'string' ? result['code'] : 'session_refused';
+  const message =
+    typeof result['message'] === 'string' ? result['message'] : '受信宿主拒绝了该请求。';
+  return jsonResponse(status, { error: { code, message } });
+}
+
+/**
+ * A trusted read answered null (session gone, tombstoned or foreign to this
+ * account): the SAME 404 wire verdict the desktop session routes answer from
+ * `readRole`, so the shared reader takes its revoked-stop path instead of
+ * retrying a generic transport failure forever.
+ */
+function notFoundSessionResponse(): Response {
+  return jsonResponse(404, { error: { code: 'session_not_found', message: '会话不存在。' } });
+}
+
 // -- the transport seam -----------------------------------------------------
 
 /**
@@ -290,16 +647,53 @@ function bridgeFailureResponse(error: unknown, path: string): Response {
  *  - GET  /api/center/v1/me | /api/v1/me → trusted `account.current`
  *  - GET  /api/v1/sessions              → trusted `session.list` (durable rows
  *    from the SAME SqliteSessionStore the desktop composition owns)
- *  - GET  /api/self/v1/models/default   → trusted `model.settings.get`
- *  - POST /api/self/v1/models/default   → trusted `model.settings.save`
- *    (write-only: an apiKey in the body is a typed refusal, never persisted)
+ *  - GET  /api/v1/sessions/:id          → trusted `session.detail` (the
+ *    authoritative page useSessionView loads first: owner role, live run,
+ *    pending inputs, event head — the SAME store/admission owners)
+ *  - GET  /api/v1/sessions/:id/items    → trusted `session.items` (the
+ *    semantic timeline: projection advanced BEFORE the read, resumable cursor)
+ *  - GET  /api/v1/sessions/:id/events   → trusted `session.events` (durable
+ *    cursor page + bounded preview tail in ONE settlement; `stream=1`
+ *    emulates the SSE envelope stream over a 1s poll — same SessionStream
+ *    envelopes: events/preview/resync_required/heartbeat, `from=head` mints
+ *    the cursor at the durable head exactly like the desktop stream route)
+ *  - POST /api/v1/sessions/:id/controls → trusted `session.control`
+ *  - POST /api/v1/session-drafts        → trusted `session.draft.create`
+ *  - POST /api/v1/session-inputs        → trusted `session.input.submit` (the
+ *    canonical body forwarded VERBATIM — no field is dropped here; the
+ *    trusted entry parses the same zod contract and the REAL preflight
+ *    authority refuses unsupported selections typed)
+ *  - GET  /api/v1/session-submissions/:token → trusted `session.submission.status`
+ *  - GET  /api/runtime/v1/runtime-modes | /api/v1/runtime-modes → trusted
+ *    `runtime.modes` (the composer's catalog; availability computed from the
+ *    live composition, never asserted)
+ *  - GET  /api/self/v1/models | /api/v1/models/available → trusted
+ *    `model.catalog` (the authorized execution catalog the shared model
+ *    selector lists, with the connected enterprise rows merged under the
+ *    desktop route's condition and the route's own list envelope)
+ *  - GET  /api/self/v1/models/default   → trusted `model.default.get`
+ *  - POST /api/self/v1/models/default   → trusted `model.default.save`
+ *    (the desktop route's split: connected/ identifiers to the shared
+ *    connected-models registrar, personal identifiers to the personal
+ *    preference; the entry reloads the same view dispatch consumes)
  *  - GET/POST /api/self/v1/maas/providers[/update] → trusted
  *    `model.settings.get` (list) / `model.provider.save` (create/update; the
  *    apiKey stays write-only — sealed in the OS keystore by the engine)
  *  - GET/POST /api/self/v1/maas/models  → trusted `model.settings.get` /
  *    `model.model.save`
  *  - GET  /api/self/v1/agent-center/agents → trusted `agent.catalog` (the ONE
- *    built-in native agent; external agents stay desktop-only)
+ *    built-in native agent, listed never-selectable: the trusted composition
+ *    resolves no agentId submission, so the row's status stays disabled;
+ *    external agents stay desktop-only)
+ *  - GET  /api/v1/account/connection → trusted `account.connection.list`
+ *    (the SAME SqliteAccountConnections/device-trust owners and flow core the
+ *    desktop route delegates to; the shared ProfileUnifiedConnection view)
+ *  - POST /api/v1/account/connection/authorization/{start,status,cancel} →
+ *    trusted `account.connection.authorization.*` (LocalDeviceAuthorization)
+ *  - POST /api/v1/account/connection/{preview,connect} → trusted
+ *    `account.connection.preview|connect` (the keeco-connect: code lane)
+ *  - POST /api/v1/account/connection/:id/revoke → trusted
+ *    `account.connection.revoke` (durable cancellation proof; 202 pending)
  * Every other `/api/*` path answers the typed 503 above.
  */
 export async function handleMobileNativeApiRequest(
@@ -371,8 +765,22 @@ export async function handleMobileNativeApiRequest(
     }
     if (route === 'GET /api/v1/sessions') {
       // Durable session rows from the trusted store, mapped to the shared
-      // SessionSummary wire shape — field by field, nothing synthesized.
-      const page = await bridge.request('session.list', null, options);
+      // SessionSummary wire shape — field by field, nothing synthesized. The
+      // shared listSessions paging lane crosses VERBATIM (cursor + limit):
+      // a client following nextCursor must get the next durable page, not a
+      // forever-repeated first page.
+      const listCursor = query.get('cursor');
+      const listLimit = query.get('limit');
+      const page = await bridge.request(
+        'session.list',
+        listCursor === null && listLimit === null
+          ? null
+          : {
+              ...(listCursor !== null && listCursor.length > 0 ? { cursor: listCursor } : {}),
+              ...(listLimit !== null && /^\d+$/u.test(listLimit) ? { limit: Number(listLimit) } : {})
+            },
+        options
+      );
       if (!isObject(page) || !Array.isArray(page['sessions'])) {
         return transportFailureResponse(path);
       }
@@ -419,46 +827,413 @@ export async function handleMobileNativeApiRequest(
         ...(typeof nextCursor === 'string' ? { nextCursor } : {})
       });
     }
-    if (route === 'GET /api/self/v1/models/default') {
-      const settings = await bridge.request('model.settings.get', null, options);
-      if (!isObject(settings)) return transportFailureResponse(path);
-      const defaultModelId = settings['defaultModelId'];
-      const defaultModelName = settings['defaultModelName'];
-      const effective = typeof defaultModelId === 'string' ? defaultModelId : null;
+    // The REAL conversation slice the shared session UI drives (useSessionView
+    // → sessionApi): detail page, item timeline, the events stream, controls,
+    // drafts, canonical submit and submission recovery.
+    const segments = barePath.split('/').filter((segment) => segment.length > 0);
+    if (
+      method === 'GET' &&
+      segments.length === 4 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      segments[3]!.length > 0
+    ) {
+      const sessionId = segments[3]!;
+      const afterInputSeq = query.get('afterInputSeq');
+      const limit = query.get('limit');
+      const pendingOnly = query.get('pendingOnly');
+      const detail = await bridge.request(
+        'session.detail',
+        {
+          sessionId,
+          ...(afterInputSeq !== null && /^\d+$/u.test(afterInputSeq)
+            ? { afterInputSeq: Number(afterInputSeq) }
+            : {}),
+          ...(limit !== null && /^\d+$/u.test(limit) ? { limit: Number(limit) } : {}),
+          ...(pendingOnly !== null ? { pendingOnly: pendingOnly === 'true' } : {})
+        },
+        options
+      );
+      // The trusted domain's OWN typed verdict for a missing/foreign session
+      // (desktop readRole parity) crosses as the entry's result: map the
+      // honest status/code before anything else — never a 200 carrying a
+      // refusal, never a generic 503 the shared reader would retry forever.
+      if (isObject(detail)) {
+        const refusal = entryRefusalResponse(detail);
+        if (refusal !== null) return refusal;
+      }
+      // null is the defensive wire lane (a settlement that carried nothing):
+      // the honest 404, same as the verdict.
+      if (detail === null) {
+        return notFoundSessionResponse();
+      }
+      if (!isObject(detail)) return transportFailureResponse(path);
+      return jsonResponse(200, detail);
+    }
+    if (
+      method === 'GET' &&
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      (segments[4] === 'items' || segments[4] === 'events')
+    ) {
+      const sessionId = segments[3]!;
+      if (segments[4] === 'items') {
+        const after = query.get('after');
+        const before = query.get('before');
+        const limit = query.get('limit');
+        const page = await bridge.request(
+          'session.items',
+          {
+            sessionId,
+            ...(after !== null && /^\d+$/u.test(after) ? { after: Number(after) } : {}),
+            ...(before !== null && /^\d+$/u.test(before) ? { before: Number(before) } : {}),
+            ...(limit !== null && /^\d+$/u.test(limit) ? { limit: Number(limit) } : {})
+          },
+          options
+        );
+        if (isObject(page)) {
+          const refusal = entryRefusalResponse(page);
+          if (refusal !== null) return refusal;
+        }
+        if (page === null) return notFoundSessionResponse();
+        if (!isObject(page)) return transportFailureResponse(path);
+        return jsonResponse(200, page);
+      }
+      // events: stream=1 emulates the SSE tail; otherwise one durable page.
+      const streamCursor = query.get('cursor');
+      const fromHead = query.get('from') === 'head';
+      if (query.get('stream') === '1') {
+        return await sessionEventsStreamResponse(
+          bridge,
+          sessionId,
+          streamCursor !== null && streamCursor.length > 0 ? streamCursor : undefined,
+          fromHead,
+          signal,
+          path
+        );
+      }
+      const outcome = await bridge.request(
+        'session.events',
+        {
+          sessionId,
+          ...(streamCursor !== null && streamCursor.length > 0 ? { cursor: streamCursor } : {})
+        },
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (outcome === null) return notFoundSessionResponse();
+      if (!isObject(outcome) || typeof outcome['cursor'] !== 'string') {
+        return transportFailureResponse(path);
+      }
       return jsonResponse(200, {
-        defaultModelId: effective ?? '',
-        effectiveModelId: effective,
-        displayName: typeof defaultModelName === 'string' ? defaultModelName : null,
-        // Honest availability: no model execution exists in the trusted host
-        // yet, so a configured default is a durable PREFERENCE, not a model
-        // the composer can already run.
-        available: false
+        events: Array.isArray(outcome['events']) ? outcome['events'] : [],
+        cursor: outcome['cursor'],
+        resyncRequired: outcome['resyncRequired'] === true,
+        policyRevision: typeof outcome['policyRevision'] === 'number' ? outcome['policyRevision'] : 0
       });
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'sessions' &&
+      segments[4] === 'controls'
+    ) {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '缺少控制指令。' }
+        });
+      }
+      const control = await bridge.request(
+        'session.control',
+        { sessionId: segments[3]!, ...body },
+        options
+      );
+      if (!isObject(control)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(control);
+      if (refusal !== null) return refusal;
+      return jsonResponse(200, control);
+    }
+    if (route === 'POST /api/v1/session-drafts') {
+      const draft = await bridge.request('session.draft.create', null, options);
+      if (!isObject(draft)) return transportFailureResponse(path);
+      return jsonResponse(201, draft);
+    }
+    if (route === 'POST /api/v1/session-inputs') {
+      if (!isObject(body)) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '提交内容不合法。' }
+        });
+      }
+      // The canonical submission body forwards VERBATIM — the shared zod
+      // contract (validated in the trusted entry) and the REAL preflight
+      // authority decide support; nothing is stripped at this seam.
+      const accepted = await bridge.request('session.input.submit', body, options);
+      if (!isObject(accepted)) return transportFailureResponse(path);
+      const refusal = entryRefusalResponse(accepted);
+      if (refusal !== null) return refusal;
+      const inputId = accepted['inputId'];
+      const sessionIdResult = accepted['sessionId'];
+      const inputSeq = accepted['inputSeq'];
+      const disposition = accepted['disposition'];
+      const eventCursor = accepted['cursor'];
+      if (
+        typeof inputId !== 'string' ||
+        typeof sessionIdResult !== 'string' ||
+        typeof inputSeq !== 'number' ||
+        typeof disposition !== 'string' ||
+        typeof eventCursor !== 'string'
+      ) {
+        return transportFailureResponse(path);
+      }
+      return jsonResponse(disposition === 'scheduled' ? 202 : 200, {
+        status: 'accepted',
+        commandReceiptId: inputId,
+        sessionId: sessionIdResult,
+        inputId,
+        inputSeq,
+        disposition,
+        eventCursor
+      });
+    }
+    if (method === 'GET' && barePath.startsWith('/api/v1/session-submissions/')) {
+      const token = decodeURIComponent(barePath.slice('/api/v1/session-submissions/'.length));
+      if (token.length === 0 || token.includes('/')) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_request', message: '提交凭据无效。' }
+        });
+      }
+      const status = await bridge.request('session.submission.status', { token }, options);
+      if (!isObject(status)) return transportFailureResponse(path);
+      if (status['status'] === 'not_found') {
+        return jsonResponse(404, {
+          error: { code: 'submission_not_found', message: '该提交凭据不存在。' }
+        });
+      }
+      return jsonResponse(200, status);
+    }
+    if (route === 'GET /api/runtime/v1/runtime-modes' || route === 'GET /api/v1/runtime-modes') {
+      // The composer's catalog, verbatim from the trusted composition's own
+      // projection — availability is computed from live facts there.
+      const catalog = await bridge.request('runtime.modes', null, options);
+      if (!isObject(catalog)) return transportFailureResponse(path);
+      return jsonResponse(200, catalog);
+    }
+    // -- account connection / device authorization (phase 5d enterprise) ----
+    // The SAME wire the desktop account-connection routes answer, driven by
+    // the trusted account.connection.* entries (the shared device-
+    // authorization flow core over SqliteAccountConnections/
+    // SqliteDeviceTrustStore). The entry's OWN typed refusal verdicts cross
+    // with the desktop status codes; successes cross verbatim.
+    if (route === 'GET /api/v1/account/connection') {
+      const view = await bridge.request('account.connection.list', null, options);
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(view)) return transportFailureResponse(path);
+      return jsonResponse(200, view);
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 6 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'account' &&
+      segments[3] === 'connection' &&
+      segments[4] === 'authorization' &&
+      (segments[5] === 'start' || segments[5] === 'status' || segments[5] === 'cancel')
+    ) {
+      const action = segments[5];
+      let payload: Record<string, unknown> | null = null;
+      if (action === 'start') {
+        const origin = isObject(body) ? body['origin'] : undefined;
+        if (typeof origin !== 'string' || origin.length === 0 || origin.length > 2048) {
+          return jsonResponse(400, {
+            error: { code: 'invalid_request', message: '授权地址无效。' }
+          });
+        }
+        payload = { origin };
+      }
+      const outcome = await bridge.request(
+        `account.connection.authorization.${action}`,
+        payload,
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      return jsonResponse(200, outcome);
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 5 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'account' &&
+      segments[3] === 'connection' &&
+      (segments[4] === 'preview' || segments[4] === 'connect')
+    ) {
+      const authorizationCode = isObject(body) ? body['authorizationCode'] : undefined;
+      if (typeof authorizationCode !== 'string' || authorizationCode.length === 0) {
+        return jsonResponse(400, {
+          error: { code: 'invalid_authorization', message: '授权码格式无效。' }
+        });
+      }
+      const confirmAccountId = isObject(body) ? body['confirmAccountId'] : undefined;
+      const outcome = await bridge.request(
+        `account.connection.${segments[4]}`,
+        {
+          authorizationCode,
+          ...(typeof confirmAccountId === 'string' ? { confirmAccountId } : {})
+        },
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      return jsonResponse(200, outcome);
+    }
+    if (
+      method === 'POST' &&
+      segments.length === 6 &&
+      segments[0] === 'api' &&
+      segments[1] === 'v1' &&
+      segments[2] === 'account' &&
+      segments[3] === 'connection' &&
+      segments[4] !== 'authorization' &&
+      segments[4]!.length > 0 &&
+      segments[5] === 'revoke'
+    ) {
+      const outcome = await bridge.request(
+        'account.connection.revoke',
+        { connectionId: segments[4]! },
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome)) return transportFailureResponse(path);
+      // Desktop route parity: a cloud still confirming the revocation answers
+      // 202 revocation_pending; a confirmed revoke answers 200 revoked.
+      if (outcome['state'] === 'revocation_pending') {
+        return jsonResponse(202, { state: 'revocation_pending' });
+      }
+      return jsonResponse(200, outcome);
+    }
+    if (route === 'GET /api/self/v1/models' || route === 'GET /api/v1/models/available') {
+      // Desktop `onGETModelsAvailable` semantics over the trusted
+      // composition's OWN authorized catalog: the catalog service's
+      // listModelsForUser rows plus the connected enterprise rows under the
+      // route's exact merge condition (the entry owns that), in the route's
+      // own list envelope — bare {data} without paging params, else the
+      // z.coerce pagination slice. The query vocabulary is the route's: only
+      // a recognized view/operation crosses; anything else drops to the
+      // route's default exactly as the desktop zod schema defaults it.
+      const viewParam = query.get('view');
+      const operationParam = query.get('operation');
+      const catalogPayload: Record<string, unknown> = {};
+      if (viewParam === 'authoring' || viewParam === 'execution') {
+        catalogPayload['view'] = viewParam;
+      }
+      if (operationParam === 'embedding' || operationParam === 'all') {
+        catalogPayload['operation'] = operationParam;
+      }
+      const outcome = await bridge.request(
+        'model.catalog',
+        Object.keys(catalogPayload).length > 0 ? catalogPayload : null,
+        options
+      );
+      if (isObject(outcome)) {
+        const refusal = entryRefusalResponse(outcome);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(outcome) || !Array.isArray(outcome['models'])) {
+        return transportFailureResponse(path);
+      }
+      const rows = outcome['models'];
+      // Same rule as the other list mappings: one malformed row fails the
+      // whole response typed instead of shrinking the catalog behind the
+      // user's back.
+      if (rows.some((row) => !isObject(row))) return transportFailureResponse(path);
+      const currentParam = query.get('current');
+      const pageSizeParam = query.get('pageSize');
+      if (currentParam !== null || pageSizeParam !== null) {
+        // paginationQuery's own coercion semantics: Number(raw) then the
+        // integer/min/max bounds; an invalid PROVIDED value fails the parse
+        // and the desktop route answers the bare envelope — same rule here.
+        const current = currentParam === null ? 1 : Number(currentParam);
+        const pageSize = pageSizeParam === null ? 20 : Number(pageSizeParam);
+        if (
+          Number.isSafeInteger(current) &&
+          current >= 1 &&
+          Number.isSafeInteger(pageSize) &&
+          pageSize >= 1 &&
+          pageSize <= 100
+        ) {
+          const start = (current - 1) * pageSize;
+          return jsonResponse(200, {
+            data: rows.slice(start, start + pageSize),
+            pagination: { current, pageSize, total: rows.length }
+          });
+        }
+      }
+      return jsonResponse(200, { data: rows });
+    }
+    if (route === 'GET /api/self/v1/models/default') {
+      // The chat composition's OWN default-model view — the SAME
+      // defaultPreferenceView / LocalConnectedModels.defaultView answer the
+      // desktop route serves. Availability is the authority's live verdict
+      // (preference resolvable, connection usable), computed there and
+      // crossed verbatim — never asserted here.
+      const view = await bridge.request('model.default.get', null, options);
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(view)) return transportFailureResponse(path);
+      return jsonResponse(200, view);
     }
     if (route === 'POST /api/self/v1/models/default') {
       const requested =
         isObject(body) && typeof body['defaultModelId'] === 'string'
           ? body['defaultModelId']
           : null;
-      if (requested === null) {
+      if (requested === null || requested.length === 0 || requested.length > 256) {
         return jsonResponse(400, {
           error: { code: 'model_default_invalid', message: '缺少 defaultModelId' }
         });
       }
-      const saved = await bridge.request(
-        'model.settings.save',
+      // The desktop route's split, owned by the trusted entry: a connected/
+      // identifier routes to the connected-models registrar (which
+      // re-resolves the LIVE connection and credential), anything else to the
+      // personal preference (the service's own no-dead-defaults policy). The
+      // entry then RELOADS the same view the composer's next read serves, so
+      // the returned identifier is exactly what real dispatch consumes; the
+      // entry's typed refusal verdicts cross with the desktop status codes.
+      const view = await bridge.request(
+        'model.default.save',
         { defaultModelId: requested },
         options
       );
-      if (!isObject(saved)) return transportFailureResponse(path);
-      const effective = saved['defaultModelId'];
-      return jsonResponse(200, {
-        defaultModelId: typeof effective === 'string' ? effective : '',
-        effectiveModelId: typeof effective === 'string' ? effective : null,
-        displayName:
-          typeof saved['defaultModelName'] === 'string' ? saved['defaultModelName'] : null,
-        available: false
-      });
+      if (isObject(view)) {
+        const refusal = entryRefusalResponse(view);
+        if (refusal !== null) return refusal;
+      }
+      if (!isObject(view)) return transportFailureResponse(path);
+      return jsonResponse(200, view);
     }
     if (
       route === 'GET /api/self/v1/maas/providers' ||
@@ -541,6 +1316,7 @@ export async function handleMobileNativeApiRequest(
         const value = body[field];
         if (value !== undefined && value !== null) payload[field] = value;
       }
+      if (body['name'] !== undefined) payload['displayName'] = body['name'];
       const created = await bridge.request('model.model.save', payload, options);
       if (!isObject(created) || !isObject(created['model'])) {
         return transportFailureResponse(path);
@@ -554,11 +1330,16 @@ export async function handleMobileNativeApiRequest(
       }
       // Presentation-only completion of the shared AgentCatalogView: the
       // trusted entry owns the IDENTITY facts (id/name/description/builtIn
-      // and the honest executionAvailable/missing report); this mapping owns
-      // only the cosmetic catalog fields the shared card renderer requires.
-      // The card's `status` is NOT synthesized as enabled: an agent whose
-      // entry reports executionAvailable:false is listed disabled — the
-      // catalog never claims a capability the trusted host does not have.
+      // and the honest executionAvailable/missing report of the NATIVE chat
+      // lane); this mapping owns only the cosmetic catalog fields the shared
+      // card renderer requires. The card's `status` is NEVER 'enabled': the
+      // trusted composition resolves no agentId submission (the session run
+      // port refuses it with `agent_selection_unavailable`), so presenting
+      // this row as a selectable launch would advertise a capability no
+      // submit path has. It stays listed-but-disabled with its honest
+      // readiness report; the real default native chat lane is what the
+      // composer runs. launchQuery carries no agentId — a launch that cannot
+      // honor one must not mint one.
       const agents = catalog['agents']
         .map((raw) => {
           if (!isObject(raw)) return null;
@@ -593,8 +1374,8 @@ export async function handleMobileNativeApiRequest(
             usageCount: 0,
             launchMode: 'session',
             launchRoute: '/session',
-            launchQuery: { agentId: id },
-            status: executionAvailable ? 'enabled' : 'disabled',
+            launchQuery: {},
+            status: 'disabled',
             source: 'builtin'
           };
         });

@@ -1,4 +1,5 @@
 import type { EmbeddingClient, EmbeddingResponse, NativeModelCall } from '@keeco/agent-protocol';
+import { decodeBase64Text } from '@keeco/contracts/base64';
 import { ProviderHttpError } from './errors.js';
 import { asRecord } from './parse.js';
 
@@ -75,14 +76,18 @@ export function validateEmbeddingResponse(
         !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(embedding)
       )
         throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid base64 embedding');
-      const bytes = Buffer.from(embedding, 'base64');
+      const bytes = decodeBase64Text(embedding);
       if (bytes.length % 4 !== 0)
         throw new ProviderHttpError(
           'provider_invalid_response',
           502,
           'Invalid embedding byte length'
         );
-      vector = Array.from({ length: bytes.length / 4 }, (_, i) => bytes.readFloatLE(i * 4));
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      vector = Array.from(
+        { length: bytes.length / 4 },
+        (_, i) => view.getFloat32(i * 4, true)
+      );
     } else if (Array.isArray(embedding)) vector = embedding as number[];
     else
       throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding encoding');

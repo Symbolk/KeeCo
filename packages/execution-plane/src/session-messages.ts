@@ -1,7 +1,8 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionStore } from '@keeco/plugins/builtin/sessions';
 import type { Pool } from 'pg';
-import { readNativeFinalization, type CallRecord } from '@keeco/agent-runtime';
+import { readNativeFinalization, type CallRecord, type SessionModelDelta } from '@keeco/agent-runtime';
+import type { SessionPreviewFrame } from '@keeco/contracts';
 import { creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
 
 /**
@@ -409,6 +410,34 @@ export class PgSessionModelMessages extends SessionModelMessages {
 
 export const sessionModelMessageItemId = (runId: string, callId: string): string =>
   `message:${runId}:${callId}`;
+
+/**
+ * US06: the run service's live model delta as one preview-hub frame — the ONE
+ * mapping every host (API lane, personal-local desktop, mobile trusted
+ * runtime) publishes through, so a frame's item identity can never drift
+ * between hosts. Inline tool calls get their ledger ids only after the model
+ * call settles, so a draft is addressed by its place in the response; text
+ * and reasoning frames use the stable `message:<run>:<call>` identity the
+ * committed projection later folds under (the committed item repairs missed
+ * previews).
+ */
+export function sessionModelDeltaToPreviewFrame(frame: SessionModelDelta): SessionPreviewFrame {
+  return {
+    sessionId: frame.sessionId,
+    runId: frame.runId,
+    itemId:
+      frame.contentKind === 'tool' && frame.toolCall
+        ? `tool-draft:${frame.runId}:${frame.callId}:${frame.toolCall.index}`
+        : sessionModelMessageItemId(frame.runId, frame.callId),
+    anchorItemId: `call:${frame.callId}`,
+    attemptId: frame.attemptId,
+    streamEpoch: frame.attemptId,
+    chunkIndex: frame.chunkIndex,
+    contentKind: frame.contentKind,
+    ...(frame.toolCall?.name ? { toolName: frame.toolCall.name.slice(0, 200) } : {}),
+    delta: frame.delta
+  };
+}
 
 /** The ledger loop and the Harness bridge expose the same message identity. */
 export function readLegacySessionModelMessage(

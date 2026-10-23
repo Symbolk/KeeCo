@@ -7,7 +7,8 @@ import {
   jsonDomainDeepEqual,
   JsonDomainError
 } from '../packages/contracts/src/json-domain.js';
-import { decodeUtf8Bytes } from '../packages/contracts/src/utf8.js';
+import { decodeUtf8Bytes, createUtf8StreamDecoder } from '../packages/contracts/src/utf8.js';
+import { decodeBase64Text, encodeBase64Text } from '../packages/contracts/src/base64.js';
 
 /**
  * SOURCE-PARITY CORPUS for the portable contracts (phase 5b R1B): the
@@ -288,6 +289,140 @@ describe('decodeUtf8Bytes parity with Buffer.toString("utf8")', () => {
     for (const text of texts) {
       const encoded = Buffer.from(text, 'utf8');
       expect(decodeUtf8Bytes(Uint8Array.from(encoded))).toBe(text);
+    }
+  });
+});
+
+describe('decodeBase64Text parity with Buffer.from(text, "base64")', () => {
+  /**
+   * Node's base64 decoder is LENIENT in exactly three ways this codec must
+   * reproduce (it replaced `Buffer.from(text, 'base64')` in the provider
+   * adapters): both alphabets are accepted interchangeably (including MIXED),
+   * characters outside the alphabet are skipped, and the FIRST `=` ends the
+   * input — Node never resumes after padding.
+   */
+  const corpus = [
+    '',
+    'Zg==',
+    'Zg==AAAA', // padding terminates: only 'f', never the trailing zero bytes
+    'Zg=A', // padding terminates even mid-group
+    'Zm9vYmFy',
+    'Zm9vYmFy==',
+    '-_8=', // URL-safe alphabet: fb ff
+    '+/8=',
+    '_-_-',
+    'a-b_cd+/ef==', // mixed standard and URL-safe in one input
+    '  Zm9v\n YmFy  ', // whitespace skipped
+    'Zm9v!!YmFy??', // junk skipped
+    'Zg',
+    'Zm8',
+    'Zm9v',
+    'AAAA',
+    'QUJDREVGR0g=',
+    'TWFuIGlzIGRpc3Rpbmd1aXNoZWQsIG5vdCBvbmx5IGJ5IGhpcyByZWFzb24sIGJ1dCBieSB0aGlzLg==',
+    'x'.repeat(3000), // long junk-free single run
+    `${Buffer.from('密码学测试 with emoji 🚀').toString('base64')}====ignored-tail`
+  ];
+
+  it('is byte-identical to Node on every corpus entry', () => {
+    for (const text of corpus) {
+      expect([...decodeBase64Text(text)]).toEqual([
+        ...Buffer.from(Buffer.from(text, 'base64'))
+      ]);
+    }
+  });
+
+  it('round-trips its own canonical encoding', () => {
+    // Deterministic payload across every residue class mod 3.
+    const payload = Uint8Array.from({ length: 257 }, (_, index) => (index * 31) & 0xff);
+    expect([...decodeBase64Text(encodeBase64Text(payload))]).toEqual([...payload]);
+  });
+});
+
+describe('createUtf8StreamDecoder parity with WHATWG TextDecoder streaming', () => {
+  /** Valid and malformed byte strings, each split at EVERY cut point. */
+  const streams: { label: string; bytes: number[]; fatalThrows: boolean }[] = [
+    { label: 'ascii', bytes: [...Buffer.from('stream me')], fatalThrows: false },
+    { label: 'CJK+emoji', bytes: [...Buffer.from('流式文本 🚀 密码')], fatalThrows: false },
+    {
+      label: 'BOM-prefixed',
+      bytes: [0xef, 0xbb, 0xbf, ...Buffer.from('mark')],
+      fatalThrows: false
+    },
+    { label: 'invalid 0xff', bytes: [0x61, 0xff, 0x62], fatalThrows: true },
+    { label: 'truncated tail', bytes: [0xe4, 0xb8], fatalThrows: true },
+    { label: 'overlong C0 80', bytes: [0xc0, 0x80], fatalThrows: true },
+    { label: 'maximal subpart', bytes: [0xe5, 0xaf, 0x41], fatalThrows: true }
+  ];
+
+  const decodeWithNode = (bytes: number[], fatal: boolean, cuts: number[]): string => {
+    // ignoreBOM: the shared CORE deliberately does not consume a BOM (the
+    // realm TextDecoder wrapper owns that policy — pinned separately in the
+    // chat suite). Node with ignoreBOM:true matches the core's no-strip rule.
+    const decoder = new TextDecoder('utf-8', { fatal, ignoreBOM: true });
+    let out = '';
+    let start = 0;
+    for (const cut of [...cuts, bytes.length]) {
+      out += decoder.decode(Uint8Array.from(bytes.slice(start, cut)), { stream: true });
+      start = cut;
+    }
+    out += decoder.decode();
+    return out;
+  };
+
+  const decodeWithPort = (bytes: number[], fatal: boolean, cuts: number[]): string => {
+    const decoder = createUtf8StreamDecoder({ fatal });
+    let out = '';
+    let start = 0;
+    for (const cut of [...cuts, bytes.length]) {
+      out += decoder.push(Uint8Array.from(bytes.slice(start, cut)));
+      start = cut;
+    }
+    out += decoder.finish();
+    return out;
+  };
+
+  it('matches Node in replacement mode across every split point', () => {
+    for (const stream of streams) {
+      for (let cut = 0; cut <= stream.bytes.length; cut += 1) {
+        expect([...decodeWithPort(stream.bytes, false, [cut])]).toEqual([
+          ...decodeWithNode(stream.bytes, false, [cut])
+        ]);
+      }
+    }
+  });
+
+  it('agrees with Node fatal mode on WHICH streams throw, and on output when none does', () => {
+    for (const stream of streams) {
+      for (let cut = 0; cut <= stream.bytes.length; cut += 1) {
+        let nodeThrew = false;
+        try {
+          decodeWithNode(stream.bytes, true, [cut]);
+        } catch {
+          nodeThrew = true;
+        }
+        let portThrew = false;
+        try {
+          decodeWithPort(stream.bytes, true, [cut]);
+        } catch {
+          portThrew = true;
+        }
+        expect(portThrew).toBe(nodeThrew);
+        expect(stream.fatalThrows).toBe(nodeThrew);
+        if (!nodeThrew) {
+          expect([...decodeWithPort(stream.bytes, true, [cut])]).toEqual([
+            ...decodeWithNode(stream.bytes, true, [cut])
+          ]);
+        }
+      }
+    }
+  });
+
+  it('never throws in replacement mode and replaces exactly like Node', () => {
+    for (const stream of streams) {
+      const node = decodeWithNode(stream.bytes, false, []);
+      const port = decodeWithPort(stream.bytes, false, []);
+      expect([...port]).toEqual([...node]);
     }
   });
 });

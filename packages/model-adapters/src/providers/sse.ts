@@ -1,4 +1,5 @@
 import { classifyAbort, ProviderHttpError } from './errors.js';
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { readResponseLimited } from './http.js';
 
 export interface SseFrame {
@@ -35,7 +36,7 @@ export async function* iterateSse(
   const reader = response.body?.getReader();
   if (!reader) {
     const raw = await readResponseLimited(response, maxBytes);
-    yield* framesFromText(raw.toString('utf8'));
+    yield* framesFromText(decodeUtf8Bytes(raw));
     return;
   }
   const decoder = new TextDecoder();

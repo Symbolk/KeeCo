@@ -22,7 +22,8 @@ ENV NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
 # Optional build-only registry override; lockfile versions and integrity stay enforced.
 ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org
 # Linux node-pty builds its native binding; toolchain stays in the builder stage.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+ARG DEBIAN_MIRROR=https://deb.debian.org
+RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources && apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json .npmrc ./
 COPY tsconfig.json tsconfig.base.json ./
 COPY vendor vendor

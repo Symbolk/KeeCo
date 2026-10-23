@@ -4,6 +4,11 @@ import {
   hasMobileNativeCarrier,
   resetMobileNativeTransportForTest
 } from './mobileNativeTransport';
+import { getSessionItems, streamSessionEvents } from '../../app/session/sessionApi';
+import type {
+  SessionEventView,
+  SessionPreviewFrameView
+} from '../../app/session/types';
 
 /**
  * Phase 5a account-vertical verification (client half). The transport is the
@@ -396,41 +401,62 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
     expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
   });
 
-  it('GET/POST /api/self/v1/models/default round-trips model.settings.get/save; available stays honest false', async () => {
+  it('GET/POST /api/self/v1/models/default round-trips the trusted default view and its refusals', async () => {
+    const view = {
+      defaultModelId: 'connected/conn-1/dev-1/tenant-1/res-1',
+      effectiveModelId: 'connected/conn-1/dev-1/tenant-1/res-1',
+      displayName: 'GLM · test enterprise',
+      available: true
+    };
     const { calls } = installCarrier((call, key) =>
-      call.operation === 'model.settings.get'
-        ? resultEnvelope(key, {
-            defaultModelId: 'model-echo-1',
-            defaultModelName: 'Echo',
-            providers: []
-          })
-        : call.operation === 'model.settings.save'
-          ? resultEnvelope(key, { defaultModelId: 'model-echo-1', defaultModelName: 'Echo' })
-          : describeResult(key)
+      call.operation === 'model.default.get' || call.operation === 'model.default.save'
+        ? resultEnvelope(key, view)
+        : describeResult(key)
     );
     const read = await handleMobileNativeApiRequest('GET', '/api/self/v1/models/default');
     expect(read?.status).toBe(200);
-    expect(await read?.json()).toEqual({
-      defaultModelId: 'model-echo-1',
-      effectiveModelId: 'model-echo-1',
-      displayName: 'Echo',
-      available: false
-    });
+    // The authority's OWN verdict crosses verbatim — availability is the
+    // defaultPreferenceView / connected-registrar owner's live computation,
+    // never a value this transport asserts.
+    expect(await read?.json()).toEqual(view);
 
     const write = await handleMobileNativeApiRequest(
       'POST',
       '/api/self/v1/models/default',
       undefined,
-      { defaultModelId: 'model-echo-1', apiKey: 'sk-never-forwarded' }
+      { defaultModelId: view.defaultModelId, apiKey: 'sk-never-forwarded' }
     );
     expect(write?.status).toBe(200);
+    expect(await write?.json()).toEqual(view);
     // The bridge payload carries ONLY the frozen field — an apiKey never
     // crosses, even if the caller set one in the HTTP body.
-    const save = calls.find((call) => call.operation === 'model.settings.save');
-    expect(save?.payload).toEqual({ defaultModelId: 'model-echo-1' });
+    const save = calls.find((call) => call.operation === 'model.default.save');
+    expect(save?.payload).toEqual({ defaultModelId: view.defaultModelId });
   });
 
-  it('GET /api/self/v1/agent-center/agents maps the native built-in into the shared catalog view', async () => {
+  it('POST /api/self/v1/models/default crosses the entry refusal with its own status and code', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'model.default.save'
+        ? resultEnvelope(key, {
+            ok: false,
+            code: 'model_not_authorized',
+            status: 403,
+            message: '所选企业模型当前不可用。'
+          })
+        : describeResult(key)
+    );
+    const write = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/self/v1/models/default',
+      undefined,
+      { defaultModelId: 'connected/conn-revoked/dev-1/tenant-1/res-1' }
+    );
+    expect(write?.status).toBe(403);
+    const body = await errorBody(write);
+    expect(body.error.code).toBe('model_not_authorized');
+  });
+
+  it('GET /api/self/v1/agent-center/agents maps the native built-in never-selectable', async () => {
     installCarrier((call, key) =>
       call.operation === 'agent.catalog'
         ? resultEnvelope(key, {
@@ -440,8 +466,8 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
                 name: 'KeeCo Agent',
                 description: 'built-in',
                 builtIn: true,
-                executionAvailable: false,
-                missing: ['model_execution_stream']
+                executionAvailable: true,
+                missing: []
               }
             ]
           })
@@ -453,7 +479,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
     );
     expect(response?.status).toBe(200);
     const body = (await response?.json()) as {
-      data: { id: string; name: string; source: string; status: string }[];
+      data: { id: string; name: string; source: string; status: string; launchQuery: unknown }[];
       total: number;
     };
     expect(body.data).toHaveLength(1);
@@ -461,10 +487,767 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
       id: 'keeco-agent',
       name: 'KeeCo Agent',
       source: 'builtin',
-      // Honest availability: the entry reports executionAvailable:false, so
-      // the card is disabled — the mapping never synthesizes 'enabled'.
-      status: 'disabled'
+      // Honest selection boundary: the trusted composition resolves no
+      // agentId submission (the session run port refuses it with
+      // agent_selection_unavailable), so even a NATIVE-LANE-READY row is
+      // listed disabled — never a fabricated selectable launch.
+      status: 'disabled',
+      // And the launch query mints no agentId a launch cannot honor.
+      launchQuery: {}
     });
     expect(body.total).toBe(1);
+  });
+});
+
+describe('phase 5d authorized-model mappings (v1.7 operations)', () => {
+  const catalogRow = (id: string, source: string) => ({
+    id,
+    modelId: id,
+    displayName: id,
+    modelSource: source,
+    status: 'enabled'
+  });
+
+  it('GET /api/self/v1/models forwards the route query vocabulary and answers the bare list envelope', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'model.catalog'
+        ? resultEnvelope(key, { models: [catalogRow('m-1', 'manual')] })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/models?view=execution'
+    );
+    expect(response?.status).toBe(200);
+    // The recognized view crosses; the payload is the frozen vocabulary only.
+    expect(calls.find((call) => call.operation === 'model.catalog')?.payload).toEqual({
+      view: 'execution'
+    });
+    const body = (await response?.json()) as { data: unknown[]; pagination?: unknown };
+    // Desktop envelope parity: without paging params the bare { data } shape.
+    expect(body.data).toEqual([catalogRow('m-1', 'manual')]);
+    expect(body.pagination).toBeUndefined();
+  });
+
+  it('drops unrecognized query values to the route default and never forwards them', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'model.catalog'
+        ? resultEnvelope(key, { models: [] })
+        : describeResult(key)
+    );
+    await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/models?view=bogus&operation=all&tenantId=t-1'
+    );
+    // view=bogus is not the route's vocabulary → dropped (the entry applies
+    // the route's own defaulting); operation=all crosses; a tenant context
+    // param is not the models route's vocabulary either.
+    expect(calls.find((call) => call.operation === 'model.catalog')?.payload).toEqual({
+      operation: 'all'
+    });
+  });
+
+  it('GET /api/v1/models/available shares the mapping (desktop route alias)', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'model.catalog'
+        ? resultEnvelope(key, { models: [catalogRow('m-2', 'enterprise')] })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/v1/models/available?operation=all'
+    );
+    expect(response?.status).toBe(200);
+    expect(calls.find((call) => call.operation === 'model.catalog')?.payload).toEqual({
+      operation: 'all'
+    });
+    const body = (await response?.json()) as { data: unknown[] };
+    expect(body.data).toEqual([catalogRow('m-2', 'enterprise')]);
+  });
+
+  it('paginates with the desktop paginationQuery semantics when current/pageSize are present', async () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => catalogRow(`m-${n}`, 'manual'));
+    installCarrier((call, key) =>
+      call.operation === 'model.catalog'
+        ? resultEnvelope(key, { models: rows })
+        : describeResult(key)
+    );
+    const paged = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/models?current=2&pageSize=2'
+    );
+    expect(paged?.status).toBe(200);
+    expect(await paged?.json()).toEqual({
+      data: [catalogRow('m-3', 'manual'), catalogRow('m-4', 'manual')],
+      pagination: { current: 2, pageSize: 2, total: 5 }
+    });
+    // An out-of-range page keeps the envelope shape with an empty slice —
+    // the route's own answer, no row loss and no invented rows.
+    const past = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/models?current=9&pageSize=2'
+    );
+    expect(await past?.json()).toEqual({
+      data: [],
+      pagination: { current: 9, pageSize: 2, total: 5 }
+    });
+    // An INVALID page size fails the desktop zod parse → the bare envelope.
+    const invalid = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/models?pageSize=150'
+    );
+    expect(await invalid?.json()).toEqual({ data: rows });
+  });
+
+  it('crosses a model.catalog refusal with its own status and code', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'model.catalog'
+        ? resultEnvelope(key, {
+            ok: false,
+            code: 'modelhub_invalid_request',
+            status: 400,
+            message: '请求无效。'
+          })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/self/v1/models?view=execution'
+    );
+    expect(response?.status).toBe(400);
+    const body = await errorBody(response);
+    expect(body.error.code).toBe('modelhub_invalid_request');
+  });
+
+  it('a malformed model.catalog row set is a typed transport failure, never a fake list', async () => {
+    installCarrier((call, key) =>
+      call.operation === 'model.catalog'
+        ? resultEnvelope(key, { models: ['not-a-row'] })
+        : describeResult(key)
+    );
+    const response = await handleMobileNativeApiRequest('GET', '/api/self/v1/models');
+    expect(response?.status).toBe(503);
+    expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
+  });
+});
+
+describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
+  const SID = '0199f0b6-0000-7000-8000-0000000000aa';
+
+  it('forwards the shared listSessions paging lane verbatim (cursor + limit)', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'session.list'
+        ? resultEnvelope(key, { sessions: [], nextCursor: 'next-page' })
+        : describeResult(key)
+    );
+    const paged = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/v1/sessions?cursor=next-page&limit=25'
+    );
+    expect(paged?.status).toBe(200);
+    expect(calls.find((call) => call.operation === 'session.list')?.payload).toEqual({
+      cursor: 'next-page',
+      limit: 25
+    });
+    // No query → the null payload (the whole first page, no frozen repeat).
+    await handleMobileNativeApiRequest('GET', '/api/v1/sessions');
+    expect(
+      calls.filter((call) => call.operation === 'session.list').at(-1)?.payload
+    ).toBeNull();
+  });
+
+  it('the trusted domain verdict maps to the shared 404/403 wire (missing vs foreign); null stays the defensive 404', async () => {
+    // The REAL verdict objects the trusted entries now return (desktop
+    // readRole parity) — not a hand-made null: missing → 404, foreign owner →
+    // 403, and the codes cross verbatim instead of a generic 503.
+    installCarrier((call, key) => {
+      if (call.operation === 'session.detail') {
+        return resultEnvelope(key, {
+          ok: false,
+          code: 'session_not_found',
+          status: 404,
+          message: '会话不存在。'
+        });
+      }
+      if (call.operation === 'session.items') {
+        return resultEnvelope(key, {
+          ok: false,
+          code: 'permission_denied',
+          status: 403,
+          message: '无权访问该会话。'
+        });
+      }
+      if (call.operation === 'session.events') {
+        return resultEnvelope(key, null);
+      }
+      return describeResult(key);
+    });
+    const detail = await handleMobileNativeApiRequest('GET', `/api/v1/sessions/${SID}`);
+    expect(detail?.status).toBe(404);
+    expect((await errorBody(detail)).error.code).toBe('session_not_found');
+    const items = await handleMobileNativeApiRequest('GET', `/api/v1/sessions/${SID}/items`);
+    expect(items?.status).toBe(403);
+    expect((await errorBody(items)).error.code).toBe('permission_denied');
+    // A verdict crossing the events PAGE lane maps the same way.
+    const events = await handleMobileNativeApiRequest('GET', `/api/v1/sessions/${SID}/events`);
+    expect(events?.status).toBe(404);
+    expect((await errorBody(events)).error.code).toBe('session_not_found');
+  });
+
+  it('a stream whose pre-poll carries the foreign-session verdict answers the shared 403 the reader maps to SESSION_REVOKED', async () => {
+    let polls = 0;
+    installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      polls += 1;
+      return resultEnvelope(key, {
+        ok: false,
+        code: 'permission_denied',
+        status: 403,
+        message: '无权访问该会话。'
+      });
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`
+    );
+    expect(response?.status).toBe(403);
+    expect((await errorBody(response)).error.code).toBe('permission_denied');
+    // REAL shared reader path: streamSessionEvents must observe the SAME
+    // verdict it sees from the desktop route (401/403 → SESSION_REVOKED) —
+    // never a 200 stream that closes and makes its reconnect loop spin.
+    const codes: string[] = [];
+    await streamSessionEvents(
+      SID,
+      undefined,
+      {
+        onEnvelope: () => {
+          throw new Error('no frame may cross an unreadable stream');
+        },
+        onServerError: (code) => codes.push(code)
+      },
+      new AbortController().signal
+    );
+    expect(codes).toEqual(['SESSION_REVOKED']);
+    // The refused open never started a poll tail: exactly one probe happened.
+    expect(polls).toBe(2);
+  });
+
+  it('a stream whose pre-poll carries the typed session_not_found verdict reports that code — the reader stops, not retries', async () => {
+    installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      return resultEnvelope(key, {
+        ok: false,
+        code: 'session_not_found',
+        status: 404,
+        message: '会话不存在。'
+      });
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`
+    );
+    // The HTTP/domain fact stays a real 404 — only the shared reader learns
+    // to recognize its typed code.
+    expect(response?.status).toBe(404);
+    expect((await errorBody(response)).error.code).toBe('session_not_found');
+    // REAL shared reader: streamSessionEvents must surface the typed code the
+    // useSessionView onServerError path stops on — never STREAM_UNAVAILABLE,
+    // whose reconnect loop would spin forever on a missing session.
+    const codes: string[] = [];
+    await streamSessionEvents(
+      SID,
+      undefined,
+      {
+        onEnvelope: () => {
+          throw new Error('no frame may cross a missing session');
+        },
+        onServerError: (code) => codes.push(code)
+      },
+      new AbortController().signal
+    );
+    expect(codes).toEqual(['session_not_found']);
+  });
+
+  it('an untyped 404 at stream open stays STREAM_UNAVAILABLE (retryable), never revocation', async () => {
+    // The typed-code gate is narrow on purpose: a 404 without the domain's
+    // session_not_found code must NOT stop the reader as revoked.
+    const original = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'other' } }), { status: 404 })
+        )
+      )
+    );
+    const codes: string[] = [];
+    await streamSessionEvents(
+      SID,
+      undefined,
+      {
+        onEnvelope: () => undefined,
+        onServerError: (code) => codes.push(code)
+      },
+      new AbortController().signal
+    );
+    vi.stubGlobal('fetch', original);
+    expect(codes).toEqual(['STREAM_UNAVAILABLE']);
+  });
+
+  it('a contradictory non-404 body claiming session_not_found cannot turn a transport outage terminal', async () => {
+    // The typed gate is bound to the 404 STATUS: a 503 error page that happens
+    // to name the code must stay a retryable STREAM_UNAVAILABLE — the body is
+    // not even parsed off the 404 branch, so no outage can masquerade as a
+    // missing-session verdict.
+    const original = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'session_not_found' } }), {
+            status: 503
+          })
+        )
+      )
+    );
+    const codes: string[] = [];
+    await streamSessionEvents(
+      SID,
+      undefined,
+      {
+        onEnvelope: () => undefined,
+        onServerError: (code) => codes.push(code)
+      },
+      new AbortController().signal
+    );
+    vi.stubGlobal('fetch', original);
+    expect(codes).toEqual(['STREAM_UNAVAILABLE']);
+  });
+
+  it('drives the REAL streamSessionEvents over the poll tail: typed frames, a real ring-overflow gap, resync WITH progress, heartbeat', async () => {
+    vi.useFakeTimers();
+    const RUN = '0199f0b6-0000-7000-8000-0000000000bb';
+    // TYPED real fixtures — the shapes the trusted host actually produces
+    // (sessionModelDeltaToPreviewFrame frames and SessionEventView rows), not
+    // stand-ins a real reducer could not consume.
+    const previewFrame = (delta: string, chunkIndex: number): SessionPreviewFrameView => ({
+      contentKind: 'text',
+      sessionId: SID,
+      runId: RUN,
+      itemId: `message:${RUN}:call-1`,
+      anchorItemId: 'call:call-1',
+      attemptId: 'attempt-1',
+      streamEpoch: 'attempt-1',
+      chunkIndex,
+      delta
+    });
+    const event = (seq: number): SessionEventView => ({
+      eventId: `evt-${seq}`,
+      sessionId: SID,
+      seq: String(seq),
+      schemaVersion: 1,
+      source: { kind: 'session', id: SID, eventId: `evt-${seq}` },
+      actor: { type: 'service', id: 'session-service' },
+      type: 'input.accepted',
+      payload: { inputSeq: 1 }
+    });
+    const polls: (Record<string, unknown> | null)[] = [];
+    const outcome = (
+      body: Partial<{
+        events: unknown[];
+        cursor: string;
+        previews: { seq: number; frame: SessionPreviewFrameView }[];
+        nextPreviewSeq: number;
+        previewsTruncated: boolean;
+        previewPending: boolean;
+      }>
+    ) => ({
+      events: body.events ?? [],
+      cursor: body.cursor ?? 'cur-1',
+      resyncRequired: false,
+      policyRevision: 7,
+      previews: body.previews ?? [],
+      nextPreviewSeq: body.nextPreviewSeq ?? 0,
+      previewPending: body.previewPending ?? false,
+      previewsTruncated: body.previewsTruncated ?? false
+    });
+    const script = [
+      outcome({
+        events: [event(1)],
+        cursor: 'cur-1',
+        previews: [{ seq: 1, frame: previewFrame('你', 0) }],
+        nextPreviewSeq: 1
+      }),
+      // A REAL ring overflow: frames 2..4 were evicted before delivery (the
+      // ring's oldest is now past the client's cursor+1), so the settlement
+      // reports truncation AND still delivers the contiguous batch that
+      // starts at the gap's far edge.
+      outcome({
+        cursor: 'cur-2',
+        previews: [{ seq: 5, frame: previewFrame('好', 1) }],
+        nextPreviewSeq: 5,
+        previewsTruncated: true
+      }),
+      outcome({ cursor: 'cur-2', nextPreviewSeq: 5 })
+    ];
+    installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      polls.push(call.payload);
+      return resultEnvelope(key, script.shift() ?? outcome({}));
+    });
+    const envelopes: { kind: string; [field: string]: unknown }[] = [];
+    const controller = new AbortController();
+    const streamed = streamSessionEvents(
+      SID,
+      undefined,
+      {
+        onEnvelope: (envelope) => envelopes.push(envelope as { kind: string }),
+        onServerError: (code) => {
+          throw new Error(`unexpected stream error: ${code}`);
+        }
+      },
+      controller.signal
+    );
+    // Pre-poll frames flush on subscription.
+    await vi.advanceTimersByTimeAsync(10);
+    // Poll 2: the truncated ring settlement.
+    await vi.advanceTimersByTimeAsync(1000);
+    // Poll 3 proves the preview cursor ADVANCED past the gap (no
+    // resync-forever cursor).
+    await vi.advanceTimersByTimeAsync(1000);
+    // A heartbeat keeps the stream alive at the desktop cadence.
+    await vi.advanceTimersByTimeAsync(15_000);
+    controller.abort();
+    await streamed;
+
+    // The opening request mints the head cursor exactly like the desktop
+    // route; every later request carries the durable cursor AND the advanced
+    // preview cursor — past the evicted gap, not stuck before it.
+    expect(polls[0]).toMatchObject({ sessionId: SID, from: 'head' });
+    expect(polls[1]).toEqual({ sessionId: SID, cursor: 'cur-1', previewSeq: 1 });
+    expect(polls[2]).toEqual({ sessionId: SID, cursor: 'cur-2', previewSeq: 5 });
+
+    const kinds = envelopes.map((envelope) => envelope.kind);
+    expect(kinds).toEqual(['events', 'preview', 'resync_required', 'preview', 'heartbeat']);
+    // The events page crossed as ONE SessionStreamEnvelope with its cursor and
+    // the FULL typed event row (decimal-string seq, source, actor).
+    expect(envelopes[0]).toMatchObject({
+      kind: 'events',
+      page: { cursor: 'cur-1', policyRevision: 7 }
+    });
+    expect(
+      ((envelopes[0] as unknown as { page: { events: SessionEventView[] } }).page.events)[0]
+    ).toEqual(event(1));
+    // The truncated settlement: the repair marker FIRST, then the contiguous
+    // batch — the skipped deltas belong to the resync reload, never presented
+    // as delivered increments. The delivered frame is the REAL producer shape
+    // (delta + run/attempt/streamEpoch/chunk identity).
+    expect(envelopes[2]).toMatchObject({
+      kind: 'resync_required',
+      reason: 'cursor_expired',
+      policyRevision: 7
+    });
+    expect(envelopes[3]).toEqual({ kind: 'preview', frame: previewFrame('好', 1) });
+  });
+
+  it('consumer cancel aborts the in-flight poll through the owned controller even without a caller signal', async () => {
+    vi.useFakeTimers();
+    const cancels: string[] = [];
+    let polls = 0;
+    vi.stubGlobal('__keecoNativeBridge', {
+      request: (envelope: { key: string; operation: string }) => {
+        if (envelope.operation !== 'session.events') {
+          return Promise.resolve(describeResult(envelope.key));
+        }
+        polls += 1;
+        // Only the opening poll answers; every later poll stays in flight.
+        return polls === 1
+          ? Promise.resolve(
+              resultEnvelope(envelope.key, {
+                events: [],
+                cursor: 'cur-1',
+                resyncRequired: false,
+                policyRevision: 1,
+                previews: [],
+                nextPreviewSeq: 0,
+                previewPending: false,
+                previewsTruncated: false
+              })
+            )
+          : new Promise<unknown>(() => undefined);
+      },
+      cancel: (key: string) => cancels.push(key)
+    });
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`
+    );
+    expect(response?.status).toBe(200);
+    // The 1s poll goes out and never settles.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(polls).toBe(2);
+    // Consumer teardown with NO caller signal: releaseLock is not cancel —
+    // the in-flight bridge request must be aborted through the stream's OWN
+    // controller (observable as the carrier's cancel for its key).
+    await response!.body!.cancel();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(cancels.length).toBeGreaterThan(0);
+    // No post-close poll may ever be dispatched.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(polls).toBe(2);
+  });
+
+  it('caller abort in the IDLE window (nothing in flight) tears the stream down at once: no later poll, no heartbeat', async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    installCarrier((call, key) => {
+      if (call.operation !== 'session.events') return describeResult(key);
+      polls += 1;
+      return resultEnvelope(key, {
+        events: [],
+        cursor: 'cur-1',
+        resyncRequired: false,
+        policyRevision: 1,
+        previews: [],
+        nextPreviewSeq: 0,
+        previewPending: false,
+        previewsTruncated: false
+      });
+    });
+    const caller = new AbortController();
+    const response = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/sessions/${SID}/events?stream=1`,
+      caller.signal
+    );
+    expect(response?.status).toBe(200);
+    const reader = response!.body!.getReader();
+    // One quiet poll tail round settles; the stream is then IDLE with the
+    // next poll timer armed and the heartbeat interval running.
+    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(polls).toBe(2);
+    caller.abort();
+    // The abort must tear down the OWNED timers/controller immediately — not
+    // wait for the next poll to fail. The body ENDS (reader resolves done),
+    // and neither a poll nor a heartbeat may cross afterwards.
+    const settled = await reader.read();
+    expect(settled.done).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(polls).toBe(2);
+  });
+
+  it('the REAL initial-timeline read (before: MAX_SAFE_INTEGER) crosses the validated bridge verbatim', async () => {
+    // useSessionView's first hydration and meeting intelligence both page the
+    // timeline with the shared safe-integer head-sentinel. Driving the REAL
+    // sessionApi (not a constructed bridge result) proves the sentinel survives
+    // the bridge's own outgoing validation — a 1e9-style cap would reject
+    // every actual initial load while mocked SessionPage tests still pass.
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'session.items'
+        ? resultEnvelope(key, {
+            items: [],
+            through: 0,
+            hasMore: false,
+            policyRevision: 3,
+            cursor: 'cur-items'
+          })
+        : describeResult(key)
+    );
+    const page = await getSessionItems(SID, {
+      before: Number.MAX_SAFE_INTEGER,
+      limit: 40
+    });
+    expect(page.cursor).toBe('cur-items');
+    expect(
+      calls.find((call) => call.operation === 'session.items')?.payload
+    ).toEqual({
+      sessionId: SID,
+      before: Number.MAX_SAFE_INTEGER,
+      limit: 40
+    });
+  });
+});
+
+describe('mobile native transport account-connection lane (phase 5d enterprise)', () => {
+  const CONNECTION_VIEW = {
+    mode: 'local',
+    connections: [
+      {
+        id: 'conn-1',
+        accountId: 'acct:cloud-1',
+        deviceId: 'dev-1',
+        baseUrl: 'https://cloud.test',
+        state: 'connected',
+        availability: 'available',
+        enterprises: [{ id: 'tenant-1', name: '测试企业' }]
+      }
+    ]
+  };
+
+  it('maps the connection list read verbatim and crosses the entry refusal with its own status', async () => {
+    let refused = false;
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'account.connection.list'
+        ? refused
+          ? resultEnvelope(key, {
+              ok: false,
+              code: 'unauthenticated',
+              status: 401,
+              message: '没有有效会话'
+            })
+          : resultEnvelope(key, CONNECTION_VIEW)
+        : describeResult(key)
+    );
+    const ok = await handleMobileNativeApiRequest('GET', '/api/v1/account/connection');
+    expect(ok?.status).toBe(200);
+    expect(await ok?.json()).toEqual(CONNECTION_VIEW);
+    expect(calls.find((call) => call.operation === 'account.connection.list')?.payload).toBeNull();
+
+    refused = true;
+    const refusal = await handleMobileNativeApiRequest('GET', '/api/v1/account/connection');
+    expect(refusal?.status).toBe(401);
+    expect((await errorBody(refusal)).error.code).toBe('unauthenticated');
+  });
+
+  it('maps authorization start/status/cancel: origin payload, null payloads, 400 before the bridge', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'account.connection.authorization.start'
+        ? resultEnvelope(key, {
+            state: 'pending',
+            userCode: 'KEEC-OTES-TAAA-0001',
+            expiresAt: '2026-10-23T12:00:00.000Z',
+            verificationUrl: 'https://cloud.test/device/authorize'
+          })
+        : call.operation === 'account.connection.authorization.cancel'
+          ? resultEnvelope(key, { state: 'canceled' })
+          : describeResult(key)
+    );
+    const started = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/authorization/start',
+      undefined,
+      { origin: 'https://cloud.test' }
+    );
+    expect(started?.status).toBe(200);
+    expect(await started?.json()).toMatchObject({ state: 'pending' });
+    expect(
+      calls.find((call) => call.operation === 'account.connection.authorization.start')?.payload
+    ).toEqual({ origin: 'https://cloud.test' });
+
+    // A malformed origin is refused BEFORE any bridge call crosses.
+    const bad = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/authorization/start',
+      undefined,
+      { origin: '' }
+    );
+    expect(bad?.status).toBe(400);
+    expect((await errorBody(bad)).error.code).toBe('invalid_request');
+    expect(
+      calls.filter((call) => call.operation === 'account.connection.authorization.start')
+    ).toHaveLength(1);
+
+    const canceled = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/authorization/cancel'
+    );
+    expect(canceled?.status).toBe(200);
+    expect(
+      calls.find((call) => call.operation === 'account.connection.authorization.cancel')?.payload
+    ).toBeNull();
+  });
+
+  it('maps preview/connect with the frozen code payload and refuses garbage bodies before the bridge', async () => {
+    let refusals = 0;
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'account.connection.preview' ||
+      call.operation === 'account.connection.connect'
+        ? refusals === 0
+          ? resultEnvelope(key, {
+              accountId: 'acct:cloud-1',
+              displayName: '云端用户',
+              tenantId: 'tenant-1',
+              expiresAt: '2026-10-23T12:00:00.000Z',
+              baseUrl: 'https://cloud.test'
+            })
+          : resultEnvelope(key, {
+              ok: false,
+              code: 'connection_not_completed',
+              status: 409,
+              message: '授权未完成。'
+            })
+        : describeResult(key)
+    );
+    const code = `keeco-connect:${'a'.repeat(40)}`;
+    const preview = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/preview',
+      undefined,
+      { authorizationCode: code, confirmAccountId: 'acct:cloud-1' }
+    );
+    expect(preview?.status).toBe(200);
+    expect(await preview?.json()).toMatchObject({ accountId: 'acct:cloud-1' });
+    expect(calls.find((call) => call.operation === 'account.connection.preview')?.payload).toEqual({
+      authorizationCode: code,
+      confirmAccountId: 'acct:cloud-1'
+    });
+
+    // A garbage body never reaches the bridge: the distinct 400 verdict.
+    const garbage = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/preview',
+      undefined,
+      { authorizationCode: 123 }
+    );
+    expect(garbage?.status).toBe(400);
+    expect((await errorBody(garbage)).error.code).toBe('invalid_authorization');
+    expect(calls.filter((call) => call.operation === 'account.connection.preview')).toHaveLength(1);
+
+    refusals = 1;
+    const refused = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/connect',
+      undefined,
+      { authorizationCode: code }
+    );
+    expect(refused?.status).toBe(409);
+    expect((await errorBody(refused)).error.code).toBe('connection_not_completed');
+    // confirmAccountId ABSENT means the payload carries only the code.
+    expect(calls.find((call) => call.operation === 'account.connection.connect')?.payload).toEqual({
+      authorizationCode: code
+    });
+  });
+
+  it('maps revoke: 202 revocation_pending, 200 revoked, and the 404 refusal verbatim', async () => {
+    let outcome: unknown = { state: 'revocation_pending' };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'account.connection.revoke' ? resultEnvelope(key, outcome) : describeResult(key)
+    );
+    const pending = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/conn-1/revoke'
+    );
+    expect(pending?.status).toBe(202);
+    expect(await pending?.json()).toEqual({ state: 'revocation_pending' });
+    expect(calls.find((call) => call.operation === 'account.connection.revoke')?.payload).toEqual({
+      connectionId: 'conn-1'
+    });
+
+    outcome = { state: 'revoked' };
+    const revoked = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/conn-1/revoke'
+    );
+    expect(revoked?.status).toBe(200);
+    expect(await revoked?.json()).toEqual({ state: 'revoked' });
+
+    outcome = { ok: false, code: 'not_found', status: 404, message: '连接不存在。' };
+    const missing = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/connection/no-such/revoke'
+    );
+    expect(missing?.status).toBe(404);
+    expect((await errorBody(missing)).error.code).toBe('not_found');
   });
 });

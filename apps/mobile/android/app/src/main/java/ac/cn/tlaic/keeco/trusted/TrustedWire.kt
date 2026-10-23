@@ -211,6 +211,22 @@ object TrustedWire {
         return Parser(text).parse()
     }
 
+    /**
+     * INTERNAL trusted-facility parse entry (phase 5d): the native HTTP
+     * facility legitimately carries request documents (model context/uploads)
+     * far larger than the 256 KiB UI/request/settlement wire. This entry
+     * allows ONE explicitly larger byte bound with the IDENTICAL strict
+     * grammar, depth, node and number rules — nothing about the parser is
+     * loosened and the UI/settlement boundary ([parse]/[write]) is untouched.
+     * Only the native facility bindings call this; never a host-facing seam.
+     */
+    fun parseFacility(text: String, maxUtf8Bytes: Int): Any? {
+        if (utf8Bytes(text) > maxUtf8Bytes) {
+            throw WireException("document exceeds the internal facility $maxUtf8Bytes byte bound")
+        }
+        return Parser(text).parse()
+    }
+
     fun parseOrNull(text: String): Any? = try { parse(text) } catch (_: WireException) { null }
 
     /** Serializes plain Kotlin JSON values with the same bounds as parse. */

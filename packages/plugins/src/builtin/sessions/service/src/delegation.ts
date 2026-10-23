@@ -3,7 +3,7 @@ import { canonicalJson } from './canonical-json.js';
 import { canonicalEpochMs } from './delegation-canonical-integers.js';
 import { delegationReservationId } from './delegation-budget-ledger.js';
 import { readingPositionOf, contentVisible } from './policy.js';
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from './platform-hash.js';
 import type { SessionActorRef, SessionAdmissionStore, SessionInputRecord } from './admission.js';
 import { effectiveRole, roleAllows, SessionError } from './domain.js';
 import type { PrincipalType } from './domain.js';
@@ -2151,9 +2151,7 @@ export class SessionDelegation {
 // ---- Pure helpers ---------------------------------------------------------------------------
 
 function digestOf(value: unknown): string {
-  return `sha256:${createHash('sha256')
-    .update(JSON.stringify(value) ?? 'null')
-    .digest('hex')}`;
+  return `sha256:${requireDefaultSessionsHash().sha256Hex(JSON.stringify(value) ?? 'null')}`;
 }
 
 function lengthOf(value: unknown): number {

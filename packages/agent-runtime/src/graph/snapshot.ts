@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { GraphPlanBudget, planFail } from './plan-types.js';
 
 /** Copy plain, bounded data without calling getters, toJSON or inherited methods. */
@@ -15,7 +16,7 @@ export function snapshotGraphData<T>(
     if (value === null || typeof value === 'boolean') return value;
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string') {
-      bytes += Buffer.byteLength(value, 'utf8');
+      bytes += utf8ByteLength(value);
       if (bytes > maxBytes)
         return planFail('graph_plan_budget', '/', 'definition exceeds byte budget');
       return value;
@@ -55,13 +56,13 @@ export function snapshotGraphData<T>(
           '/',
           'definition contains an accessor/hidden field'
         );
-      bytes += Buffer.byteLength(key, 'utf8');
+      bytes += utf8ByteLength(key);
       result[key] = copy(property.value, depth + 1);
     }
     return result;
   };
   const result = copy(source, 0) as T;
-  if (Buffer.byteLength(stableJSON(result), 'utf8') > maxBytes)
+  if (utf8ByteLength(stableJSON(result)) > maxBytes)
     planFail('graph_plan_budget', '/', 'definition exceeds byte budget');
   return result;
 }

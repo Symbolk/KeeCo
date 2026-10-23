@@ -7,7 +7,8 @@ import {
   resolveModelParameters
 } from '@keeco/model-adapters';
 import type { ResolvedModelBinding } from '@keeco/model-adapters';
-import { isDeepStrictEqual } from 'node:util';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   validateModelDispatch,
   type ModelClient,
@@ -140,7 +141,7 @@ export async function validateAuthorizedModelBinding(
     'maxOutputTokens',
     'protocolCapabilities'
   ] as const)
-    if (!isDeepStrictEqual(model[key], binding.model[key]))
+    if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(model[key], binding.model[key]))
       throw new CatalogError(
         'model_revision_drift',
         409,
@@ -153,7 +154,7 @@ export async function validateAuthorizedModelBinding(
     'upstreamModelId',
     'protocolCapabilities'
   ] as const)
-    if (!isDeepStrictEqual(route[key], binding.route[key]))
+    if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(route[key], binding.route[key]))
       throw new CatalogError(
         'model_revision_drift',
         409,
@@ -329,7 +330,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         ...request,
         onDelta: (delta) => {
           if (!contentPolicy?.dlpEnabled) { request.onDelta?.(delta); return; }
-          deltaBytes += Buffer.byteLength(JSON.stringify(delta));
+          deltaBytes += utf8ByteLength(JSON.stringify(delta));
           if (deltaBytes > DEFAULT_GATEWAY_MAX_BODY_BYTES)
             throw new ProviderHttpError('provider_response_too_large', 502, 'Model response exceeds content policy inspection limit');
           deltas.push(structuredClone(delta));

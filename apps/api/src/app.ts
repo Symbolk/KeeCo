@@ -366,7 +366,7 @@ import {
   createProjectFileToolsAccess,
   createProjectProcessToolsAccess,
   PgSessionArtifacts,
-  sessionModelMessageItemId,
+  sessionModelDeltaToPreviewFrame,
   recordSessionSkillAdoption,
   recordSessionDecisions,
   describeSessionSkills,
@@ -4403,23 +4403,10 @@ async function buildAppCore(
   const publishSessionModelDelta = async (
     frame: import('@keeco/agent-runtime').SessionModelDelta
   ) => {
-    sessionPreviewHub.publish({
-      sessionId: frame.sessionId,
-      runId: frame.runId,
-      // Inline tool calls get their ledger ids only after the model call
-      // settles, so a draft is addressed by its place in the response.
-      itemId:
-        frame.contentKind === 'tool' && frame.toolCall
-          ? `tool-draft:${frame.runId}:${frame.callId}:${frame.toolCall.index}`
-          : sessionModelMessageItemId(frame.runId, frame.callId),
-      anchorItemId: `call:${frame.callId}`,
-      attemptId: frame.attemptId,
-      streamEpoch: frame.attemptId,
-      chunkIndex: frame.chunkIndex,
-      contentKind: frame.contentKind,
-      ...(frame.toolCall?.name ? { toolName: frame.toolCall.name.slice(0, 200) } : {}),
-      delta: frame.delta
-    });
+    // The ONE shared US06 mapping (execution-plane session-messages): a
+    // frame's item identity is host-independent, and the committed item the
+    // projection folds later repairs missed previews.
+    sessionPreviewHub.publish(sessionModelDeltaToPreviewFrame(frame));
   };
   await composition.mount({
     name: '@keeco/execution-plane/agent-driver',

@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   Bot,
   Boxes,
@@ -36,64 +37,96 @@ const homeMatches = (path: string, search: string) =>
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   {
     key: 'home',
-    label: '会话',
-    title: '会话',
+    get label() {
+      return interfaceCopy('会话');
+    },
+    get title() {
+      return interfaceCopy('会话');
+    },
     href: '/',
     Icon: MessageSquare,
     matches: homeMatches
   },
   {
     key: 'resources',
-    label: '资料',
-    title: '文件与资料',
+    get label() {
+      return interfaceCopy('资料');
+    },
+    get title() {
+      return interfaceCopy('文件与资料');
+    },
     href: '/files',
     Icon: Folder,
     matches: (path: string) => /^\/(files|highlights)(\/|$)/.test(path)
   },
   {
     key: 'memory',
-    label: '记忆',
-    title: '记忆',
+    get label() {
+      return interfaceCopy('记忆');
+    },
+    get title() {
+      return interfaceCopy('记忆');
+    },
     href: '/memory/personal',
     Icon: Brain,
     matches: (path: string) => path.startsWith('/memory')
   },
   {
     key: 'agents',
-    label: '智能体',
-    title: '智能体中心',
+    get label() {
+      return interfaceCopy('智能体');
+    },
+    get title() {
+      return interfaceCopy('智能体中心');
+    },
     href: '/market/agents',
     Icon: Bot,
     matches: (path: string) => /^\/(market\/agents?|workspace)(\/|$)/.test(path)
   },
   {
     key: 'skills',
-    label: '技能',
-    title: '技能',
+    get label() {
+      return interfaceCopy('技能');
+    },
+    get title() {
+      return interfaceCopy('技能');
+    },
     href: '/market/skills',
     Icon: Sparkles,
     matches: (path: string) => /^\/(market\/skills?|skills)(\/|$)/.test(path)
   },
   {
     key: 'plugins',
-    label: '插件',
-    title: '插件',
+    get label() {
+      return interfaceCopy('插件');
+    },
+    get title() {
+      return interfaceCopy('插件');
+    },
     href: '/market/plugins',
     Icon: Puzzle,
     matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
   },
   {
     key: 'automation',
-    label: '自动化',
-    title: '自动化任务',
+    get label() {
+      return interfaceCopy('自动化');
+    },
+    get title() {
+      return interfaceCopy('自动化任务');
+    },
     href: '/automations',
     Icon: CalendarClock,
     matches: (path: string) => path.startsWith('/automations')
   },
   {
     key: 'authorizations',
-    label: '授权',
-    title: '能力与授权',
+    get label() {
+      return interfaceCopy('授权');
+    },
+    get title() {
+      return interfaceCopy('能力与授权');
+    },
     href: '/authorizations',
     Icon: Shield,
     matches: (path: string) => path === '/authorizations'
@@ -111,16 +144,24 @@ export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [
   },
   {
     key: 'models',
-    label: '模型',
-    title: '模型',
+    get label() {
+      return interfaceCopy('模型');
+    },
+    get title() {
+      return interfaceCopy('模型');
+    },
     href: '/market/models',
     Icon: Boxes,
     matches: (path: string) => /^\/(market\/models|maas)(\/|$)/.test(path)
   },
   {
     key: 'workflows',
-    label: '工作流',
-    title: '工作流',
+    get label() {
+      return interfaceCopy('工作流');
+    },
+    get title() {
+      return interfaceCopy('工作流');
+    },
     href: '/market/workflows',
     Icon: Workflow,
     matches: (path: string) => /^\/market\/workflows?(\/|$)/.test(path)
@@ -129,9 +170,34 @@ export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [
 
 /** Phone bottom bar display aliases; identity still comes from the catalog. */
 export const workspaceMobileNav = {
-  sessions: { label: '会话', title: '会话', Icon: MessageSquare, matches: homeMatches },
-  applications: { label: '应用', title: '全部应用', Icon: LayoutGrid },
-  account: { label: '我的', title: '个人中心', Icon: UserRound }
+  sessions: {
+    get label() {
+      return interfaceCopy('会话');
+    },
+    get title() {
+      return interfaceCopy('会话');
+    },
+    Icon: MessageSquare,
+    matches: homeMatches
+  },
+  applications: {
+    get label() {
+      return interfaceCopy('应用');
+    },
+    get title() {
+      return interfaceCopy('全部应用');
+    },
+    Icon: LayoutGrid
+  },
+  account: {
+    get label() {
+      return interfaceCopy('我的');
+    },
+    get title() {
+      return interfaceCopy('个人中心');
+    },
+    Icon: UserRound
+  }
 } as const;
 
 export function isWorkspaceHomePath(pathname: string, search = ''): boolean {

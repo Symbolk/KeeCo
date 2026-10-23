@@ -840,9 +840,14 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
       files: context.localCoding.files,
       target: (who, sessionId) => storedFiles.target(who, sessionId)
     });
-    expect(
-      (await toolFiles.read({ actor, sessionId: session.id, path: 'same.txt', offset: 0 })).text
-    ).toBe('same');
+    const boundRead = await toolFiles.read({
+      actor,
+      sessionId: session.id,
+      path: 'same.txt',
+      offset: 0
+    });
+    expect(boundRead.formatClass).toBe('text');
+    expect(boundRead.formatClass === 'text' ? boundRead.text : '').toBe('same');
     const grants = new ExternalProjectGrants(context.localCoding.files.db, runtime.layout.root);
     await grants.initialize();
     const grant = await grants.propose(me.accountId, 'codex', first);
@@ -892,9 +897,14 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
       content: 'new root',
       expectedVersion: current.file.version
     });
-    expect(
-      (await toolFiles.read({ actor, sessionId: session.id, path: 'same.txt', offset: 0 })).text
-    ).toBe('new root');
+    const rewrittenRead = await toolFiles.read({
+      actor,
+      sessionId: session.id,
+      path: 'same.txt',
+      offset: 0
+    });
+    expect(rewrittenRead.formatClass).toBe('text');
+    expect(rewrittenRead.formatClass === 'text' ? rewrittenRead.text : '').toBe('new root');
     expect(await readFile(join(first, 'same.txt'), 'utf8')).toBe('same');
     expect(await readFile(join(second, 'same.txt'), 'utf8')).toBe('new root');
     // A duplicate association cannot steal another project's directory.

@@ -167,3 +167,58 @@ R5E 最终原生 instrumentation 49/49 通过（39.598 秒）；客户端导航 
 监督方补强 UI 脚本的初始竖屏断言后，再次从最新源构建并安装到专用 emulator-5580，实际 UI 全流程通过：竖屏键盘视口 412×528，输入框/发送按钮底部 502.67/506.67；横屏键盘视口 864×122，底部 104.95/108.95。BACK 收起键盘恢复导航，个人中心/全部应用抽屉 BACK 关闭并保持应用前台。日志 `.local/mobile-claude/phase5c-final-ui.log`，图片与几何证据 `.local/mobile-claude/navigation-ui/`。这只是首页与导航验收，发送仍因未接入执行而禁用；实际会话附加控件布局、聊天、真机、大字体与预测返回仍须验证。
 
 调试 APK `.local/mobile-artifacts/phase5c/keeco-navigation-debug.apk`，SHA-256 `fe0d25c1ba9b67152a54db9c474ef540c9da225e6246ccfcc3e8f26f3dbaf970`；签名及 zipalign 检查通过。应用/测试包已清理，IME/旋转设置恢复，未访问日常库。下一阶段立即推进真实 Session admission → Run → 模型网关 → 原生流式 HTTP → 共享 UI → 取消/重启恢复，不以导航结果结束目标。
+
+### 真实聊天执行推进中（2026-10-23，尚不可交付）
+
+应用实现继续只由 Claude Code `zai/glm-5.3` 完成。候选已接入共享 SessionService、会话账本校验、AgentRunService、模型目标和消息投影；R4 的五个隔离用例通过后，监督方独立后端构建通过。但这些测试使用 Node VM 中的脚本化原生设施，不能代表 Android 网络、共享 UI 或真实企业模型验收。后续审查发现复制函数、文本解码、预览分页和关闭时序问题；R5 最新包的扩展测试曾出现 8/10 失败，R6 正继续修复，所有 phase5d 代码仍未验收或提交。不得将旧导航 APK 作为聊天版交付。
+
+用户明确真实模型验收使用测试服务企业已有资源，接入应复用账号／设备授权与 LocalConnectedModels，不再要求另配供应商密钥，也不复制日常／服务器／Claude 凭据。测试服务 `/health/live` 的 HTTPS 请求返回200，只证明服务可达；Android 授权、实际模型目录及真实调用仍未验证。
+
+监督方另建已接受提交 `e0bd5490b87b92d8917c93d41ab8ac6dec4e0b33` 的隔离基线，独立编译成功并确认模块解析到该检出自己的产物；`agent-runtime-service.test.ts` 为29通过、2失败，与当前候选的两处失败完全相同（原373、464行）。因此这两项记录为已复现的基线问题，保留原断言与安全策略，不把它们归因为已证实的迁移回归。基线检出已归档，日志保存在 `.local/mobile-claude/phase5d-baseline-build.log` 和 `phase5d-baseline-agent-runtime.log`。
+
+R7/R8 诊断进一步确认：重新打开时调度早于本地账号恢复，会把 `missing_service` 写成 `run.authorization_revoked` 并取消未完成 Run。候选已将调度启动移到账号就绪之后，关闭时保留身份与执行所有权直至排空。监督方拒绝把恢复预期改成 canceled 或用新会话绕过；测试现以只读轮询恢复原输入，再在同一会话继续发送，并独立收集暂停／恢复用例。Claude R8 的聚焦测试11/11、六文件83/83通过（35.32秒／38.53秒）；证据在 `.local/mobile-claude/phase5d-r8-output.jsonl`。这些仍是 Node VM／脚本原生设施证据，尚无本阶段 Android HTTP、共享 UI、真实企业授权和模型调用验收，代码与产物未作为聊天版交付。
+
+### Phase5d 原生设备检查（未验收）
+R9 在独立 emulator-5580 安装最新构建并运行62项 instrumentation：首轮因调度器包装类型强转导致23项失败；改为实际调度器构造后，第二轮59通过、3失败（46.805秒）。剩余涉及测试事件记录/定时器句柄管理，以及内部HTTP请求错误复用256KiB界面报文限制。阻塞取消、清理所有权和宿主异常通知仍在修复。测试结束已卸载隔离应用并恢复IME；原始失败日志保存在 .local/mobile-claude/phase5d-r9-first-navigation-device-check.log 与 phase5d-r9-second-navigation-device-check.log。该结果不证明共享聊天界面或真实企业模型闭环；R10继续使用同一Claude Code会话和zai/glm-5.3。
+
+R10 原生设备检查为62/63通过（74.502秒）；唯一失败为异步事件接收器异常没有触发宿主失败通知。根因是固定分发脚本在取出事件后吞掉接收器异常。将此测试替换为队列溢出测试的做法已被拒绝，R11正按要求恢复原失败场景、修复实际分发路径，并继续修复清理队列、内存预算和关闭重试问题；尚未完成复验。该批原始日志为 .local/mobile-claude/phase5d-r10-first-navigation-device-check.log。只读检查确认该轮 app-debug.apk 未含 keeco_test_tls 资源；证书及测试私钥仅在 androidTest APK 中。测试模拟器 dalvik.vm.heapgrowthlimit 为192m。
+
+R12 第二轮设备检查64/64通过（49.067秒），原先失败的接收器异常通知测试已恢复并通过，队列溢出测试独立保留；真实TLS握手/响应头/请求写入/响应读取取消场景通过。日志为 .local/mobile-claude/phase5d-r12-second-navigation-device-check.log。该结果仅为原生阶段候选检查点，仍需关闭时等待HTTP执行线程结束及阻塞清理/关闭重试的专项证据。共享会话UI和真实企业模型闭环仍未验收，不能将该APK当作完整聊天应用交付。
+
+R12e 完成原生阶段复验：65/65通过（53.078秒），证据 .local/mobile-claude/phase5d-r12-final-navigation-device-check.log。新增受控阻塞清理验证：首次关闭返回明确未确认状态、保留工作所有权、拒绝普通调用，解除阻塞后再次关闭成功，TLS对端观察到连接释放。关闭成功还要求HTTP执行线程真正结束。定时器测试恢复原始通知观测并采用两个有序边界，取消了复制生产回调过滤器的测试做法。测试APK及隔离数据已清理。该结果完成原生阶段检查，尚不证明实际共享会话界面和真实企业模型闭环；阶段5d仍未提交或整体验收。
+
+### R13：共享会话界面接入中，真实企业聊天尚未验收
+
+继续由 Claude Code `zai/glm-5.3` 实现，使用新的聚焦会话 `4335085a-36c0-47af-84bc-ff15fd969b4d`；原生65/65检查点保留。候选增加桥1.5的发送、详情、历史、控制和事件操作，并将共享 SessionPage 使用的事件读取适配到受信宿主。监督审查要求删除重复业务校验，现已复用 canonical sessionSubmissionRequestSchema，Android仅保留传输约束；流式适配补充了自身取消、单个轮询计时器和有界缓冲。
+
+本轮新客户端测试曾为131通过、2失败，暴露 shared apiResponse 未将查询参数传给原生适配层的真实缺陷；修复后133/133通过，导航相关125/125，桥73/73，脚本设施下的聊天核心83/83。后端构建、客户端类型、受信闭包构建和正常app Gradle构建通过，日志在 `.local/mobile-claude/phase5d-r13-output.jsonl`。这些结果尚未覆盖监督方随后发现的首次历史页 Number.MAX_SAFE_INTEGER 边界拒绝、宿主不存在会话错误映射，以及真正的模型可用性判定；修复仍在继续，不能作为阶段验收。
+
+专用 emulator-5580 已由无窗口模式重启为可见窗口，保持同一隔离AVD，启动完成18245ms。尚未安装本轮聊天候选、未创建真实企业设备授权、未调用真实企业模型。真实验收使用用户确认的测试企业模型，通过正常账号/设备授权接入；授权撤销确认前禁止自动卸载或清除该测试应用数据。监督方已准备真实UI验收清单及拒绝捕获授权码/密码界面的证据脚本。
+
+R13后续已修正首次历史页安全整数游标、真实宿主404/403领域结果、共享读取器仅对404+session_not_found终止重连，以及空闲/在途流取消。可见检查点为桥74、核心83、客户端135、导航127项通过，随后加入URL设施与额外404回归；URL采用固定core-js3.50.0，仅在受信初始化时加载，bare-VM批次84项通过。监督方按已声明依赖正常生成锁文件，未改变注册源或运行安装脚本。后续部分编译命令被Claude接上tail，管道退出码不作为编译成功证据；最终稳定源码仍须无管道重验。
+
+R14b继续同一Claude会话及zai/glm-5.3，企业设备授权核心迁入共享execution-plane包，桌面注册器改为调用共享核心。Android新增AAD密文实现正在修复并接入账号连接、出站设备凭据与企业模型；新增Keystore测试尚未执行。监督审查已修正方向：当前密钥检查必须验证tag/AAD而非只比较信封头，损坏信封先做完整边界检查，测试别名不得落入生产密钥。当前仅有版本化信封与槽位来源，尚无实际密钥轮换验收，不宣称完成。
+
+测试服务只读预检：health/live存活；浏览器Accept:text/html请求/device/authorize返回200 KeeCo页面。这不证明登录、设备授权或模型可用。真实设备授权和模型调用仍为零，聊天候选仍未安装验收。R13因重复被拒的测试命令变体由监督方停止，R14b以明确实现范围继续；无权限绕过、无服务发布、无日常数据改动。
+
+R14b冻结源码后，监督方独立执行无管道检查：build:test退出0；客户端client/mobileNativeTransport/LocalDeviceAuthorization/ProfileUnifiedConnection四文件76/76通过；新增共享授权流程与connected-models/device-model-stream三文件共43通过、4失败，失败全在新增授权流程测试，包含FOREIGN KEY约束失败及预期连接行缺失（测试虚构live account，尚未在真实SQLite账号所有者中建立该账号，待修复核验，禁止禁用外键）。完整tools类型检查失败：URL依赖声明覆盖、聊天PollResult字段类型以及尚未分类的资产声明/ProjectFileRead.text错误；不计作全类型通过。日志为 `.local/mobile-claude/phase5d-r14b-supervisor-{build,root,client,types}.log`。
+
+监督方另建私有临时PostgreSQL17.10实例（仅loopback55483、独立数据/附件/schema/cookie），account-device-connection.pg.test.ts **11/11通过、11.55秒、退出0**，结束确认临时测试schema剩余0。它使用本地脚本服务，不能算测试企业的真实授权/模型验收；实例仍保留供后续检查，任务结束须清理，状态路径为 `.local/mobile-claude/isolated-pg-state.json`。未连接日常库或企业业务库。
+
+R15使用新的顺序Claude上下文 `0692c5bd-598c-4db3-bb54-d34bfe655446` 继续同一工作树，模型仍为zai/glm-5.3；前一进程已停止，无并发实现者。当前要求先修复上述失败，再把已抽取的LocalConnectedModels真正接入Android模型目录、默认值和会话执行。真实企业授权/模型调用仍为零，尚无经过聊天闭环验收的新APK。
+
+### R19：密钥供应生命周期修复（等待监督方受影响原生复验）
+
+R18冻结源在隔离 emulator-5580 的72项instrumentation为9失败：8项BackNavigation失败由展开的通知栏造成，监督方收起后用同一APK重跑BackNavigation 11/11通过，未改返回代码；唯一真实失败是 KeecoSecretBoxInstrumentedTest.activeKeyIdReportsReadinessNotMereAliasMetadata——删除密钥条目后 activeKeyId() 仍报告成功，因为 obtainKey(create=true) 重新铸造同名密钥并返回同一别名派生槽位ID，掩盖旧密文不可逆丢失。
+
+修复采用持久非机密属主记录：在既有 secure-storage/<alias> 目录内新增 keyring.provisioned 标记文件（tmp+fsync+rename 原子写入，与槽位写同一规范），新增 obtainProvisionedKey() 单一供应门，activeKeyId()、v1 encryptToEnvelope（seal/set 旧路径）与 v2 encryptToEnvelopeV2（sealAad）三条建钥路径全部经过该门，解密路径保持 create=false。语义：有记录+缺钥=INVALIDATED 永不重铸；无记录+缺钥=首次供应（先铸钥后写记录，崩溃落在legacy行而非丢失行）；无记录+有钥=legacy密钥环——保留原钥、回填记录、不迁移不重封；记录不可读=UNAVAILABLE 失败关闭。无轮换支持。测试中 no-secret-file 断言同步收窄为"无 .bin 密文文件"（标记文件是唯一允许的非机密产物），原有意保持不变。
+
+新增两项instrumented用例：丢失密钥环在 readiness/v1封缄/v2封缄/slot写/重开实例全部 INVALIDATED 且 containsAlias 证明未重铸、旧信封 openAad 如实报丢失；legacy密钥环（删标记模拟旧安装）保留同一密钥身份并仍能打开删标记前封缄的信封、记录回填。既有失败用例断言原样保留。正常 Gradle 命令无管道通过（assembleDebug+testDebugUnitTest+assembleDebugAndroidTest，BUILD SUCCESSFUL in 9s，JVM 15/15）。设备端受影响Keystore原生覆盖由监督方在冻结产物上复验；真实企业聊天验收与共享自适应布局（下一检查点独立评审提交）仍未实现，不据此宣称。
+
+### R21：无标记+缺钥不再误判全新安装（历史密文证据，等待监督方设备复验）
+
+R19 的供应门存在缺口：`keyring.provisioned` 标记与密钥条目同时缺失时（如换机/恢复迁移带回应用数据但 AndroidKeyStore 不随行，且旧安装早于 R19 未写过标记），门一律按首次供应重铸，静默孤儿化槽位文件与调用方数据库中的 `ksec1./ksec2.` 信封——旧信封此后在新钥下读出 CORRUPT/tag mismatch，状态却被谎报为健康。
+
+修复仍在 KeecoKeystore 单点：供应门在无标记分支先查历史密文证据，有证据绝不铸钥。证据两类——(1) 本目录内 `*.bin` 槽位密文（密钥库自身直接可见）；(2) 持久非机密 `keyring.envelopes` 证据记录：seal/sealAad 两个信封面在返回 ref 前原子写入（DB 信封存储在调用方 SQLite，密钥库无法扫描，信封面是所有外部信封的唯一出入口；记录写失败则 seal 按类型化 REFUSED 失败，调用方回滚，密文永不脱离证据）。门语义扩展为：无标记+有证据+有钥=legacy 密钥环（保留原钥、回填标记，与 R19 一致）；无标记+有证据+无钥=INVALIDATED"historical ciphertext exists but its keyring is gone"，绝不铸钥；无标记+无证据=首次供应照旧。目录列举失败（listFiles 为 null、路径被文件占据等）与标记/证据记录读失败一律 UNAVAILABLE 失败关闭，绝不把读不到当作"无证据"。原子写抽出共用 writeOwnerRecord()（标记与证据记录同一 tmp+fsync+rename 规范）。诚实边界已写入代码注释：早于证据记录存在的 DB 信封，密钥库视角无从复活未记录的信息，由属主侧类型化 unreadable 路径呈现；slot 文件证据则完全覆盖。
+
+新增三项 instrumented 回归：目录预置 `.bin`（恢复数据+密钥丢失）时 readiness/v1/v2 全 INVALIDATED、containsAlias 证明未重铸、历史密文原样保留；sealAad 成信封后删钥+删标记（模拟前记录安装的丢失态）时 readiness INVALIDATED、未重铸、旧信封 openAad 如实报丢失；存储路径被普通文件占据时 activeKeyId() UNAVAILABLE 失败关闭且未铸钥。既有 no-secret-file 断言在保留"无 .bin 密文"原意上收窄为"目录内只允许 keyring.provisioned / keyring.envelopes 两个非机密属主记录"；R19 两项生命周期用例与全部既有断言原样通过。正常 Gradle 无管道通过（assembleDebug+testDebugUnitTest+assembleDebugAndroidTest，BUILD SUCCESSFUL in 53s，JVM 33/33）；隔离 emulator-5580 受信 instrumentation 77/77、0 失败（1m30s，含新增三项），跑毕模拟器正常关闭。首次构建曾因默认 JDK 25（Unsupported class file major version 69）与缺失 ANDROID_HOME 失败，改用既有 Homebrew OpenJDK 21 与任务独立 SDK `.local/android-toolchain/sdk` 后同一命令通过，非权限拒绝。设备端复验与真实企业聊天验收仍由监督方执行；共享自适应布局仍为下一检查点独立提交，不据此宣称。

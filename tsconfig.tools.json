@@ -7,6 +7,7 @@
     "scripts/**/*.ts",
     "packages/plugins/src/builtin/office/service/src/fast-formula-parser.d.ts",
     "tests/**/*.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "src/client/shared/vite-env.d.ts"
   ]
 }

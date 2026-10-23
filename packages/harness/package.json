@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "import": "./dist/portable.js"
+    },
     "./runtime/agent": {
       "types": "./dist/runtime/agent.d.ts",
       "import": "./dist/runtime/agent.js"
@@ -55,6 +59,7 @@
     "@keeco/cosmokit": "0.1.0",
     "@keeco/schemastery": "0.1.0",
     "js-yaml": "4.3.2",
-    "@keeco/ids": "0.1.0"
+    "@keeco/ids": "0.1.0",
+    "@keeco/contracts": "0.1.0"
   }
 }

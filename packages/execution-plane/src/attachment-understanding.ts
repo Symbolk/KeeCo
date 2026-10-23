@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import type { DocumentAttachment } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
 import type { AttachmentUnderstanding } from '@keeco/plugins/builtin/office';
@@ -12,7 +14,10 @@ export async function prepareAttachmentInput(input: {
 }): Promise<{ text: string; contentParts: readonly ModelContentPart[]; contentDigest: string }> {
   const file = input.attachment;
   const mime = file.mediaType.split(';')[0]!.trim().toLowerCase();
-  const contentDigest = `sha256:${createHash('sha256').update(file.content).digest('hex')}`;
+  // BYTE hash of the raw attachment payload (a Buffer on Node, a Uint8Array
+  // in the trusted bundle) — identical bytes to the former
+  // `createHash('sha256').update(file.content)`, never the UTF-8 text hash.
+  const contentDigest = `sha256:${sha256BytesHex(file.content)}`;
   const native = (type: 'image' | 'audio' | 'video' | 'file') => {
     const text = JSON.stringify({
       attachmentId: file.id,
@@ -55,7 +60,7 @@ export async function prepareAttachmentInput(input: {
       attachmentId: file.id,
       name: file.name,
       contentDigest,
-      text: Buffer.from(file.content).toString('utf8')
+      text: decodeUtf8Bytes(file.content)
     });
   else if (input.understand) {
     const result = await input.understand();

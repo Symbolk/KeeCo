@@ -1,6 +1,4 @@
 import { assetLocalization } from '@keeco/contracts';
-import { resolveNativeBinding } from '@keeco/model-gateway';
-import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import { readResourceIdentity, type UserRecord } from '@keeco/identity';
 import type { Pool } from 'pg';
 import type {
@@ -21,17 +19,8 @@ import {
   type SkillService
 } from '@keeco/plugins/builtin/skills';
 import {
-  CatalogError,
-  ProviderCredentialResolver,
-  resolveAuthorizedModelById,
-  type ModelAccessPolicy,
-  type ModelCatalogStore
-} from '@keeco/model-gateway';
-import {
-  ModelAuthorityError,
   type AccountAuthority,
   type AgentPinAuthority,
-  type ModelAuthority,
   type ReleaseConfigurationView,
   type SkillAuthority
 } from '@keeco/agent-runtime';
@@ -291,62 +280,13 @@ export function agentPinAuthorityOf(
  * Model-gateway adapter: one authorized resolution + the principal's default
  * identifier. Without a credential resolver the adapter REFUSES resolution —
  * a sealed model fact that could never be decrypted must not exist.
+ *
+ * Phase 5d (2026-10-23): the implementation moved verbatim to
+ * `model-authority.ts` (over `@keeco/model-gateway/portable`) so the mobile
+ * trusted bundle composes the SAME authority without this module's Node-only
+ * siblings; re-exported here so every existing import path keeps working.
  */
-export function modelAuthorityOf(
-  store: ModelCatalogStore,
-  policy: ModelAccessPolicy,
-  credentials: ProviderCredentialResolver | null
-): ModelAuthority {
-  return {
-    async resolveAuthorized(principal, identifier, catalogId) {
-      if (!credentials)
-        throw new ModelAuthorityError(
-          'model_unavailable',
-          'provider credential authority unavailable; runs are refused rather than executed without decryption'
-        );
-      try {
-        const resolved =
-          catalogId == null
-            ? await resolveNativeBinding(store, policy, principal, identifier)
-            : await resolveAuthorizedModelById(store, policy, principal, catalogId);
-        if (catalogId === null && resolved.model.id !== null)
-          throw new ModelAuthorityError('model_unavailable', 'Personal provider binding changed');
-        credentials.resolve(resolved.provider);
-        return {
-          enterpriseProvided:
-            resolved.model.id !== null &&
-            (await policy.isEnterpriseResource?.(
-              resolved.model as import('@keeco/model-gateway').ModelRecord
-            )) === true,
-          modelCatalogId: resolved.model.id,
-          routeId: resolved.route.id,
-          providerId: resolved.provider.id,
-          routeProtocol: resolved.route.protocol,
-          upstreamModelId: resolved.route.upstreamModelId,
-          providerBaseUrl: resolved.provider.baseUrl,
-          protocolCapabilities: resolved.model.protocolCapabilities
-        };
-      } catch (error) {
-        if (error instanceof CatalogError) {
-          if (error.code === 'model_not_authorized')
-            throw new ModelAuthorityError(
-              'model_not_authorized',
-              `model ${identifier} is not available to this principal`
-            );
-          if (error.code === 'modelhub_not_found' || error.code === 'model_route_unavailable')
-            throw new ModelAuthorityError(
-              'model_unavailable',
-              `model ${identifier} has no usable route`
-            );
-        }
-        throw new ModelAuthorityError('authority_failed', 'model authority failed');
-      }
-    },
-    defaultIdentifier(principal) {
-      return resolveDefaultModelIdentifier(store, policy, principal);
-    }
-  };
-}
+export { modelAuthorityOf } from './model-authority.js';
 
 /**
  * E01 round-6 — artifacts adapter for the skills domain's narrow byte-read

@@ -174,6 +174,7 @@ import {
   boundModelToAgentOptions,
   catalogInvocationResolver,
   catalogRouteRegistration,
+  createGovernedDispatchModelClient,
   createPersonalLocalModelClient,
   modelAuthorityOf
 } from '@keeco/execution-plane';
@@ -1315,6 +1316,7 @@ export async function startPersonalLocal(
                 goals: runtime.context.personalLocalSessions.store
               })
             },
+            governedClient: createGovernedDispatchModelClient,
             store: services.catalog,
             composeClient: (local, governance) => connectedModels.client(local, governance),
             credentials: new ProviderCredentialResolver(await secrets.box()),
@@ -3308,6 +3310,7 @@ export async function startPersonalLocal(
             goals: runtime.context.personalLocalSessions.store
           })
         },
+        governedClient: createGovernedDispatchModelClient,
         store: services.catalog,
         composeClient: (local, governance) => connectedModels.client(local, governance),
         credentials: new ProviderCredentialResolver(await secrets.box()),

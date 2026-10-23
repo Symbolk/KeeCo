@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import type { ModelResponse } from '@keeco/agent-protocol';
 import type { ModelClient, ModelGenerateRequest, ModelStreamDelta } from '@keeco/agent-protocol';
 import { isProviderHttpError, providerError, type ProviderHttpError } from './errors.js';
@@ -35,9 +34,33 @@ function addUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | 
   };
 }
 
+/**
+ * Abortable backoff sleep over the platform timer global — the same contract
+ * `node:timers/promises setTimeout(ms, undefined, { signal })` had (reject on
+ * abort), without the Node builtin: the mobile trusted bundle installs a real
+ * native-backed `setTimeout` before any adapter runs.
+ */
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('The operation was aborted'));
+      return;
+    }
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new Error('The operation was aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
 async function waitBeforeRetry(attempt: number, signal?: AbortSignal): Promise<void> {
   // Backoff controls request frequency, never input/output length or retry count.
-  await delay(Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5)), undefined, { signal });
+  await delay(Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5)), signal);
 }
 
 /**

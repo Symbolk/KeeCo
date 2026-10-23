@@ -19,7 +19,11 @@ import type {
   SessionService,
   SessionStore
 } from '@keeco/plugins/builtin/sessions';
-import { modelAuthorityOf } from './adapters.js';
+// model-authority.js (phase 5d): the verbatim adapter over the portable
+// gateway chain — adapters.js re-exports it for existing consumers, but THAT
+// module's own imports (identity's pg reads, plugin barrels) are Node-only, so
+// portable closures reach the implementation here instead.
+import { modelAuthorityOf } from './model-authority.js';
 import {
   createPersonalLocalExecutionPump,
   type PersonalLocalExecutionPump

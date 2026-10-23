@@ -80,3 +80,140 @@ export function decodeUtf8Bytes(bytes: Uint8Array): string {
   if (needed > 0) emit(REPLACEMENT);
   return out;
 }
+
+/**
+ * Incremental UTF-8 decoding core (phase 5d, 2026-10-23): the SAME state
+ * machine and replacement semantics as `decodeUtf8Bytes`, with the decoder
+ * state CARRIED between pushes so a byte sequence split across chunks decodes
+ * exactly as it would whole. `push` never emits a replacement for a truncated
+ * TAIL (more bytes may follow); `finish` closes the stream and emits the one
+ * trailing replacement an incomplete sequence deserves. With `{ fatal: true }`
+ * an ill-formed sequence is a TypeError instead — raised at the push/finish
+ * whose bytes complete-or-foreclose the sequence, exactly like the WHATWG
+ * TextDecoder's fatal mode (a truncated TAIL at `push` is still legal: more
+ * bytes may follow). This is the decoding heart the mobile trusted realm's
+ * TextDecoder standard facility is built on — it installs no global and
+ * claims nothing beyond these two functions.
+ */
+export interface Utf8StreamDecoder {
+  push(bytes: Uint8Array): string;
+  finish(): string;
+}
+
+export function createUtf8StreamDecoder(options?: { fatal?: boolean }): Utf8StreamDecoder {
+  const fatal = options?.fatal === true;
+  let codePoint = 0;
+  let needed = 0;
+  let lower = 0x80;
+  let upper = 0xbf;
+  let out = '';
+  const emit = (point: number): void => {
+    if (point <= 0xffff) {
+      out += String.fromCharCode(point);
+    } else {
+      point -= 0x10000;
+      out += String.fromCharCode(0xd800 + (point >> 10), 0xdc00 + (point & 0x3ff));
+    }
+  };
+  const malformed = (): void => {
+    if (fatal) {
+      // Recovery is part of the fatal contract: the TypeError discards THIS
+      // call's output, and the decoder must be left clean (no stale buffered
+      // text, no dangling partial sequence) so the NEXT push/finish starts a
+      // fresh decode with the same semantics — never resurfacing bytes from
+      // the already-failed call.
+      needed = 0;
+      out = '';
+      throw new TypeError('the encoded data is not valid UTF-8');
+    }
+    emit(REPLACEMENT);
+  };
+  return {
+    push(bytes: Uint8Array): string {
+      for (let index = 0; index < bytes.length; index += 1) {
+        const byte = bytes[index]!;
+        if (needed === 0) {
+          if (byte <= 0x7f) {
+            emit(byte);
+          } else if (byte >= 0xc2 && byte <= 0xdf) {
+            needed = 1;
+            codePoint = byte & 0x1f;
+          } else if (byte >= 0xe0 && byte <= 0xef) {
+            needed = 2;
+            codePoint = byte & 0x0f;
+            lower = byte === 0xe0 ? 0xa0 : 0x80;
+            upper = byte === 0xed ? 0x9f : 0xbf;
+          } else if (byte >= 0xf0 && byte <= 0xf4) {
+            needed = 3;
+            codePoint = byte & 0x07;
+            lower = byte === 0xf0 ? 0x90 : 0x80;
+            upper = byte === 0xf4 ? 0x8f : 0xbf;
+          } else {
+            malformed();
+          }
+          continue;
+        }
+        if (byte < lower || byte > upper) {
+          malformed();
+          needed = 0;
+          lower = 0x80;
+          upper = 0xbf;
+          index -= 1;
+          continue;
+        }
+        lower = 0x80;
+        upper = 0xbf;
+        codePoint = (codePoint << 6) | (byte & 0x3f);
+        needed -= 1;
+        if (needed === 0) emit(codePoint);
+      }
+      const text = out;
+      out = '';
+      return text;
+    },
+    finish(): string {
+      if (needed > 0) {
+        needed = 0;
+        malformed();
+      }
+      const text = out;
+      out = '';
+      return text;
+    }
+  };
+}
+
+/**
+ * Byte length of `text`'s UTF-8 encoding — the exact number
+ * `Buffer.byteLength(text, 'utf8')` / `new TextEncoder().encode(text).length`
+ * reports, computed without allocating the encoded bytes. Lone surrogates
+ * encode as U+FFFD (3 bytes), matching the TextEncoder contract the
+ * WHATWG encoders follow.
+ */
+export function utf8ByteLength(text: string): number {
+  let length = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code <= 0x7f) {
+      length += 1;
+    } else if (code <= 0x7ff) {
+      length += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      // A high surrogate: 4 bytes only when a matching low surrogate follows;
+      // otherwise it is a lone surrogate and encodes as U+FFFD (3 bytes).
+      const next = index + 1 < text.length ? text.charCodeAt(index + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        index += 1;
+        length += 4;
+      } else {
+        length += 3;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      // An unpaired low surrogate: U+FFFD.
+      length += 3;
+    } else {
+      length += 3;
+    }
+  }
+  return length;
+}

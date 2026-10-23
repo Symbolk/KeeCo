@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import type { RunSubmit } from '@keeco/contracts';
 import type { RunRecord } from '../domain/state.js';
 import { isBindingIntact, type BoundTool, type ExecutionBinding } from './binding.js';
@@ -152,19 +152,17 @@ export function publicationApprovalDigest(input: {
   generation: number;
   closureDigest: string;
 }): string {
-  return createHash('sha256')
-    .update(
-      canonical({
-        tenantId: input.tenantId,
-        workspaceId: input.workspaceId,
-        subject: input.subject,
-        baseExecutionId: input.baseExecutionId,
-        parentPublicationId: input.parentPublicationId,
-        generation: input.generation,
-        closureDigest: input.closureDigest
-      })
-    )
-    .digest('hex');
+  return requireDefaultAgentRuntimeHash().sha256Hex(
+    canonical({
+      tenantId: input.tenantId,
+      workspaceId: input.workspaceId,
+      subject: input.subject,
+      baseExecutionId: input.baseExecutionId,
+      parentPublicationId: input.parentPublicationId,
+      generation: input.generation,
+      closureDigest: input.closureDigest
+    })
+  );
 }
 
 /** Storage port. Rows are immutable except the forward-only status transition. */

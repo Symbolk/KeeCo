@@ -589,6 +589,28 @@ export async function streamSessionEvents(
       handlers.onServerError?.('SESSION_REVOKED');
       return;
     }
+    // A TYPED session_not_found verdict (missing/tombstoned at the authority —
+    // the domain's own 404) stops the reader through its existing code path.
+    // Only a 404 whose BODY carries the typed code qualifies: an arbitrary 404
+    // or transport failure stays STREAM_UNAVAILABLE so the reconnect loop keeps
+    // retrying recoverable outages instead of mistaking them for revocation —
+    // and the body is parsed on that branch alone, so a contradictory code in
+    // some other status (a 503 error page naming the code) can never turn a
+    // transport outage into a terminal missing-session verdict.
+    if (response.status === 404) {
+      const failureCode = await response
+        .clone()
+        .json()
+        .then(
+          (body: unknown) =>
+            (body as { error?: { code?: string } } | null)?.error?.code
+        )
+        .catch(() => undefined);
+      if (failureCode === 'session_not_found') {
+        handlers.onServerError?.('session_not_found');
+        return;
+      }
+    }
     handlers.onServerError?.('STREAM_UNAVAILABLE');
     return;
   }

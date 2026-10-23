@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const skip = new Set(['node_modules', 'dist', '.git', '.local', '.docusaurus', 'coverage']);
 function walk(dir, ignoreBuild = true) {
+  if (/^apps\/mobile\/(android|ios|dist-ui|dist-trusted)(\/|$)/.test(dir)) return [];
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).sort((a,b)=>a.name.localeCompare(b.name)).flatMap(entry => {
     if(entry.name.startsWith('._')) return []; // macOS archive metadata is not source.

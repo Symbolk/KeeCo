@@ -460,6 +460,150 @@ describe('data: trusted engine bare-VM execution of the closed bundle', () => {
     expect(shared.encode(true)).toEqual(new TextEncoder().encode('true'));
   });
 
+  it('installs the WHATWG URL standard lazily at initialize, in platform parity', async () => {
+    // The enterprise lane's URL surface (authorizationOrigin validation,
+    // LocalConnectedModels href comparisons) is core-js's WHATWG
+    // implementation, evaluated LAZILY at the standard-facility install —
+    // never at bundle load. Proven here in the same bare VM: the realm is
+    // born without URL, gains it only at initialize, and then answers a
+    // parity matrix against the PLATFORM's own URL over exactly the surface
+    // the owners consume (canonical href equality, userinfo detection,
+    // default-port normalization, IPv6 loopback, protocol upgrade,
+    // searchParams mutation, typed refusal of invalid input).
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-trusted-url-'));
+    const path = join(directory, 'keeco.sqlite3');
+    try {
+      const source = await readFile(BUNDLE_FILE, 'utf8');
+      const context = createContext(Object.create(null));
+      runInContext(
+        'try { delete globalThis.TextEncoder } catch {};' +
+          'if (typeof TextEncoder !== "undefined") { globalThis.TextEncoder = undefined }',
+        context
+      );
+      runInContext(source, context);
+      const bundle = runInContext('keecoTrusted', context) as TrustedBundleGlobal;
+      // LAZY: the core-js module's global install must NOT have run at bundle
+      // load — the realm is still born without the web platform.
+      expect(runInContext('typeof URL', context)).toBe('undefined');
+      expect(runInContext('typeof URLSearchParams', context)).toBe('undefined');
+      const binding = new NodeSqliteBinding(path, new DatabaseSync(path));
+      try {
+        const { host } = adoptTrustedBundle(bundle, TRUSTED_HOST_ABI, nodeTimer);
+        await host.engine.initialize({
+          facilities: {
+            crypto: cryptoFacility,
+            sqlite: binding,
+            clock: { now: () => Date.now() },
+            // Inert standard-facility triple: their PRESENCE arms the lazy
+            // standard-surface install (URL included). No http job or timer
+            // ever actually runs in this test.
+            http: {
+              open: (): never => {
+                throw new Error('no http job runs in this test');
+              },
+              read: () => undefined,
+              cancel: () => undefined
+            },
+            timers: {
+              start: (): never => {
+                throw new Error('no timer is armed in this test');
+              },
+              clear: () => undefined
+            },
+            async: { setSink: () => undefined }
+          },
+          settings: SETTINGS
+        });
+        expect(runInContext('typeof URL', context)).toBe('function');
+        expect(runInContext('typeof URLSearchParams', context)).toBe('function');
+
+        // The exact inputs the enterprise owners parse: enterprise origin
+        // (bare and with path/query/fragment), embedded userinfo, loopback
+        // http with port, IPv6 loopback, default-port normalization.
+        const inputs = [
+          'https://testplatform.tlaic.ac.cn',
+          'https://testplatform.tlaic.ac.cn/api/v1/device-resources/x?a=1#f',
+          'https://user:pass@testplatform.tlaic.ac.cn/',
+          'http://127.0.0.1:8787/loopback',
+          'http://[::1]:8787/',
+          'https://a.example:443/default-port/'
+        ];
+        const factsOf = (input: string): Record<string, string> => {
+          const url = new URL(input);
+          return {
+            href: url.href,
+            origin: url.origin,
+            protocol: url.protocol,
+            username: url.username,
+            password: url.password,
+            host: url.host,
+            hostname: url.hostname,
+            port: url.port,
+            pathname: url.pathname,
+            search: url.search,
+            hash: url.hash
+          };
+        };
+        const realmOutcome = JSON.parse(
+          runInContext(
+            `JSON.stringify({
+              parsed: ${JSON.stringify(inputs)}.map((input) => {
+                const url = new URL(input);
+                return {
+                  href: url.href, origin: url.origin, protocol: url.protocol,
+                  username: url.username, password: url.password, host: url.host,
+                  hostname: url.hostname, port: url.port, pathname: url.pathname,
+                  search: url.search, hash: url.hash
+                };
+              }),
+              equal: new URL('https://a.example').href === new URL('https://a.example/').href,
+              upgraded: (() => {
+                const url = new URL('https://speech.example/api/v1/device-resources/speech');
+                url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+                return url.href;
+              })(),
+              params: (() => {
+                const url = new URL('https://speech.example/s');
+                url.searchParams.set('modelId', 'm-1');
+                url.searchParams.set('tenantId', 't-9');
+                return url.search;
+              })(),
+              invalid: (() => {
+                try {
+                  new URL('not a url');
+                } catch {
+                  return 'refused';
+                }
+                return 'accepted';
+              })()
+            })`,
+            context
+          ) as string
+        ) as {
+          parsed: Record<string, string>[];
+          equal: boolean;
+          upgraded: string;
+          params: string;
+          invalid: string;
+        };
+        expect(realmOutcome.parsed).toEqual(inputs.map(factsOf));
+        // THE mismatch-verdict semantic: canonical equality across the
+        // implicit-slash difference.
+        expect(realmOutcome.equal).toBe(
+          new URL('https://a.example').href === new URL('https://a.example/').href
+        );
+        expect(realmOutcome.equal).toBe(true);
+        expect(realmOutcome.upgraded).toBe('wss://speech.example/api/v1/device-resources/speech');
+        expect(realmOutcome.params).toBe('?modelId=m-1&tenantId=t-9');
+        expect(realmOutcome.invalid).toBe('refused');
+      } finally {
+        binding.close();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('records local cancellation facts without undoing committed work', async () => {
     await withWorld(async (host) => {
       // Drive the engine directly so the callId is explicit, then cancel

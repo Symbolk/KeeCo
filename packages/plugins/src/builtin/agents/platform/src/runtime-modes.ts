@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@keeco/contracts/sha256';
 
 /**
  * First-party orchestration mode registry (P12c batch 3). Source of truth:
@@ -107,7 +107,10 @@ export const FIRST_PARTY_ORCHESTRATION_MODES: readonly OrchestrationModeDescript
   ])
 ];
 
-const digest = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
+// Portable SHA-256 (audited @noble/hashes via @keeco/contracts — byte-identical
+// to node:crypto, pinned by the contracts parity tests) so this registry has
+// no Node builtin in its module graph (phase 5d, mobile trusted bundle).
+const digest = (value: string): string => sha256Hex(value);
 
 /** Per-descriptor revision: digest of the registration payload (legacy: manifest digest). */
 export function modeRevision(mode: OrchestrationModeDescriptor): string {
@@ -153,6 +156,21 @@ export interface RuntimeModeReadiness {
   readonly satisfiedContracts: ReadonlySet<string>;
   /** Per-mode availability overrides keyed by mode key (e.g. workflow binding). */
   readonly unavailableReasons?: Readonly<Record<string, { code: string; reason: string }>>;
+}
+
+/**
+ * The native driver is a real ReAct loop: model → admitted tools → model
+ * (phase 5d extraction from apps/api/src/runtime-modes.ts, byte-identical
+ * semantics). Shared so the desktop route and the mobile trusted realm
+ * derive readiness from the SAME rule: the native chat driver is ready
+ * exactly when a model is actually resolvable for dispatch — never from a
+ * saved preference or a provider credential alone.
+ */
+export function nativeRuntimeModeReadiness(modelAvailable: boolean): RuntimeModeReadiness {
+  return {
+    satisfiedContracts: new Set(modelAvailable ? ['harness.model.v1', 'harness.planner.v1'] : []),
+    executableModes: new Set(modelAvailable ? ['adaptive'] : [])
+  };
 }
 
 /**

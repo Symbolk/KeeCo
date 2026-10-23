@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
 import {
   executeGraphDataNode,
@@ -37,7 +37,7 @@ import {
   type GraphNamedValue
 } from './driver-state.js';
 
-const hash = (value: unknown) => createHash('sha256').update(stableJSON(value)).digest('hex');
+const hash = (value: unknown) => requireDefaultAgentRuntimeHash().sha256Hex(stableJSON(value));
 const invalid = (message: string): never => {
   throw new GraphDriverError('graph_state_invalid', message);
 };

@@ -41,8 +41,24 @@ export interface AgentRuntimeDeepEqualPort {
   deepStrictEqual(left: unknown, right: unknown): boolean;
 }
 
+/**
+ * Invocation-origin propagation carrier (phase 5d, 2026-10-23):
+ * `withModelInvocationOrigin` / `currentModelInvocationOrigin` previously used
+ * `node:async_hooks` AsyncLocalStorage directly. On Node the barrel installs
+ * the exact AsyncLocalStorage carrier; a portable host with no async-context
+ * facility installs nothing and any attempt to ESTABLISH an origin fails
+ * loudly (`agent_runtime_invocation_origin_unavailable`) rather than running
+ * with a context that silently leaks across suspended awaits. Reading without
+ * a carrier stays an honest `undefined` — no origin was ever established.
+ */
+export interface AgentRuntimeInvocationOriginPort {
+  run<T>(origin: unknown, work: () => T): T;
+  current(): unknown;
+}
+
 let defaultHash: AgentRuntimeHashPort | undefined;
 let defaultDeepEqual: AgentRuntimeDeepEqualPort | undefined;
+let defaultInvocationOrigin: AgentRuntimeInvocationOriginPort | undefined;
 
 export function setDefaultAgentRuntimeHash(hash: AgentRuntimeHashPort): void {
   defaultHash = hash;
@@ -64,4 +80,24 @@ export function requireDefaultAgentRuntimeDeepEqual(): AgentRuntimeDeepEqualPort
   // domain) — the honest scope for this package's compared values.
   defaultDeepEqual ??= { deepStrictEqual: jsonDomainDeepEqual };
   return defaultDeepEqual;
+}
+
+export function setDefaultAgentRuntimeInvocationOrigin(
+  port: AgentRuntimeInvocationOriginPort
+): void {
+  defaultInvocationOrigin = port;
+}
+
+export function requireDefaultAgentRuntimeInvocationOrigin(): AgentRuntimeInvocationOriginPort {
+  if (!defaultInvocationOrigin) {
+    throw new Error(
+      'agent_runtime_invocation_origin_unavailable: this host installed no async-context facility; establishing a model invocation origin is refused rather than tracked incorrectly'
+    );
+  }
+  return defaultInvocationOrigin;
+}
+
+/** Read side: no carrier installed means no origin was ever established. */
+export function currentAgentRuntimeInvocationOrigin(): unknown {
+  return defaultInvocationOrigin?.current();
 }

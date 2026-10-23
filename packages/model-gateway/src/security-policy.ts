@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 
 // Match the edge proxy ceiling, leaving room for long-context JSON and media.
 export const DEFAULT_GATEWAY_MAX_BODY_BYTES = 128 * 1024 * 1024;
@@ -94,7 +95,7 @@ export function securityPolicyRefusal(
   if (input.output === undefined) {
     if (policy.clientMtlsRequired && !input.mtls) return 'client_mtls_required';
     const text = JSON.stringify(input.body);
-    if (Buffer.byteLength(text ?? '') > (policy.maxBodyBytes || DEFAULT_GATEWAY_MAX_BODY_BYTES))
+    if (utf8ByteLength(text ?? '') > (policy.maxBodyBytes || DEFAULT_GATEWAY_MAX_BODY_BYTES))
       return 'body_too_large';
     if (
       !policy.allowTools &&

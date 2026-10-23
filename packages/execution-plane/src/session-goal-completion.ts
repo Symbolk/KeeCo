@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   historyContentDigest,
   legacyToolEvidence,
@@ -158,7 +158,8 @@ export async function reconcileSessionGoalCompletion(options: {
   }
   // JSON-backed stores may reorder object keys; evidence identities, values,
   // purpose and array order remain authoritative.
-  if (!isDeepStrictEqual(evidence, value.goalCompletion?.evidence)) return;
+  if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(evidence, value.goalCompletion?.evidence))
+    return;
   // A root's finish does not settle work delegated to children or descendants.
   const delegated = (await options.delegations?.listDelegations(scope, sessionId)) ?? [];
   const descendants = new Set([run.runId]);

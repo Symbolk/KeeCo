@@ -55,3 +55,9 @@ deploy/compose.yaml
 deploy/edge
 
 !migrations-sqlite
+
+# Native projects and generated mobile bundles are not server image inputs.
+apps/mobile/android
+apps/mobile/ios
+apps/mobile/dist-ui
+apps/mobile/dist-trusted

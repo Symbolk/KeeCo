@@ -18,7 +18,12 @@ import type { AssetLocalization } from '@keeco/contracts';
  *   mints a fresh unique fence; a fence is never a static run-derived string.
  */
 
-import { randomUUID } from 'node:crypto';
+// Phase 5d portability seam (2026-10-23): the fence is an opaque unique
+// token by contract (R04.5), so the runtime-agnostic entity id (UUID v7,
+// realm crypto) replaces node:crypto's randomUUID byte-for-byte in role —
+// every mint stays a fresh, never-static string. Portable hosts (the mobile
+// trusted bundle) load this module without Node.
+import { newEntityId } from '@keeco/ids';
 
 import type { SessionEvent } from './runtime/session.js';
 
@@ -52,7 +57,7 @@ export type SessionClaimInput = Omit<SessionOwnershipRecord, 'writerFence'>;
  * the new holder's writes.
  */
 export function mintWriterFence(role: string): string {
-  return `fence:${role}:${randomUUID()}`;
+  return `fence:${role}:${newEntityId()}`;
 }
 
 /**

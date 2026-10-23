@@ -8,8 +8,8 @@ android {
         applicationId "ac.cn.tlaic.keeco"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 10
+        versionName "0.0.10-beta"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -108,12 +108,16 @@ def syncTrustedBundle = tasks.register('syncTrustedBundle', Exec) {
     workingDir mobileDir
     commandLine 'sh', '-lc', 'npm run build:trusted && npm run sync:native-trusted'
     // Everything that can change the bundle bytes. Closure honesty: the
-    // entry's module graph reaches beyond single files (identity/src
-    // portable imports sibling implementation modules; storage reaches the
-    // sqlite driver), so the whole package source dirs are declared, plus
-    // the manifests/lockfile and build config that pin the toolchain
-    // (esbuild/uuid versions). A harmless extra rebuild is always safer
-    // than a missed input.
+    // entry's module graph reaches beyond single files, so the WHOLE source
+    // dir of every workspace package the graph enters is declared — the
+    // phase 5d execution lane grew the closure from identity/storage into
+    // agent-runtime, agent-protocol, model-gateway, model-adapters,
+    // execution-plane, the sessions/agents/authoring/office builtins,
+    // harness, plugin-platform, contracts, document and secrets (see the
+    // ALIASES map in scripts/build-trusted.mjs for the pinned entry points).
+    // A harmless extra rebuild is always safer than a missed input: without
+    // these, a source edit could leave the sync "up-to-date" and package a
+    // stale bundle that still passes verify (asset == stale dist).
     inputs.dir new File(mobileDir, 'host')
     inputs.dir new File(mobileDir, 'src')
     inputs.file new File(mobileDir, 'package.json')
@@ -123,6 +127,17 @@ def syncTrustedBundle = tasks.register('syncTrustedBundle', Exec) {
     inputs.dir new File(repoRoot, 'packages/identity/src')
     inputs.dir new File(repoRoot, 'packages/storage/src')
     inputs.dir new File(repoRoot, 'packages/ids/src')
+    inputs.dir new File(repoRoot, 'packages/agent-runtime/src')
+    inputs.dir new File(repoRoot, 'packages/agent-protocol/src')
+    inputs.dir new File(repoRoot, 'packages/model-gateway/src')
+    inputs.dir new File(repoRoot, 'packages/model-adapters/src')
+    inputs.dir new File(repoRoot, 'packages/execution-plane/src')
+    inputs.dir new File(repoRoot, 'packages/plugins/src')
+    inputs.dir new File(repoRoot, 'packages/harness/src')
+    inputs.dir new File(repoRoot, 'packages/plugin-platform/src')
+    inputs.dir new File(repoRoot, 'packages/contracts/src')
+    inputs.dir new File(repoRoot, 'packages/document/src')
+    inputs.dir new File(repoRoot, 'packages/secrets/src')
     inputs.file new File(repoRoot, 'package-lock.json')
     inputs.file new File(repoRoot, 'pnpm-lock.yaml')
     // The sync outputs:

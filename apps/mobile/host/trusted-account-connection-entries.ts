@@ -1,0 +1,427 @@
+/**
+ * Trusted-bundle account-connection entries (phase 5d enterprise,
+ * 2026-10-23).
+ *
+ * SAME OWNERS as the desktop local host, no second connection authority: the
+ * bundle runs the REAL `SqliteAccountConnections` link owner and the REAL
+ * `SqliteDeviceTrustStore` outbound-credential owner from
+ * `@keeco/identity/portable` over the ONE `MobileSqliteDriver` the identity
+ * authority already claimed (the account_connections and
+ * identity_outbound_target_credentials tables ship in the identity schema the
+ * mobile store applies), and drives them through the SAME shared
+ * device-authorization core the desktop Fastify registrar delegates to
+ * (`createDeviceAuthorizationFlow` — origin admission, preview/consume, the
+ * durable cancellation proof before consume, the revoke ladder).
+ *
+ * Sealing parity, not a second key hierarchy: the outbound credential rows
+ * bind each ciphertext to its row with AUTHENTICATED additional data over the
+ * native AAD secrets facility (`sealAad`/`openAad`/`activeKeyId`/
+ * `sealedByActiveKey` — the AndroidKeyStore v2 envelope). The adapter below
+ * only re-encodes the contract's `Uint8Array` aad (always the identity
+ * owners' `TextEncoder` output) back into the UTF-8 string the native seam
+ * takes, using the narrow pure decode port — a binding-LESS seal is refused,
+ * never fallen back to the v1 envelope. Key material never crosses the ABI;
+ * `activeKeyId` is a stable slot identifier reported only once the slot
+ * proves usable.
+ *
+ * Serialization is REAL, not assumed: the desktop registrar wraps every
+ * mutating action in its `coordinate` helper; here the SAME driver's
+ * `coordinate('account-connection', …)` in-process mutex orders start /
+ * status / cancel / preview / connect / revoke strictly, so two entries can
+ * never interleave a pending-authorization cancel with a consume handshake.
+ * The engine core admits entries concurrently by design — this module, like
+ * the desktop HTTP layer, owns the ordering.
+ *
+ * Honest boundaries: pending handoffs live in the flow's in-memory map and
+ * die with the engine instance (a restart abandons them safely; no device is
+ * created until the durable consume path). The flow's fetch runs on the realm
+ * standard surface only when the host injected the async event pump. Entries
+ * exist ONLY when the AAD secrets face exists — a host without it reports the
+ * connection lane honestly unavailable, never a plaintext credential path.
+ */
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
+import {
+  SqliteAccountConnections,
+  SqliteDeviceTrustStore,
+  DeviceTrustError,
+  type IdentityCryptoPort,
+  type OutboundCredentialPort,
+  type OutboundCredentialSealer
+} from '@keeco/identity/portable';
+import { ZodError } from 'zod';
+import {
+  createDeviceAuthorizationFlow,
+  deviceAuthorizationInputSchema,
+  type DeviceAuthorizationFlow
+} from '@keeco/execution-plane/portable';
+
+import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import type { MobileSqliteDriver } from './sqlite-driver.js';
+import type { TrustedAccountView } from './trusted-entries.js';
+import type { TrustedSecretsFacility } from '../src/trusted-abi.js';
+
+/** The native AAD face the enterprise credential owners require. */
+export interface TrustedAadSecretsFacility {
+  sealAad(plaintext: string, aad: string): string;
+  openAad(ref: string, aad: string): string;
+  activeKeyId(): string;
+  sealedByActiveKey(ref: string, aad: string): boolean;
+}
+
+/** Structural gate: does the host's secrets facility carry the AAD face? */
+export function hasAadSecretsFace(
+  secrets: TrustedSecretsFacility
+): secrets is TrustedSecretsFacility & TrustedAadSecretsFacility {
+  return (
+    typeof secrets.sealAad === 'function' &&
+    typeof secrets.openAad === 'function' &&
+    typeof secrets.activeKeyId === 'function' &&
+    typeof secrets.sealedByActiveKey === 'function'
+  );
+}
+
+/**
+ * The trusted domain's typed connection refusal — desktop route parity. Like
+ * the session-read verdicts, it crosses as the entry's OWN result (never a
+ * generic `trusted_entry_failed` throw) so the transport answers the SAME
+ * status and code the desktop account-connection routes do.
+ */
+export interface TrustedConnectionRefusal {
+  ok: false;
+  code: string;
+  status: number;
+  message: string;
+}
+
+const unauthenticated = (): TrustedConnectionRefusal => ({
+  ok: false,
+  code: 'unauthenticated',
+  status: 401,
+  message: '没有有效会话'
+});
+
+/** The one serialization key every mutating connection action shares. */
+const COORDINATION_KEY = 'account-connection';
+
+/**
+ * Adapter from the native AAD secrets facility to the identity owners'
+ * `OutboundCredentialSealer` contract — the mobile twin of the desktop
+ * `SecretsAccessOutboundSealer`. Every member forwards; typed native
+ * failures (corrupt envelope / tag mismatch / invalidated / unavailable)
+ * bubble so the identity stores map them to their own typed
+ * OUTBOUND_* codes, exactly as the desktop `SecretsError` does.
+ */
+export class MobileSecretsOutboundSealer implements OutboundCredentialSealer {
+  constructor(private readonly secrets: TrustedAadSecretsFacility) {}
+
+  async activeKeyId(): Promise<string> {
+    // Honest readiness: the native id is reported only after the slot proved
+    // usable; a typed keystore failure crosses so `ready()`/`requireReady`
+    // treat the keyring as NOT ready, never a silent identifier.
+    return this.secrets.activeKeyId();
+  }
+
+  async seal(plaintext: string, aad?: Uint8Array): Promise<string> {
+    return this.secrets.sealAad(plaintext, aadText(aad));
+  }
+
+  async unseal(ciphertext: string, aad?: Uint8Array): Promise<string> {
+    return this.secrets.openAad(ciphertext, aadText(aad));
+  }
+
+  async sealedByActiveKey(ciphertext: string, aad?: Uint8Array): Promise<boolean> {
+    // The AUTHENTICATED gate: the native side verifies the GCM tag over
+    // ciphertext + aad under the active slot before answering true, so a
+    // wrong-row aad or tampered blob counts as not-already-active and the
+    // owner re-seals it.
+    return this.secrets.sealedByActiveKey(ciphertext, aadText(aad));
+  }
+}
+
+/**
+ * The contract's aad is the identity owner's `TextEncoder` output (the
+ * targetScope row binding / the connection id). The native seam takes the
+ * UTF-8 STRING; the narrow pure decode port reproduces exactly those bytes.
+ * A MISSING aad is refused: an enterprise credential row is always
+ * row-bound, and a binding-less seal must not exist on this path.
+ */
+function aadText(aad?: Uint8Array): string {
+  if (!(aad instanceof Uint8Array) || aad.length === 0) {
+    const error = new Error('enterprise credential sealing requires its row aad');
+    (error as { code?: string }).code = 'secret_sealer_aad_required';
+    throw error;
+  }
+  return decodeUtf8Bytes(aad);
+}
+
+/** The enterprise connection lane opened on the shared driver. */
+export interface TrustedAccountConnectionServices {
+  readonly links: SqliteAccountConnections;
+  readonly credentials: SqliteDeviceTrustStore;
+  readonly flow: DeviceAuthorizationFlow;
+}
+
+export interface TrustedAccountConnectionOptions {
+  /** Honest device identity for the remote's device records/Web UI. */
+  readonly deviceName: string;
+  readonly userAgent: string;
+  /** 32 random bytes as unpadded base64url — the presented device-key proof. */
+  readonly newDeviceKey: () => string;
+  /**
+   * The native crypto facility as `IdentityCryptoPort` — the same
+   * synchronous sha256Hex/randomUrlSafeToken bridge every other identity
+   * owner on this host consumes. There is no process default inside the
+   * trusted realm, so this is required, never optional.
+   */
+  readonly crypto: IdentityCryptoPort;
+  /** The native clock drives identity's expiry decisions. */
+  readonly now?: () => Date;
+  /**
+   * The remote seam. Unset in production: the flow then resolves the realm
+   * standard's `fetch`, which the trusted composition installs (with its
+   * native-timer `AbortSignal`) BEFORE these services open. An ISOLATED test
+   * injects a scripted remote here — the only caller that may.
+   */
+  readonly fetchImpl?: typeof fetch;
+}
+
+/**
+ * Opens the SAME owners the desktop composes on ONE driver. The stores apply
+ * the identity migrations the mobile identity authority already ran (same
+ * schema, per-domain versioning), so opening is idempotent over an existing
+ * file and never invents a second account authority. The AAD face is a hard
+ * precondition — without it there is no honest enterprise credential path,
+ * only a typed refusal.
+ */
+export async function openTrustedAccountConnections(
+  database: MobileSqliteDriver,
+  secrets: TrustedAadSecretsFacility,
+  options: TrustedAccountConnectionOptions
+): Promise<TrustedAccountConnectionServices> {
+  const sealer = new MobileSecretsOutboundSealer(secrets);
+  const credentials = await SqliteDeviceTrustStore.open(database, {
+    outboundSealer: sealer,
+    crypto: options.crypto,
+    ...(options.now !== undefined ? { now: options.now } : {})
+  });
+  const links = new SqliteAccountConnections(database, sealer);
+  const flow = createDeviceAuthorizationFlow({
+    links,
+    credentials,
+    newDeviceKey: options.newDeviceKey,
+    deviceName: options.deviceName,
+    userAgent: options.userAgent,
+    ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {})
+  });
+  return { links, credentials, flow };
+}
+
+// -- payload validation (finite, exact — garbage refuses, never coerces) ----
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function readOriginPayload(payload: unknown): string | null {
+  if (!isObject(payload)) return null;
+  const keys = Object.keys(payload);
+  if (keys.length !== 1 || keys[0] !== 'origin') return null;
+  const origin = payload['origin'];
+  if (typeof origin !== 'string' || origin.length === 0 || origin.length > 2048) return null;
+  return origin;
+}
+
+/**
+ * The connect lane's BUSINESS validation is the shared core's own
+ * `deviceAuthorizationInputSchema` — the same schema the desktop route
+ * parses with, never a second hand-maintained validator. Notably its
+ * `confirmAccountId` is an ACCOUNT REFERENCE, so the flow's INTERNAL
+ * sentinel `web-approved` is refused here: only `authorizationStatus` may
+ * supply it, after the remote answers the approved state. The wire's finite
+ * transport guards (length bounds) still run at the bridge; this is the
+ * authority that decides.
+ */
+function readAuthorizationCodePayload(
+  payload: unknown
+): { authorizationCode: string; confirmAccountId?: string | undefined } | null {
+  if (!isObject(payload)) return null;
+  for (const key of Object.keys(payload)) {
+    if (key !== 'authorizationCode' && key !== 'confirmAccountId') return null;
+  }
+  const parsed = deviceAuthorizationInputSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  return parsed.data;
+}
+
+function readConnectionIdPayload(payload: unknown): string | null {
+  if (!isObject(payload)) return null;
+  const keys = Object.keys(payload);
+  if (keys.length !== 1 || keys[0] !== 'connectionId') return null;
+  const connectionId = payload['connectionId'];
+  if (typeof connectionId !== 'string' || connectionId.length === 0 || connectionId.length > 128) {
+    return null;
+  }
+  return connectionId;
+}
+
+/**
+ * The desktop error ladder, verbatim: the store's own `DeviceTrustError`s
+ * keep their code and status; a Zod failure is the fixed “authorization
+ * answer invalid” message; any other Error carries its own (Chinese,
+ * user-facing) message; anything else is the fixed fallback.
+ */
+function connectionRefusalFrom(
+  error: unknown,
+  code: string,
+  fallback: string
+): TrustedConnectionRefusal {
+  if (error instanceof DeviceTrustError) {
+    return { ok: false, code: error.code, status: error.statusCode, message: error.message };
+  }
+  if (error instanceof ZodError) {
+    return { ok: false, code, status: 409, message: fallback };
+  }
+  if (error instanceof Error) {
+    return { ok: false, code, status: 409, message: error.message };
+  }
+  return { ok: false, code, status: 409, message: fallback };
+}
+
+/**
+ * Builds the trusted entries for the account-connection lane. Every entry
+ * revalidates the live account through `resolveCurrent` — the identity
+ * authority decides the local account id, never a caller-supplied one.
+ */
+export function buildTrustedAccountConnectionEntries(
+  database: MobileSqliteDriver,
+  requireServices: () => TrustedAccountConnectionServices,
+  resolveCurrent: () => Promise<TrustedAccountView | null>
+): Map<string, TrustedEntryHandler> {
+  /** The LIVE local account id, or the typed 401 refusal envelope. */
+  const liveAccountId = (): Promise<string | TrustedConnectionRefusal> =>
+    resolveCurrent().then((current) => (current === null ? unauthenticated() : current.accountId));
+
+  const list: TrustedEntryHandler = async (payload) => {
+    if (payload !== null && payload !== undefined) {
+      throw new TrustedEntryFailure(
+        'trusted_payload_invalid',
+        'the entry payload does not match its allowed shape'
+      );
+    }
+    const accountId = await liveAccountId();
+    if (typeof accountId !== 'string') return accountId;
+    // A pure read of committed rows (desktop GET parity): no coordination —
+    // a connect in flight never leaves half-committed state visible.
+    return requireServices().flow.listConnections(accountId);
+  };
+
+  const authorization = (action: 'start' | 'status' | 'cancel'): TrustedEntryHandler => {
+    return async (payload) => {
+      let origin: string | null = null;
+      if (action === 'start') {
+        origin = readOriginPayload(payload);
+        if (origin === null) {
+          throw new TrustedEntryFailure(
+            'trusted_payload_invalid',
+            'the entry payload does not match its allowed shape'
+          );
+        }
+      } else if (payload !== null && payload !== undefined) {
+        throw new TrustedEntryFailure(
+          'trusted_payload_invalid',
+          'the entry payload does not match its allowed shape'
+        );
+      }
+      const accountId = await liveAccountId();
+      if (typeof accountId !== 'string') return accountId;
+      const services = requireServices();
+      const startingOrigin = origin;
+      try {
+        return await database.coordinate(COORDINATION_KEY, async () => {
+          if (action === 'start') {
+            return services.flow.authorizationStart(accountId as string, {
+              origin: startingOrigin as string
+            });
+          }
+          if (action === 'cancel') return services.flow.authorizationCancel(accountId as string);
+          return services.flow.authorizationStatus(accountId as string);
+        });
+      } catch (error) {
+        return connectionRefusalFrom(
+          error,
+          'device_authorization_not_completed',
+          '授权响应无效，请重新发起。'
+        );
+      }
+    };
+  };
+
+  const connect = (action: 'preview' | 'connect'): TrustedEntryHandler => {
+    return async (payload) => {
+      const accepted = readAuthorizationCodePayload(payload);
+      if (accepted === null) {
+        // The desktop route's 400 invalid_authorization verdict for a body
+        // the schema refuses — a distinct code from the 409 completion
+        // failure below, never conflated.
+        return {
+          ok: false,
+          code: 'invalid_authorization',
+          status: 400,
+          message: '授权码格式无效。'
+        } satisfies TrustedConnectionRefusal;
+      }
+      const accountId = await liveAccountId();
+      if (typeof accountId !== 'string') return accountId;
+      const services = requireServices();
+      try {
+        return await database.coordinate(COORDINATION_KEY, () =>
+          services.flow.connectWithCode(accountId as string, accepted, action)
+        );
+      } catch (error) {
+        return connectionRefusalFrom(error, 'connection_not_completed', '授权响应格式无效。');
+      }
+    };
+  };
+
+  const revoke: TrustedEntryHandler = async (payload) => {
+    const connectionId = readConnectionIdPayload(payload);
+    if (connectionId === null) {
+      throw new TrustedEntryFailure(
+        'trusted_payload_invalid',
+        'the entry payload does not match its allowed shape'
+      );
+    }
+    const accountId = await liveAccountId();
+    if (typeof accountId !== 'string') return accountId;
+    const services = requireServices();
+    try {
+      const outcome = await database.coordinate(COORDINATION_KEY, () =>
+        services.flow.revokeConnection(accountId as string, connectionId)
+      );
+      if (outcome.kind === 'missing') {
+        return { ok: false, code: 'not_found', status: 404, message: '连接不存在。' };
+      }
+      if (outcome.kind === 'proof_unavailable') {
+        return {
+          ok: false,
+          code: 'revocation_proof_unavailable',
+          status: 409,
+          message: '设备凭据不可用，请在 Web 的登录设备页面撤销此设备。'
+        };
+      }
+      if (outcome.kind === 'revocation_pending') return { state: 'revocation_pending' };
+      return { state: 'revoked' };
+    } catch (error) {
+      return connectionRefusalFrom(error, 'connection_not_completed', '连接未完成。');
+    }
+  };
+
+  return new Map<string, TrustedEntryHandler>([
+    ['account.connection.list', list],
+    ['account.connection.authorization.start', authorization('start')],
+    ['account.connection.authorization.status', authorization('status')],
+    ['account.connection.authorization.cancel', authorization('cancel')],
+    ['account.connection.preview', connect('preview')],
+    ['account.connection.connect', connect('connect')],
+    ['account.connection.revoke', revoke]
+  ]);
+}

@@ -23,7 +23,8 @@ object TrustedSettlements {
         "trusted_cancelled",
         "trusted_entry_failed",
         "trusted_facility_invalid",
-        "trusted_already_closed"
+        "trusted_already_closed",
+        "trusted_engine_fatal"
     )
 
     /** A validated settlement, kept as plain values. */

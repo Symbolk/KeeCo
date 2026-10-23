@@ -4,7 +4,7 @@ import { discoveredModelTools } from './execution/tool-discovery.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import { directExternalCapability } from './execution/direct-external.js';
 import type { GraphDriverState } from './graph/driver-state.js';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from './platform-facilities.js';
 import {
   assertContextPackInput,
   createContextPackManifest,
@@ -516,39 +516,37 @@ export class AgentRunService {
     context?: RunContextReference,
     model?: ModelSubmissionReference
   ): string {
-    return createHash('sha256')
-      .update(
-        JSON.stringify({
-          prompt: input.prompt,
-          tools: [...(input.tools ?? [])].sort(),
-          budget: input.budget ?? null,
-          principal:
-            principal === null || principal === undefined
-              ? null
-              : { kind: principal.subject.kind, id: principal.subject.id },
-          history: historyDigest ?? null,
-          ...(context ? { context } : {}),
-          ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
-          ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
-          ...(input.modelParameters
-            ? {
-                modelParameters: Object.fromEntries(
-                  Object.entries(input.modelParameters).sort(([a], [b]) =>
-                    a < b ? -1 : a > b ? 1 : 0
-                  )
+    return requireDefaultAgentRuntimeHash().sha256Hex(
+      JSON.stringify({
+        prompt: input.prompt,
+        tools: [...(input.tools ?? [])].sort(),
+        budget: input.budget ?? null,
+        principal:
+          principal === null || principal === undefined
+            ? null
+            : { kind: principal.subject.kind, id: principal.subject.id },
+        history: historyDigest ?? null,
+        ...(context ? { context } : {}),
+        ...(input.thinkingEffort ? { thinkingEffort: input.thinkingEffort } : {}),
+        ...(input.speedPreference ? { speedPreference: input.speedPreference } : {}),
+        ...(input.modelParameters
+          ? {
+              modelParameters: Object.fromEntries(
+                Object.entries(input.modelParameters).sort(([a], [b]) =>
+                  a < b ? -1 : a > b ? 1 : 0
                 )
-              }
-            : {}),
-          ...(input.modelParameterProfileRevision
-            ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
-            : {}),
-          ...(model || input.modelPreference
-            ? { model: modelSelectionValue(model ?? { identifier: input.modelPreference! }) }
-            : {}),
-          ...(approvalMode ? { approvalMode } : {})
-        })
-      )
-      .digest('hex');
+              )
+            }
+          : {}),
+        ...(input.modelParameterProfileRevision
+          ? { modelParameterProfileRevision: input.modelParameterProfileRevision }
+          : {}),
+        ...(model || input.modelPreference
+          ? { model: modelSelectionValue(model ?? { identifier: input.modelPreference! }) }
+          : {}),
+        ...(approvalMode ? { approvalMode } : {})
+      })
+    );
   }
 
   /**
@@ -847,7 +845,7 @@ export class AgentRunService {
       ...scope,
       authority: this.authority,
       idempotencyKey: input.id,
-      idempotencyDigest: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+      idempotencyDigest: requireDefaultAgentRuntimeHash().sha256Hex(JSON.stringify(input)),
       prompt: input.prompt,
       tools: binding.tools.map((tool) => tool.capability),
       budget: binding.budget,
@@ -1783,7 +1781,7 @@ export class AgentRunService {
         return {
           skillId,
           revisionId,
-          digest: createHash('sha256').update(document.text).digest('hex'),
+          digest: requireDefaultAgentRuntimeHash().sha256Hex(document.text),
           characters: document.text.length,
           placement: document.sourceTrust === 'hub' ? 'reference' : 'instructions',
           stage: 'model-input'

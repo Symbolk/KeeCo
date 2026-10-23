@@ -1,4 +1,11 @@
-import { createHash } from 'node:crypto';
+// Portable digests/byte-lengths (phase 5d, 2026-10-23): @keeco/contracts'
+// audited noble hash is byte-identical to node:crypto (parity pinned by the
+// contracts suites), and utf8ByteLength replaces Buffer.byteLength — the
+// document domain's type annotations still SAY Buffer (the desktop storage
+// stance), but no Node VALUE remains in this module's graph, so the mobile
+// trusted bundle can alias this file directly.
+import { sha256BytesHex } from '@keeco/contracts/sha256';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 
 /**
  * Document authority domain (P14 batch 1), ported from the legacy Go
@@ -75,8 +82,8 @@ export function validDocumentDigest(value: string): boolean {
 }
 
 /** Legacy Digest: bare hex sha256 of the content bytes. */
-export function documentDigest(content: Buffer): string {
-  return createHash('sha256').update(content).digest('hex');
+export function documentDigest(content: Uint8Array): string {
+  return sha256BytesHex(content);
 }
 
 export type DocumentFormat = '' | 'pptx' | 'docx' | 'xlsx' | 'pdf' | 'markdown' | 'text' | 'code';
@@ -201,7 +208,7 @@ export function validReceipt(receipt: DocumentReceipt): boolean {
   return (
     typeof serialized === 'string' &&
     serialized.length > 0 &&
-    Buffer.byteLength(serialized, 'utf8') <= MAX_CONTROL_BYTES
+    utf8ByteLength(serialized) <= MAX_CONTROL_BYTES
   );
 }
 
@@ -643,7 +650,7 @@ export function validActor(actor: DocumentActor): boolean {
  * spellings normalize (1e2 → 100) where Go's UseNumber preserved literals.
  */
 export function invocationArgumentsDigest(argumentsBody: string): string {
-  if (argumentsBody.length === 0 || Buffer.byteLength(argumentsBody, 'utf8') > MAX_CONTROL_BYTES)
+  if (argumentsBody.length === 0 || utf8ByteLength(argumentsBody) > MAX_CONTROL_BYTES)
     throw new DocumentError('document_invalid', 'document: invalid request');
   let value: unknown;
   try {
@@ -653,7 +660,7 @@ export function invocationArgumentsDigest(argumentsBody: string): string {
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new DocumentError('document_invalid', 'document: invalid request');
-  return documentDigest(Buffer.from(stableStringify(value), 'utf8'));
+  return documentDigest(new TextEncoder().encode(stableStringify(value)));
 }
 
 function stableStringify(value: unknown): string {
@@ -681,9 +688,8 @@ export function codeArtifactId(claims: HostClaims): string {
   )
     return '';
   const digest = documentDigest(
-    Buffer.from(
-      `${claims.actor.tenantId}\0${claims.actor.userId}\0${claims.installationId}\0${claims.idempotencyKey}\0${claims.argumentsDigest}`,
-      'utf8'
+    new TextEncoder().encode(
+      `${claims.actor.tenantId}\0${claims.actor.userId}\0${claims.installationId}\0${claims.idempotencyKey}\0${claims.argumentsDigest}`
     )
   );
   return `code-export-${digest.slice(0, 40)}`;

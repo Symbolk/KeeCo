@@ -2,6 +2,19 @@ import { ProviderHttpError } from '@keeco/model-adapters';
 import type { ModelResponse } from '@keeco/agent-protocol';
 import { DEFAULT_GATEWAY_MAX_BODY_BYTES, type GatewaySecurityPolicy } from './security-policy.js';
 
+/** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  let total = 0;
+  for (const chunk of chunks) total += chunk.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 export type ModelSecurityPolicies = {
   getSecurityPolicy(tenantId: string): Promise<GatewaySecurityPolicy>;
 };
@@ -198,7 +211,7 @@ export async function readPolicyResponse(body: ReadableStream<Uint8Array>, signa
         );
       chunks.push(part.value);
     }
-    return Buffer.concat(chunks);
+    return concatBytes(chunks);
   } finally {
     signal?.removeEventListener('abort', abort);
     if (!done) await reader.cancel().catch(() => {});

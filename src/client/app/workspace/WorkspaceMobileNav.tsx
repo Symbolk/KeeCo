@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, type Location } from 'react-router-dom';
 import { Drawer } from '@keeco/components/basic';
@@ -68,6 +69,7 @@ export function WorkspaceMobileNav({
   surfaces: { id: string; location: Location }[];
   activateApplication: (id: string, fallback: string) => void;
 }) {
+  const interfaceLanguage = useInterfaceLanguage();
   const location = useLocation();
   const compact = useCompactViewport();
   const keyboardOpen = useMobileKeyboardOpen(compact);
@@ -99,7 +101,7 @@ export function WorkspaceMobileNav({
           application.name.toLowerCase().includes(query) ||
           application.description.toLowerCase().includes(query)
       );
-  }, [appsQuery]);
+  }, [appsQuery, interfaceLanguage]);
 
   const accountEntries = useMemo(
     () =>
@@ -111,7 +113,7 @@ export function WorkspaceMobileNav({
           ...entry
         };
       }),
-    []
+    [interfaceLanguage]
   );
 
   const SessionsIcon = workspaceMobileNav.sessions.Icon;
@@ -124,7 +126,7 @@ export function WorkspaceMobileNav({
     <>
       <nav
         className="workspace-mobile-nav"
-        aria-label="主导航"
+        aria-label={interfaceCopy('主导航')}
         hidden={keyboardOpen || undefined}
       >
         <Link
@@ -223,8 +225,8 @@ export function WorkspaceMobileNav({
           <input
             type="search"
             className="workspace-mobile-sheet-search"
-            aria-label="搜索应用"
-            placeholder="搜索应用"
+            aria-label={interfaceCopy('搜索应用')}
+            placeholder={interfaceCopy('搜索应用')}
             value={appsQuery}
             onChange={(event) => setAppsQuery(event.target.value)}
           />
@@ -258,7 +260,7 @@ export function WorkspaceMobileNav({
             })}
             {!sheetApplications.length ? (
               <p className="workspace-mobile-sheet-empty" role="status">
-                没有匹配的应用
+                {interfaceCopy('没有匹配的应用')}
               </p>
             ) : null}
           </div>
@@ -288,7 +290,7 @@ export function WorkspaceMobileNav({
             if (!entries.length) return null;
             return (
               <section key={group.id} className="workspace-mobile-sheet-group">
-                <h2 className="workspace-mobile-sheet-group-title">{group.label}</h2>
+                <h2 className="workspace-mobile-sheet-group-title">{interfaceCopy(group.label)}</h2>
                 <div className="workspace-mobile-sheet-list">
                   {entries.map((entry) => {
                     const Icon = entry.icon;
@@ -304,7 +306,10 @@ export function WorkspaceMobileNav({
                           activateApplication(entry.surfaceId, entry.href);
                         }}
                       >
-                        <SharedApplicationGlyph icon={Icon} className="workspace-mobile-sheet-icon" />
+                        <SharedApplicationGlyph
+                          icon={Icon}
+                          className="workspace-mobile-sheet-icon"
+                        />
                         <span className="workspace-mobile-sheet-copy">
                           <strong>{entry.name}</strong>
                           <small>{entry.description}</small>
@@ -325,7 +330,7 @@ export function WorkspaceMobileNav({
                 requestLogin('manual');
               }}
             >
-              登录 KeeCo
+              {interfaceCopy('登录 KeeCo')}
             </button>
           ) : null}
         </div>

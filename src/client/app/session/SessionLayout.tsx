@@ -30,10 +30,7 @@ import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import {
-  hasOwnedRouteBack,
-  useNativeRouteBackClaim
-} from '../../shared/hooks/useNativeBackIntent';
+import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
 import { ProjectNavigation, type ProjectDisplayMode } from './ProjectNavigation';
 import './session.css';
@@ -305,174 +302,172 @@ function SessionLayoutHost({
   // second panel). The drawer owns width, breakpoints and safe areas.
   const historyContent = (
     <div className="sess-history-content">
-            <div className="sess-history-tools">
-              <SidebarLink
-                kind="shortcut"
-                to={navigation ? '/' : '/session'}
-                state={navigation ? { newConversation: true } : undefined}
-                className="sess-new-session"
-                onClick={() => {
-                  if (mobile) setHistoryOpen(false);
-                }}
-              >
-                <Plus size={15} />
-                {interfaceCopy('新会话')}
-              </SidebarLink>
-              {(!navigation || mobile) && (
-                <SidebarIconButton
-                  htmlType="button"
-                  className="sess-icon-button"
-                  aria-label={interfaceCopy('搜索会话')}
-                  aria-haspopup="dialog"
-                  aria-expanded={searchOpen}
-                  onClick={() => setSearchOpen(true)}
-                >
-                  <Search size={16} aria-hidden />
-                </SidebarIconButton>
-              )}
-              <SidebarIconButton
-                htmlType="button"
-                className="sess-icon-button"
-                aria-label={interfaceCopy('收起会话历史')}
-                onClick={() => setHistoryOpen(false)}
-              >
-                <PanelLeft size={16} />
-              </SidebarIconButton>
-            </div>
-            <SidebarLink
-              kind="shortcut"
-              to="/session/heart-to-heart"
-              className="sess-new-session sess-companion-session"
-              aria-current={
-                activeId === 'heart-to-heart' ||
-                sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
-                  ? 'page'
-                  : undefined
-              }
-              onClick={() => {
-                if (mobile) setHistoryOpen(false);
-              }}
+      <div className="sess-history-tools">
+        <SidebarLink
+          kind="shortcut"
+          to={navigation ? '/' : '/session'}
+          state={navigation ? { newConversation: true } : undefined}
+          className="sess-new-session"
+          onClick={() => {
+            if (mobile) setHistoryOpen(false);
+          }}
+        >
+          <Plus size={15} />
+          {interfaceCopy('新会话')}
+        </SidebarLink>
+        {(!navigation || mobile) && (
+          <SidebarIconButton
+            htmlType="button"
+            className="sess-icon-button"
+            aria-label={interfaceCopy('搜索会话')}
+            aria-haspopup="dialog"
+            aria-expanded={searchOpen}
+            onClick={() => setSearchOpen(true)}
+          >
+            <Search size={16} aria-hidden />
+          </SidebarIconButton>
+        )}
+        <SidebarIconButton
+          htmlType="button"
+          className="sess-icon-button"
+          aria-label={interfaceCopy('收起会话历史')}
+          onClick={() => setHistoryOpen(false)}
+        >
+          <PanelLeft size={16} />
+        </SidebarIconButton>
+      </div>
+      <SidebarLink
+        kind="shortcut"
+        to="/session/heart-to-heart"
+        className="sess-new-session sess-companion-session"
+        aria-current={
+          activeId === 'heart-to-heart' ||
+          sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
+            ? 'page'
+            : undefined
+        }
+        onClick={() => {
+          if (mobile) setHistoryOpen(false);
+        }}
+      >
+        <Heart size={15} aria-hidden />
+        {interfaceCopy('交心')}
+      </SidebarLink>
+      <MeetingAgendaNavigation />
+      <div className="sess-history-scroll">
+        {status === 'authenticated' ? (
+          <PinnedSessions
+            key={`pins:${identity}`}
+            activeId={activeId}
+            reload={reload}
+            search=""
+            onOpen={() => {
+              if (mobile) setHistoryOpen(false);
+            }}
+          />
+        ) : null}
+        {status === 'authenticated' ? (
+          <ProjectNavigation
+            key={identity}
+            compactEmpty={Boolean(navigation)}
+            activeId={activeId}
+            activeProjectId={
+              activeSession?.id === activeId
+                ? activeSession.projectId
+                : sessions.find((session) => session.id === activeId)?.projectId
+            }
+            knownSessions={sessions}
+            reload={reload}
+            onModeChange={setDisplayMode}
+            beforeNavigate={() => navigationGuard.current?.() ?? true}
+            onOpen={() => {
+              if (mobile) setHistoryOpen(false);
+            }}
+          />
+        ) : null}
+        {loading && !sessions.length ? (
+          <p className="sess-muted" role="status">
+            {interfaceCopy('读取中…')}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="sess-muted" role="alert">
+            {error}
+            <ControlButton
+              htmlType="button"
+              className="sess-text-button"
+              onClick={() => setReload((value) => value + 1)}
             >
-              <Heart size={15} aria-hidden />
-              {interfaceCopy('交心')}
-            </SidebarLink>
-            <MeetingAgendaNavigation />
-            <div className="sess-history-scroll">
-              {status === 'authenticated' ? (
-                <PinnedSessions
-                  key={`pins:${identity}`}
-                  activeId={activeId}
-                  reload={reload}
-                  search=""
-                  onOpen={() => {
-                    if (mobile) setHistoryOpen(false);
-                  }}
-                />
-              ) : null}
-              {status === 'authenticated' ? (
-                <ProjectNavigation
-                  key={identity}
-                  compactEmpty={Boolean(navigation)}
-                  activeId={activeId}
-                  activeProjectId={
-                    activeSession?.id === activeId
-                      ? activeSession.projectId
-                      : sessions.find((session) => session.id === activeId)?.projectId
-                  }
-                  knownSessions={sessions}
-                  reload={reload}
-                  onModeChange={setDisplayMode}
-                  beforeNavigate={() => navigationGuard.current?.() ?? true}
-                  onOpen={() => {
-                    if (mobile) setHistoryOpen(false);
-                  }}
-                />
-              ) : null}
-              {loading && !sessions.length ? (
-                <p className="sess-muted" role="status">
-                  {interfaceCopy('读取中…')}
-                </p>
-              ) : null}
-              {error ? (
-                <p className="sess-muted" role="alert">
-                  {error}
-                  <ControlButton
-                    htmlType="button"
-                    className="sess-text-button"
-                    onClick={() => setReload((value) => value + 1)}
-                  >
-                    {interfaceCopy('重试')}
-                  </ControlButton>
-                </p>
-              ) : null}
-              {(!navigation || visible.length > 0) && (
-                <div className="sess-project-heading">
-                  <h2>
-                    <SidebarSectionButton
-                      htmlType="button"
-                      className="sess-section-toggle"
-                      aria-expanded={!historyCollapsed}
-                      aria-controls="session-history-list"
-                      onClick={() => setHistoryCollapsed((value) => !value)}
-                    >
-                      {displayMode === 'recent'
-                        ? interfaceCopy('最近会话')
-                        : interfaceCopy('未归入项目')}
-                      {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                    </SidebarSectionButton>
-                  </h2>
-                </div>
-              )}
-              <div id="session-history-list" hidden={historyCollapsed}>
-                {groups.map(([label, entries]) => (
-                  <section className="sess-history-group" key={label}>
-                    <h2>{label}</h2>
-                    <ul>
-                      {entries.map((entry) => (
-                        <li key={entry.id}>
-                          <SessionProjectMenu session={entry}>
-                            <SidebarLink
-                              draggable={false}
-                              to={`/session/${encodeURIComponent(entry.id)}`}
-                              className="sess-history-entry"
-                              aria-current={entry.id === activeId ? 'page' : undefined}
-                              title={entry.title || interfaceCopy('未命名会话')}
-                              onClick={() => {
-                                if (mobile) setHistoryOpen(false);
-                              }}
-                            >
-                              <NativeAgentBadge iconOnly source={entry.externalAgent} />
-                              <span>{entry.title || interfaceCopy('未命名会话')}</span>
-                              {entry.lifecycle === 'archived' ? (
-                                <small>{interfaceCopy('归档')}</small>
-                              ) : null}
-                            </SidebarLink>
-                          </SessionProjectMenu>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-                {cursor ? (
-                  <ControlButton
-                    htmlType="button"
-                    className="sess-text-button"
-                    disabled={loading}
-                    onClick={() => void loadMore()}
-                  >
-                    {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
-                  </ControlButton>
-                ) : null}
-                {!navigation && !loading && !error && !visible.length ? (
-                  <p className="sess-muted">
-                    {displayMode === 'recent'
-                      ? interfaceCopy('暂无会话')
-                      : interfaceCopy('暂无未归入项目的会话')}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+              {interfaceCopy('重试')}
+            </ControlButton>
+          </p>
+        ) : null}
+        {(!navigation || visible.length > 0) && (
+          <div className="sess-project-heading">
+            <h2>
+              <SidebarSectionButton
+                htmlType="button"
+                className="sess-section-toggle"
+                aria-expanded={!historyCollapsed}
+                aria-controls="session-history-list"
+                onClick={() => setHistoryCollapsed((value) => !value)}
+              >
+                {displayMode === 'recent' ? interfaceCopy('最近会话') : interfaceCopy('未归入项目')}
+                {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+              </SidebarSectionButton>
+            </h2>
           </div>
+        )}
+        <div id="session-history-list" hidden={historyCollapsed}>
+          {groups.map(([label, entries]) => (
+            <section className="sess-history-group" key={label}>
+              <h2>{label}</h2>
+              <ul>
+                {entries.map((entry) => (
+                  <li key={entry.id}>
+                    <SessionProjectMenu session={entry}>
+                      <SidebarLink
+                        draggable={false}
+                        to={`/session/${encodeURIComponent(entry.id)}`}
+                        className="sess-history-entry"
+                        aria-current={entry.id === activeId ? 'page' : undefined}
+                        title={entry.title || interfaceCopy('未命名会话')}
+                        onClick={() => {
+                          if (mobile) setHistoryOpen(false);
+                        }}
+                      >
+                        <NativeAgentBadge iconOnly source={entry.externalAgent} />
+                        <span>{entry.title || interfaceCopy('未命名会话')}</span>
+                        {entry.lifecycle === 'archived' ? (
+                          <small>{interfaceCopy('归档')}</small>
+                        ) : null}
+                      </SidebarLink>
+                    </SessionProjectMenu>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {cursor ? (
+            <ControlButton
+              htmlType="button"
+              className="sess-text-button"
+              disabled={loading}
+              onClick={() => void loadMore()}
+            >
+              {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
+            </ControlButton>
+          ) : null}
+          {!navigation && !loading && !error && !visible.length ? (
+            <p className="sess-muted">
+              {displayMode === 'recent'
+                ? interfaceCopy('暂无会话')
+                : interfaceCopy('暂无未归入项目的会话')}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 
   return (
@@ -496,7 +491,7 @@ function SessionLayoutHost({
         {navigation}
         {mobile ? (
           <Drawer
-            title="项目与会话"
+            title={interfaceCopy('项目与会话')}
             placement="right"
             overlaySize="navigation"
             destroyOnHidden
@@ -504,12 +499,16 @@ function SessionLayoutHost({
             open={historyVisible}
             onClose={() => setHistoryOpen(false)}
           >
-            <nav className="sess-history sess-history-sheet" aria-label="会话历史">
+            <nav className="sess-history sess-history-sheet" aria-label={interfaceCopy('会话历史')}>
               {historyContent}
             </nav>
           </Drawer>
         ) : (
-          <nav className="sess-history" aria-label="会话历史" hidden={!historyVisible}>
+          <nav
+            className="sess-history"
+            aria-label={interfaceCopy('会话历史')}
+            hidden={!historyVisible}
+          >
             {historyContent}
           </nav>
         )}

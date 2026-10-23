@@ -1,3 +1,4 @@
+import { setupI18n } from '../../shared/i18n';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, type Location } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -238,9 +239,9 @@ describe('应用 sheet over the single application catalog', () => {
     // application id and its catalog href as the fallback — the retained
     // document/detail route and its state are restored by the host.
     expect(state.activate).toHaveBeenCalledWith('files', '/files');
-    expect(within(bar).getByRole('button', { name: '全部应用' }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    expect(
+      within(bar).getByRole('button', { name: '全部应用' }).getAttribute('aria-expanded')
+    ).toBe('false');
   });
 });
 
@@ -321,9 +322,9 @@ describe('我的 sheet reuses account and settings entries', () => {
     });
     // The sheet closed through its own setter (no second authority), so the
     // tab is collapsed again and the typed reply reported consumed: true.
-    expect(
-      screen.getByRole('button', { name: '个人中心' }).getAttribute('aria-expanded')
-    ).toBe('false');
+    expect(screen.getByRole('button', { name: '个人中心' }).getAttribute('aria-expanded')).toBe(
+      'false'
+    );
     await vi.waitFor(() => expect(backHarness.calls).toHaveLength(1));
     expect(backHarness.calls[0]?.payload).toEqual({
       requestId: 'nbk-0123456789abcdef',
@@ -336,5 +337,25 @@ describe('我的 sheet reuses account and settings entries', () => {
     });
     await vi.waitFor(() => expect(backHarness.calls).toHaveLength(2));
     expect(backHarness.calls[1]?.payload?.consumed).toBe(false);
+  });
+});
+
+it('updates mobile navigation and search in place when language changes', async () => {
+  const i18n = setupI18n();
+  await act(async () => {
+    await i18n.changeLanguage('zh-CN');
+  });
+  setupAt('/');
+  fireEvent.click(screen.getByRole('button', { name: '全部应用' }));
+  const input = screen.getByRole('searchbox', { name: '搜索应用' });
+  fireEvent.change(input, { target: { value: 'model' } });
+  await act(async () => {
+    await i18n.changeLanguage('en-US');
+  });
+  expect(screen.getByRole('searchbox', { name: 'Search apps' })).toBe(input);
+  expect((input as HTMLInputElement).value).toBe('model');
+  expect(screen.getByText('Me')).toBeTruthy();
+  await act(async () => {
+    await i18n.changeLanguage('zh-CN');
   });
 });

@@ -532,7 +532,9 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
         [input.actor.type, input.actor.id, input.actor.type, input.actor.id, ...PENDING_STATUSES]
       )
     ).rows[0]!;
-    const incoming = Buffer.byteLength(JSON.stringify(input.content ?? null));
+    // UTF-8 byte size via TextEncoder — the exact number Buffer.byteLength
+    // computed, with no Node builtin (portable since phase 5d).
+    const incoming = new TextEncoder().encode(JSON.stringify(input.content ?? null)).length;
     if (
       num(quota['count']) >= 1000 ||
       num(quota['owner_count']) >= 32 ||

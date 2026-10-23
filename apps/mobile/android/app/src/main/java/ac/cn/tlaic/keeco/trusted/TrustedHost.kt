@@ -59,7 +59,13 @@ class TrustedHost private constructor(
             val deadlineClock = Executors.newSingleThreadScheduledExecutor { runnable ->
                 Thread(runnable, "keeco-trusted-deadline").apply { isDaemon = true }
             }
-            return TrustedHost(engine, queue, deadlineClock)
+            val host = TrustedHost(engine, queue, deadlineClock)
+            // Finite internal fatal signal: a realm quarantine (async-lane
+            // abort, lifecycle deadline) resolves admitted waiters honestly
+            // NOW — never a fabricated completion, never a hang until each
+            // call's own deadline.
+            engine.setFatalListener { code, detail -> host.handleEngineFatal(code, detail) }
+            return host
         }
     }
 
@@ -88,9 +94,51 @@ class TrustedHost private constructor(
     @Volatile
     private var closeFuture: CompletableFuture<Unit>? = null
 
+    /**
+     * Fatal condition from the engine (phase 5d): typed code, set at most
+     * once; non-null means the realm quarantined itself and this host no
+     * longer admits calls — new invokes refuse with the same code.
+     */
+    @Volatile
+    var engineFatalCode: String? = null
+        private set
+
+    /** Registered by the holder; invoked at most once per fatal transition. */
+    @Volatile
+    var fatalHandler: (() -> Unit)? = null
+
+    private val fatalHandled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The engine's finite internal fatal signal: resolve every admitted
+     * waiter truthfully as outcome-unknown (the same code/detail), remove
+     * their executions so queued runs skip, revoke readiness through the
+     * holder's callback, and stop admitting new calls. Never a fabricated
+     * completion and never a silent drop.
+     */
+    private fun handleEngineFatal(code: String, detail: String) {
+        if (!fatalHandled.compareAndSet(false, true)) return
+        // The fatal gate and the waiter snapshot are ONE atomic step: setting
+        // the code INSIDE the admission lock means no invoke can pass the
+        // gate, be admitted, and then miss this snapshot — a racing call is
+        // either refused at admission or already inside `remaining`.
+        val remaining = synchronized(admissionLock) {
+            engineFatalCode = code
+            waiters.keys.toList()
+        }
+        for (callId in remaining) {
+            executions.remove(callId)
+            abandonWaiters(callId, hostRefusal(callId, detail, code))
+        }
+        try {
+            fatalHandler?.invoke()
+        } catch (_: Exception) {
+            // the readiness callback must never compound the fatal path
+        }
+    }
+
     /** The engine forwards raw settlement JSON here (wired at adoption). */
-    fun onRawSettlement(callId: String, envelopeJson: String) {
-        val reason = ArrayDeque<String>()
+    fun onRawSettlement(callId: String, envelopeJson: String) {        val reason = ArrayDeque<String>()
         val parsed = try {
             TrustedWire.parse(envelopeJson)
         } catch (_: TrustedWire.WireException) {
@@ -194,21 +242,46 @@ class TrustedHost private constructor(
         if (closedState == 2) {
             throw IllegalStateException("the trusted host is closed")
         }
+        val fatal = engineFatalCode
+        if (fatal != null) {
+            // The realm quarantined itself: no new admission, truthful typed
+            // refusal with the SAME finite code (readiness is already
+            // revoked; lifecycle converges via close + fresh host).
+            return CompletableFuture.completedFuture(
+                hostRefusal(
+                    mintCallId(),
+                    "the engine reported a fatal condition; no trusted calls are admitted",
+                    fatal
+                )
+            )
+        }
         val callId = mintCallId()
         val future = CompletableFuture<TrustedSettlements.Settlement>()
         val execution = Execution()
+        var fatalAtAdmission: String? = null
         val admitted = synchronized(admissionLock) {
             if (suspended || closedState != 0) {
                 false
             } else {
-                val inFlight = executions.size +
-                    waiters.keys.count { !executions.containsKey(it) }
-                if (inFlight >= MAX_PENDING_CALLS) {
-                    null // overflow marker
+                // The fatal gate is re-checked INSIDE the admission critical
+                // section (atomically with the insert): the pre-check above
+                // is only a fast path — a call that raced past it while a
+                // fatal was being signaled is still refused here, so no call
+                // can escape immediate settlement.
+                val fatalCode = engineFatalCode
+                if (fatalCode != null) {
+                    fatalAtAdmission = fatalCode
+                    false
                 } else {
-                    waiters.getOrPut(callId) { ArrayList() }.add(future)
-                    executions[callId] = execution
-                    true
+                    val inFlight = executions.size +
+                        waiters.keys.count { !executions.containsKey(it) }
+                    if (inFlight >= MAX_PENDING_CALLS) {
+                        null // overflow marker
+                    } else {
+                        waiters.getOrPut(callId) { ArrayList() }.add(future)
+                        executions[callId] = execution
+                        true
+                    }
                 }
             }
         }
@@ -223,6 +296,16 @@ class TrustedHost private constructor(
             )
         }
         if (!admitted) {
+            val fatalCode = fatalAtAdmission
+            if (fatalCode != null) {
+                return CompletableFuture.completedFuture(
+                    hostRefusal(
+                        callId,
+                        "the engine reported a fatal condition; no trusted calls are admitted",
+                        fatalCode
+                    )
+                )
+            }
             val code = if (suspended) "trusted_admission_suspended" else "trusted_already_closed"
             return CompletableFuture.completedFuture(
                 hostRefusal(
@@ -321,19 +404,29 @@ class TrustedHost private constructor(
     fun engineState(): CompletableFuture<String> = serialized { engine.state() }
 
     /**
-     * Truthful, idempotent, retryable close. The FIRST call memoizes the
-     * future — later calls return it (join semantics). The engine close
-     * runs on the queue (after every previously queued op); on success
-     * every still-pending waiter resolves as abandoned — outcome unknown,
-     * never fabricated — and the host's queue/timer executors are stopped.
-     * On FAILURE the closing state is reset so an honest retry is possible.
+     * Truthful, idempotent, retryable close. A LIVE attempt is memoized —
+     * concurrent callers join it — but a FAILED attempt's future is never
+     * reused: the next call genuinely re-runs the close on the same
+     * serialized queue. The engine close runs on the queue (after every
+     * previously queued op); on success every still-pending waiter resolves
+     * as abandoned — outcome unknown, never fabricated — and the host's
+     * queue/timer executors are stopped. On FAILURE the realm STAYS in the
+     * closing state (ordinary invokes keep refusing; a typed unknown such
+     * a cleanup drain timeout is retryable only through close() itself,
+     * which is not invoke-admission-gated).
      */
     fun close(): CompletableFuture<Unit> {
-        val existing = closeFuture
-        if (existing != null) return existing
         synchronized(admissionLock) {
-            val again = closeFuture
-            if (again != null) return again
+            if (closedState == 2) {
+                return CompletableFuture.completedFuture(Unit)
+            }
+            // Reuse only a LIVE (still-running) attempt: a FAILED attempt's
+            // future is done-and-exceptional and is never returned again —
+            // the next close() call submits a genuine retry on the same
+            // serialized queue while the closing gate stays closed to
+            // ordinary invokes.
+            val existing = closeFuture
+            if (existing != null && !existing.isDone) return existing
             closedState = 1
             val future = serialized {
                 try {
@@ -350,12 +443,16 @@ class TrustedHost private constructor(
                             )
                         )
                     }
-                    closedState = 2
+                    synchronized(admissionLock) { closedState = 2 }
                     Unit
                 } catch (e: Throwable) {
-                    // Failed close: keep the binding/realm for a retry and
-                    // reopen admission so the retry can be submitted.
-                    closedState = 0
+                    // Failed close: the realm STAYS in the closing state —
+                    // once the JS close has completed (or the realm is
+                    // quarantined), ordinary invocations must remain refused;
+                    // only close() itself retries, and close() is not
+                    // invoke-admission-gated. The memoized future is left
+                    // done-and-exceptional, which the entry gate below never
+                    // reuses — the next close() call genuinely re-runs.
                     throw e
                 } finally {
                     if (closedState == 2) {

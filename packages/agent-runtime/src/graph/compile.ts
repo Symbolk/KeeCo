@@ -1,5 +1,5 @@
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { stableJSON } from './snapshot.js';
 import {
   GRAPH_PLAN_VERSION,
@@ -43,8 +43,7 @@ export type GraphCompileResult =
   | { ok: true; plan: GraphPlan; digests: GraphCompileDigests }
   | { ok: false; diagnostics: readonly GraphCompileDiagnostic[] };
 
-const digest = (text: string) =>
-  `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+const digest = (text: string) => `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(text)}`;
 
 /** Mirrors the control-only set the semantic compiler enforces (plan.ts). */
 const CONTROL_ONLY_KINDS: readonly NodeSpec['kind'][] = [

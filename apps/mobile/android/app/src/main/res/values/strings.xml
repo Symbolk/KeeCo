@@ -4,4 +4,13 @@
     <string name="title_activity_main">KeeCo</string>
     <string name="package_name">ac.cn.tlaic.keeco</string>
     <string name="custom_url_scheme">ac.cn.tlaic.keeco</string>
+
+    <!-- Native unsupported-WebView notice (MainActivity.load() gate). Neutral
+         wording — the failure may be a missing provider, a broken provider or
+         missing features, so nothing claims "too old" and no implementation
+         names surface. Safe guidance only: system/vendor update or enterprise
+         admin — never a store requirement, never an out-of-store install. -->
+    <string name="webview_compatibility_title">系统 Web 组件不可用或不受支持</string>
+    <string name="webview_compatibility_body">这台设备的 Android 系统 Web 组件当前不可用，或与 KeeCo 需要的安全能力不兼容。\n\n请尝试通过系统更新或设备厂商的官方系统升级更新系统，然后重新打开 KeeCo；设备由企业统一管理时，请联系企业管理员处理。\n\nKeeCo 不会改用不安全的连接方式，也请勿安装来源不明的组件。</string>
+    <string name="webview_compatibility_settings">打开系统设置</string>
 </resources>

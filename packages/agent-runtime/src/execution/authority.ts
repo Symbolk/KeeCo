@@ -1,8 +1,8 @@
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import type { RunSubmit } from '@keeco/contracts';
-import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { runBudgetSchema, researchCapabilities, type AgentResearch } from '@keeco/contracts';
 import { verifyGraphPlan } from '../graph/plan.js';
 import type { GraphPlan } from '../graph/plan-types.js';
@@ -2824,9 +2824,9 @@ export function executorSealFacts(
   const facts: { executorEpoch?: number; schemaDigest?: string } = {};
   if (registryTarget) facts.executorEpoch = registryTarget.executorRegistry!.snapshotEpoch;
   if (capability.inputSchema !== undefined)
-    facts.schemaDigest = `sha256:${createHash('sha256')
-      .update(stableSchemaText(capability.inputSchema))
-      .digest('hex')}`;
+    facts.schemaDigest = `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(
+      stableSchemaText(capability.inputSchema)
+    )}`;
   return facts;
 }
 

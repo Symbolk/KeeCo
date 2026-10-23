@@ -68,7 +68,34 @@ retry. Payload:
       executeScript(sql): void                         // synchronous, multi-statement
       close(): void
     },
-    clock: { now(): number }                           // epoch ms — DRIVES identity expiry
+    clock: { now(): number },                          // epoch ms — DRIVES identity expiry
+    secrets?: {                                        // phase 5b, optional: provider-key sealing
+      seal(plaintext: string): string                  // opaque OS-keystore ref
+      open(ref: string): string | null                 // null ONLY for a ref that names nothing
+      // phase 5d enterprise, optional: AAD-authenticated face (identity's
+      // OutboundCredentialSealer). aad is a UTF-8 string whose BYTES are
+      // GCM-authenticated — the ciphertext is bound to its row and cannot be
+      // copied between rows. Envelopes are versioned keyring slots (v2,
+      // alias-routed: rotation keeps old ciphertexts readable); activeKeyId
+      // is a stable slot identifier (sha256 prefix), never key material.
+      // Absent face ⇒ enterprise credential storage honestly unavailable.
+      sealAad?(plaintext: string, aad: string): string
+      openAad?(ref: string, aad: string): string
+      activeKeyId?(): string
+      sealedByActiveKey?(ref: string, aad: string): boolean
+    },
+    http?: {                                           // phase 5d, optional: bounded HTTPS transport
+      open(request: { url, method, headers, body, timeoutMs }): { jobId }
+      read(jobId): void                                // ask for the NEXT chunk (answered by event)
+      cancel(jobId): void                              // abort (disconnect) — also the Run-stop path
+    },
+    timers?: {                                         // phase 5d, optional: native-scheduled timers
+      start(kind: 'timeout' | 'interval', delayMs): number
+      clear(id): void
+    },
+    async?: {                                          // REQUIRED with http/timers: the event pump
+      setSink(sink: (events: TrustedAsyncEvent[]) => void): void
+    }
   },
   settings: {
     sessionTtlMs: number      // positive safe integer
@@ -96,9 +123,45 @@ At initialize the bundle:
 Shape violations refuse initialization typed
 (`trusted_facility_invalid`, fixed reason string — never facility data).
 Secure randomness comes ONLY from the crypto facility; the bundle contains no
-other entropy source, no fetch, no timers, no filesystem beyond the injected
-SQLite binding, and assumes NO browser or Node globals (the realm provides
-only ECMAScript intrinsics plus what install/initialize inject).
+other entropy source, no filesystem beyond the injected SQLite binding, and
+assumes NO browser or Node globals (the realm provides only ECMAScript
+intrinsics plus what install/initialize inject).
+
+**Async event pump (phase 5d).** The three optional facilities above arrive
+TOGETHER or not at all (http/timers without `async` is refused at
+composition — events are their only delivery lane). When present, the bundle
+installs the realm standard surface over them at initialize — BEFORE any
+store or service opens — and registers exactly ONE sink through
+`async.setSink`. Native then pushes event batches by evaluating the FIXED
+`__keecoPumpAsync()` expression (constants only; payloads never touch
+evaluated source): the dispatch script drains `__keecoTakeAsyncEvents()` and
+forwards the batch to the sink. Event grammar (closed):
+
+```ts
+{ kind: 'timer', id }
+{ kind: 'http_headers', jobId, status, headers }   // exactly once, first
+{ kind: 'http_chunk', jobId, b }                   // answers exactly one read()
+{ kind: 'http_end', jobId }                        // exactly one terminal event
+{ kind: 'http_error', jobId, code }                //   (end XOR error)
+```
+
+`b` is a BYTE STRING (code unit `i` IS byte `i`) so a 16 KiB chunk stays
+inside the wire's 4096-node JSON budget; `code` is a closed vocabulary
+(`cancelled`, `timeout`, `connect`, `network`, `tls`, `protocol`,
+`too_large`, `invalid`, `busy` — `busy` reports a facility-bound refusal of
+in-flight work, never a fabricated stream outcome). The synchronous
+`open()`/`start()` calls refuse the SAME way through a closed `__error__`
+vocabulary (`invalid`, `too_large`, `busy`); a refusal throws before any
+socket is opened or handle is retained. The standard surface built on top is
+honest about
+its shape: `fetch` is https-ONLY and NEVER follows redirects (`redirect:
+'follow'` is refused outright — no option relaxes the fail-closed boundary);
+backpressure is structural (native reads ahead of the realm by nothing); the
+stream surface is the pull/cancel subset the model transport consumes;
+`structuredClone` accepts the JSON domain and THROWS outside it. A host that
+omits these facilities gets a realm with no fetch and no timers — model
+execution is then reported UNAVAILABLE (`agent.catalog` names
+`model_transport`), never polyfilled.
 
 Encoding boundary: SQL text, parameters and digest inputs are ECMAScript
 strings inside the bundle; `Uint8Array` values cross the execute seam as
@@ -174,7 +237,11 @@ recorded `outcome_unknown` and surfaced in `sinkFailures()`.
   `trusted_payload_invalid`, `trusted_not_initialized`,
   `trusted_entry_unknown`, `trusted_admission_suspended`,
   `trusted_call_overflow`, `trusted_cancelled`, `trusted_entry_failed`,
-  `trusted_facility_invalid`, `trusted_already_closed`. Non-typed entry
+  `trusted_facility_invalid`, `trusted_already_closed`,
+  `trusted_engine_fatal` (the host's finite internal fatal signal: a realm
+  quarantine — async-lane abort or lifecycle deadline — resolves every
+  admitted waiter as outcome-unknown immediately and revokes readiness).
+  Non-typed entry
   errors degrade to `trusted_entry_failed` with a fixed detail — raw error
   text, paths and tokens never cross. Failure details are constants, never
   entry names or native error text.
@@ -226,6 +293,16 @@ recorded `outcome_unknown` and surfaced in `sinkFailures()`.
 | --- | --- | --- |
 | `account.bootstrap` | `null`, `undefined`, or `{ userAgent?: string }` — anything else refuses `trusted_payload_invalid` | `{ accountId, displayName, email, ownerUser }` |
 | `account.current` | `null` | `{ accountId, displayName, email, ownerUser }` or `null` |
+| `account.connection.list` (phase 5d) | `null` | `{ mode: 'local', connections: […] }` (the shared flow's own view) or a typed refusal |
+| `account.connection.authorization.start` | `{ origin: 1..2048 }` exactly | `{ state: 'pending', userCode, expiresAt, verificationUrl }` or a typed refusal |
+| `account.connection.authorization.status` | `null` | `{ state: 'idle' \| 'pending' \| 'connected' \| … }` or a typed refusal |
+| `account.connection.authorization.cancel` | `null` | `{ state: 'canceled' \| 'idle' \| 'connected' }` or a typed refusal |
+| `account.connection.preview` | `{ authorizationCode: 1..4096, confirmAccountId?: 1..256 }` | the previewed enterprise facts, or `400 invalid_authorization` / typed refusal |
+| `account.connection.connect` | same as preview | `{ connected: true, accountId }` or a typed refusal |
+| `account.connection.revoke` | `{ connectionId: 1..128 }` exactly | `{ state: 'revoked' }`, `{ state: 'revocation_pending' }` or a typed refusal |
+| `model.catalog` (phase 5d) | `null` or `{ view?, operation? }` (the desktop models-route query vocabulary; unrecognized/absent defaults to the route's own) | `{ models: […] }` (authorized catalog rows + connected enterprise rows under the route's merge condition) or a typed refusal |
+| `model.default.get` (phase 5d) | `null` | the UserDefaultModel view (`{ defaultModelId, effectiveModelId, displayName, available }` — the authority's live verdict) or a typed refusal |
+| `model.default.save` (phase 5d) | `{ defaultModelId: 1..256 }` exactly | the RELOADED UserDefaultModel view (what the next dispatch consumes) or a typed refusal |
 
 `account.bootstrap` is **once per engine instance**: the first call creates
 the one default account and its session; CONCURRENT calls join that single
@@ -258,14 +335,72 @@ projection reads as an empty `roles` array, never an invented role. ABI 1.0
 is unchanged — the extension is additive on the result object, and old
 consumers reading only `accountId`/`displayName` keep working.
 
+**Account-connection lane (phase 5d enterprise, 2026-10-23).** The
+`account.connection.*` family registers ONLY when the host injected the AAD
+secrets face (§2): these entries are the SAME account-connection owners the
+desktop local host composes — `SqliteDeviceTrustStore` (outbound credentials,
+sealed AUTHENTICATED against their row) + `SqliteAccountConnections` (links,
+sealed revocation proofs) + the SHARED device-authorization core
+(`createDeviceAuthorizationFlow`), all on the ONE driver identity claimed.
+There is deliberately no second connection authority and no plaintext
+credential path: without the AAD face the entries stay ABSENT (the transport
+answers its typed unavailability), never degraded to a binding-less seal.
+Semantics:
+
+- Every entry revalidates the LIVE local account first — no live session
+  answers the typed `401 unauthenticated` refusal (`{ ok: false, code,
+  status, message }` as the entry's OWN result, the same envelope the session
+  verdicts use, mapped by the transport to the desktop status codes; it is
+  never a generic `trusted_entry_failed` throw).
+- Mutating actions serialize on the driver's `coordinate('account-connection')`
+  mutex — the engine core admits entries CONCURRENTLY, so this module (like
+  the desktop HTTP layer's `coordinate`) owns the ordering. `list` is a pure
+  read of committed rows and does not coordinate.
+- The error ladder is the desktop routes' verbatim: `409
+  device_authorization_not_completed` for start/status/cancel failures, `400
+  invalid_authorization` for a body the schema refuses, `409
+  connection_not_completed` for preview/connect, the `404 not_found` / `409
+  revocation_proof_unavailable` / pending / revoked revoke ladder. The
+  desktop registrar's same-origin (403) check has no mobile counterpart:
+  the bridge is same-process, not a browser origin.
+- Remote calls run on the realm standard surface's `fetch` (installed at
+  initialize BEFORE these services open). Pending handoffs live in the flow's
+  in-memory map and die with the engine instance — a restart abandons them
+  safely; a device is only created by the DURABLE consume path, and the
+  revocation proof is persisted (sealed, row-bound) BEFORE any remote consume,
+  so a lost response cannot orphan access.
+
+**Authorized-model lane (phase 5d enterprise, 2026-10-23).** The
+`model.catalog` / `model.default.get` / `model.default.save` entries are the
+desktop model routes' semantics over the chat composition's OWN owners — the
+SAME catalog service/store the personal lane dispatches through and the SAME
+shared `LocalConnectedModels` registrar the execution lane composed over the
+connection owners. There is no second model authority and no credential or
+model copy in the UI: connected enterprise rows appear in `model.catalog`'s
+execution view with NO personal provider key, `model.default.save` routes a
+`connected/` identifier to the registrar (which re-resolves the LIVE
+connection and credential — a revoked authorization is its typed refusal,
+never a stale default) and anything else to the personal preference, and the
+save RELOADS the same view the composer's next read serves. Availability in
+the default view is the authority's computed verdict, never asserted. The
+`runtime.modes` and `agent.catalog` entries (same phase) share the live
+readiness facts: the desktop readiness rule — a real authorized execution
+catalog row OR a live connected model, plus the realm's fetch facility —
+never a saved preference plus an arbitrary provider credential, and never a
+stricter rule that disables every mode because one preference is dead while
+another authorized model remains selectable.
+
 There is intentionally NO SQL, path, secret or arbitrary-method entry: the UI
 cannot reach facilities directly; it can only name these entries.
 
 ## 5. What the engine does NOT do
 
 No `eval` of UI inputs, no dynamic method lookup, no second identity store or
-schema, no networking (`fetch` is absent from the closure), no timers, no
-Node/DOM globals. The native bridge vocabulary from phase 1 (native bridge
+schema, no Node/DOM globals, no networking or timers BEYOND the optional
+bounded facilities of section 2: when the host injects no http/timers
+facilities the realm has no fetch and no timers at all, and the absence is
+surfaced honestly (model execution unavailable) rather than polyfilled. The
+native bridge vocabulary from phase 1 (native bridge
 1.0) was intentionally NOT extended for this: account reads stay inside the
 trusted engine; a native account capability is a later decision.
 
@@ -304,6 +439,18 @@ phase; alignment happens in an authorized later phase.
   failure with a failed native cleanup is redacted with the binding stated
   retained for the host to retry. No sleeps; every wait is a drain or an
   awaited completion.
+- `npm run build:test` then
+  `npx vitest run tests/local-account-connection-shared-flow.test.ts` — the
+  extracted shared account-connection flow (§4) on an ISOLATED SQLite file
+  behind a SCRIPTED enterprise remote: the real owners + real entries + real
+  driver coordination drive the pending-authorization state machine, the
+  approved-status consume handshake (exactly once), the `keeco-connect:`
+  preview/confirm lane, the DURABLE revocation proof (a refused revoke
+  leaves a sealed proof a REOPENED host completes with the ORIGINAL device
+  key), the no-proof connecting-row window (finished locally, no remote
+  revoke invented), the desktop error/origin ladder and the typed 401s. The
+  keystore stand-in BINDS every ref to its row's aad, so the AAD sealer path
+  runs with real binding semantics. No PG, no network.
 
 This is pre-native verification of shared source and the pinned ABI. It is
 explicitly NOT device evidence; native conformance (QuickJS or equivalent)

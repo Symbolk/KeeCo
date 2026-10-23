@@ -7,11 +7,10 @@ import {
   CreatorError,
   type CreatorActor,
   type CreatorPin,
-  type CreatorJob,
-  type CreatorTestEvidence,
   type CreatorRegistry,
   type CreatorService
 } from '@keeco/creator-runtime';
+import { creatorModelJob, creatorModelReceipt, modelPin } from './creator-receipt.js';
 import type { BuiltinToolContribution } from '../types.js';
 
 /**
@@ -19,143 +18,12 @@ import type { BuiltinToolContribution } from '../types.js';
  * draft/evidence surface is generic over the registry contribution that
  * declares a command (`agent-creator`, `skill-creator`). The modules bind
  * their own command names; this file owns the definitions once.
+ *
+ * The pure pin/receipt PROJECTIONS moved to `creator-receipt.ts` (phase 5d,
+ * 2026-10-23) so portable closures can load them without this module's
+ * MCP/Node graph; re-exported below for every existing import path.
  */
-
-function modelPin({
-  plugin,
-  version,
-  digest,
-  configDigest
-}: Pick<CreatorPin, 'plugin' | 'version' | 'digest' | 'configDigest'>) {
-  return { plugin, version, digest, configDigest };
-}
-
-/** Executable archive locations remain host-owned; models need only binding metadata. */
-export function creatorModelPins(pins: Record<string, CreatorPin>) {
-  return Object.fromEntries(Object.entries(pins).map(([key, pin]) => [key, modelPin(pin)]));
-}
-
-function evidenceSummary(evidence: CreatorTestEvidence) {
-  // Older model receipts already contain only identity/verdict metadata.
-  // Replaying them must remain idempotent and must not invent test results.
-  if (!evidence || !Array.isArray(evidence.results)) return evidence;
-  return {
-    ...evidence,
-    results: evidence.results.map(({ output: _output, toolEvidence: _tools, ...result }) => result)
-  };
-}
-
-export function creatorModelJob(job: CreatorJob, full = false) {
-  const { input, repairs, modelOrigin: _modelOrigin, ...state } = job;
-  return {
-    ...state,
-    // Current artifact content is authoritative after automatic repairs. The
-    // original input and repair transcripts are retained by the host and can
-    // be requested explicitly, not repeated in every status/read receipt.
-    ...(full || !job.artifacts.length ? { input } : {}),
-    detailReadArguments: { jobId: job.id, detail: 'full' },
-    ...(repairs
-      ? {
-          repairs: full
-            ? repairs
-            : repairs.map(
-                ({
-                  instructionBefore: _before,
-                  instructionAfter: _after,
-                  baseline,
-                  evidence,
-                  ...repair
-                }) => ({
-                  ...repair,
-                  baseline: evidenceSummary(baseline),
-                  ...(evidence ? { evidence: evidenceSummary(evidence) } : {})
-                })
-              )
-        }
-      : {}),
-    pins: creatorModelPins(job.pins),
-    optimizationPins: Object.fromEntries(
-      Object.entries(job.optimizationPins ?? {}).map(([kind, pin]) => [kind, modelPin(pin)])
-    ),
-    // Compiled snapshots duplicate instructions, schemas and dependency
-    // archives in every tool reply. Keep authoring content and real test
-    // evidence; immutable executable details stay in the host's store.
-    artifacts: job.artifacts.map(
-      ({
-        candidate,
-        evidence,
-        benchmark: _benchmark,
-        draft: { authoring: _authoring, ...draft },
-        ...artifact
-      }) => ({
-        ...artifact,
-        draft,
-        ...(evidence ? { evidence: full ? evidence : evidenceSummary(evidence) } : {}),
-        ...(candidate ? { candidate: { id: candidate.id, digest: candidate.digest } } : {})
-      })
-    )
-  };
-}
-
-/** Apply the same host/model boundary when replaying older saved tool receipts. */
-export function creatorModelReceipt(tool: string, receipt: unknown, full = false): unknown {
-  if (!/^(agent|skill)_(creator|optimizer)_/.test(tool)) return receipt;
-  const record = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value);
-  const project = (value: unknown): unknown => {
-    if (
-      !record(value) ||
-      !record(value.pins) ||
-      !Array.isArray(value.artifacts) ||
-      !value.artifacts.every((artifact) => record(artifact) && record(artifact.draft))
-    )
-      return value;
-    const job = creatorModelJob(value as unknown as CreatorJob, full);
-    if (
-      !/^(agent|skill)_creator_(create|revise|test|prepare_publication|record_requirements)$/.test(
-        tool
-      )
-    )
-      return job;
-    // Mutation receipts identify the saved revision. Full editable content is
-    // available through read, rather than copied after every state transition.
-    const { input: _input, ...status } = job;
-    return {
-      ...status,
-      ...(!job.artifacts.length ? { input: job.input } : {}),
-      contentReadTool: tool.replace(
-        /_(create|revise|test|prepare_publication|record_requirements)$/,
-        '_read'
-      ),
-      artifacts: job.artifacts.map(
-        ({ content: _content, examples: _examples, evidence, ...artifact }) => ({
-          ...artifact,
-          ...(evidence
-            ? {
-                evidence: tool.endsWith('_test')
-                  ? evidence
-                  : {
-                      id: evidence.id,
-                      passed: evidence.passed,
-                      candidateDigest: evidence.candidateDigest,
-                      executionId: evidence.executionId
-                    }
-              }
-            : {})
-        })
-      )
-    };
-  };
-  if (!record(receipt)) return receipt;
-  // Native tool receipts may wrap their returned value; preserve both forms.
-  if (record(receipt.value))
-    return { ...receipt, value: creatorModelReceipt(tool, receipt.value, full) };
-  return {
-    ...receipt,
-    ...('creation' in receipt ? { creation: project(receipt.creation) } : {}),
-    ...(Array.isArray(receipt.creations) ? { creations: receipt.creations.map(project) } : {})
-  };
-}
+export { creatorModelPins, creatorModelJob, creatorModelReceipt } from './creator-receipt.js';
 
 export interface CreatorMcpOptions {
   registry: CreatorRegistry;

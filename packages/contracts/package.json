@@ -20,6 +20,14 @@
       "types": "./dist/sha256.d.ts",
       "import": "./dist/sha256.js"
     },
+    "./base64": {
+      "types": "./dist/base64.d.ts",
+      "import": "./dist/base64.js"
+    },
+    "./connection-transport": {
+      "types": "./dist/connection-transport.d.ts",
+      "import": "./dist/connection-transport.js"
+    },
     "./json-domain": {
       "types": "./dist/json-domain.d.ts",
       "import": "./dist/json-domain.js"

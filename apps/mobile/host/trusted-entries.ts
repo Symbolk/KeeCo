@@ -40,7 +40,7 @@
  * - phase 5b durable conversation entries (2026-10-23, repaired round):
  *   `session.list` / `session.create` / `session.history`,
  *   `model.settings.get` / `model.settings.save`,
- *   `model.provider.save` / `model.model.save`, `agent.catalog` —
+ *   `model.provider.save` / `model.model.save` —
  *   registered during initialize by `trusted-session-entries.ts` over the
  *   REAL SqliteRunStore / SqliteSessionStore / SqliteModelCatalogStore on
  *   the SAME driver (one owner file, per-domain schema versions). Every
@@ -48,18 +48,30 @@
  *   accepts a caller-supplied tenant/user/account. Provider API keys are
  *   WRITE-ONLY: sealed through the optional native secrets facility (OS
  *   keystore) inside model.provider.save, never read back across the ABI and
- *   refused typed when the facility is absent; agent.catalog claims NO
- *   execution availability.
+ *   refused typed when the facility is absent.
+ * - phase 5d authorized-model entries (enterprise round, 2026-10-23):
+ *   `model.catalog` / `model.default.get` / `model.default.save` plus
+ *   `runtime.modes` / `agent.catalog`, registered by
+ *   `trusted-model-entries.ts` over the SAME chat stores and the SAME
+ *   connected-models registrar the execution lane composed — desktop
+ *   route semantics, computed availability, no second model authority.
  *
- * Honest boundaries: this is the identity + durable-data slice. No
- * networking, no fetch, no timers, no filesystem beyond the injected SQLite
- * binding, no model execution yet (Runs stay pending in the ledger until
- * the execution milestone), no UI-facing UUID generator (`@keeco/ids` v7
- * ids are minted here, inside the trusted context, with the native CSPRNG
- * only).
+ * Honest boundaries: this is the identity + durable-data + chat-execution
+ * slice. No filesystem beyond the injected SQLite binding, no UI-facing UUID
+ * generator (`@keeco/ids` v7 ids are minted here, inside the trusted context,
+ * with the native CSPRNG only). Networking and timers exist ONLY as the
+ * standard realm surface built over the host's bounded native facilities
+ * (phase 5d): a host that omits them gets a realm with no fetch and no
+ * timers — model execution is then honestly reported unavailable, never
+ * polyfilled.
  */
 import './shared-utf8.js'; // evaluated FIRST: installs TextEncoder when absent
 
+import { installRealmUrlStandard } from './realm-url.js';
+import {
+  installRealmStandardFacilities,
+  type RealmStandardHandle
+} from './realm-standard.js';
 import type { TrustedInitializePayload } from '../src/trusted-abi.js';
 import { encodeUtf8 } from './shared-utf8.js';
 import {
@@ -79,6 +91,18 @@ import {
   openTrustedSessionStores,
   type TrustedSessionStores
 } from './trusted-session-entries.js';
+import {
+  buildTrustedChatEntries,
+  openTrustedChatServices,
+  type TrustedChatServices
+} from './trusted-chat-entries.js';
+import { buildTrustedModelEntries } from './trusted-model-entries.js';
+import {
+  buildTrustedAccountConnectionEntries,
+  hasAadSecretsFace,
+  openTrustedAccountConnections,
+  type TrustedAccountConnectionServices
+} from './trusted-account-connection-entries.js';
 
 /**
  * Sanitized account view — the ONLY account data that crosses the ABI.
@@ -132,8 +156,11 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
   return (host: unknown): TrustedEngineInstance => {
     // Trusted closure state — the session token NEVER leaves it.
     let driver: MobileSqliteDriver | undefined;
+    let realmStandard: RealmStandardHandle | undefined;
     let accounts: SqliteAccountIdentityStore | undefined;
     let sessionStores: TrustedSessionStores | undefined;
+    let chatServices: TrustedChatServices | undefined;
+    let connectionServices: TrustedAccountConnectionServices | undefined;
     let sessionToken: string | null = null;
     let bootstrapped = false;
     let bootstrapInFlight: Promise<TrustedAccountView> | null = null;
@@ -233,6 +260,9 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       try {
         const view = await attempt;
         bootstrapped = true;
+        // A live owner exists: arm the execution lane's interval/first kick
+        // NOW (restart reconciliation starts with the session, never before).
+        chatServices?.begin();
         return view;
       } finally {
         bootstrapInFlight = null;
@@ -278,9 +308,29 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           }
           // No structuredClone polyfill: a JSON round-trip clone silently
           // CHANGES values (Date→string, undefined dropped, NaN→null) instead
-          // of throwing, which is worse than an honest absence. Nothing in
-          // this slice's execution path clones yet; when a real need appears
-          // it gets a validated-domain implementation, not a fake global.
+          // of throwing, which is worse than an honest absence. The realm
+          // standard facilities (below) install a FAITHFUL deep clone over
+          // the clonable domain that throws on anything it cannot preserve —
+          // never a silently-changing fake.
+          // Phase 5d realm standards: when the host injects the async event
+          // pump with the http/timers facilities, the standard surface
+          // (fetch/Response streams, AbortController, TextDecoder, FormData,
+          // structuredClone, the timer family) is installed over them BEFORE
+          // any store or service opens — the execution lane composes against
+          // a realm whose globals already exist or honestly never will.
+          if (facilities.http && facilities.timers && facilities.async) {
+            // The enterprise lane's URL consumers (authorizationOrigin, the
+            // connected-model authority's canonical href comparisons and the
+            // websocket upgrade) ride the same standard surface — installed
+            // lazily HERE, so the globals exist only once the host injected
+            // the standard facilities and never at bundle load.
+            await installRealmUrlStandard();
+            realmStandard = installRealmStandardFacilities({
+              http: facilities.http,
+              timers: facilities.timers,
+              async: facilities.async
+            });
+          }
           // Fail-closed takeover: everything acquired here is released on
           // any failure. The raw binding's lifecycle is OURS until the
           // driver has successfully taken it over: an open failure is
@@ -379,10 +429,131 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             )) {
               entries.set(name, handler);
             }
+            // Phase 5d enterprise connection lane: the SAME account-connection
+            // owners the desktop composes (SqliteDeviceTrustStore +
+            // SqliteAccountConnections + the shared device-authorization flow)
+            // on the SAME driver, with the AAD secrets face adapting to the
+            // OutboundCredentialSealer contract. Opened BEFORE the chat
+            // services: the execution lane's enterprise model federation is
+            // composed over these SAME links/credentials (LocalConnectedModels
+            // in trusted-chat-entries), so a host that opened them must hand
+            // the live owners to the chat composition, not a later null.
+            // Opened ONLY when the host injected that face — without it there
+            // is no honest enterprise credential path, and both the connection
+            // entries and the enterprise model lane stay absent (the transport
+            // answers its typed unavailability) instead of degrading to a
+            // binding-less seal. Pending handoffs live in the flow's memory
+            // and die with this engine instance (a restart abandons them
+            // safely); nothing here holds a resource the driver close does not
+            // already release.
+            if (facilities.secrets && hasAadSecretsFace(facilities.secrets)) {
+              connectionServices = await openTrustedAccountConnections(
+                opened,
+                facilities.secrets,
+                {
+                  deviceName: 'KeeCo Android 应用',
+                  userAgent: 'KeeCo Android',
+                  newDeviceKey: () => facilities.crypto.randomUrlSafeToken(),
+                  crypto: {
+                    sha256Hex: (text) => facilities.crypto.sha256Hex(text),
+                    randomUrlSafeToken: () => facilities.crypto.randomUrlSafeToken()
+                  },
+                  now: () => new Date(facilities.clock.now())
+                }
+              );
+            }
+            // Phase 5d chat execution slice: the REAL SessionService +
+            // SqliteSessionAdmission AND the personal-local execution lane
+            // (model target over the catalog credentials, binding authority,
+            // AgentRunService, session execution port, single-flight session
+            // loop, preview hub) on the same driver/stores, after the
+            // sessions domain and agent_runs schema exist (the same order the
+            // desktop personal-local composition uses). The run service
+            // composes lazily over the LIVE owner — see trusted-chat-entries —
+            // and the enterprise connection owners (when the lane above
+            // opened) ride the SAME composition: connected models federate
+            // through the SAME links/credentials with NO personal provider
+            // key, while a host without the lane composes personal-local only.
+            const enterpriseConnections = connectionServices
+              ? {
+                  links: connectionServices.links,
+                  credentials: connectionServices.credentials
+                }
+              : null;
+            chatServices = await openTrustedChatServices(
+              opened,
+              requireSessionStores(),
+              resolveCurrent,
+              () => facilities.clock.now(),
+              enterpriseConnections
+            );
+            const requireChatServices = (): TrustedChatServices => {
+              if (!chatServices) {
+                throw new TrustedEntryFailure(
+                  'trusted_not_initialized',
+                  'the trusted chat services are not initialized'
+                );
+              }
+              return chatServices;
+            };
+            for (const [name, handler] of buildTrustedChatEntries(
+              requireChatServices,
+              resolveCurrent,
+              'personal'
+            )) {
+              entries.set(name, handler);
+            }
+            // Phase 5d authorized-model round: `model.catalog` /
+            // `model.default.get` / `model.default.save` plus the moved
+            // `runtime.modes` / `agent.catalog`, over the SAME chat stores and
+            // the SAME connected-models registrar the execution lane above
+            // composed (no second model owner). Registered AFTER the chat
+            // entries: these handlers read the composition, so a service-less
+            // realm can never answer a model question.
+            for (const [name, handler] of buildTrustedModelEntries(
+              requireChatServices,
+              resolveCurrent
+            )) {
+              entries.set(name, handler);
+            }
+            if (connectionServices !== undefined) {
+              for (const [name, handler] of buildTrustedAccountConnectionEntries(
+                opened,
+                () => {
+                  if (!connectionServices) {
+                    throw new TrustedEntryFailure(
+                      'trusted_not_initialized',
+                      'the account connection lane is not initialized'
+                    );
+                  }
+                  return connectionServices;
+                },
+                resolveCurrent
+              )) {
+                entries.set(name, handler);
+              }
+            }
           } catch {
             accounts = undefined;
             sessionStores = undefined;
+            const failingChat = chatServices;
+            chatServices = undefined;
+            connectionServices = undefined;
+            // Same close ordering as onClose for a partially-initialized
+            // chat lane (it can exist when a LATER initialize step failed):
+            // shutdown authority first, transport second, then quiesce — so
+            // a failed initialization never leaks a running pump or jobs.
+            failingChat?.fence();
+            realmStandard?.dispose();
+            realmStandard = undefined;
             let released = true;
+            try {
+              await failingChat?.quiesce();
+            } catch {
+              // Initialization is already failing; the durable ledger keeps
+              // the Run truth and the next open's recovery owns the leases.
+              // This is an ATTEMPT report, not a durability claim.
+            }
             try {
               await opened.close();
             } catch {
@@ -418,10 +589,50 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           }
         },
         async onClose(): Promise<void> {
-          // Idempotent and retryable: the driver reference is cleared only
-          // AFTER its close resolves, so a failed close can be retried.
+          // Idempotent and retryable: NO owner reference is cleared until its
+          // own release step succeeds, so a failed close keeps the full
+          // closing state and can be retried (a retry that "succeeds" by
+          // forgetting unfinished ownership would be a lie).
+          const closingChat = chatServices;
+          // 1. SHUTDOWN AUTHORITY FIRST (R6 ordering), with OWNERSHIP INTACT:
+          // the fence freezes run-service composition, sets the composed
+          // service's closing flag (no new claim can be admitted) and aborts
+          // every inflight dispatch controller with the process-shutdown
+          // reason — all synchronously. The identity/session references stay
+          // LIVE here on purpose: an in-flight revalidation pass that runs
+          // during the drain must still resolve the real owner, or it would
+          // misread the closing realm as missing_service and REVOKE the run
+          // (a fake cancellation the shared recovery contract forbids).
+          closingChat?.fence();
+          // 2. Transport disposal AFTER the fence: cancels live http jobs and
+          // settles their waiters synchronously, so an in-flight execution
+          // pass fails fast instead of hanging on a held-open stream, and an
+          // aborted continuation can no longer arm a retry or write a fresh
+          // receipt — the authority it would consult already said no.
+          // dispose() is idempotent.
+          realmStandard?.dispose();
+          realmStandard = undefined;
+          // 3. Quiesce the execution lane before releasing its owner: stop
+          // the admission ticks, wait out the in-flight single-flight pass,
+          // and await the BACKGROUND dispatch chains (pump.stop alone never
+          // owns those). No Run is marked canceled — unfinished leases stay
+          // recovery-owned for the next engine over the same durable ledger.
+          // A quiesce FAILURE keeps every owner reachable for an honest
+          // close RETRY; nothing is claimed durable without evidence.
+          try {
+            await closingChat?.quiesce();
+          } catch {
+            throw new TrustedEntryFailure(
+              'trusted_facility_invalid',
+              'execution quiesce failed during close; every owner is retained and close may be retried'
+            );
+          }
+          // 4. Only after the drain succeeded does the closing engine drop
+          // its identity/session ownership; from here entries refuse typed.
           accounts = undefined;
           sessionStores = undefined;
+          chatServices = undefined;
+          connectionServices = undefined;
           sessionToken = null;
           if (driver) {
             const closing = driver;

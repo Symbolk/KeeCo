@@ -102,24 +102,42 @@ class WebViewHardeningInstrumentedTest {
     }
 
     /**
-     * Bounded poll for the FRESH document: the probe's token is readable
-     * only after the post-reload page injected the interface. The OLD
-     * document never had this probe (single install per activity), so
-     * observing the exact token proves a new document — not a stale one
-     * merely still alive during the navigation.
+     * Bounded poll for the FRESH document at full readiness: the probe's
+     * exact token (only the post-reload page has this interface), the EXACT
+     * local origin (https://localhost — an about:blank or foreign document
+     * never qualifies), and readyState explicitly "interactive" or
+     * "complete". Document-start scripts — the carrier shim among them — run
+     * before ANY document script, and "interactive" means parsing finished
+     * so every parser-executed script has run too: the boundary the tests
+     * exercise is established, not just the document's identity. Structural
+     * fields only in the timeout message — never values or URLs.
      */
     private fun awaitFreshDocument(harness: Harness) {
         val deadline = System.currentTimeMillis() + 20_000
+        var lastObserved = ""
         while (System.currentTimeMillis() < deadline) {
-            val seen = evaluate(
+            val observed = evaluate(
                 harness.webView,
-                "typeof keecoTestProbe === 'object' && keecoTestProbe.token ? " +
-                    "String(keecoTestProbe.token()) : ''"
+                "(function () { try { return String(" +
+                    "keecoTestProbe && keecoTestProbe.token ? keecoTestProbe.token() : '') + " +
+                    "'|' + String(location.origin) + '|' + String(document.readyState); " +
+                    "} catch (e) { return ''; } })()"
             )
-            if (seen == harness.probe.token) return
+            lastObserved = observed
+            val parts = observed.split("|", limit = 3)
+            if (parts.size == 3 &&
+                parts[0] == harness.probe.token &&
+                parts[1] == KeecoBridgePlugin.LOCAL_ORIGIN &&
+                (parts[2] == "interactive" || parts[2] == "complete")
+            ) {
+                return
+            }
             Thread.sleep(200)
         }
-        throw AssertionError("fresh document with the test probe never loaded")
+        throw AssertionError(
+            "fresh local document with the test probe never loaded " +
+                "(last observed state: $lastObserved)"
+        )
     }
 
     /**
@@ -215,13 +233,26 @@ class WebViewHardeningInstrumentedTest {
                             keecoTestProbe.done('$correlation', '{"kind":"rejected"}');
                           });
                       } catch (e) {
-                        keecoTestProbe.done('$correlation', '{"kind":"threw"}');
+                        keecoTestProbe.done('$correlation', JSON.stringify({
+                          kind: 'threw',
+                          document: String(document.readyState),
+                          origin: String(location.origin),
+                          errorType: (e && e.name) ? String(e.name) : String(typeof e)
+                        }));
                       }
                     })();
                     """.trimIndent().replace("\n", " ")
                 }
             )
-            assertEquals("result", payload.getString("kind"))
+            // Structural diagnostics only on failure (document state, origin,
+            // error NAME) — never raw exception messages, URLs, or values.
+            assertEquals(
+                "host.describe (document=${payload.optString("document")}, " +
+                    "origin=${payload.optString("origin")}, " +
+                    "errorType=${payload.optString("errorType")})",
+                "result",
+                payload.getString("kind")
+            )
             // local_execution is FALSE by design: identity-only realm.
             assertEquals(false, payload.getBoolean("localExecution"))
             // Runtime capabilities are truthful against the real host

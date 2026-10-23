@@ -1,4 +1,8 @@
-import { h2hAllows, type H2hService } from '@keeco/h2h';
+// h2hAllows is contract data (@keeco/contracts re-export); the former
+// `import { type H2hService } from '@keeco/h2h'` pulled a Cordis/pg barrel
+// for ONE structural method. The port declares that method locally — the
+// composition's H2hService satisfies it unchanged (phase 5d portability).
+import { h2hAllows } from '@keeco/contracts';
 import { isCompanionGreetingActor } from '@keeco/plugins/builtin/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizeGoalExecution, type GoalExecutionStore } from './session-goal-execution.js';
@@ -25,7 +29,7 @@ import {
   type SessionProjectionStore,
   type SessionAdmissionStore
 } from '@keeco/plugins/builtin/sessions';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
 import type { DocumentStore, DocumentAttachments } from '@keeco/document';
@@ -135,7 +139,7 @@ export function createAgentRunSessionExecutionPort(options: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
-  h2h?: Pick<H2hService, 'isSession'>;
+  h2h?: { isSession(capability: string): Promise<boolean> };
   autoCompaction?: ReturnType<
     typeof import('./session-auto-compaction.js').createSessionAutoCompaction
   >;
@@ -1333,7 +1337,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 | undefined
             )?.executionOptions ?? { approvalMode: 'on_demand' as const }
           ),
-          digest: createHash('sha256').update(JSON.stringify(sections)).digest('hex'),
+          digest: requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(sections)),
           sections
         };
       }

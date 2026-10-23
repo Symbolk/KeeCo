@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from './platform-hash.js';
 import type { SessionPlanReview } from '@keeco/contracts';
 import type { SessionActorRef, SessionAdmissionStore } from './admission.js';
 import type { SessionStore } from './ports.js';
@@ -58,17 +58,15 @@ export async function readPlanForReview(
       ? input.content
       : ((input.content as { text?: string } | null)?.text ?? '');
   const markdown = run.output;
-  const digest = createHash('sha256')
-    .update(
-      JSON.stringify({
-        sourceInputId: input.id,
-        runId,
-        objective,
-        markdown,
-        projectId: ceiling.planningProjectId
-      })
-    )
-    .digest('hex');
+  const digest = requireDefaultSessionsHash().sha256Hex(
+    JSON.stringify({
+      sourceInputId: input.id,
+      runId,
+      objective,
+      markdown,
+      projectId: ceiling.planningProjectId
+    })
+  );
   return {
     objective,
     markdown,

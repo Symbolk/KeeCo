@@ -55,3 +55,34 @@ export {
   identitySqliteSchemaV7,
   type IdentitySqliteStatement
 } from './sqlite-schema.js';
+// Phase 5d enterprise lane: the account-connection link owner (the same
+// SqliteAccountConnections the desktop local host composes, over the SAME
+// identity migrations — the account_connections/audit tables ship in the
+// schema the mobile identity store already applies) and the SQLite device
+// trust store whose outbound-credential face backs LocalConnectedModels. The
+// sealer stays INJECTED (the mobile host adapts the native AAD secrets
+// facility to the same OutboundCredentialSealer contract); this package owns
+// no key material. Every module here is Node-free (device-trust.js's only pg
+// adjacency is a TYPE import from login-devices.js, erased at compile).
+export {
+  SqliteAccountConnections,
+  type AccountConnection
+} from './account-connections-sqlite.js';
+export {
+  SqliteDeviceTrustStore,
+  type SqliteDeviceTrustOptions
+} from './device-trust-sqlite.js';
+export {
+  DeviceTrustError,
+  PAIRING_PURPOSES,
+  type OutboundCredentialLookup,
+  type OutboundCredentialPort,
+  type OutboundCredentialRecordInput,
+  type OutboundCredentialRotateInput,
+  type OutboundCredentialSealer,
+  type OutboundEnrollmentEndpoint,
+  type OutboundResealResult,
+  type OutboundSealMigrationResult,
+  type OutboundTargetCredential,
+  type PairingPurpose
+} from './device-trust.js';

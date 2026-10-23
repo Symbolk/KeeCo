@@ -11,7 +11,7 @@ import {
   type ContextModelCapacity,
   type ModelGenerateRequest
 } from '@keeco/agent-protocol';
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import type { AuthorizedNativeBinding } from './native-binding.js';
 import { parameterProfileOf } from '@keeco/model-adapters';
 
@@ -76,15 +76,17 @@ export async function checkModelContextBudget(
   const reservedOutputTokens = callBudget?.maxOutputTokens ?? policy.reservedOutputTokens ?? null;
   // A successful assessment belongs to these exact facts, including ad-hoc
   // calls without a ContextPack. Reuse this guard at every HTTP attempt.
+  const deepEqual = requireDefaultAgentProtocolDeepEqual();
   const assertUnchanged = (current: ModelGenerateRequest) => {
     if (contextInputDigest(current) !== inputDigest)
       throw new Error('context_budget_input_changed');
-    if (!isDeepStrictEqual(inputParameters(current), selectedParameters))
+    if (!deepEqual.deepStrictEqual(inputParameters(current), selectedParameters))
       throw new Error('context_budget_parameters_changed');
-    if (!isDeepStrictEqual(current.callBudget, callBudget))
+    if (!deepEqual.deepStrictEqual(current.callBudget, callBudget))
       throw new ModelCallBudgetError('model_call_budget_changed');
-    if (!isDeepStrictEqual(capacity(), model)) throw new Error('context_budget_capability_changed');
-    if (!isDeepStrictEqual(destination(), selectedDestination))
+    if (!deepEqual.deepStrictEqual(capacity(), model))
+      throw new Error('context_budget_capability_changed');
+    if (!deepEqual.deepStrictEqual(destination(), selectedDestination))
       throw new Error('context_budget_destination_changed');
   };
   let count: ContextTokenCount | null = null;

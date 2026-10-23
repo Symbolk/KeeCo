@@ -55,17 +55,66 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *    `navigation.back` intents now carry `issuedAt` (epoch ms) so the page
  *    can refuse intents older than the shared decision window, and a typed
  *    `ime.visibility` push reports the host's insets-derived keyboard state
- *    (snapshot on channel earn, one event per transition). No new request
- *    operations; the request catalog above is unchanged.
+ *    (snapshot on channel earn, one event per transition).
+ *  - v1.5 (phase 5d) adds the conversation-slice operations the SHARED
+ *    session UI drives, all forwarded to the LIVE trusted engine entries:
+ *    `session.draft.create` / `runtime.modes` (no payload),
+ *    `session.submission.status` ({ token }), `session.control` (frozen
+ *    stop/continue/cancel_queued/edit_queued vocabulary),
+ *    `session.detail` / `session.items` / `session.events` (bounded read
+ *    requests; `session.events` maps to the engine's `session.events.poll`
+ *    entry), and `session.input.submit` — the canonical submission body.
+ *    Native admission for it is the FINITE transport guard only (frozen
+ *    top-level key allowlist + required `submissionToken` + the explicitly
+ *    sent `kind`); the business body is validated inside the trusted engine
+ *    by the ONE shared `sessionSubmissionRequestSchema` (the same contract
+ *    the desktop route parses), so nothing is silently stripped between the
+ *    page and the Session boundary and no native mirror can drift from it.
+ *    Structural budget parity: TrustedWire.parse already refuses any
+ *    envelope past 4096 nodes or depth 16, matching the shared payload
+ *    node/depth budget.
+ *  - v1.6 (phase 5d enterprise) adds the account-connection operations the
+ *    SHARED profile/device-authorization UI drives, all forwarded to the
+ *    live trusted engine's account.connection.* entries (the SAME
+ *    SqliteAccountConnections/SqliteDeviceTrustStore owners and the SAME
+ *    shared device-authorization flow core the desktop registrar composes,
+ *    serialized through the driver's account-connection coordination key):
+ *    `account.connection.list`, `account.connection.authorization.start`
+ *    ({ origin ≤ 2048 }), `account.connection.authorization.status` /
+ *    `.cancel` (null), `account.connection.preview` / `.connect`
+ *    ({ authorizationCode ≤ 4096, confirmAccountId? ≤ 256 }), and
+ *    `account.connection.revoke` ({ connectionId ≤ 128 }). Native admission
+ *    for these is the FINITE transport guard only (bounded string fields);
+ *    origin admission, authorization-code parsing and the preview/consume/
+ *    revoke ladder are business decisions the trusted entry and the shared
+ *    flow core make — no native mirror of them can drift.
+ *  - v1.7 (phase 5d enterprise) adds the authorized-model operations the
+ *    SHARED model selector and default-model preference drive, all forwarded
+ *    to the live trusted engine's model entries (the SAME catalog service and
+ *    connected-models registrar the chat lane dispatches through):
+ *    `model.catalog` (null or { view?, operation? } with the desktop
+ *    GET /api/self/v1/models query vocabulary), `model.default.get` (null),
+ *    and `model.default.save` ({ defaultModelId: 1..256 chars — the shared
+ *    preferenceUpdateSchema bound }). Native admission is the FINITE
+ *    transport guard only; authorized rows, the effective default and its
+ *    live availability are the trusted entry's verdicts — no native mirror
+ *    of catalog policy or availability inference can drift.
  */
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 4L
+    private const val PROTOCOL_MINOR = 8L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
     private const val MAX_SESSION_ID = 128
+    /**
+     * Shared sequence-cursor ceiling (2^53 - 1), mirroring the JS contracts
+     * SESSION_SEQ_MAX and the trusted wire's own safe-integer bound: the UI's
+     * initial-timeline sentinel `before: Number.MAX_SAFE_INTEGER` must pass this
+     * transport guard, and the wire parser delivers it as exactly this Long.
+     */
+    private const val SESSION_SEQ_MAX = 9_007_199_254_740_991L
     private val KEY_PATTERN = Regex("^nb-[0-9a-f]{8,64}$")
     private val BACK_REQUEST_ID_PATTERN = Regex("^nbk-[0-9a-f]{8,64}$")
     private val CURSOR_PATTERN = Regex("^[A-Za-z0-9._:-]{1,128}$")
@@ -85,11 +134,29 @@ object KeecoNativeBridge {
         "session.list",
         "session.create",
         "session.history",
+        "session.draft.create",
+        "session.input.submit",
+        "session.submission.status",
+        "session.control",
+        "session.detail",
+        "session.items",
+        "session.events",
+        "runtime.modes",
         "model.settings.get",
         "model.settings.save",
         "model.provider.save",
         "model.model.save",
+        "model.catalog",
+        "model.default.get",
+        "model.default.save",
         "agent.catalog",
+        "account.connection.list",
+        "account.connection.authorization.start",
+        "account.connection.authorization.status",
+        "account.connection.authorization.cancel",
+        "account.connection.preview",
+        "account.connection.connect",
+        "account.connection.revoke",
         "navigation.back.consume"
     )
     private val TRUSTED_ENTRIES = mapOf(
@@ -98,11 +165,29 @@ object KeecoNativeBridge {
         "session.list" to "session.list",
         "session.create" to "session.create",
         "session.history" to "session.history",
+        "session.draft.create" to "session.draft.create",
+        "session.input.submit" to "session.input.submit",
+        "session.submission.status" to "session.submission.status",
+        "session.control" to "session.control",
+        "session.detail" to "session.detail",
+        "session.items" to "session.items",
+        "session.events" to "session.events.poll",
+        "runtime.modes" to "runtime.modes",
         "model.settings.get" to "model.settings.get",
         "model.settings.save" to "model.settings.save",
         "model.provider.save" to "model.provider.save",
         "model.model.save" to "model.model.save",
-        "agent.catalog" to "agent.catalog"
+        "model.catalog" to "model.catalog",
+        "model.default.get" to "model.default.get",
+        "model.default.save" to "model.default.save",
+        "agent.catalog" to "agent.catalog",
+        "account.connection.list" to "account.connection.list",
+        "account.connection.authorization.start" to "account.connection.authorization.start",
+        "account.connection.authorization.status" to "account.connection.authorization.status",
+        "account.connection.authorization.cancel" to "account.connection.authorization.cancel",
+        "account.connection.preview" to "account.connection.preview",
+        "account.connection.connect" to "account.connection.connect",
+        "account.connection.revoke" to "account.connection.revoke"
     )
 
     /**
@@ -230,8 +315,18 @@ object KeecoNativeBridge {
                 }
             }
             "account.bootstrap", "account.current", "session.list", "session.create",
-            "session.history", "model.settings.get", "model.settings.save",
-            "model.provider.save", "model.model.save", "agent.catalog" ->
+            "session.history", "session.draft.create", "session.input.submit",
+            "session.submission.status", "session.control", "session.detail",
+            "session.items", "session.events", "runtime.modes",
+            "model.settings.get", "model.settings.save",
+            "model.provider.save", "model.model.save",
+            "model.catalog", "model.default.get", "model.default.save",
+            "agent.catalog",
+            "account.connection.list", "account.connection.authorization.start",
+            "account.connection.authorization.status",
+            "account.connection.authorization.cancel",
+            "account.connection.preview", "account.connection.connect",
+            "account.connection.revoke" ->
                 // The guard above proved payload is null or a map.
                 dispatchTrustedEntry(operation, payload as Map<*, *>?, keyString, reply)
             "navigation.back.consume" -> consumeBackIntent(payload, keyString, reply)
@@ -310,12 +405,52 @@ object KeecoNativeBridge {
     ) {
         val entry = TRUSTED_ENTRIES.getValue(operation)
         val payloadJson = when (operation) {
-            "account.current", "session.list", "model.settings.get", "agent.catalog" -> {
+            "account.current", "model.settings.get", "model.default.get", "agent.catalog",
+            "session.draft.create", "runtime.modes",
+            "account.connection.list", "account.connection.authorization.status",
+            "account.connection.authorization.cancel" -> {
                 if (payload != null) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
                 }
                 "null"
+            }
+            "session.list" -> {
+                // v1.5 paging lane: null or { cursor?, limit? } (the shared
+                // listSessions client follows nextCursor through this).
+                if (!validSessionListPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                if (payload == null) "null" else TrustedWire.write(payload)
+            }
+            "session.submission.status" -> {
+                if (payload == null || !validSubmissionStatusPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
+            }
+            "session.control" -> {
+                if (payload == null || !validSessionControlPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
+            }
+            "session.detail", "session.items", "session.events" -> {
+                if (payload == null || !validSessionReadPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
+            }
+            "session.input.submit" -> {
+                if (payload == null || !validSessionSubmitPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(payload)
             }
             "account.bootstrap" -> {
                 if (!validBootstrapPayload(payload)) {
@@ -328,6 +463,35 @@ object KeecoNativeBridge {
                 } else {
                     TrustedWire.write(mapOf("userAgent" to payload["userAgent"]!!))
                 }
+            }
+            "account.connection.authorization.start" -> {
+                // FINITE transport guard only: a bounded non-empty origin
+                // string. HTTPS/origin admission is the trusted flow core's
+                // business decision (authorizationOrigin), never mirrored here.
+                if (payload == null || !validConnectionStartPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(mapOf("origin" to payload["origin"]!!))
+            }
+            "account.connection.preview", "account.connection.connect" -> {
+                if (payload == null || !validConnectionCodePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                val body = linkedMapOf<String, Any?>(
+                    "authorizationCode" to payload["authorizationCode"]!!
+                )
+                val confirmAccountId = payload["confirmAccountId"]
+                if (confirmAccountId != null) body["confirmAccountId"] = confirmAccountId
+                TrustedWire.write(body)
+            }
+            "account.connection.revoke" -> {
+                if (payload == null || !validConnectionRevokePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(mapOf("connectionId" to payload["connectionId"]!!))
             }
             "session.create" -> {
                 if (!validSessionCreatePayload(payload)) {
@@ -384,6 +548,30 @@ object KeecoNativeBridge {
                     if (value != null) body[field] = value
                 }
                 TrustedWire.write(body)
+            }
+            "model.catalog" -> {
+                // FINITE transport guard only: null, or the desktop query
+                // vocabulary { view?, operation? } (null equals absent). The
+                // route's own defaulting lives in the trusted entry.
+                if (!validModelCatalogPayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                if (payload == null) "null" else {
+                    val body = linkedMapOf<String, Any?>()
+                    val view = payload["view"]
+                    if (view != null) body["view"] = view
+                    val catalogOperation = payload["operation"]
+                    if (catalogOperation != null) body["operation"] = catalogOperation
+                    TrustedWire.write(body)
+                }
+            }
+            "model.default.save" -> {
+                if (payload == null || !validModelDefaultSavePayload(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                TrustedWire.write(mapOf("defaultModelId" to payload["defaultModelId"]!!))
             }
             else -> {
                 reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
@@ -495,6 +683,12 @@ object KeecoNativeBridge {
      * string of 8..4096 chars that the trusted engine seals in the OS
      * keystore before storage; it is never read back across this bridge.
      */
+    private fun validAssetText(value: Any?, limit: Int): Boolean {
+        if (value is String) return value.length <= limit
+        if (value !is Map<*, *>) return false
+        return value.all { (key, text) -> (key == "zh" || key == "en") && text is String && text.length <= limit }
+    }
+
     private fun validModelProviderSavePayload(payload: Map<*, *>?): Boolean {
         if (payload == null) return false
         val keys = payload.keys.filterIsInstance<String>()
@@ -545,7 +739,7 @@ object KeecoNativeBridge {
         if ((payload["modelId"] as String).length > 255) return false
         val displayName = payload["displayName"]
         if (displayName != null &&
-            (displayName !is String || displayName.isEmpty() || displayName.length > 200)
+            !validAssetText(displayName, 200)
         ) {
             return false
         }
@@ -554,6 +748,47 @@ object KeecoNativeBridge {
             if (value !is Long || value < 1 || value > 10_000_000L) return false
         }
         return true
+    }
+
+    /**
+     * model.catalog (mirror of the shared v1.7 validator): null, or only
+     * view/operation keys — each null-equals-absent or one of the desktop
+     * route's frozen query values. Defaulting (absent → full/language) is the
+     * trusted entry's rule, never mirrored here.
+     */
+    private fun validModelCatalogPayload(payload: Map<*, *>?): Boolean {
+        if (payload == null) return true
+        val keys = payload.keys.filterIsInstance<String>()
+        if (keys.size != payload.size) return false
+        if (keys.any { it != "view" && it != "operation" }) return false
+        val view = payload["view"]
+        if (view != null &&
+            (view !is String || (view != "full" && view != "authoring" && view != "execution"))
+        ) {
+            return false
+        }
+        val operation = payload["operation"]
+        if (operation != null &&
+            (operation !is String ||
+                (operation != "language" && operation != "embedding" && operation != "all"))
+        ) {
+            return false
+        }
+        return true
+    }
+
+    /**
+     * model.default.save (mirror of the shared v1.7 validator): EXACTLY one
+     * defaultModelId string of 1..256 chars (the shared preferenceUpdateSchema
+     * bound). Whether it names an authorized personal or connected model is
+     * the trusted entry's verdict, never this guard's.
+     */
+    private fun validModelDefaultSavePayload(payload: Map<*, *>): Boolean {
+        val keys = payload.keys.filterIsInstance<String>()
+        if (keys.size != payload.size) return false
+        if (keys.size != 1 || keys[0] != "defaultModelId") return false
+        val modelId = payload["defaultModelId"]
+        return modelId is String && modelId.isNotEmpty() && modelId.length <= 256
     }
 
     /**
@@ -567,6 +802,167 @@ object KeecoNativeBridge {
         if (payload.size > 1 || !payload.containsKey("userAgent")) return false
         val userAgent = payload["userAgent"] ?: return false
         return userAgent is String && userAgent.length <= MAX_USER_AGENT
+    }
+
+    // ---- v1.5 conversation-slice payload mirrors (shared contract parity) ----
+
+    private val SUBMIT_FIELDS = setOf(
+        "submissionToken", "sessionId", "projectId", "kind", "targetRunId",
+        "expectedControlRevision", "plugins", "connectors", "skills", "modelId",
+        "externalAgent", "externalProjectGrantId", "agentId", "agentDebug", "agents",
+        "knowledgeBaseIds", "resourceReferences", "documentReferences", "runtimeMode",
+        "text", "content", "executionOptions", "reviewedPlan", "attachmentVersionIds"
+    )
+    private val SUBMIT_KINDS = setOf("advance", "steer", "queue", "context")
+
+    /** String-key view of a parsed map; null when any key is not a string. */
+    private fun stringKeys(payload: Map<*, *>): List<String>? {
+        val keys = payload.keys.filterIsInstance<String>()
+        return if (keys.size == payload.size) keys else null
+    }
+
+    private fun bounded(value: Any?, min: Int, max: Int): Boolean =
+        value is String && value.length in min..max
+
+    private fun nonNegativeInt(value: Any?): Boolean = value is Long && value >= 0
+
+    private fun inEnum(allowed: Set<String>, value: Any?): Boolean =
+        value is String && value in allowed
+
+    /** session.submission.status takes EXACTLY { token: 1..200 chars }. */
+    private fun validSubmissionStatusPayload(payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if (keys.size != 1 || keys[0] != "token") return false
+        return bounded(payload["token"], 1, 200)
+    }
+
+    /** session.list takes null or { cursor?: 1..512, limit?: 1..100 }. */
+    private fun validSessionListPayload(payload: Map<*, *>?): Boolean {
+        if (payload == null) return true
+        val keys = stringKeys(payload) ?: return false
+        if (keys.any { it != "cursor" && it != "limit" }) return false
+        val cursor = payload["cursor"]
+        if (cursor != null && !bounded(cursor, 1, 512)) return false
+        val limit = payload["limit"]
+        if (limit != null && (limit !is Long || limit !in 1..100)) return false
+        return true
+    }
+
+    // ---- v1.6 account-connection transport guards (finite admission only) ----
+    // These mirror ONLY the transport bounds the trusted entries themselves
+    // enforce (same numbers); origin admission, code parsing and the
+    // connect/revoke ladder stay business decisions of the shared flow core
+    // inside the trusted engine — no native second authority.
+
+    /** authorization.start takes EXACTLY { origin: 1..2048 chars }. */
+    private fun validConnectionStartPayload(payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if (keys.size != 1 || keys[0] != "origin") return false
+        return bounded(payload["origin"], 1, 2048)
+    }
+
+    /**
+     * preview/connect take EXACTLY { authorizationCode: 1..4096,
+     * confirmAccountId?: 1..256 } (null equals absent for the optional
+     * field).
+     */
+    private fun validConnectionCodePayload(payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if (keys.any { it != "authorizationCode" && it != "confirmAccountId" }) return false
+        if (!bounded(payload["authorizationCode"], 1, 4096)) return false
+        val confirmAccountId = payload["confirmAccountId"]
+        return confirmAccountId == null || bounded(confirmAccountId, 1, 256)
+    }
+
+    /** revoke takes EXACTLY { connectionId: 1..128 chars }. */
+    private fun validConnectionRevokePayload(payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if (keys.size != 1 || keys[0] != "connectionId") return false
+        return bounded(payload["connectionId"], 1, 128)
+    }
+
+    /**
+     * session.control (mirror of the shared v1.5 validator): frozen key set,
+     * bounded ids, the four-action vocabulary, and the edit/cancel pairing
+     * rules. NULL EQUALS ABSENT for every optional field.
+     */
+    private fun validSessionControlPayload(payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        val allowed = setOf(
+            "sessionId", "controlToken", "action", "expectedControlRevision",
+            "inputId", "text", "scope"
+        )
+        if (keys.any { it !in allowed }) return false
+        if (!bounded(payload["sessionId"], 8, 64)) return false
+        if (!bounded(payload["controlToken"], 1, 256)) return false
+        val action = payload["action"]
+        if (action !is String ||
+            action !in setOf("stop", "continue", "cancel_queued", "edit_queued")
+        ) {
+            return false
+        }
+        val revision = payload["expectedControlRevision"]
+        if (revision != null && !nonNegativeInt(revision)) return false
+        val inputId = payload["inputId"]
+        if (inputId != null && !bounded(inputId, 1, 128)) return false
+        val text = payload["text"]
+        if (text != null && (text !is String || text.length > 100_000)) return false
+        val scope = payload["scope"]
+        if (scope != null && !inEnum(setOf("session", "run"), scope)) return false
+        if ((action == "cancel_queued" || action == "edit_queued") && inputId == null) return false
+        if (action == "edit_queued" && text == null) return false
+        return true
+    }
+
+    /**
+     * session.detail / session.items / session.events (mirror of the shared
+     * v1.5 validators): a bounded sessionId plus the op's bounded read fields.
+     */
+    private fun validSessionReadPayload(operation: String, payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        val allowed = when (operation) {
+            "session.detail" -> setOf("sessionId", "afterInputSeq", "limit", "pendingOnly")
+            "session.items" -> setOf("sessionId", "after", "before", "limit")
+            else -> setOf("sessionId", "cursor", "previewSeq", "limit", "from")
+        }
+        if (keys.any { it !in allowed }) return false
+        if (!bounded(payload["sessionId"], 8, 64)) return false
+        fun optionalInt(field: String, min: Long, max: Long): Boolean {
+            val value = payload[field] ?: return true
+            return value is Long && value in min..max
+        }
+        return when (operation) {
+            "session.detail" -> optionalInt("afterInputSeq", 0, SESSION_SEQ_MAX) &&
+                optionalInt("limit", 1, 1000) &&
+                (payload["pendingOnly"] == null || payload["pendingOnly"] is Boolean)
+            "session.items" -> optionalInt("after", 0, SESSION_SEQ_MAX) &&
+                optionalInt("before", 0, SESSION_SEQ_MAX) &&
+                optionalInt("limit", 1, 1000)
+            else -> optionalInt("previewSeq", 0, SESSION_SEQ_MAX) &&
+                optionalInt("limit", 1, 100) &&
+                (payload["cursor"] == null || bounded(payload["cursor"], 1, 512)) &&
+                (payload["from"] == null || payload["from"] == "head")
+        }
+    }
+
+    /**
+     * session.input.submit — the FINITE TRANSPORT ADMISSION GUARD only. Native
+     * is not a second business authority: it freezes the v1.5 wire (the frozen
+     * top-level key allowlist, the required transport credential
+     * `submissionToken`, and the explicitly-sent `kind` vocabulary), while the
+     * payload itself is bounded structurally by the whole-envelope checks
+     * (256 KiB UTF-8 + node/depth budgets in TrustedWire) and validated as a
+     * business body by the ONE canonical shared zod schema inside the trusted
+     * engine — the same contract the desktop route parses. A hand-mirrored
+     * nested schema here would drift from that contract; it did once, so it
+     * is deliberately absent.
+     */
+    private fun validSessionSubmitPayload(payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        if (keys.any { it !in SUBMIT_FIELDS }) return false
+        if (!bounded(payload["submissionToken"], 16, 200)) return false
+        val kind = payload["kind"] ?: return false
+        return inEnum(SUBMIT_KINDS, kind)
     }
 
     /** Fixed per-code explanations; engine detail text never crosses. */

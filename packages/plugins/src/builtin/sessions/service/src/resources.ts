@@ -1,6 +1,6 @@
 import { readingPositionOf, contentVisible } from './policy.js';
 import { newEntityId } from '@keeco/ids';
-import { createHash } from 'node:crypto';
+import { sha256BytesHex } from '@keeco/contracts/sha256';
 import type { ResourceAuthority, ResourceDescription } from './delivery.js';
 import type { SessionActorRef } from './admission.js';
 import { effectiveRole, roleAllows } from './domain.js';
@@ -154,7 +154,7 @@ export class SessionResources {
     const described = await this.authority.describe(request);
     if (!described) return null;
     const bytes = await this.authority.read(request);
-    if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== described.digest)
+    if (`sha256:${sha256BytesHex(bytes)}` !== described.digest)
       throw new Error('resource_digest_mismatch');
     return { ...described, bytes };
   }
@@ -412,8 +412,8 @@ export class SessionResources {
       if (prior.relation === 'artifact_delivery') {
         // One successor per visibility/provenance scope, regardless of how
         // many old revisions or callback/reconciliation attempts discovered it.
-        const sourceRef = `document-version:${createHash('sha256')
-          .update(
+        const sourceRef = `document-version:${sha256BytesHex(
+          new TextEncoder().encode(
             JSON.stringify([
               commit.resourceId,
               prior.audience,
@@ -421,7 +421,7 @@ export class SessionResources {
               prior.answeringInputSeq
             ])
           )
-          .digest('hex')}`;
+        )}`;
         const successor = await this.resources.insertLink(scope, {
           linkId: newEntityId(),
           sessionId,
@@ -650,7 +650,7 @@ export class SessionResources {
       validatedBy: `${actor.type}:${actor.id}`,
       now: this.now()
     });
-    const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const digest = sha256BytesHex(new TextEncoder().encode(JSON.stringify(input)));
     const eventId = `validation:${input.resourceId}:${input.versionRef}:${digest}`;
     await this.store.appendEvents(scope, sessionId, [
       {

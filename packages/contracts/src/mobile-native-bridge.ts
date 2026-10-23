@@ -1,3 +1,4 @@
+import { compatibleTextSchema } from './asset-localization.js';
 /**
  * Platform-neutral native mobile bridge contract (A05, design E/07 and
  * 2026-10-22-unified-platform-host-design §7).
@@ -64,6 +65,8 @@
  * is a thin compatibility re-export, never a second implementation.
  */
 
+import { sessionSubmissionRequestSchema } from './session-inputs.js';
+
 /**
  * Capability vocabulary a host may report over `host.describe`. This mirrors
  * the mobile workspace's `MobileHostCapability` (`apps/mobile/src/entry.ts`)
@@ -118,9 +121,44 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * any host; a page without it keeps its browser heuristic). Stream events
  * are untouched: `host.events` acceptance/channel/cursor semantics are
  * exactly as in v1.3.
+ * v1.5 (2026-10-23, phase 5d) adds the real conversation-slice operations the
+ * SHARED session UI drives: `session.draft.create`, `session.input.submit`
+ * (the canonical `sessionSubmissionRequestSchema` body, validated here by
+ * that SAME shared zod schema after the finite transport bounds — semantic
+ * admission and supported-capability refusal live in the trusted entry, and
+ * nothing is silently stripped), `session.submission.status`,
+ * `session.control`, `session.detail`,
+ * `session.items`, `session.events` (the poll: durable cursor page + bounded
+ * preview tail in ONE settlement) and the composer's required read catalog
+ * `runtime.modes`. v1.5 also bounds every request payload structurally:
+ * at most `MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_NODES` object/array nodes and
+ * depth `MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_DEPTH`, so no operation can park an
+ * unbounded (or pathologically deep) structure inside the 256 KiB envelope.
+ * v1.6 (2026-10-23, phase 5d enterprise) adds the account-connection
+ * operations the SHARED profile/device-authorization UI drives:
+ * `account.connection.list`, `account.connection.authorization.start`
+ * (`{ origin }`), `account.connection.authorization.status` /
+ * `.cancel` (null), `account.connection.preview` / `.connect`
+ * (`{ authorizationCode, confirmAccountId? }`) and
+ * `account.connection.revoke` (`{ connectionId }`). These are FINITE
+ * transport guards only — origin admission, `keeco-connect:` code parsing
+ * and the preview/consume/revoke ladder are business decisions of the shared
+ * device-authorization flow core inside the trusted engine; no second
+ * authority is mirrored here or in the native validator.
+ * v1.7 (2026-10-23, phase 5d enterprise) adds the authorized-model operations
+ * the SHARED model selector and default-model preference drive:
+ * `model.catalog` (null or `{ view?, operation? }` — the desktop
+ * `GET /api/self/v1/models` query vocabulary, frozen here and defaulted by the
+ * trusted entry exactly as the route defaults it), `model.default.get`
+ * (null) and `model.default.save` (`{ defaultModelId }`, the shared
+ * preferenceUpdateSchema bound of 1..256). The catalog/default answers —
+ * authorized rows, the effective default and its live availability — are the
+ * REAL catalog service and connected-models registrar's verdicts inside the
+ * trusted engine; the bridge mirrors no model policy, no row shape and no
+ * availability inference of its own.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 4;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 8;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -174,6 +212,24 @@ export const MOBILE_NATIVE_BRIDGE_MAX_EARLY_EVENTS = 64;
  */
 export const MOBILE_NATIVE_BRIDGE_MAX_EARLY_BYTES = 256 * 1024;
 
+/**
+ * Structural node bound for ONE request payload (v1.5): every object and every
+ * array counts as a node, counted over the WHOLE wire value before any
+ * operation-specific validation runs. Together with the depth bound this keeps
+ * the 256 KiB byte budget honest — a bounded byte count can still hide tens of
+ * thousands of nodes (or a degenerate deep chain) that would burn engine time
+ * in the trusted realm, so the bridge refuses the shape outright.
+ */
+export const MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_NODES = 4096;
+
+/**
+ * Structural depth bound for ONE request payload (v1.5): the payload root is
+ * depth 0 and every nested object/array level adds one. Deeply nested input is
+ * not part of any frozen operation's shape; a chain past this depth is
+ * malformed regardless of its byte size.
+ */
+export const MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_DEPTH = 16;
+
 /** The property the native shell injects; a browser leaves it absent. */
 export const MOBILE_NATIVE_BRIDGE_CARRIER_KEY = '__keecoNativeBridge';
 
@@ -191,11 +247,29 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'session.list',
   'session.create',
   'session.history',
+  'session.draft.create',
+  'session.input.submit',
+  'session.submission.status',
+  'session.control',
+  'session.detail',
+  'session.items',
+  'session.events',
+  'runtime.modes',
   'model.settings.get',
   'model.settings.save',
   'model.provider.save',
   'model.model.save',
+  'model.catalog',
+  'model.default.get',
+  'model.default.save',
   'agent.catalog',
+  'account.connection.list',
+  'account.connection.authorization.start',
+  'account.connection.authorization.status',
+  'account.connection.authorization.cancel',
+  'account.connection.preview',
+  'account.connection.connect',
+  'account.connection.revoke',
   'navigation.back.consume'
 ] as const;
 export type MobileNativeOperation = (typeof MOBILE_NATIVE_OPERATIONS)[number];
@@ -490,6 +564,47 @@ function invalidDetail<T>(failure: MobileNativeBridgeFailure): MobileNativeValid
   return { ok: false, failure };
 }
 
+/**
+ * Structural walk of ONE payload value: counts object/array nodes (self and
+ * descendants) and reports the deepest nesting level. Returns `null` for
+ * non-plain structures (cycles, or containers created with a foreign
+ * prototype) — the caller treats that as unbounded, i.e. malformed. Primitive
+ * leaves cost nothing; a value that is only a primitive is a valid zero-node
+ * walk. Exported so the trusted host seam enforces the same budget the client
+ * adapter does before it forwards any payload onward.
+ */
+export function nativeBridgePayloadShape(
+  value: unknown,
+  maxNodes: number,
+  maxDepth: number
+): { nodes: number; depth: number } | null {
+  let nodes = 0;
+  const visit = (node: unknown, depth: number, seen: Set<object>): number | null => {
+    if (node === null || typeof node !== 'object') return depth - 1;
+    if (seen.has(node)) return null; // cycle → caller refuses
+    const proto = Object.getPrototypeOf(node);
+    const plain = proto === Object.prototype || proto === null;
+    if (!plain && !Array.isArray(node)) return null;
+    nodes += 1;
+    if (nodes > maxNodes || depth > maxDepth) return null;
+    seen.add(node);
+    let deepest = depth;
+    const children = Array.isArray(node)
+      ? (node as unknown[])
+      : Object.values(node as Record<string, unknown>);
+    for (const child of children) {
+      const childDepth = visit(child, depth + 1, seen);
+      if (childDepth === null) return null;
+      if (childDepth > deepest) deepest = childDepth;
+    }
+    seen.delete(node);
+    return deepest;
+  };
+  const depth = visit(value, 0, new Set());
+  if (depth === null) return null;
+  return { nodes, depth };
+}
+
 export function validateMobileNativePayload(
   raw: unknown
 ): MobileNativeValidation<MobileNativePayload | null> {
@@ -499,6 +614,21 @@ export function validateMobileNativePayload(
       nativeBridgeFailure(
         'mobile_bridge_malformed_envelope',
         'payload must be a plain object or null'
+      )
+    );
+  }
+  const shape = nativeBridgePayloadShape(
+    raw,
+    MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_NODES,
+    MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_DEPTH
+  );
+  if (shape === null) {
+    return invalidDetail(
+      nativeBridgeFailure(
+        'mobile_bridge_malformed_envelope',
+        `payload exceeds the bridge structure budget (at most ${String(
+          MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_NODES
+        )} nodes, depth ${String(MOBILE_NATIVE_BRIDGE_MAX_PAYLOAD_DEPTH)}, no cycles)`
       )
     );
   }
@@ -531,6 +661,66 @@ export function isValidNativeBridgeChannel(value: unknown): value is string {
 }
 
 /**
+ * v1.5 canonical submission vocabulary — the EXACT top-level key set of
+ * `sessionSubmissionRequestSchema` (session-inputs.ts). The bridge freezes
+ * only this finite top-level allowlist on top of the whole-envelope bounds
+ * (256 KiB UTF-8 + node/depth budgets) and then validates the payload with
+ * the SAME shared zod schema the trusted entry and the desktop route parse —
+ * one business schema, no hand-mirrored nested duplicate that can drift.
+ * `kind` is REQUIRED (the shared composer always sends it; `session.input.
+ * submit` did not exist in v1.4, so there is no older wire to stay optional
+ * for).
+ */
+const SESSION_SUBMIT_FIELDS = [
+  'submissionToken',
+  'sessionId',
+  'projectId',
+  'kind',
+  'targetRunId',
+  'expectedControlRevision',
+  'plugins',
+  'connectors',
+  'skills',
+  'modelId',
+  'externalAgent',
+  'externalProjectGrantId',
+  'agentId',
+  'agentDebug',
+  'agents',
+  'knowledgeBaseIds',
+  'resourceReferences',
+  'documentReferences',
+  'runtimeMode',
+  'text',
+  'content',
+  'executionOptions',
+  'reviewedPlan',
+  'attachmentVersionIds'
+] as const;
+
+const includesValue = <T extends string>(list: readonly T[], value: unknown): value is T =>
+  typeof value === 'string' && (list as readonly string[]).includes(value);
+
+const isBoundedString = (value: unknown, min: number, max: number): value is string =>
+  typeof value === 'string' && value.length >= min && value.length <= max;
+
+const isNonNegativeInt = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/**
+ * Shared sequence-cursor ceiling for session reads (v1.5): inputSeq/previewSeq
+ * cursors AND the `Number.MAX_SAFE_INTEGER` head-sentinel the shared UI sends
+ * for "everything before now" (`useSessionView` first hydration and meeting
+ * intelligence both issue `before: Number.MAX_SAFE_INTEGER`) are SAFE integers
+ * by contract — the shared safe-integer cursor vocabulary, mirrored on the
+ * Kotlin transport guard and the trusted wire's own 2^53-1 integer bound.
+ * Capping these below the sentinel would reject every real initial timeline
+ * load while mocked tests still pass; anything BEYOND a safe integer is still
+ * refused (no such cursor can exist in the shared domain).
+ */
+const SESSION_SEQ_MAX = Number.MAX_SAFE_INTEGER;
+
+/**
  * Strict per-operation payload schema. `host.describe` takes NO payload;
  * `host.events` takes null or `{ topic }` only; `account.bootstrap` takes
  * null, `{}`, or `{ userAgent }` (≤256 chars, the only audit metadata a
@@ -538,6 +728,8 @@ export function isValidNativeBridgeChannel(value: unknown): value is string {
  * v1.2: `session.list` / `model.settings.get` / `agent.catalog` take null;
  * `session.create` takes null or `{ title }` (string ≤200); `session.history`
  * takes `{ sessionId }` with an optional integer `limit` (1..200);
+ * (v1.5 widened `session.list` to also accept `{ cursor?, limit? }` — the
+ * shared paging lane crosses verbatim instead of freezing a first page);
  * `model.settings.save` takes `{ defaultModelId }` (string, required) with an
  * optional `defaultModelName` string; `model.provider.save` takes
  * `{ providerKey, name, baseUrl }` to create or `{ providerId, ...patch }` to
@@ -547,11 +739,34 @@ export function isValidNativeBridgeChannel(value: unknown): value is string {
  * v1.3: `navigation.back.consume` takes EXACTLY `{ requestId, consumed }`,
  * where `requestId` is a host-minted `nbk-` token being echoed back — the
  * page invents no token and attaches nothing else to the reply.
- * NULL EQUALS ABSENT for every optional field across all operations — the
- * native validator mirrors this rule exactly. `model.settings.save` accepts
- * no `apiKey` (provider keys belong to `model.provider.save` only). Unknown
- * fields are refused. There is deliberately no generic passthrough: a payload
- * this protocol has not frozen is malformed, not best-effort accepted.
+ * v1.5 adds the conversation-slice operations the SHARED session UI drives:
+ * `session.draft.create` and `runtime.modes` take NO payload;
+ * `session.submission.status` takes `{ token }` (string 16..200);
+ * `session.control` takes `{ sessionId, controlToken, action, ... }` with the
+ * frozen control vocabulary (stop/continue/cancel_queued/edit_queued);
+ * `session.detail` takes `{ sessionId, afterInputSeq?, limit?, pendingOnly? }`;
+ * `session.items` takes `{ sessionId, after?, before?, limit? }`;
+ * `session.events` takes `{ sessionId, cursor?, previewSeq?, limit? }` (the
+ * merged durable-page + bounded-preview poll); and `session.input.submit`
+ * takes the CANONICAL submission body: after the finite transport bounds and
+ * a frozen TOP-LEVEL key allowlist, the payload is validated by the SAME
+ * shared `sessionSubmissionRequestSchema` the trusted entry and the desktop
+ * route parse (one business schema; no hand-mirrored nested duplicate), and
+ * crosses VERBATIM.
+ * v1.7 adds the authorized-model operations: `model.default.get` takes NO
+ * payload; `model.catalog` takes null or `{ view?, operation? }` with the
+ * route's frozen values (each optional field NULL EQUALS ABSENT, and the
+ * trusted entry applies the route's own defaulting); `model.default.save`
+ * takes EXACTLY `{ defaultModelId }` (string 1..256 — the shared
+ * preferenceUpdateSchema bound).
+ * NULL EQUALS ABSENT for every optional field of the operations this module
+ * validates by hand — the native validator mirrors those rules exactly.
+ * `session.input.submit` instead follows the canonical schema exactly as the
+ * desktop HTTP route does (an explicit null is a validation failure there
+ * too). `model.settings.save` accepts no `apiKey` (provider keys belong to
+ * `model.provider.save` only). Unknown fields are refused. There is
+ * deliberately no generic passthrough: a payload this protocol has not
+ * frozen is malformed, not best-effort accepted.
  */
 export function validateMobileNativeOperationPayload(
   operation: MobileNativeOperation,
@@ -567,9 +782,14 @@ export function validateMobileNativeOperationPayload(
   }
   if (
     operation === 'account.current' ||
-    operation === 'session.list' ||
+    operation === 'session.draft.create' ||
+    operation === 'runtime.modes' ||
     operation === 'model.settings.get' ||
-    operation === 'agent.catalog'
+    operation === 'model.default.get' ||
+    operation === 'agent.catalog' ||
+    operation === 'account.connection.list' ||
+    operation === 'account.connection.authorization.status' ||
+    operation === 'account.connection.authorization.cancel'
   ) {
     if (payload !== null) {
       return invalidDetail(
@@ -580,6 +800,128 @@ export function validateMobileNativeOperationPayload(
       );
     }
     return { ok: true, value: null };
+  }
+  if (operation === 'account.connection.authorization.start') {
+    // FINITE transport bound only: a non-empty bounded origin string. Whether
+    // the origin is an admissible HTTPS service is the shared flow core's
+    // decision (authorizationOrigin), never this validator's.
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'account.connection.authorization.start requires { origin }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (keys.length !== 1 || keys[0] !== 'origin' || !isBoundedString(payload['origin'], 1, 2048)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'account.connection.authorization.start requires a bounded origin field (1..2048 chars)'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'account.connection.preview' || operation === 'account.connection.connect') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          `${operation} requires { authorizationCode }`
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (keys.some((key) => key !== 'authorizationCode' && key !== 'confirmAccountId')) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          `${operation} accepts only authorizationCode and confirmAccountId`
+        )
+      );
+    }
+    if (!isBoundedString(payload['authorizationCode'], 1, 4096)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          `${operation} requires a bounded authorizationCode field (1..4096 chars)`
+        )
+      );
+    }
+    const confirmAccountId = payload['confirmAccountId'];
+    if (confirmAccountId !== undefined && confirmAccountId !== null && !isBoundedString(confirmAccountId, 1, 256)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          `${operation} confirmAccountId must be a bounded non-empty string`
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'account.connection.revoke') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'account.connection.revoke requires { connectionId }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (
+      keys.length !== 1 ||
+      keys[0] !== 'connectionId' ||
+      !isBoundedString(payload['connectionId'], 1, 128)
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'account.connection.revoke requires a bounded connectionId field (1..128 chars)'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'session.list') {
+    // v1.5 paging lane: the shared listSessions client follows `nextCursor`
+    // through this payload; without it the bridge would freeze the wire to a
+    // forever-repeated first page. NULL EQUALS ABSENT for both fields.
+    if (payload === null) return { ok: true, value: null };
+    const keys = Object.keys(payload);
+    if (keys.some((key) => key !== 'cursor' && key !== 'limit')) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.list accepts only cursor and limit'
+        )
+      );
+    }
+    const cursor = payload['cursor'];
+    if (cursor !== undefined && cursor !== null && !isBoundedString(cursor, 1, 512)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.list cursor must be a bounded non-empty string'
+        )
+      );
+    }
+    const limit = payload['limit'];
+    if (
+      limit !== undefined &&
+      limit !== null &&
+      (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 100)
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.list limit must be an integer between 1 and 100'
+        )
+      );
+    }
+    return { ok: true, value: payload };
   }
   if (operation === 'session.create') {
     if (payload === null) return { ok: true, value: null };
@@ -642,6 +984,192 @@ export function validateMobileNativeOperationPayload(
           'mobile_bridge_malformed_envelope',
           'session.history limit must be an integer between 1 and 200'
         )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'session.submission.status') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.submission.status requires { token }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (keys.length !== 1 || keys[0] !== 'token' || !isBoundedString(payload['token'], 1, 200)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.submission.status requires a bounded token field'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'session.control') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.control requires an object payload'
+        )
+      );
+    }
+    const controlFail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
+      invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', detail));
+    const keys = Object.keys(payload);
+    if (
+      keys.some((key) =>
+        !['sessionId', 'controlToken', 'action', 'expectedControlRevision', 'inputId', 'text', 'scope'].includes(key)
+      )
+    ) {
+      return controlFail(
+        'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/text/scope'
+      );
+    }
+    if (!isBoundedString(payload['sessionId'], 8, 64)) {
+      return controlFail('session.control requires a bounded sessionId');
+    }
+    if (!isBoundedString(payload['controlToken'], 1, 256)) {
+      return controlFail('session.control requires a bounded controlToken');
+    }
+    const action = payload['action'];
+    if (
+      !includesValue(
+        ['stop', 'continue', 'cancel_queued', 'edit_queued'] as const,
+        action
+      )
+    ) {
+      return controlFail(
+        'session.control action must be stop, continue, cancel_queued or edit_queued'
+      );
+    }
+    const revision = payload['expectedControlRevision'];
+    if (revision !== undefined && revision !== null && !isNonNegativeInt(revision)) {
+      return controlFail('session.control expectedControlRevision must be a non-negative integer');
+    }
+    const inputId = payload['inputId'];
+    if (inputId !== undefined && inputId !== null && !isBoundedString(inputId, 1, 128)) {
+      return controlFail('session.control inputId must be a bounded id string');
+    }
+    const text = payload['text'];
+    if (text !== undefined && text !== null && (typeof text !== 'string' || text.length > 100_000)) {
+      return controlFail('session.control text must be a bounded string when present');
+    }
+    const scope = payload['scope'];
+    if (scope !== undefined && scope !== null && !includesValue(['session', 'run'] as const, scope)) {
+      return controlFail('session.control scope must be session or run');
+    }
+    if (
+      (action === 'cancel_queued' || action === 'edit_queued') &&
+      (inputId === undefined || inputId === null)
+    ) {
+      return controlFail('session.control requires inputId for cancel_queued/edit_queued');
+    }
+    if (action === 'edit_queued' && (text === undefined || text === null)) {
+      return controlFail('session.control requires text for edit_queued');
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'session.detail' || operation === 'session.items' || operation === 'session.events') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          `${operation} requires { sessionId }`
+        )
+      );
+    }
+    const fail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
+      invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', detail));
+    const keys = Object.keys(payload);
+    const allowed =
+      operation === 'session.detail'
+        ? ['sessionId', 'afterInputSeq', 'limit', 'pendingOnly']
+        : operation === 'session.items'
+          ? ['sessionId', 'after', 'before', 'limit']
+          : ['sessionId', 'cursor', 'previewSeq', 'limit', 'from'];
+    if (keys.some((key) => !allowed.includes(key))) {
+      return fail(`${operation} accepts only ${allowed.join('/')}`);
+    }
+    if (!isBoundedString(payload['sessionId'], 8, 64)) {
+      return fail(`${operation} requires a bounded sessionId`);
+    }
+    const optionalInt = (key: string, min: number, max: number): boolean => {
+      const value = payload[key];
+      if (value === undefined || value === null) return true;
+      return (
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value >= min &&
+        value <= max
+      );
+    };
+    if (operation === 'session.detail') {
+      if (!optionalInt('afterInputSeq', 0, SESSION_SEQ_MAX) || !optionalInt('limit', 1, 1000)) {
+        return fail('session.detail afterInputSeq/limit must be bounded integers');
+      }
+      const pendingOnly = payload['pendingOnly'];
+      if (pendingOnly !== undefined && pendingOnly !== null && typeof pendingOnly !== 'boolean') {
+        return fail('session.detail pendingOnly must be a boolean when present');
+      }
+    } else if (operation === 'session.items') {
+      if (
+        !optionalInt('after', 0, SESSION_SEQ_MAX) ||
+        !optionalInt('before', 0, SESSION_SEQ_MAX) ||
+        !optionalInt('limit', 1, 1000)
+      ) {
+        return fail('session.items after/before/limit must be bounded integers');
+      }
+    } else {
+      if (!optionalInt('previewSeq', 0, SESSION_SEQ_MAX) || !optionalInt('limit', 1, 100)) {
+        return fail('session.events previewSeq/limit must be bounded integers');
+      }
+      const cursor = payload['cursor'];
+      if (cursor !== undefined && cursor !== null && !isBoundedString(cursor, 1, 512)) {
+        return fail('session.events cursor must be a bounded non-empty string');
+      }
+      const from = payload['from'];
+      if (from !== undefined && from !== null && !includesValue(['head'] as const, from)) {
+        return fail('session.events from must be head when present');
+      }
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'session.input.submit') {
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'session.input.submit requires a submission payload'
+        )
+      );
+    }
+    const submitFail = (detail: string): MobileNativeValidation<MobileNativePayload | null> =>
+      invalidDetail(nativeBridgeFailure('mobile_bridge_malformed_envelope', detail));
+    const keys = Object.keys(payload);
+    if (keys.some((key) => !(SESSION_SUBMIT_FIELDS as readonly string[]).includes(key))) {
+      return submitFail(
+        'session.input.submit accepts only the canonical submission fields (sessionSubmissionRequestSchema)'
+      );
+    }
+    // Business validation is the ONE canonical schema (`session-inputs.ts`),
+    // parsed here over the payload that has already passed the finite
+    // transport bounds (whole-envelope UTF-8 budget + node/depth budgets +
+    // the top-level allowlist above). No nested hand-mirrored duplicate is
+    // kept on this path: it drifted once (plugin presence) and the desktop
+    // route, the trusted entry and this bridge now all enforce the SAME zod
+    // contract. The payload crosses VERBATIM — nothing is stripped, defaulted
+    // or mutated here; `kind` is required exactly as the shared composer
+    // sends it.
+    const parsed = sessionSubmissionRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const where = issue?.path?.length ? ` at ${issue.path.join('.')}` : '';
+      return submitFail(
+        `session.input.submit failed the canonical submission contract${where}: ${issue?.message ?? 'unknown'}`
       );
     }
     return { ok: true, value: payload };
@@ -769,6 +1297,7 @@ export function validateMobileNativeOperationPayload(
           )
         );
       }
+      if (key === 'displayName' && compatibleTextSchema(200).safeParse(value).success) continue;
       if (typeof value !== 'string' || value.length === 0) {
         return invalidDetail(
           nativeBridgeFailure(
@@ -840,6 +1369,84 @@ export function validateMobileNativeOperationPayload(
         nativeBridgeFailure(
           'mobile_bridge_malformed_envelope',
           'model.settings.save defaultModelName must be a string when present'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'model.catalog') {
+    // The desktop `GET /api/self/v1/models` query vocabulary, frozen: null is
+    // the whole query absent; otherwise only `view`/`operation` may appear,
+    // each null-or-absent or one of the route's frozen values. Defaulting is
+    // the trusted entry's (the route's own), never a guess here.
+    if (payload === null) return { ok: true, value: null };
+    const keys = Object.keys(payload);
+    if (keys.some((key) => key !== 'view' && key !== 'operation')) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.catalog payload accepts only view and operation'
+        )
+      );
+    }
+    const view = payload['view'];
+    if (
+      view !== undefined &&
+      view !== null &&
+      (typeof view !== 'string' ||
+        (view !== 'full' && view !== 'authoring' && view !== 'execution'))
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.catalog view must be full, authoring or execution when present'
+        )
+      );
+    }
+    const catalogOperation = payload['operation'];
+    if (
+      catalogOperation !== undefined &&
+      catalogOperation !== null &&
+      (typeof catalogOperation !== 'string' ||
+        (catalogOperation !== 'language' &&
+          catalogOperation !== 'embedding' &&
+          catalogOperation !== 'all'))
+    ) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.catalog operation must be language, embedding or all when present'
+        )
+      );
+    }
+    return { ok: true, value: payload };
+  }
+  if (operation === 'model.default.save') {
+    // The shared preferenceUpdateSchema bound (min 1, max 256), frozen here;
+    // whether the identifier names an authorized personal or connected model
+    // is the trusted entry's verdict, never this validator's.
+    if (payload === null) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.default.save requires { defaultModelId }'
+        )
+      );
+    }
+    const keys = Object.keys(payload);
+    if (keys.length !== 1 || keys[0] !== 'defaultModelId') {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.default.save accepts only defaultModelId'
+        )
+      );
+    }
+    if (!isBoundedString(payload['defaultModelId'], 1, 256)) {
+      return invalidDetail(
+        nativeBridgeFailure(
+          'mobile_bridge_malformed_envelope',
+          'model.default.save requires a bounded defaultModelId string (1..256 chars)'
         )
       );
     }

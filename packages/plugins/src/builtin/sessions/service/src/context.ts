@@ -10,7 +10,8 @@ import { isCompanionGreetingActor } from './companion-greeting.js';
  * event log and items stay complete for replay and audit.
  */
 
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from './platform-hash.js';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { effectiveRole, SessionError } from './domain.js';
 import {
   inheritAudience,
@@ -572,7 +573,7 @@ export class SessionContextService {
     });
     const snapshot: ContextSnapshot = {
       sections,
-      digest: createHash('sha256').update(canonical(sections)).digest('hex'),
+      digest: requireDefaultSessionsHash().sha256Hex(canonical(sections)),
       accounting: {
         inherited: {
           included: inheritedSections.length,
@@ -603,7 +604,7 @@ export class SessionContextService {
     if (
       inputChars > (options.budgets?.inputChars ?? 8 * 1024 * 1024) ||
       agentChars > (options.budgets?.agentChars ?? 8 * 1024 * 1024) ||
-      Buffer.byteLength(canonical(sections)) > 16 * 1024 * 1024
+      utf8ByteLength(canonical(sections)) > 16 * 1024 * 1024
     )
       throw new SessionError(
         'invalid_request',
@@ -798,7 +799,7 @@ export class SessionContextService {
       after = page.lastSeq;
     }
     const audience = automatic?.audience === 'members' ? 'members' : inheritAudience(audiences);
-    const digest = createHash('sha256').update(summaryText).digest('hex').slice(0, 16);
+    const digest = requireDefaultSessionsHash().sha256Hex(summaryText).slice(0, 16);
     const eventId = `context:compaction:${input.throughSeq}:${digest}`;
     await this.store.appendEvents(scope, sessionId, [
       {
@@ -852,7 +853,7 @@ export class SessionContextService {
         ...(afterEventSeq === undefined ? {} : { afterEventSeq }),
         limit: 1000
       });
-      bytes += Buffer.byteLength(canonical(page));
+      bytes += utf8ByteLength(canonical(page));
       inputs.push(...page);
       if (inputs.length > 10_000 || bytes > 16 * 1024 * 1024)
         throw new SessionError('invalid_request', '会话历史超过读取预算，请先压缩历史。');
@@ -878,7 +879,7 @@ export class SessionContextService {
         afterSeq: afterItem,
         limit: 1000
       });
-      bytes += Buffer.byteLength(canonical(page));
+      bytes += utf8ByteLength(canonical(page));
       items.push(...page);
       if (items.length > 10_000 || bytes > 16 * 1024 * 1024)
         throw new SessionError('invalid_request', '会话投影超过读取预算，请先压缩历史。');

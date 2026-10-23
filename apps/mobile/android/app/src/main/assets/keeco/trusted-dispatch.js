@@ -107,6 +107,14 @@
    * stored. Typed native failures (corrupt envelope / tag mismatch / key
    * invalidated / unavailable) cross as Error objects and are NEVER mapped
    * to null — a broken stored credential must not read as an absence.
+   *
+   * The AAD-authenticated face (phase 5d enterprise) additionally binds a
+   * ciphertext to its row: the aad string's UTF-8 bytes are GCM
+   * authenticated, so a blob copied between rows refuses to open. v2
+   * envelopes carry their keyring slot (active key id for provenance —
+   * reported only once the slot proves usable). sealedByActiveKey
+   * AUTHENTICATES the tag under the active key before answering true; a
+   * wrong-row aad or tampered blob answers false so the owner re-seals.
    */
   var secretsFacility = {
     seal: function (plaintext) {
@@ -122,7 +130,104 @@
         throw new Error('keeco_secret_open_failed: ' + outcome.__error__);
       }
       return outcome.value === null ? null : outcome.value;
+    },
+    sealAad: function (plaintext, aad) {
+      var outcome = JSON.parse(__keecoSealAad(String(plaintext), String(aad)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_seal_failed: ' + outcome.__error__);
+      }
+      return outcome.value;
+    },
+    openAad: function (ref, aad) {
+      var outcome = JSON.parse(__keecoOpenAad(String(ref), String(aad)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_open_failed: ' + outcome.__error__);
+      }
+      return outcome.value;
+    },
+    activeKeyId: function () {
+      var outcome = JSON.parse(__keecoActiveKeyId());
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_keyring_failed: ' + outcome.__error__);
+      }
+      return outcome.value;
+    },
+    sealedByActiveKey: function (ref, aad) {
+      var outcome = JSON.parse(__keecoSealedByActiveKey(String(ref), String(aad)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_keyring_failed: ' + outcome.__error__);
+      }
+      return outcome.value === true;
     }
+  };
+
+  /*
+   * Bounded native HTTP facility (phase 5d). open() starts a job on the
+   * native HTTPS transport (https-only, redirects never followed, platform
+   * TLS); progress arrives as async events, never return values. read() asks
+   * for the NEXT chunk (exactly one chunk/end/error event answers it);
+   * cancel() aborts the job — disconnecting the socket, which is also how a
+   * Run stop aborts in-flight model HTTP.
+   */
+  var httpFacility = {
+    open: function (request) {
+      var outcome = JSON.parse(__keecoHttpOpen(JSON.stringify(request)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_http_failed: ' + outcome.__error__);
+      }
+      return { jobId: outcome.jobId };
+    },
+    read: function (jobId) {
+      __keecoHttpRead(jobId);
+    },
+    cancel: function (jobId) {
+      __keecoHttpCancel(jobId);
+    }
+  };
+
+  /* Native-scheduled timers; fires arrive as async events, never inline. */
+  var timersFacility = {
+    start: function (kind, delayMs) {
+      var outcome = JSON.parse(__keecoTimerStart(kind, delayMs));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_timer_failed: ' + outcome.__error__);
+      }
+      return outcome.id;
+    },
+    clear: function (id) {
+      __keecoTimerClear(id);
+    }
+  };
+
+  /*
+   * The async event pump: the bundle registers ONE sink at initialize;
+   * native coalesces events and evaluates the FIXED `__keecoPumpAsync()`
+   * expression (constants only — payloads never touch source), which drains
+   * the queue through __keecoTakeAsyncEvents() and forwards the batch.
+   *
+   * Delivery is deliberately NOT contained here: the batch was already
+   * DEQUEUED natively, so a failed delivery cannot be retried — swallowing
+   * it would report a clean pump after SILENT LOSS. A sink-level failure
+   * propagates to the native pump loop, which aborts the async lane,
+   * quarantines the realm and signals the host (outcome unknown). Ordinary
+   * timer-user callback exceptions are a different thing and are contained
+   * INSIDE the realm-standard sink (each callback has its own guard).
+   */
+  var asyncSink = null;
+  var asyncFacility = {
+    setSink: function (fn) {
+      if (typeof fn !== 'function') {
+        throw new Error('the async sink must be a function');
+      }
+      asyncSink = fn;
+    }
+  };
+
+  globalThis.__keecoPumpAsync = function () {
+    var raw = __keecoTakeAsyncEvents();
+    if (raw === null || raw === '' || asyncSink === null) return null;
+    asyncSink(JSON.parse(raw));
+    return null;
   };
 
   globalThis.__keecoEngine = null;
@@ -156,7 +261,10 @@
             crypto: cryptoFacility,
             sqlite: sqliteBinding,
             clock: clockFacility,
-            secrets: secretsFacility
+            secrets: secretsFacility,
+            http: httpFacility,
+            timers: timersFacility,
+            async: asyncFacility
           },
           settings: {
             sessionTtlMs: pending.sessionTtlMs,

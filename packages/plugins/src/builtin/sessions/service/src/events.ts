@@ -16,6 +16,12 @@ import type {
   SessionPreviewFrame
 } from '@keeco/contracts';
 import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
+import {
+  decodeBase64UrlBytes,
+  encodeBase64UrlText,
+  utf8Codec
+} from './codec.js';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { contentVisible, contentSourceInputSeq } from './policy.js';
 import type { SessionProjectionStore } from './projection.js';
 import type { SessionItemView } from '@keeco/contracts';
@@ -42,13 +48,15 @@ interface CursorPayload {
 }
 
 function mintCursor(payload: CursorPayload): SessionCursor {
-  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  return encodeBase64UrlText(JSON.stringify(payload));
 }
 
 function parseCursor(cursor: string): CursorPayload | null {
   let decoded: unknown;
   try {
-    decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    const bytes = decodeBase64UrlBytes(cursor);
+    if (bytes === null) return null;
+    decoded = JSON.parse(utf8Codec().decode(bytes));
   } catch {
     return null;
   }
@@ -406,7 +414,7 @@ export class SessionPreviewHub {
   /** Publish one frame; duplicate frame identities are dropped. */
   publish(frame: SessionPreviewFrame): void {
     // Publishers are internal too: schema validation at HTTP is insufficient.
-    if (Buffer.byteLength(JSON.stringify(frame)) > 16 * 1024) return;
+    if (utf8ByteLength(JSON.stringify(frame)) > 16 * 1024) return;
     const sessionKey = frame.sessionId;
     if (!this.frames.has(sessionKey) && this.frames.size >= 128)
       this.clear(this.frames.keys().next().value!);

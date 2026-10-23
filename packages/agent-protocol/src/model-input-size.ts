@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { DriverTranscriptEntry } from './messages.js';
 import type { ModelToolSpec } from './model.js';
 
@@ -28,7 +29,7 @@ export interface ModelInputSize {
   toolResultsByTool: { tool: string | null; entries: number; contentBytes: number }[];
 }
 
-const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
+const jsonBytes = (value: unknown): number => utf8ByteLength(JSON.stringify(value));
 const textBytes = (value: string): number => jsonBytes(value) - 2;
 
 /** Deterministic and read-only. Measure after runtime instructions are added.

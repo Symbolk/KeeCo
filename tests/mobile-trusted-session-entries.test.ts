@@ -41,8 +41,9 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  *  - `session.list` paginates at 50 with a REAL cursor when more durable
  *    sessions exist — inside a bare realm that has no TextEncoder, no
  *    TextDecoder and no Buffer;
- *  - `agent.catalog` reports the ONE native built-in agent with the HONEST
- *    `executionAvailable: false` until the execution stage exists;
+ *  - `agent.catalog` reports the ONE native built-in agent with a COMPUTED
+ *    availability verdict (fresh realm: no model configured, no fetch →
+ *    executionAvailable false with both gaps named in `missing`);
  *  - malformed payloads fail `trusted_payload_invalid`, and no settlement
  *    ever carries SQL text or the session token.
  *
@@ -89,11 +90,7 @@ async function ok(
 }
 
 /** One settlement kept whole, for the no-secrets scan. */
-async function raw(
-  host: TrustedEngineHost,
-  entry: string,
-  payload: unknown
-): Promise<unknown> {
+async function raw(host: TrustedEngineHost, entry: string, payload: unknown): Promise<unknown> {
   return host.invoke(entry, payload);
 }
 
@@ -208,7 +205,9 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(created['lifecycle']).toBe('open');
         // The SAME engine lists it immediately.
         const live = readSessions(await ok(first.host, 'session.list', null));
-        expect(live).toEqual([{ sessionId: String(created['sessionId']), title: 'durable conversation' }]);
+        expect(live).toEqual([
+          { sessionId: String(created['sessionId']), title: 'durable conversation' }
+        ]);
       } finally {
         await first.close();
       }
@@ -286,7 +285,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           modelId: 'gpt-test-1',
           displayName: 'GPT Test'
         });
-        expect(model['model']).toMatchObject({ modelId: 'gpt-test-1', displayName: 'GPT Test' });
+        expect(model['model']).toMatchObject({ modelId: 'gpt-test-1', name: { zh: 'GPT Test' } });
 
         // no-dead-defaults is REAL: a model that does not resolve is refused.
         const dead = (await raw(first.host, 'model.settings.save', {
@@ -300,7 +299,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         });
         expect(saved['defaultModelId']).toBe('gpt-test-1');
         // The display name is DERIVED by the service from the resolved model.
-        expect(saved['defaultModelName']).toBe('GPT Test');
+        expect(saved['defaultModelName']).toEqual({ zh: 'GPT Test' });
 
         // api keys never enter the preference: typed refusal, nothing changed.
         const refused = (await raw(first.host, 'model.settings.save', {
@@ -329,7 +328,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(String(again['accountId'])).toBe(accountId);
         const settings = await ok(second.host, 'model.settings.get', null);
         expect(settings['defaultModelId']).toBe('gpt-test-1');
-        expect(settings['defaultModelName']).toBe('GPT Test');
+        expect(settings['defaultModelName']).toEqual({ zh: 'GPT Test' });
         const providers = settings['providers'] as Record<string, unknown>[];
         expect(providers).toHaveLength(1);
         expect(providers[0]).toMatchObject({ credentialStatus: 'ok' });
@@ -368,7 +367,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     });
   });
 
-  it('agent.catalog reports the one native built-in agent honestly (no execution claim)', async () => {
+  it('agent.catalog reports the one native built-in agent honestly (computed, never asserted)', async () => {
     await withFile(async (path) => {
       const engine = await freshHost(path, Date.now());
       try {
@@ -379,8 +378,12 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(agents[0]).toMatchObject({
           id: 'keeco-agent',
           builtIn: true,
-          // HONEST: the Run pump does not exist in the bundle yet.
-          executionAvailable: false
+          // HONEST: the execution lane is composed, but this fresh realm has
+          // NO configured model (no default preference, no credentialed
+          // provider) and NO fetch facility — so execution stays unavailable
+          // with BOTH concrete gaps named, never a blanket false.
+          executionAvailable: false,
+          missing: ['model_configuration', 'model_transport']
         });
       } finally {
         await engine.close();
@@ -406,9 +409,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         }
         // The whole settlement corpus carries no SQL text and no token
         // material across the ABI.
-        const settlementText = JSON.stringify(
-          await raw(engine.host, 'session.list', null)
-        );
+        const settlementText = JSON.stringify(await raw(engine.host, 'session.list', null));
         expect(settlementText).not.toMatch(/SELECT|INSERT|CREATE TABLE/);
         expect(settlementText).not.toContain('acs_');
       } finally {

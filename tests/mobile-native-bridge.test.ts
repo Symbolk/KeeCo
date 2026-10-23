@@ -186,10 +186,12 @@ class ScriptedStreamCarrier implements MobileNativeBridgeCarrier {
   }
 
   /** Emits a well-formed event; defaults bind it to this stream and CHANNEL. */
-  emit(event: Omit<MobileNativeEventEnvelope, 'kind' | 'key' | 'channel'> & {
-    key?: string;
-    channel?: string;
-  }): void {
+  emit(
+    event: Omit<MobileNativeEventEnvelope, 'kind' | 'key' | 'channel'> & {
+      key?: string;
+      channel?: string;
+    }
+  ): void {
     const envelope: MobileNativeEventEnvelope = {
       kind: 'event',
       key: event.key ?? this.lastKey,
@@ -235,7 +237,10 @@ const failureOf = async (promise: Promise<unknown>): Promise<{ code: string; det
       return (error as MobileNativeBridgeError).failure;
     }
   );
-  return { code: failure.code, ...(failure.detail === undefined ? {} : { detail: failure.detail }) };
+  return {
+    code: failure.code,
+    ...(failure.detail === undefined ? {} : { detail: failure.detail })
+  };
 };
 
 const hostErrorCode = (run: () => unknown): MobileNativeHostFailureCode => {
@@ -272,7 +277,9 @@ describe('native bridge client adapter', () => {
     expect(readNativeBridgeCarrier({})).toBeNull();
     expect(readNativeBridgeCarrier('window')).toBeNull();
     expect(readNativeBridgeCarrier({ __keecoNativeBridge: {} })).toBeNull();
-    expect(readNativeBridgeCarrier({ __keecoNativeBridge: { request: 'not-a-function' } })).toBeNull();
+    expect(
+      readNativeBridgeCarrier({ __keecoNativeBridge: { request: 'not-a-function' } })
+    ).toBeNull();
     const shaped = { request: async () => null };
     expect(readNativeBridgeCarrier({ __keecoNativeBridge: shaped })).toBe(shaped);
   });
@@ -284,9 +291,9 @@ describe('native bridge client adapter', () => {
     await expect(failureOf(bridge.describe())).resolves.toMatchObject({
       code: 'mobile_bridge_unavailable'
     });
-    await expect(
-      failureOf(bridge.request('host.describe', null))
-    ).resolves.toMatchObject({ code: 'mobile_bridge_unavailable' });
+    await expect(failureOf(bridge.request('host.describe', null))).resolves.toMatchObject({
+      code: 'mobile_bridge_unavailable'
+    });
   });
 
   it('answers host.describe over the loopback with the negotiated protocol and report', async () => {
@@ -303,7 +310,10 @@ describe('native bridge client adapter', () => {
       local_execution: true
     });
     // A host speaking a higher additive minor still negotiates to the client's.
-    const ahead = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 1, minor: 5 } });
+    const ahead = createMobileNativeBridgeHost({
+      capabilities: {},
+      protocol: { major: 1, minor: MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR + 1 }
+    });
     const aheadCarrier = new LoopbackCarrier((envelope) => ahead.handle(envelope));
     const aheadBridge = createMobileNativeBridge({ carrier: aheadCarrier, newKey: keyFactory });
     await expect(aheadBridge.describe()).resolves.toMatchObject({ protocol: PROTOCOL });
@@ -311,14 +321,22 @@ describe('native bridge client adapter', () => {
     // accepted and the session negotiates DOWN to the shared older minor —
     // additive v1.2 operations ride `request()` per-operation availability,
     // not protocol rejection. Only a foreign MAJOR is refused (test below).
-    const older = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 1, minor: 1 } });
+    const older = createMobileNativeBridgeHost({
+      capabilities: {},
+      protocol: { major: 1, minor: 1 }
+    });
     const olderCarrier = new LoopbackCarrier((envelope) => older.handle(envelope));
     const olderBridge = createMobileNativeBridge({ carrier: olderCarrier, newKey: keyFactory });
-    await expect(olderBridge.describe()).resolves.toMatchObject({ protocol: { major: 1, minor: 1 } });
+    await expect(olderBridge.describe()).resolves.toMatchObject({
+      protocol: { major: 1, minor: 1 }
+    });
   });
 
   it('refuses a host that speaks a different protocol major', async () => {
-    const incompatible = createMobileNativeBridgeHost({ capabilities: {}, protocol: { major: 2, minor: 0 } });
+    const incompatible = createMobileNativeBridgeHost({
+      capabilities: {},
+      protocol: { major: 2, minor: 0 }
+    });
     const carrier = new LoopbackCarrier((envelope) => incompatible.handle(envelope));
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
     await expect(failureOf(bridge.describe())).resolves.toMatchObject({
@@ -367,7 +385,9 @@ describe('native bridge client adapter', () => {
       }
     ];
     for (const { response, code } of cases) {
-      const carrier: MobileNativeBridgeCarrier = { request: async (envelope) => response(envelope.key) };
+      const carrier: MobileNativeBridgeCarrier = {
+        request: async (envelope) => response(envelope.key)
+      };
       const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
       await expect(failureOf(bridge.request('host.describe'))).resolves.toMatchObject({ code });
     }
@@ -471,10 +491,15 @@ describe('native bridge client adapter', () => {
     });
     expect(carrier.requests).toHaveLength(0);
 
-    expect(validateMobileNativeOperationPayload('host.describe', null)).toEqual({ ok: true, value: null });
+    expect(validateMobileNativeOperationPayload('host.describe', null)).toEqual({
+      ok: true,
+      value: null
+    });
     expect(validateMobileNativeOperationPayload('host.events', null).ok).toBe(true);
     expect(validateMobileNativeOperationPayload('host.events', { topic: 'runs' }).ok).toBe(true);
-    expect(validateMobileNativeOperationPayload('host.events', { topic: 'runs', extra: 1 }).ok).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('host.events', { topic: 'runs', extra: 1 }).ok
+    ).toBe(false);
   });
 
   it('v1.1 account operations carry strict payloads (no passthrough)', () => {
@@ -510,9 +535,7 @@ describe('native bridge client adapter', () => {
   it('refuses a mangled resume cursor and a bad key factory before the wire', async () => {
     const { carrier, bridge } = loopback();
     await expect(
-      failureOf(
-        bridge.stream('host.events', null, { afterCursor: '../escape', onEvent: () => {} })
-      )
+      failureOf(bridge.stream('host.events', null, { afterCursor: '../escape', onEvent: () => {} }))
     ).resolves.toMatchObject({
       code: 'mobile_bridge_malformed_envelope',
       detail: 'afterCursor must be a host-issued cursor string'
@@ -529,7 +552,9 @@ describe('native bridge client adapter', () => {
     const { carrier, bridge } = loopback();
     const controller = new AbortController();
     controller.abort();
-    const failure = await failureOf(bridge.request('host.describe', null, { signal: controller.signal }));
+    const failure = await failureOf(
+      bridge.request('host.describe', null, { signal: controller.signal })
+    );
     expect(failure.code).toBe('mobile_bridge_cancelled');
     expect(failure.detail).toBe('aborted before send');
     expect(carrier.requests).toHaveLength(0);
@@ -662,18 +687,32 @@ describe('native bridge stream semantics', () => {
       request: (envelope) =>
         new Promise<unknown>((resolve) => {
           acceptance.resolve = () =>
-            resolve({ kind: 'result', protocol: PROTOCOL, key: envelope.key, result: { channel: CHANNEL } });
+            resolve({
+              kind: 'result',
+              protocol: PROTOCOL,
+              key: envelope.key,
+              result: { channel: CHANNEL }
+            });
         }),
       onEvent: (listener) => {
         // A full done event fired synchronously BEFORE registration returns.
-        listener({ kind: 'event', key: KEY, channel: CHANNEL, cursor: 'c1', done: true, event: null });
+        listener({
+          kind: 'event',
+          key: KEY,
+          channel: CHANNEL,
+          cursor: 'c1',
+          done: true,
+          event: null
+        });
         return () => {
           unsubscribed = true;
         };
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: () => KEY });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     let settledEarly = false;
     void pending.then(
       () => {
@@ -722,7 +761,9 @@ describe('native bridge stream semantics', () => {
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_protocol_incompatible'
     });
@@ -755,7 +796,9 @@ describe('native bridge stream semantics', () => {
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_cursor_invalid',
       detail: 'cursor expired'
@@ -789,7 +832,9 @@ describe('native bridge stream semantics', () => {
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_response_invalid',
       detail: 'the stream acceptance carries no valid channel generation'
@@ -824,7 +869,9 @@ describe('native bridge stream semantics', () => {
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: () => KEY });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_transport_failed',
       detail: 'the event channel delivered more events before acceptance than the bridge buffers'
@@ -858,7 +905,9 @@ describe('native bridge stream semantics', () => {
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: () => KEY });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     // Prompt: the rejection does not wait for the (never-arriving) acceptance
     // or the idle deadline.
     await expect(failureOf(pending)).resolves.toMatchObject({
@@ -901,7 +950,9 @@ describe('native bridge stream semantics', () => {
       }
     };
     const bridge = createMobileNativeBridge({ carrier, newKey: () => KEY });
-    const pending = bridge.stream('host.events', null, { onEvent: (event) => delivered.push(event) });
+    const pending = bridge.stream('host.events', null, {
+      onEvent: (event) => delivered.push(event)
+    });
     await expect(failureOf(pending)).resolves.toMatchObject({
       code: 'mobile_bridge_transport_failed',
       detail: 'the event channel delivered more events before acceptance than the bridge buffers'
@@ -940,7 +991,11 @@ describe('native bridge stream semantics', () => {
     });
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
     const events: unknown[] = [];
-    const pending = bridge.stream('host.events', { topic: 'runs' }, { onEvent: (event) => events.push(event) });
+    const pending = bridge.stream(
+      'host.events',
+      { topic: 'runs' },
+      { onEvent: (event) => events.push(event) }
+    );
     // Acceptance runs on a microtask; the early event flushes only after it.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(events).toEqual([{ hello: 1 }]);
@@ -952,7 +1007,14 @@ describe('native bridge stream semantics', () => {
       throw new Error('acceptance context missing');
     }
     // Completion on the same generation settles the stream.
-    carrier.emit({ kind: 'event', key: requestKey, channel, cursor: 'c2', done: true, event: null });
+    carrier.emit({
+      kind: 'event',
+      key: requestKey,
+      channel,
+      cursor: 'c2',
+      done: true,
+      event: null
+    });
     await expect(pending).resolves.toEqual({ lastCursor: 'c2' });
     expect(events).toEqual([{ hello: 1 }]);
   });
@@ -961,7 +1023,11 @@ describe('native bridge stream semantics', () => {
     const carrier = new ScriptedStreamCarrier();
     const bridge = createMobileNativeBridge({ carrier, newKey: keyFactory });
     const events: unknown[] = [];
-    const pending = bridge.stream('host.events', { topic: 'runs' }, { onEvent: (event) => events.push(event) });
+    const pending = bridge.stream(
+      'host.events',
+      { topic: 'runs' },
+      { onEvent: (event) => events.push(event) }
+    );
     expect(carrier.requests).toHaveLength(1);
     expect(carrier.afterCursorSeen).toBeNull();
     carrier.accept();
@@ -1269,9 +1335,23 @@ describe('native bridge trusted host seam', () => {
   it('refuses malformed, oversized, unserializable and schema-violating requests before handlers run', async () => {
     const host = fullHost();
     const malformed = await host.handle('nonsense');
-    expect(malformed).toMatchObject({ kind: 'failure', key: null, failure: { code: 'mobile_bridge_malformed_envelope' } });
-    const badKey = await host.handle({ kind: 'request', protocol: PROTOCOL, key: 'not-a-key', operation: 'host.events', payload: null });
-    expect(badKey).toMatchObject({ kind: 'failure', key: null, failure: { code: 'mobile_bridge_malformed_envelope' } });
+    expect(malformed).toMatchObject({
+      kind: 'failure',
+      key: null,
+      failure: { code: 'mobile_bridge_malformed_envelope' }
+    });
+    const badKey = await host.handle({
+      kind: 'request',
+      protocol: PROTOCOL,
+      key: 'not-a-key',
+      operation: 'host.events',
+      payload: null
+    });
+    expect(badKey).toMatchObject({
+      kind: 'failure',
+      key: null,
+      failure: { code: 'mobile_bridge_malformed_envelope' }
+    });
     const oversized = await host.handle({
       kind: 'request',
       protocol: PROTOCOL,
@@ -1280,14 +1360,27 @@ describe('native bridge trusted host seam', () => {
       payload: { topic: 'runs' },
       afterCursor: 'c'.repeat(280_000)
     });
-    expect(oversized).toMatchObject({ kind: 'failure', key: KEY, failure: { code: 'mobile_bridge_envelope_too_large' } });
-    const cyclic: Record<string, unknown> = { kind: 'request', protocol: PROTOCOL, key: KEY, operation: 'host.describe', payload: null };
+    expect(oversized).toMatchObject({
+      kind: 'failure',
+      key: KEY,
+      failure: { code: 'mobile_bridge_envelope_too_large' }
+    });
+    const cyclic: Record<string, unknown> = {
+      kind: 'request',
+      protocol: PROTOCOL,
+      key: KEY,
+      operation: 'host.describe',
+      payload: null
+    };
     cyclic['self'] = cyclic;
     const unserializable = await host.handle(cyclic);
     expect(unserializable).toMatchObject({
       kind: 'failure',
       key: KEY,
-      failure: { code: 'mobile_bridge_malformed_envelope', detail: 'request envelope is not serializable JSON' }
+      failure: {
+        code: 'mobile_bridge_malformed_envelope',
+        detail: 'request envelope is not serializable JSON'
+      }
     });
     const unknown = await host.handle({
       kind: 'request',
@@ -1296,7 +1389,11 @@ describe('native bridge trusted host seam', () => {
       operation: 'shell.exec',
       payload: null
     });
-    expect(unknown).toMatchObject({ kind: 'failure', key: KEY, failure: { code: 'mobile_bridge_unknown_operation' } });
+    expect(unknown).toMatchObject({
+      kind: 'failure',
+      key: KEY,
+      failure: { code: 'mobile_bridge_unknown_operation' }
+    });
     const incompatible = await host.handle({
       kind: 'request',
       protocol: { major: 2, minor: 0 },
@@ -1304,7 +1401,11 @@ describe('native bridge trusted host seam', () => {
       operation: 'host.events',
       payload: null
     });
-    expect(incompatible).toMatchObject({ kind: 'failure', key: KEY, failure: { code: 'mobile_bridge_protocol_incompatible' } });
+    expect(incompatible).toMatchObject({
+      kind: 'failure',
+      key: KEY,
+      failure: { code: 'mobile_bridge_protocol_incompatible' }
+    });
     const schema = await host.handle({
       kind: 'request',
       protocol: PROTOCOL,
@@ -1315,7 +1416,10 @@ describe('native bridge trusted host seam', () => {
     expect(schema).toMatchObject({
       kind: 'failure',
       key: KEY,
-      failure: { code: 'mobile_bridge_malformed_envelope', detail: 'host.describe takes no payload' }
+      failure: {
+        code: 'mobile_bridge_malformed_envelope',
+        detail: 'host.describe takes no payload'
+      }
     });
     const cursorOnDescribe = await host.handle({
       kind: 'request',
@@ -1328,7 +1432,10 @@ describe('native bridge trusted host seam', () => {
     expect(cursorOnDescribe).toMatchObject({
       kind: 'failure',
       key: KEY,
-      failure: { code: 'mobile_bridge_malformed_envelope', detail: 'host.describe does not accept afterCursor' }
+      failure: {
+        code: 'mobile_bridge_malformed_envelope',
+        detail: 'host.describe does not accept afterCursor'
+      }
     });
   });
 
@@ -1350,7 +1457,11 @@ describe('native bridge trusted host seam', () => {
     expect(describe).toMatchObject({
       kind: 'result',
       key: KEY,
-      result: { protocol: PROTOCOL, capabilities: { local_sqlite: false }, platformLabel: 'android-test' }
+      result: {
+        protocol: PROTOCOL,
+        capabilities: { local_sqlite: false },
+        platformLabel: 'android-test'
+      }
     });
     const resumed = await host.handle({
       kind: 'request',
@@ -1380,7 +1491,11 @@ describe('native bridge trusted host seam', () => {
       operation: 'host.events',
       payload: null
     });
-    expect(failed).toMatchObject({ kind: 'failure', key: KEY, failure: { code: 'mobile_bridge_operation_failed' } });
+    expect(failed).toMatchObject({
+      kind: 'failure',
+      key: KEY,
+      failure: { code: 'mobile_bridge_operation_failed' }
+    });
     const failure = (failed as MobileNativeFailureEnvelope).failure;
     expect(failure.detail).toBe('the native handler for host.events failed');
     expect(failure.detail).not.toContain('/Users');
@@ -1629,18 +1744,84 @@ describe('native bridge environment mapping', () => {
 
 describe('v1.2 durable conversation operations carry strict payloads', () => {
   it('no-payload operations refuse even an empty object', () => {
-    for (const operation of ['session.list', 'model.settings.get', 'agent.catalog'] as const) {
+    for (const operation of ['model.settings.get', 'agent.catalog'] as const) {
       expect(validateMobileNativeOperationPayload(operation, null).ok).toBe(true);
       expect(validateMobileNativeOperationPayload(operation, {}).ok).toBe(false);
     }
   });
 
+  it('session.list carries the v1.5 paging lane: null or bounded cursor/limit only', () => {
+    // v1.5 widened session.list from the v1.2 no-payload shape so the shared
+    // listSessions client can follow nextCursor through the wire; both fields
+    // stay optional (an absent field is the first page, exactly like null).
+    expect(validateMobileNativeOperationPayload('session.list', null).ok).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.list', {}).ok).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.list', { cursor: 'next-page' }).ok).toBe(
+      true
+    );
+    expect(validateMobileNativeOperationPayload('session.list', { limit: 25 }).ok).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.list', { cursor: 'next-page', limit: 25 }).ok
+    ).toBe(true);
+    // The lane stays frozen: unknown keys, an empty cursor and an out-of-range
+    // or non-integer limit are malformed, not best-effort accepted.
+    expect(validateMobileNativeOperationPayload('session.list', { extra: 1 }).ok).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.list', { cursor: '' }).ok).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.list', { limit: 0 }).ok).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.list', { limit: 101 }).ok).toBe(false);
+    expect(validateMobileNativeOperationPayload('session.list', { limit: 1.5 }).ok).toBe(false);
+  });
+
+  it('session.input.submit validates through the ONE canonical submission schema', () => {
+    // Top-level allowlist + canonical parse — no hand-mirrored nested
+    // duplicate on this path. A plain advance body crosses.
+    expect(
+      validateMobileNativeOperationPayload('session.input.submit', {
+        submissionToken: 'draft-token-0123456789',
+        kind: 'advance',
+        text: 'hello'
+      }).ok
+    ).toBe(true);
+    // Unknown top-level keys are refused at the frozen allowlist.
+    expect(
+      validateMobileNativeOperationPayload('session.input.submit', {
+        submissionToken: 'draft-token-0123456789',
+        kind: 'advance',
+        text: 'hello',
+        extra: 1
+      }).ok
+    ).toBe(false);
+    // The shared composer sends kind explicitly; its absence is the canonical
+    // schema's own refusal (this bridge never defaults it).
+    expect(
+      validateMobileNativeOperationPayload('session.input.submit', {
+        submissionToken: 'draft-token-0123456789',
+        text: 'hello'
+      }).ok
+    ).toBe(false);
+    // A nested cross-field rule enforced BY the canonical schema (not a
+    // bridge mirror): steer must name its target run.
+    expect(
+      validateMobileNativeOperationPayload('session.input.submit', {
+        submissionToken: 'draft-token-0123456789',
+        kind: 'steer',
+        text: 'hello'
+      }).ok
+    ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('session.input.submit', {
+        submissionToken: 'draft-token-0123456789',
+        kind: 'steer',
+        targetRunId: 'run-1',
+        text: 'hello'
+      }).ok
+    ).toBe(true);
+  });
+
   it('session.create accepts null, {}, or a bounded title only', () => {
     expect(validateMobileNativeOperationPayload('session.create', null).ok).toBe(true);
     expect(validateMobileNativeOperationPayload('session.create', {}).ok).toBe(true);
-    expect(
-      validateMobileNativeOperationPayload('session.create', { title: 'chat' }).ok
-    ).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.create', { title: 'chat' }).ok).toBe(true);
     expect(
       validateMobileNativeOperationPayload('session.create', { title: 'x'.repeat(201) }).ok
     ).toBe(false);
@@ -1648,9 +1829,9 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
   });
 
   it('session.history requires a sessionId with an optional bounded integer limit', () => {
-    expect(
-      validateMobileNativeOperationPayload('session.history', { sessionId: 's1' }).ok
-    ).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.history', { sessionId: 's1' }).ok).toBe(
+      true
+    );
     expect(
       validateMobileNativeOperationPayload('session.history', { sessionId: 's1', limit: 50 }).ok
     ).toBe(true);
@@ -1665,6 +1846,65 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
     ).toBe(false);
     expect(validateMobileNativeOperationPayload('session.history', null).ok).toBe(false);
     expect(validateMobileNativeOperationPayload('session.history', { limit: 5 }).ok).toBe(false);
+  });
+
+  it('conversation-slice read cursors carry the shared safe-integer sentinel vocabulary', () => {
+    // useSessionView's initial timeline hydration (and meeting intelligence)
+    // page with before: Number.MAX_SAFE_INTEGER — the shared UI head-sentinel.
+    // The seq cursors (after/before/afterInputSeq/previewSeq) accept the
+    // WHOLE safe-integer range so a real initial load is never rejected;
+    // only a non-safe integer is refused.
+    expect(
+      validateMobileNativeOperationPayload('session.items', {
+        sessionId: '0123456789abcdef',
+        before: Number.MAX_SAFE_INTEGER,
+        limit: 40
+      }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.items', {
+        sessionId: '0123456789abcdef',
+        after: Number.MAX_SAFE_INTEGER
+      }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.detail', {
+        sessionId: '0123456789abcdef',
+        afterInputSeq: Number.MAX_SAFE_INTEGER
+      }).ok
+    ).toBe(true);
+    expect(
+      validateMobileNativeOperationPayload('session.events', {
+        sessionId: '0123456789abcdef',
+        previewSeq: Number.MAX_SAFE_INTEGER
+      }).ok
+    ).toBe(true);
+    // Beyond a safe integer is not a cursor the shared domain can produce.
+    expect(
+      validateMobileNativeOperationPayload('session.items', {
+        sessionId: '0123456789abcdef',
+        before: Number.MAX_SAFE_INTEGER + 1
+      }).ok
+    ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('session.items', {
+        sessionId: '0123456789abcdef',
+        before: 1.5
+      }).ok
+    ).toBe(false);
+    expect(
+      validateMobileNativeOperationPayload('session.items', {
+        sessionId: '0123456789abcdef',
+        before: -1
+      }).ok
+    ).toBe(false);
+    // Page sizes stay real page bounds, sentinel or not.
+    expect(
+      validateMobileNativeOperationPayload('session.items', {
+        sessionId: '0123456789abcdef',
+        limit: 1001
+      }).ok
+    ).toBe(false);
   });
 
   it('model.settings.save requires defaultModelId and refuses apiKey at the protocol layer', () => {
@@ -1691,4 +1931,28 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
       validateMobileNativeOperationPayload('model.settings.save', { defaultModelName: 'Echo' }).ok
     ).toBe(false);
   });
+});
+
+it('preserves bilingual model names and rejects unknown translation fields', () => {
+  const payload = {
+    providerId: 'provider',
+    modelId: 'model',
+    displayName: { zh: '模型', en: 'Model' }
+  };
+  expect(validateMobileNativeOperationPayload('model.model.save', payload)).toEqual({
+    ok: true,
+    value: payload
+  });
+  expect(
+    validateMobileNativeOperationPayload('model.model.save', {
+      ...payload,
+      displayName: { zh: '模型', script: 'invalid' }
+    }).ok
+  ).toBe(false);
+  expect(
+    validateMobileNativeOperationPayload('model.model.save', {
+      ...payload,
+      displayName: { en: 'x'.repeat(201) }
+    }).ok
+  ).toBe(false);
 });

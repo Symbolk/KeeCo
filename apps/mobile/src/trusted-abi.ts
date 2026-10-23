@@ -63,7 +63,8 @@ export const KEECO_TRUSTED_FAILURE_CODES: readonly TrustedFailureCode[] = [
   'trusted_cancelled',
   'trusted_entry_failed',
   'trusted_facility_invalid',
-  'trusted_already_closed'
+  'trusted_already_closed',
+  'trusted_engine_fatal'
 ];
 
 /**
@@ -242,7 +243,8 @@ export type TrustedFailureCode =
   | 'trusted_cancelled'
   | 'trusted_entry_failed'
   | 'trusted_facility_invalid'
-  | 'trusted_already_closed';
+  | 'trusted_already_closed'
+  | 'trusted_engine_fatal';
 
 /** One settlement envelope — the ONLY value that crosses the seam. */
 export type TrustedSettlement =
@@ -417,6 +419,23 @@ export interface TrustedClockFacility {
 export interface TrustedSecretsFacility {
   seal(plaintext: string): string;
   open(ref: string): string | null;
+  /**
+   * Optional (phase 5d enterprise): the AAD-authenticated face the identity
+   * credential owners require (OutboundCredentialSealer). `aad` crosses as a
+   * UTF-8 string whose BYTES are GCM-authenticated additional data — the
+   * identity call sites pass `TextEncoder.encode(connection.id)`, so the
+   * derived bytes are identical on both sides — binding each ciphertext to
+   * its row: a blob copied between rows refuses to open. Envelopes are
+   * versioned keyring slots (rotation keeps old ciphertexts readable, the
+   * slot id travels in the envelope) and `activeKeyId` is a stable slot
+   * identifier (sha256 prefix), never key material. When a host omits this
+   * face, enterprise credential storage reports honestly unavailable — there
+   * is deliberately no binding-less fallback seal.
+   */
+  sealAad?(plaintext: string, aad: string): string;
+  openAad?(ref: string, aad: string): string;
+  activeKeyId?(): string;
+  sealedByActiveKey?(ref: string, aad: string): boolean;
 }
 
 export interface TrustedFacilities {
@@ -429,6 +448,107 @@ export interface TrustedFacilities {
    * instead of persisting plaintext anywhere.
    */
   secrets?: TrustedSecretsFacility;
+  /**
+   * Optional (phase 5d): the bounded native HTTP transport. When present, the
+   * bundle installs the realm standard `fetch`/`Response`/`ReadableStream`
+   * surface over it (https-only, redirects NEVER followed, byte-capped,
+   * one-chunk-per-`read` backpressure); when absent the realm simply has no
+   * fetch and model execution is honestly reported unavailable.
+   */
+  http?: TrustedHttpFacility;
+  /**
+   * Optional (phase 5d): native-scheduled timers. When present, the bundle
+   * installs the realm standard `setTimeout`/`setInterval` family over it
+   * (event delivery rides the async event pump); when absent the realm has no
+   * timers and interval-driven convergence is honestly skipped.
+   */
+  timers?: TrustedTimerFacility;
+  /**
+   * Optional (phase 5d), REQUIRED together with `http`/`timers`: the async
+   * event pump registration. The bundle registers ONE sink at initialize;
+   * native pushes batches of events (timer fires, HTTP progress) by evaluating
+   * the FIXED `__keecoPumpAsync()` expression, which drains
+   * `__keecoTakeAsyncEvents()` and forwards to this sink.
+   */
+  async?: TrustedAsyncEventsFacility;
+}
+
+/**
+ * One async event native pushes into the realm through the fixed pump. The
+ * HTTP grammar is a strict single-reader state machine per job:
+ * `http_headers` exactly once first, then any number of `http_chunk`s (each
+ * answering exactly one outstanding `read()`), then exactly one terminal
+ * `http_end` or `http_error`. `timer` fires once per timeout and repeatedly
+ * per interval until cleared.
+ *
+ * Chunk bytes travel as a BYTE STRING (`b`): code unit `i` of the string IS
+ * byte `i` of the chunk (0..255, built with `String.fromCharCode` semantics).
+ * This keeps every event inside the wire's node budget — an int array of a
+ * 16 KiB chunk would exceed the 4096-node JSON bound by itself.
+ */
+export type TrustedAsyncEvent =
+  | { readonly kind: 'timer'; readonly id: number }
+  | {
+      readonly kind: 'http_headers';
+      readonly jobId: number;
+      readonly status: number;
+      readonly headers: Readonly<Record<string, string>>;
+    }
+  | { readonly kind: 'http_chunk'; readonly jobId: number; readonly b: string }
+  | { readonly kind: 'http_end'; readonly jobId: number }
+  | { readonly kind: 'http_error'; readonly jobId: number; readonly code: string };
+
+/** The closed native HTTP failure vocabulary (`http_error.code`). */
+export const KEECO_TRUSTED_HTTP_ERROR_CODES: readonly string[] = [
+  'cancelled',
+  'timeout',
+  'connect',
+  'network',
+  'tls',
+  'protocol',
+  'too_large',
+  'invalid',
+  'busy'
+];
+
+/** The closed synchronous facility refusal vocabulary (`__error__`). */
+export const KEECO_TRUSTED_FACILITY_REFUSAL_CODES: readonly string[] = [
+  'invalid',
+  'too_large',
+  'busy'
+];
+
+/** One bounded outbound request — the whole surface the realm may ask for. */
+export interface TrustedHttpOpenRequest {
+  /** Absolute https URL (native refuses every other scheme, fail-closed). */
+  readonly url: string;
+  /** Uppercase HTTP method token. */
+  readonly method: string;
+  /** Bounded header map (native refuses hop-by-hop headers). */
+  readonly headers: Readonly<Record<string, string>>;
+  /** UTF-8 request body, or null for none. */
+  readonly body: string | null;
+  /** Connect/read budget in ms (native clamps to its own bounds). */
+  readonly timeoutMs: number;
+}
+
+export interface TrustedHttpFacility {
+  /** Starts the job; headers (or the typed failure) arrive as events. */
+  open(request: TrustedHttpOpenRequest): { jobId: number };
+  /** Asks for the NEXT chunk; exactly one chunk/end/error event answers it. */
+  read(jobId: number): void;
+  /** Aborts the job (disconnects the socket) and settles any pending read. */
+  cancel(jobId: number): void;
+}
+
+export interface TrustedTimerFacility {
+  /** Schedules a timeout (fires once) or interval (fires until cleared). */
+  start(kind: 'timeout' | 'interval', delayMs: number): number;
+  clear(id: number): void;
+}
+
+export interface TrustedAsyncEventsFacility {
+  setSink(sink: (events: readonly TrustedAsyncEvent[]) => void): void;
 }
 
 export interface TrustedEngineSettings {
@@ -488,6 +608,45 @@ export function validateTrustedInitializePayload(
     ) {
       return { ok: false, reason: 'secrets facility must provide seal() and open()' };
     }
+  }
+  const http = facilities['http'];
+  if (http !== undefined && http !== null) {
+    if (
+      !isPlainObject(http) ||
+      typeof http['open'] !== 'function' ||
+      typeof http['read'] !== 'function' ||
+      typeof http['cancel'] !== 'function'
+    ) {
+      return { ok: false, reason: 'http facility must provide open(), read() and cancel()' };
+    }
+  }
+  const timers = facilities['timers'];
+  if (timers !== undefined && timers !== null) {
+    if (
+      !isPlainObject(timers) ||
+      typeof timers['start'] !== 'function' ||
+      typeof timers['clear'] !== 'function'
+    ) {
+      return { ok: false, reason: 'timers facility must provide start() and clear()' };
+    }
+  }
+  const asyncEvents = facilities['async'];
+  if (asyncEvents !== undefined && asyncEvents !== null) {
+    if (!isPlainObject(asyncEvents) || typeof asyncEvents['setSink'] !== 'function') {
+      return { ok: false, reason: 'async facility must provide setSink()' };
+    }
+  }
+  // The async event pump is the delivery lane for BOTH facility families: an
+  // http or timers facility without it can never deliver an event, so the
+  // combination is refused at composition time, not discovered mid-flight.
+  if (
+    ((http !== undefined && http !== null) || (timers !== undefined && timers !== null)) &&
+    (asyncEvents === undefined || asyncEvents === null)
+  ) {
+    return {
+      ok: false,
+      reason: 'http/timers facilities require the async event pump facility'
+    };
   }
   const settings = raw['settings'];
   if (!isPlainObject(settings)) {

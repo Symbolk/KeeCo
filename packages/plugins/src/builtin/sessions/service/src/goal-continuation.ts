@@ -9,7 +9,7 @@
  * a goal carved before a stop/continue cycle never silently comes back.
  */
 
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from './platform-hash.js';
 import { isEntityId } from '@keeco/ids';
 import { sessionGoalExecutionSchema, sessionGoalSourceSchema, type SessionGoalExecution, type SessionGoalSource, type SessionGoalAttention, type SessionGoalCompletion } from '@keeco/contracts';
 import type {
@@ -246,18 +246,16 @@ export class SessionGoalContinuation {
         '目标必须有明确且有限的续行配额和间隔。'
       );
     const quota = { maxWakes, ...(maxElapsedMs === undefined ? {} : { maxElapsedMs }), ...(maxTokens === undefined ? {} : { maxTokens }) };
-    const creationDigest = createHash('sha256')
-      .update(
-        JSON.stringify({
-          objective: input.objective,
-          nextWake: input.nextWake?.toISOString() ?? null,
-          quota,
-          continuationPolicy: input.continuationPolicy ?? null,
-          ...(execution === undefined ? {} : { execution }),
-          ...(sourceInput === undefined ? {} : { sourceInput })
-        })
-      )
-      .digest('hex');
+    const creationDigest = requireDefaultSessionsHash().sha256Hex(
+      JSON.stringify({
+        objective: input.objective,
+        nextWake: input.nextWake?.toISOString() ?? null,
+        quota,
+        continuationPolicy: input.continuationPolicy ?? null,
+        ...(execution === undefined ? {} : { execution }),
+        ...(sourceInput === undefined ? {} : { sourceInput })
+      })
+    );
     const existing = await this.goals.getGoal(scope, sessionId, input.goalId);
     if (existing) {
       if (

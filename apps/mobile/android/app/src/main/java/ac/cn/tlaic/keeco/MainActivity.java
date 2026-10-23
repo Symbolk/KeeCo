@@ -2,7 +2,11 @@ package ac.cn.tlaic.keeco;
 
 import ac.cn.tlaic.keeco.trusted.TrustedHostHolder;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.Button;
 
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -13,18 +17,39 @@ import com.getcapacitor.BridgeActivity;
 /**
  * KeeCo main activity.
  *
- * BEFORE super.onCreate() (which constructs the Capacitor Bridge and may
- * swallow a plugin load() failure during registration), the activity
- * preflights the two WebView features the hardened boundary REQUIRES:
- * WEB_MESSAGE_LISTENER and DOCUMENT_START_SCRIPT. A missing feature is a
- * fail-closed startup refusal — the app never comes up with a soft,
- * half-mediated WebView boundary.
+ * The two WebView features the hardened boundary REQUIRES —
+ * WEB_MESSAGE_LISTENER and DOCUMENT_START_SCRIPT — are checked at EVERY
+ * startup, before the Bridge is built (minSdk 24 guarantees nothing about
+ * any vendor WebView's actual capability). The check stays fail-closed; only
+ * its response changed, from an unhandled IllegalStateException to a native
+ * compatibility notice.
+ *
+ * Where the gate sits: BridgeActivity constructs the Bridge — the WebView,
+ * its WebViewClient and every plugin transport — at the END of onCreate via
+ * the protected load() hook, and every superclass lifecycle callback is
+ * null-safe without a bridge (its own layout-failure path even returns
+ * BEFORE load(), so a bridge-less activity is an anticipated superclass
+ * state, not an error). MainActivity overrides load() as the gate: on an
+ * unsupported system WebView it never calls super.load(), so NO bridge,
+ * channel, carrier or generic Capacitor transport ever comes into
+ * existence and no app content loads — the compatibility notice replaces
+ * the superclass's default layout (whose inflation momentarily created a
+ * bare, never-configured and never-loaded WebView view object). Because
+ * the superclass can also return from that layout-failure catch WITHOUT
+ * calling load() at all, onCreate re-checks for a bridge after
+ * super.onCreate() and installs the same notice on ANY bridge-less path;
+ * the notice installer is idempotent. The feature check itself can throw
+ * when the WebView provider is missing or broken — that state is exactly
+ * "unsupported" and fails closed into the notice, never into a crash. The
+ * notice's only actions are system-owned settings screens: no store, no
+ * sideload, no vendor assumption.
  *
  * The hardened boundary plugin is registered before super.onCreate() so it
- * lands in the Bridge's initial plugin list: its load() then runs inside the
- * Bridge constructor — after the core plugin interfaces exist, BEFORE the
- * first page load — where removing the generic plugin transport and adding
- * the named channel actually takes effect.
+ * lands in the Bridge's initial plugin list (supported path, unchanged):
+ * its load() then runs inside the Bridge constructor — after the core
+ * plugin interfaces exist, BEFORE the first page load — where removing the
+ * generic plugin transport and adding the named channel actually takes
+ * effect.
  *
  * Lifecycle (ALL asynchronous — the UI thread never blocks on the engine):
  *  - the APPLICATION is the process owner and bootstraps the trusted host
@@ -40,12 +65,23 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
 
     private boolean imeInsetsObserved = false;
+    private boolean webViewCapable = false;
+    private boolean compatibilityNoticeShown = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        preflightRequiredWebViewFeatures();
+        webViewCapable = hasRequiredWebViewFeatures();
         registerPlugin(KeecoBridgePlugin.class);
         super.onCreate(savedInstanceState);
+        if (!webViewCapable || bridge == null) {
+            // load() normally swaps in the notice during super.onCreate(),
+            // but the superclass can also return from its layout-failure
+            // catch WITHOUT ever calling load() — so onCreate re-checks:
+            // ANY bridge-less path installs the notice (idempotently) and
+            // nothing below may assume a bridge, a WebView or a page exists.
+            showWebViewCompatibilityNotice();
+            return;
+        }
         // Hardware BACK consults the page's topmost overlay over the named
         // channel (v1.4: typed intents with issuedAt + ime.visibility pushes)
         // before falling back to the platform default; the adapter registers
@@ -57,16 +93,71 @@ public class MainActivity extends BridgeActivity {
         observeImeInsets();
     }
 
-    private void preflightRequiredWebViewFeatures() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            throw new IllegalStateException(
-                "KeeCo startup failure: this Android WebView cannot host the KeeCo named"
-                    + " channel safely (WebMessageListener unsupported); refusing to start");
+    /**
+     * The Bridge construction gate (called by BridgeActivity at the end of
+     * its onCreate). On an unsupported system WebView this stops HERE:
+     * super.load() — which builds the Bridge, its WebView and every plugin
+     * transport — is never reached.
+     */
+    @Override
+    protected void load() {
+        if (!webViewCapable) {
+            showWebViewCompatibilityNotice();
+            return;
         }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            throw new IllegalStateException(
-                "KeeCo startup failure: this Android WebView cannot inject the carrier at"
-                    + " document start; refusing to start");
+        super.load();
+    }
+
+    private boolean hasRequiredWebViewFeatures() {
+        try {
+            return WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        } catch (RuntimeException | LinkageError providerMissingOrBroken) {
+            // A missing or broken WebView provider surfaces as a runtime or
+            // linkage failure inside even the feature check; that state IS
+            // "unsupported" — fail closed into the notice, never into a
+            // crash. Fatal VM errors keep propagating.
+            return false;
+        }
+    }
+
+    private void showWebViewCompatibilityNotice() {
+        if (compatibilityNoticeShown) return;
+        compatibilityNoticeShown = true;
+        setContentView(R.layout.activity_webview_compatibility);
+        // The fallback view has no Capacitor plugins to inset it: pad for
+        // status/navigation bars and display cutouts directly (READ only —
+        // the insets are returned unchanged).
+        android.view.View noticeRoot = findViewById(R.id.webview_compatibility_root);
+        ViewCompat.setOnApplyWindowInsetsListener(noticeRoot, (view, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        Button openSettings = findViewById(R.id.webview_compatibility_settings);
+        openSettings.setOnClickListener((view) -> openSafeSystemSettings());
+    }
+
+    /**
+     * Only system-owned screens, resolved defensively: no store, no
+     * sideload, no vendor assumption. If nothing resolves, the notice text
+     * already tells the user where to go.
+     */
+    private void openSafeSystemSettings() {
+        try {
+            // The device-info pane is where vendor system-update entries
+            // live on most ROMs (the dedicated update action is not in the
+            // public SDK).
+            startActivity(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS));
+            return;
+        } catch (ActivityNotFoundException | SecurityException notResolvable) {
+            // Not every ROM resolves — or permits — it; fall through.
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        } catch (ActivityNotFoundException | SecurityException unresolved) {
+            // Leave the user on the notice; the guidance text stands alone.
         }
     }
 

@@ -1829,7 +1829,7 @@
   "打开会话": "Open conversation",
   "正在确认…": "Confirming…",
   "重试原请求": "Retry original request",
-  "项目与会话": "Projects and conversations",
+  "项目与会话": "Projects and sessions",
   "切换项目会话": "Switch project conversation",
   "重点": "Highlights",
   "为你推荐": "Recommended for you",
@@ -2325,7 +2325,7 @@
   "更多": "More",
   "历史": "History",
   "搜索全部内容": "Search all content",
-  "我的": "Profile",
+  "我的": "Me",
   "关闭标签页": "Close tab",
   "关闭右侧标签页": "Close tabs to the right",
   "关闭其他标签页": "Close other tabs",
@@ -7937,5 +7937,10 @@
   "查看格式": "View formatting",
   "默认格式": "Default formatting",
   "候选格式": "Candidate formatting",
-  "修改后格式": "Updated formatting"
+  "修改后格式": "Updated formatting",
+  "输入消息或任务…": "Type a message or task…",
+  "搜索应用": "Search apps",
+  "没有匹配的应用": "No matching apps",
+  "设置与授权": "Settings and permissions",
+  "请核对企业提供的地址，并确认已连接企业网络或 VPN，再重试。": "Check the address supplied by your organization and connect to its network or VPN, then try again."
 }

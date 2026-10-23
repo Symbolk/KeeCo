@@ -30,6 +30,14 @@ class KeecoSecretBox(private val keystore: KeecoKeystore) {
         // devices that sealed a key that way keep working.
         private const val LEGACY_SLOT_PREFIX = "model-credential-"
         private const val MAX_PLAINTEXT_CHARS = 4096
+
+        // Finite but COMPLETE for the canonical shared owner: its widest row
+        // binding is `identity_outbound_target_credentials:v1:cloud:<tenantId>`
+        // — a 40-char prefix + `cloud:` + the shared tenantReference's 256
+        // ASCII chars = 302 chars. Narrowing below that would reject valid
+        // owner inputs (and force truncating the binding); anything longer is
+        // not a value this owner produces and stays refused.
+        private const val MAX_AAD_CHARS = 302
     }
 
     /** Seals a provider api key into an opaque envelope string (no file I/O). */
@@ -55,4 +63,48 @@ class KeecoSecretBox(private val keystore: KeecoKeystore) {
         }
         return keystore.openEnvelope(ref)
     }
+
+    // ---- AAD-authenticated face (phase 5d enterprise) ---------------------
+    //
+    // The enterprise credential owner (identity's OutboundCredentialSealer
+    // contract) binds each ciphertext to its ROW: the aad is authenticated
+    // additional data (GCM), so a blob copied between rows or opened against
+    // the wrong row refuses. The aad crosses the seam as a UTF-8 string —
+    // the identity call sites pass TextEncoder(connection.id), so the UTF-8
+    // bytes both sides derive are identical. Envelopes are v2 (alias-routed
+    // keyring slots, active key id for provenance) and NEVER fall back to a
+    // binding-less v1 seal.
+
+    private fun aadBytes(aad: String): ByteArray {
+        if (aad.isEmpty() || aad.length > MAX_AAD_CHARS) {
+            throw KeecoKeystore.KeystoreFailure(
+                KeecoKeystore.KeystoreFailure.Kind.REFUSED,
+                "aad out of bounds"
+            )
+        }
+        return KeecoCrypto.encodeUtf8Whatwg(aad)
+    }
+
+    fun sealAad(plaintext: String, aad: String): String =
+        keystore.sealEnvelopeAad(plaintext, aadBytes(aad))
+
+    fun openAad(ref: String, aad: String): String =
+        keystore.openEnvelopeAad(ref, aadBytes(aad))
+
+    /**
+     * Stable slot identifier of the ACTIVE key (sha256 prefix, not material).
+     * Delegates to the keystore's readiness-checking implementation: a typed
+     * UNAVAILABLE/INVALIDATED failure means the keyring is NOT usable, which
+     * the enterprise owner treats as an honest "not ready", never a silent id.
+     */
+    fun activeKeyId(): String = keystore.activeKeyId()
+
+    /**
+     * AUTHENTICATED "already under the active key slot" gate for re-seal
+     * decisions: the GCM tag must verify over ciphertext + aad under the
+     * active slot. A wrong-row AAD or tampered blob answers false; typed
+     * keystore failures propagate.
+     */
+    fun sealedByActiveKey(ref: String, aad: String): Boolean =
+        keystore.sealedByActiveKey(ref, aadBytes(aad))
 }

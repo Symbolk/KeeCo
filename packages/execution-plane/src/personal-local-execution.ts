@@ -20,7 +20,13 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import type { SessionPreviewPort } from './harness/runs.js';
-import { createGovernedDispatchModelClient } from './model-governance.js';
+// Type-only (phase 5d, 2026-10-23): `model-governance.ts` closes over the
+// Node-only @keeco/quota and @keeco/usage barrels, so its VALUE must not ride
+// this module — a portable trusted runtime (the mobile bundle) loads this file
+// and would inherit that closure. Desktop compositions inject the real
+// factory via `governedClient`; a host that requests `governance` without the
+// factory fails loudly below instead of silently running ungoverned.
+import type { createGovernedDispatchModelClient } from './model-governance.js';
 
 /**
  * A2 model-target binding for the personal-local host (resume 2026-10-18
@@ -58,6 +64,13 @@ export interface PersonalLocalModelTargetOptions {
     Parameters<typeof createGovernedDispatchModelClient>[0],
     'quotaGuard' | 'usageMeter' | 'traceSink' | 'goalBudget'
   >;
+  /**
+   * The governed-client factory (`createGovernedDispatchModelClient` itself).
+   * Required exactly when `governance` is supplied — that constructor lives in
+   * the Node-only model-governance module, so it reaches this composition by
+   * injection, never by import.
+   */
+  readonly governedClient?: typeof createGovernedDispatchModelClient;
   /** Trusted host composition; all targets still use the same dispatch client. */
   readonly composeClient?: (
     local: ModelClient,
@@ -134,7 +147,13 @@ export function createPersonalLocalModelClient(
     ...(options.wrap ? { wrap: options.wrap } : {})
   };
   const client = options.governance
-    ? createGovernedDispatchModelClient({ ...deps, ...options.governance })
+    ? (() => {
+        if (!options.governedClient)
+          throw new Error(
+            'personal-local governance requires the governed dispatch-client factory (model-governance is Node-only; portable hosts cannot supply quota/usage governance)'
+          );
+        return options.governedClient({ ...deps, ...options.governance });
+      })()
     : createDispatchModelClient(deps);
   return options.composeClient ? options.composeClient(client, options.governance) : client;
 }

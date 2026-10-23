@@ -3,7 +3,7 @@ import {
   validateNativeBinding,
   type AuthorizedNativeBinding
 } from './native-binding.js';
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   createContextPackManifest,
   ModelCallBudgetError,
@@ -229,10 +229,10 @@ export function createAdHocModelCall(deps: {
     const guard = input.generate.beforeDispatch;
     if (budget || guard)
       request.beforeDispatch = async (current, signal) => {
-        if (!isDeepStrictEqual(current.callBudget, budget))
+        if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(current.callBudget, budget))
           throw new ModelCallBudgetError('model_call_budget_changed');
         await guard?.(current, signal);
-        if (!isDeepStrictEqual(current.callBudget, budget))
+        if (!requireDefaultAgentProtocolDeepEqual().deepStrictEqual(current.callBudget, budget))
           throw new ModelCallBudgetError('model_call_budget_changed');
       };
     const principal: ModelPrincipal = {

@@ -18,7 +18,7 @@ import { requireDefaultSessionsHash, requireDefaultSessionsKeyOrder } from './pl
 import { SqliteProjects } from './projects-sqlite.js';
 import { newEntityId } from '@keeco/ids';
 import type { SessionItemView } from '@keeco/contracts';
-import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
+import { decodeBase64UrlBytes, encodeBase64UrlBytes, utf8Codec } from './codec.js';
 import {
   SessionError,
   effectiveRole,
@@ -257,74 +257,24 @@ const stable = (value: unknown): string => {
   return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stable(entry)}`).join(',')}}`;
 };
 
-// -- portable base64url (phase 5b) -------------------------------------------
+// -- portable base64url (phase 5b; shared codec module since phase 5d) -------
 // The cursor is `${ISO}|${id}` UTF-8, base64url-encoded — previously via
-// Node's Buffer. This hand-rolled codec produces the EXACT same bytes (UTF-8
+// Node's Buffer. The shared `codec.ts` produces the EXACT same bytes (UTF-8
 // via TextEncoder, RFC 4648 §5 alphabet, no padding) so cursors issued by
 // any runtime round-trip in any other, with no Node builtin in the graph.
-// Parity is pinned by tests comparing against Buffer directly.
-
-const BASE64URL_ALPHABET =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-
-function encodeBase64Url(bytes: Uint8Array): string {
-  let out = '';
-  for (let index = 0; index < bytes.length; index += 3) {
-    const b0 = bytes[index]!;
-    const b1 = bytes[index + 1];
-    const b2 = bytes[index + 2];
-    out += BASE64URL_ALPHABET[b0 >>> 2]!;
-    out += BASE64URL_ALPHABET[((b0 & 0x03) << 4) | ((b1 ?? 0) >>> 4)]!;
-    if (b1 === undefined) break;
-    out += BASE64URL_ALPHABET[((b1 & 0x0f) << 2) | ((b2 ?? 0) >>> 6)]!;
-    if (b2 === undefined) break;
-    out += BASE64URL_ALPHABET[b2 & 0x3f]!;
-  }
-  return out;
-}
+// Parity is pinned by tests comparing against Buffer directly; the domain
+// error stays HERE (the codec is domain-free and reports null instead).
 
 function decodeBase64Url(text: string): Uint8Array {
-  const lookup = new Map<string, number>();
-  for (let index = 0; index < BASE64URL_ALPHABET.length; index += 1) {
-    lookup.set(BASE64URL_ALPHABET[index]!, index);
+  const decoded = decodeBase64UrlBytes(text);
+  if (decoded === null) {
+    throw new SessionError('cursor_invalid', 'invalid session list cursor');
   }
-  const clean = text.replace(/=+$/u, '');
-  const bytes = new Uint8Array(Math.floor((clean.length * 6) / 8));
-  let buffer = 0;
-  let bits = 0;
-  let position = 0;
-  for (const char of clean) {
-    const value = lookup.get(char);
-    if (value === undefined) {
-      throw new SessionError('cursor_invalid', 'invalid session list cursor');
-    }
-    buffer = (buffer << 6) | value;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes[position] = (buffer >>> bits) & 0xff;
-      position += 1;
-    }
-  }
-  return bytes;
+  return decoded;
 }
 
-const utf8Codec = (): { encode(text: string): Uint8Array; decode(bytes: Uint8Array): string } => {
-  // Encoding: TextEncoder is universal on Node ≥ 11 and installed by the
-  // trusted bundle's shared-utf8 prologue in a bare realm. Decoding uses the
-  // NARROW pure port `decodeUtf8Bytes` — byte-identical to the
-  // `Buffer.toString('utf8')` the cursor codec used before the seam, with NO
-  // TextDecoder dependency (a bare realm has none, and no lossy global is
-  // ever installed).
-  const encoder = new TextEncoder();
-  return {
-    encode: (text) => encoder.encode(text),
-    decode: (bytes) => decodeUtf8Bytes(bytes)
-  };
-};
-
 const encodeCursor = (at: Date, id: string): string =>
-  encodeBase64Url(utf8Codec().encode(`${at.toISOString()}|${id}`));
+  encodeBase64UrlBytes(utf8Codec().encode(`${at.toISOString()}|${id}`));
 
 function decodeCursor(cursor: string): [string, string] {
   const decoded = utf8Codec().decode(decodeBase64Url(cursor));

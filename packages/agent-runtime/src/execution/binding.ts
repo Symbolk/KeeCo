@@ -27,7 +27,7 @@ export type {
   InvocationContext
 } from '@keeco/agent-protocol';
 export { modelSemanticDigest } from '@keeco/agent-protocol';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { assertBoundGraph, modelForBoundCall, type BoundGraph } from './graph-binding.js';
 import type { RunBudget } from '@keeco/contracts';
@@ -523,7 +523,7 @@ function stableStringify(value: unknown): string {
 }
 
 export function bindingClosureDigest(binding: Omit<ExecutionBinding, 'closureDigest'>): string {
-  return `sha256:${createHash('sha256').update(stableStringify(binding), 'utf8').digest('hex')}`;
+  return `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(stableStringify(binding))}`;
 }
 
 export function newBindingId(): string {

@@ -1,6 +1,7 @@
 import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient, ModelContentPart } from '@keeco/agent-protocol';
+import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import { versionedBase } from './http.js';
@@ -19,6 +20,19 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
+
+/** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  let total = 0;
+  for (const chunk of chunks) total += chunk.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 function parseOpenAiResponse(
   body: Record<string, unknown>,
@@ -94,7 +108,7 @@ async function consumeOpenAiSse(
   let content = '';
   let reasoning = '';
   const parts: ModelContentPart[] = [];
-  const audioChunks: Buffer[] = [];
+  const audioChunks: Uint8Array[] = [];
   let audioPart:
     Extract<ModelContentPart, { type: 'image' | 'audio' | 'video' | 'file' }> | undefined;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
@@ -149,7 +163,7 @@ async function consumeOpenAiSse(
           };
           parts.push(audioPart);
         }
-        const bytes = Buffer.from(audio.data, 'base64');
+        const bytes = decodeBase64Text(audio.data);
         audioChunks.push(bytes);
         if (bytes.length) onMediaProgress?.();
       }
@@ -182,7 +196,7 @@ async function consumeOpenAiSse(
     .map(([, call]) => call)
     .filter((call) => call.id && call.name);
   if (audioPart?.source.kind === 'inline')
-    audioPart.source.data = Buffer.concat(audioChunks).toString('base64');
+    audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(
     {
       content: content || null,

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from '../platform-hash.js';
 import { newEntityId } from '@keeco/ids';
 import { SessionError, type SessionRecord } from '../domain.js';
 
@@ -48,18 +48,16 @@ export interface RecoverConversationCommand {
   expectedEventHead: number;
 }
 export const recoveryCommandKey = (command: RecoverConversationCommand): string =>
-  createHash('sha256')
-    .update(
-      JSON.stringify([
-        command.actorId,
-        command.inputSeq,
-        command.expectedRevision,
-        command.expectedControlRevision,
-        command.expectedPolicyRevision,
-        command.expectedEventHead
-      ])
-    )
-    .digest('hex');
+  requireDefaultSessionsHash().sha256Hex(
+    JSON.stringify([
+      command.actorId,
+      command.inputSeq,
+      command.expectedRevision,
+      command.expectedControlRevision,
+      command.expectedPolicyRevision,
+      command.expectedEventHead
+    ])
+  );
 
 export function inputInRecovery(recovery: ConversationRecovery | undefined, seq: number): boolean {
   return (

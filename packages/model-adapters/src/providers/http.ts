@@ -1,6 +1,20 @@
 import { classifyAbort, ProviderHttpError } from './errors.js';
 import type { AdapterGenerateRequest } from './types.js';
+import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { MODEL_EXECUTION_TIMEOUT_MS, validateModelDispatch } from '@keeco/agent-protocol';
+
+/** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
+function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  let total = 0;
+  for (const chunk of chunks) total += chunk.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 const VERSION_SEGMENT = /\/v\d+[a-z]*$/i;
 
@@ -64,7 +78,7 @@ async function discardBody(response: Response): Promise<void> {
   }
 }
 
-async function readLimited(response: Response, maxBytes: number): Promise<Buffer> {
+async function readLimited(response: Response, maxBytes: number): Promise<Uint8Array> {
   const declared = Number(response.headers.get('content-length') ?? Number.NaN);
   if (Number.isFinite(declared) && declared > maxBytes) {
     await discardBody(response);
@@ -74,7 +88,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Buffer
       'model provider response exceeded size limit'
     );
   }
-  if (!response.body) return Buffer.alloc(0);
+  if (!response.body) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -92,7 +106,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Buffer
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks);
+  return concatBytes(chunks);
 }
 
 function classifyHttpStatus(status: number): ProviderHttpError {
@@ -110,7 +124,7 @@ async function classifyHttpFailure(response: Response): Promise<ProviderHttpErro
   // IDs, credentials or prompts; never propagate them into public run history.
   if (response.status === 400 || response.status === 403) {
     try {
-      const parsed: unknown = JSON.parse((await readLimited(response, 8192)).toString('utf8'));
+      const parsed: unknown = JSON.parse(decodeUtf8Bytes(await readLimited(response, 8192)));
       const error = parsed && typeof parsed === 'object' && 'error' in parsed ? parsed.error : null;
       if (
         error &&
@@ -242,7 +256,7 @@ async function send(
   }
   try {
     const raw = await readLimited(response, input.maxResponseBytes);
-    const text = raw.toString('utf8');
+    const text = decodeUtf8Bytes(raw);
     const parsed = JSON.parse(text) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new ProviderHttpError(
@@ -263,6 +277,9 @@ async function send(
   }
 }
 
-export async function readResponseLimited(response: Response, maxBytes: number): Promise<Buffer> {
+export async function readResponseLimited(
+  response: Response,
+  maxBytes: number
+): Promise<Uint8Array> {
   return readLimited(response, maxBytes);
 }

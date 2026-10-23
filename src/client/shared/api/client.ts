@@ -157,14 +157,47 @@ function shouldHideResponseBody(status: number, body: unknown): boolean {
 
 /** Issue an authenticated API request while leaving the response body available for streaming. */
 export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+  // Destructure EVERY internal option (not only fetch-shaped ones): whatever
+  // crosses into `rest` is spread verbatim into RequestInit, and stray
+  // `unauthenticated`/`method` fields would become phantom fetch options.
+  const {
+    recoverRead,
+    body,
+    rawBody,
+    query,
+    unauthenticated,
+    tolerate401,
+    clientApp,
+    method: explicitMethod,
+    headers,
+    signal,
+    ...rest
+  } = options;
+  const method = explicitMethod ?? (body !== undefined || rawBody !== undefined ? 'POST' : 'GET');
+  let tenantScope: string | null = null;
+  if (!unauthenticated) {
+    tenantScope = getActiveTenantScope();
+  }
+  const scopedQuery = { ...query };
+  // Tenant context rides only EXPLICIT GET reads — the pre-seam semantics.
+  // An implicit GET (no method, no body) on /api/self or /api/center must not
+  // start carrying tenantId just because the transport seam now runs first.
+  if (explicitMethod === 'GET' && tenantScope && scopedQuery[TENANT_CONTEXT_QUERY] == null) {
+    scopedQuery[TENANT_CONTEXT_QUERY] = tenantScope;
+  }
+  // Built BEFORE the native seam so both request paths send the SAME URL: a
+  // mapped native route must see the caller's serialized query (stream cursors,
+  // detail windows, list paging) — silently dropping it would quietly change
+  // what the trusted host is asked for.
+  const requestURL = apiURL(path, scopedQuery, tenantScope);
   // Mobile trusted-host transport: inside the verified native container a
   // bounded set of API paths is answered by real native operations and every
   // unbacked path answers a typed 503 instead of a localhost fetch that has
   // no server. Without a carrier this returns null and the web/desktop path
   // below is byte-for-byte the previous behavior.
   const nativeResponse = await handleMobileNativeApiRequest(
-    options.method ?? (options.body !== undefined || options.rawBody !== undefined ? 'POST' : 'GET'),
-    path,
+    method,
+    requestURL,
     // The shared request options admit `signal: null` (fetch's own RequestInit
     // convention); the native seam takes a strict `AbortSignal | undefined`,
     // so normalize null to undefined instead of casting the wrong type away.
@@ -178,31 +211,14 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     // Same 401 observation as the fetch path: an honest 401 from the trusted
     // host (no live session) must mark the session absent and surface the
     // auth challenge exactly like the web backend would, never bypass it.
-    await observeUnauthorized(nativeResponse, {
-      tolerate401: options.tolerate401,
-      unauthenticated: options.unauthenticated
-    });
+    await observeUnauthorized(nativeResponse, { tolerate401, unauthenticated });
     return nativeResponse;
   }
-
-  const {
-    recoverRead,
-    body,
-    rawBody,
-    query,
-    unauthenticated,
-    tolerate401,
-    clientApp,
-    method,
-    headers,
-    signal,
-    ...rest
-  } = options;
 
   const init: RequestInit = {
     ...rest,
     ...(signal !== undefined ? { signal } : {}),
-    method: method ?? (body !== undefined || rawBody !== undefined ? 'POST' : 'GET'),
+    method,
     // Control-plane responses are user/session scoped. Bypass the browser HTTP
     // cache so a previously cached permanent redirect cannot strand auth
     // bootstrap requests after the local development origin is restarted.
@@ -218,25 +234,12 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     }
   };
 
-  let tenantScope: string | null = null;
-  if (!unauthenticated) {
-    // The session token is in an HttpOnly cookie attached automatically via
-    // credentials:'include'; no Authorization header is set here. API keys
-    // (gateway tokens) are still sent as Bearer by the gateway client.
-    tenantScope = getActiveTenantScope();
-  }
-
   if (body !== undefined) {
     init.body = JSON.stringify(body);
   } else if (rawBody !== undefined) {
     init.body = rawBody;
   }
 
-  const scopedQuery = { ...query };
-  if (method === 'GET' && tenantScope && scopedQuery[TENANT_CONTEXT_QUERY] == null) {
-    scopedQuery[TENANT_CONTEXT_QUERY] = tenantScope;
-  }
-  const requestURL = apiURL(path, scopedQuery, tenantScope);
   let res: Response;
   try {
     res = recoverRead

@@ -40,7 +40,12 @@ const HEX_DIGITS: readonly string[] = [
 ];
 
 export function sha256Hex(text: string): string {
-  const digest = sha256(new TextEncoder().encode(text));
+  return sha256BytesHex(new TextEncoder().encode(text));
+}
+
+/** Hex SHA-256 of raw bytes — the byte form of {@link sha256Hex} (phase 5d). */
+export function sha256BytesHex(bytes: Uint8Array): string {
+  const digest = sha256(bytes);
   let hex = '';
   for (const byte of digest) {
     hex += HEX_DIGITS[byte >>> 4]!;

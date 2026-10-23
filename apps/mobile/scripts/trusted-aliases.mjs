@@ -1,0 +1,151 @@
+import { resolve } from 'node:path';
+/** Both native hosts bundle the same portable owners. */
+export function trustedAliases(repoRoot) {
+  return {
+    '@keeco/identity/portable': resolve(repoRoot, 'packages/identity/src/portable.ts'),
+    '@keeco/storage/driver': resolve(repoRoot, 'packages/storage/src/driver.ts'),
+    '@keeco/ids': resolve(repoRoot, 'packages/ids/src/index.ts'),
+    // Phase 5b durable conversation slice: the SAME owner sources, aliased so
+    // the bundle never depends on a stale dist build.
+    '@keeco/agent-runtime/portable': resolve(repoRoot, 'packages/agent-runtime/src/portable.ts'),
+    '@keeco/agent-protocol/platform-facilities': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/platform-facilities.ts'
+    ),
+    '@keeco/agent-protocol/tool-media': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/tool-media.ts'
+    ),
+    // agent-runtime's context-evidence re-export uses this subpath (NOT the
+    // full barrel, which installs the Node platform facilities); pinned to src
+    // like every other workspace specifier the bundle reaches.
+    '@keeco/agent-protocol/context-evidence': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/context-evidence.ts'
+    ),
+    '@keeco/session/portable': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/sessions/service/src/portable.ts'
+    ),
+    '@keeco/model-gateway/portable': resolve(repoRoot, 'packages/model-gateway/src/portable.ts'),
+    // Phase 5d execution slice: the lane's BARREL specifiers alias to the
+    // portable barrels/subset entries too — the Node barrels install Node
+    // facility defaults and export the pg/OS-isolated islands the chat closure
+    // must never reach. Every mapping below is the SAME owner source Node
+    // resolves, minus exactly the Node-only modules (see each portable.ts
+    // header for the exclusion proof).
+    '@keeco/agent-runtime': resolve(repoRoot, 'packages/agent-runtime/src/portable.ts'),
+    '@keeco/agent-protocol': resolve(repoRoot, 'packages/agent-protocol/src/portable.ts'),
+    '@keeco/model-gateway': resolve(repoRoot, 'packages/model-gateway/src/portable.ts'),
+    // Deep agent-protocol subpaths the portable agent-runtime closure reaches
+    // (context/model domain modules — all Node-free). The bare-barrel aliases
+    // above PREFIX-match subpaths, so every real subpath import must be pinned
+    // here explicitly or it would be rewritten to `<barrel>/<subpath>`.
+    '@keeco/agent-protocol/context': resolve(repoRoot, 'packages/agent-protocol/src/context.ts'),
+    '@keeco/agent-protocol/context-budget': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/context-budget.ts'
+    ),
+    '@keeco/agent-protocol/context-history': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/context-history.ts'
+    ),
+    '@keeco/agent-protocol/context-input': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/context-input.ts'
+    ),
+    '@keeco/agent-protocol/context-pack': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/context-pack.ts'
+    ),
+    '@keeco/agent-protocol/context-references': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/context-references.ts'
+    ),
+    '@keeco/agent-protocol/model': resolve(repoRoot, 'packages/agent-protocol/src/model.ts'),
+    '@keeco/agent-protocol/model-call-budget': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/model-call-budget.ts'
+    ),
+    '@keeco/agent-protocol/model-input-size': resolve(
+      repoRoot,
+      'packages/agent-protocol/src/model-input-size.ts'
+    ),
+    '@keeco/model-adapters': resolve(repoRoot, 'packages/model-adapters/src/index.ts'),
+    // Deep subpaths the portable agent-runtime closure reaches (exact-match
+    // alias semantics — pinned to src like the registry entry above).
+    '@keeco/model-adapters/providers/generation-parameters': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/generation-parameters.ts'
+    ),
+    '@keeco/model-adapters/providers/parameters': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/parameters.ts'
+    ),
+    '@keeco/plugins/builtin/sessions': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/sessions/portable.ts'
+    ),
+    '@keeco/plugins/builtin/agents': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/agents/platform/src/portable.ts'
+    ),
+    '@keeco/plugins/builtin/authoring': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/authoring/creator-receipt.ts'
+    ),
+    // The office builtin's barrel closes over Node document engines
+    // (napi-rs/canvas); the chat lane needs only the PURE review-scope rule.
+    '@keeco/plugins/builtin/office': resolve(
+      repoRoot,
+      'packages/plugins/src/builtin/office/portable.ts'
+    ),
+    // The document lane needs only the domain types module (DocumentError value
+    // + store/attachment TYPES); the full barrel adds the pg store and the
+    // Node-crypto host-token module.
+    '@keeco/document': resolve(repoRoot, 'packages/document/src/types.ts'),
+    '@keeco/contracts/base64': resolve(repoRoot, 'packages/contracts/src/base64.ts'),
+    // The device-authorization core's pairing-consume schema (zod-only module).
+    '@keeco/contracts/connection-transport': resolve(
+      repoRoot,
+      'packages/contracts/src/connection-transport.ts'
+    ),
+    '@keeco/execution-plane/portable': resolve(
+      repoRoot,
+      'packages/execution-plane/src/portable.ts'
+    ),
+    '@keeco/agent-runtime/graph': resolve(repoRoot, 'packages/agent-runtime/src/graph/portable.ts'),
+    // Phase 5d execution lane, same exact-match pinning: the harness's R04
+    // ownership/fence vocabulary (portable barrel — the full barrel is the
+    // Cordis/v8 harness runtime) and the SQLite RunLedgerPort twin over the
+    // same owner file the desktop personal-local host composes.
+    '@keeco/harness': resolve(repoRoot, 'packages/harness/src/portable.ts'),
+    '@keeco/plugin-platform/portable': resolve(
+      repoRoot,
+      'packages/plugin-platform/src/portable.ts'
+    ),
+    // The service closure's remaining workspace specifiers, also pinned to src:
+    // the pure protocol registry (deep import, NOT the adapter barrel) and the
+    // portable contracts/secrets subpaths (workspace exports otherwise resolve
+    // to possibly-stale dist builds). The registry specifier is the EXTENSION-
+    // LESS subpath the package's "./*" exports map actually defines ("./*" →
+    // "./dist/*.js"; a ".js"-suffixed subpath would look for catalog.js.js).
+    '@keeco/model-adapters/providers/catalog': resolve(
+      repoRoot,
+      'packages/model-adapters/src/providers/catalog.ts'
+    ),
+    '@keeco/contracts/sha256': resolve(repoRoot, 'packages/contracts/src/sha256.ts'),
+    '@keeco/contracts/json-domain': resolve(repoRoot, 'packages/contracts/src/json-domain.ts'),
+    '@keeco/contracts/utf8': resolve(repoRoot, 'packages/contracts/src/utf8.ts'),
+    // Phase 5d canonical submission parser: the chat entry validates inputs
+    // against the SAME zod contract the desktop API route uses. Its closure is
+    // zod + relative contracts modules (external-agents/projects/session-document/
+    // execution-options/session-plugins/session-connectors/session) — all
+    // Node-free, resolved from the pinned source below.
+    '@keeco/contracts/session-inputs': resolve(
+      repoRoot,
+      'packages/contracts/src/session-inputs.ts'
+    ),
+    '@keeco/secrets/portable': resolve(repoRoot, 'packages/secrets/src/portable.ts')
+  };
+}

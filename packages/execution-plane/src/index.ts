@@ -25,6 +25,9 @@ export * from './native-agent-tools.js';
 export { defineNativeTargetToolDefinitions } from './harness/native-tool-bridge.js';
 export * from './worker.js';
 export * from './model-governance.js';
+// Phase 5d: the Node-free device-authorization flow core shared by the
+// desktop Fastify registrar and the mobile trusted host (one owner).
+export * from './device-authorization.js';
 export * from './personal-local-execution.js';
 // A04 二十二轮: personal-local session lane — submission resolver over the
 // host's own facts + the scheduler-driven loop behind the same pump.

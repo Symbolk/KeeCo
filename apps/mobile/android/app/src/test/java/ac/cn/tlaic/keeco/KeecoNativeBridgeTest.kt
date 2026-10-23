@@ -231,4 +231,308 @@ class KeecoNativeBridgeTest {
             failureCode(exchange(envelope("nb-0123abcd", "account.bootstrap")))
         )
     }
+
+    @Test
+    fun modelCatalogPayloadIsTheFiniteV17QueryGuard() {
+        // Bridge v1.7 `model.catalog`: null, or only view/operation with the
+        // desktop route's frozen query vocabulary. A well-formed query on a
+        // bare JVM answers the honest typed unavailability (validation runs
+        // BEFORE host dispatch — the ladder order is the contract); anything
+        // off-vocabulary or carrying unknown keys is malformed.
+        if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "model.catalog")))
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.catalog", mapOf("view" to "execution")))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.catalog", mapOf("operation" to "all")))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "model.catalog",
+                        mapOf("view" to "full", "operation" to "embedding")
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.catalog", mapOf("view" to "bogus")))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.catalog", mapOf("operation" to "vision")))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.catalog", mapOf("tenantId" to "t-1")))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(exchange(envelope("nb-0123abcd", "model.catalog", listOf("execution"))))
+        )
+    }
+
+    @Test
+    fun modelDefaultOperationsValidateGetNullAndSaveBoundedId() {
+        // `model.default.get` takes no payload; `model.default.save` takes
+        // EXACTLY one defaultModelId string of 1..256 chars (the shared
+        // preferenceUpdateSchema bound) — a personal id, `auto`, and a full
+        // connected/ locator are all admissible at the transport; whether the
+        // id names an authorized model is the trusted entry's verdict.
+        if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "model.default.get")))
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.default.get", mapOf("x" to 1)))
+            )
+        )
+        for (valid in listOf(
+            "auto",
+            "glm-5.3",
+            "connected/0199f0b6-0000-7000-8000-000000000001/dev-1/tenant_alpha1/res-glm-53"
+        )) {
+            assertEquals(
+                "mobile_bridge_operation_unavailable",
+                failureCode(
+                    exchange(
+                        envelope("nb-0123abcd", "model.default.save", mapOf("defaultModelId" to valid))
+                    )
+                )
+            )
+        }
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.default.save", mapOf("defaultModelId" to "")))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "model.default.save",
+                        mapOf("defaultModelId" to "x".repeat(257))
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.default.save", mapOf("defaultModelId" to 7)))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "model.default.save",
+                        mapOf("defaultModelId" to "glm-5.3", "extra" to 1)
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(envelope("nb-0123abcd", "model.default.save", emptyMap<String, Any?>()))
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(exchange(envelope("nb-0123abcd", "model.default.save")))
+        )
+    }
+
+    @Test
+    fun submitAdmissionIsTheFiniteTransportGuardOnly() {
+        // v1.5 `session.input.submit` native admission is the FINITE guard:
+        // frozen top-level key allowlist + required bounded `submissionToken`
+        // + the explicitly-sent `kind` vocabulary. A canonically rich body
+        // (blocks, executionOptions, nested maps) passes admission — business
+        // validation is the ONE shared zod schema inside the trusted engine,
+        // never a native mirror that could drift from it.
+        if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
+        val canonical = mapOf(
+            "submissionToken" to "draft-token-0123456789",
+            "kind" to "advance",
+            "text" to "hello",
+            "content" to listOf(mapOf("type" to "text", "text" to "hello")),
+            "executionOptions" to mapOf(
+                "taskMode" to "ask",
+                "modelParameters" to mapOf("temperature" to 0.2)
+            )
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(exchange(envelope("nb-0123abcd", "session.input.submit", canonical)))
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.input.submit",
+                        mapOf(
+                            "submissionToken" to "draft-token-0123456789",
+                            "kind" to "advance",
+                            "extra" to 1
+                        )
+                    )
+                )
+            )
+        )
+        // The transport credential is required at admission.
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.input.submit",
+                        mapOf("kind" to "advance", "text" to "hi")
+                    )
+                )
+            )
+        )
+        // The shared composer sends `kind` explicitly; absence is malformed.
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.input.submit",
+                        mapOf("submissionToken" to "draft-token-0123456789", "text" to "hi")
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.input.submit",
+                        mapOf("submissionToken" to "draft-token-0123456789", "kind" to "defer", "text" to "hi")
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun sessionReadCursorsCarryTheSharedSafeIntegerSentinel() {
+        // The shared UI's initial timeline hydration pages items with
+        // before: Number.MAX_SAFE_INTEGER (2^53 - 1); the transport guard must
+        // admit exactly that safe-integer vocabulary (mirroring the JS
+        // contracts SESSION_SEQ_MAX), while a value past it — the wire itself
+        // delivers such integrals as Double — is malformed, never admitted.
+        if (TrustedHostHolder.currentReadiness() == TrustedHostHolder.Readiness.READY) return
+        val sentinel = 9_007_199_254_740_991L
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.items",
+                        mapOf("sessionId" to "0123456789abcdef", "before" to sentinel, "limit" to 40L)
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.detail",
+                        mapOf("sessionId" to "0123456789abcdef", "afterInputSeq" to sentinel)
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_operation_unavailable",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.events",
+                        mapOf("sessionId" to "0123456789abcdef", "previewSeq" to sentinel)
+                    )
+                )
+            )
+        )
+        // Past 2^53 - 1 the wire hands the guard a Double: not a Long, refused.
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.items",
+                        mapOf("sessionId" to "0123456789abcdef", "before" to 9_007_199_254_740_992.0)
+                    )
+                )
+            )
+        )
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.items",
+                        mapOf("sessionId" to "0123456789abcdef", "before" to 1.5)
+                    )
+                )
+            )
+        )
+        // Page sizes keep their real page bounds.
+        assertEquals(
+            "mobile_bridge_malformed_envelope",
+            failureCode(
+                exchange(
+                    envelope(
+                        "nb-0123abcd",
+                        "session.items",
+                        mapOf("sessionId" to "0123456789abcdef", "limit" to 1001L)
+                    )
+                )
+            )
+        )
+    }
 }

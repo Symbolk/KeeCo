@@ -1,6 +1,7 @@
 import { snapshotGraphData, stableJSON, freezeGraphData } from './snapshot.js';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
 export { GRAPH_PLAN_VERSION, GraphPlanError, type GraphPlan } from './plan-types.js';
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import type {
   DependencyKind,
   Expression,
@@ -31,8 +32,7 @@ import {
   type GraphPlanNode
 } from './plan-types.js';
 
-const digest = (text: string) =>
-  `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+const digest = (text: string) => `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(text)}`;
 
 /** Input must have passed the closed definition parser. This performs semantic
  * compilation, never admission, provider resolution or runtime capability approval. */
@@ -568,7 +568,7 @@ export function compileGraphPlan(source: GraphDefinition): GraphPlan {
     requiredNodeKinds: [...new Set(spec.graph.nodes.map(({ kind }) => kind))].sort()
   };
   const serialized = stableJSON(body);
-  if (Buffer.byteLength(serialized, 'utf8') > 8 * 1024 * 1024)
+  if (utf8ByteLength(serialized) > 8 * 1024 * 1024)
     planFail('graph_plan_budget', '/graph', 'compiled plan exceeds 8 MiB');
   return freezeGraphData({ ...body, digest: digest(`${GRAPH_PLAN_VERSION}\n${serialized}`) });
 }

@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { setDefaultAgentRuntimeDeepEqual, setDefaultAgentRuntimeHash } from './platform-facilities.js';
+import {
+  setDefaultAgentRuntimeDeepEqual,
+  setDefaultAgentRuntimeHash,
+  setDefaultAgentRuntimeInvocationOrigin
+} from './platform-facilities.js';
 
 /**
  * Node reference implementations of the agent-runtime facility ports,
@@ -18,6 +23,15 @@ export function installNodeAgentRuntimeFacilities(): void {
   setDefaultAgentRuntimeDeepEqual({
     deepStrictEqual(left, right) {
       return isDeepStrictEqual(left, right);
+    }
+  });
+  const origins = new AsyncLocalStorage<unknown>();
+  setDefaultAgentRuntimeInvocationOrigin({
+    run(origin, work) {
+      return origins.run(origin, work);
+    },
+    current() {
+      return origins.getStore();
     }
   });
 }

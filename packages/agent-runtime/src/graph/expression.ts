@@ -89,8 +89,27 @@ function ordered(left: GraphValue, right: GraphValue): number {
   if (left.kind === 'number' && right.kind === 'number')
     return compareGraphNumbers(left.value, right.value);
   if (left.kind !== 'string' || right.kind !== 'string') return unresolved();
-  // Unicode scalar ordering agrees with UTF-8, unlike JS UTF-16 ordering for astral text.
-  return Buffer.compare(Buffer.from(left.value, 'utf8'), Buffer.from(right.value, 'utf8'));
+  // Unicode scalar ordering agrees with UTF-8, unlike JS UTF-16 ordering for
+  // astral text. Compared scalar-by-scalar (a lone surrogate reads as U+FFFD,
+  // the byte encoding's replacement) — the same order a UTF-8 byte compare
+  // yields, without a Node Buffer.
+  let i = 0;
+  let j = 0;
+  while (i < left.value.length && j < right.value.length) {
+    const a = scalarAt(left.value, i);
+    const b = scalarAt(right.value, j);
+    if (a !== b) return a < b ? -1 : 1;
+    i += a > 0xffff ? 2 : 1;
+    j += b > 0xffff ? 2 : 1;
+  }
+  if (i < left.value.length) return 1;
+  if (j < right.value.length) return -1;
+  return 0;
+}
+
+function scalarAt(text: string, index: number): number {
+  const code = text.codePointAt(index) ?? 0xfffd;
+  return code >= 0xd800 && code <= 0xdfff ? 0xfffd : code;
 }
 
 /** ASTs come from the closed authoring parser/compiler; no source-code evaluation. */

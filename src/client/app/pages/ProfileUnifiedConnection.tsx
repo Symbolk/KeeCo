@@ -47,7 +47,17 @@ export function ProfileUnifiedConnection({ compact = false }: { compact?: boolea
       client.invalidateQueries({
         predicate: (query) =>
           query.queryKey.includes('default-model') ||
-          (query.queryKey[0] === 'self' && query.queryKey[1] === 'models')
+          (query.queryKey[0] === 'self' && query.queryKey[1] === 'models') ||
+          // First-use readiness: a just-authorized (or revoked) enterprise
+          // connection changes the authorized execution catalog AND the
+          // agent/runtime availability projections — the mounted
+          // runtime-modes and agent-center views must re-read immediately,
+          // not wait out their 30s staleTime. The SAME shared query keys the
+          // hooks own; there is no second mobile cache to clear.
+          (query.queryKey[0] === 'tenant' && query.queryKey[1] === 'runtimeModes') ||
+          (query.queryKey[0] === 'self' &&
+            query.queryKey[1] === 'agentCenter' &&
+            query.queryKey[2] === 'agents')
       })
     ]);
   };

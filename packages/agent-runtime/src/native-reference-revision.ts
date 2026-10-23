@@ -1,9 +1,15 @@
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentRuntimeDeepEqual } from './platform-facilities.js';
 import {
   projectReferenceAssembly,
   readReferenceProjection,
   type AgentReferenceAssembly
 } from './context-references.js';
+
+// Same comparator the domain's other revision checks use: the installed
+// facility port (Node reference implementation on Node hosts, JSON-domain
+// comparator in the mobile trusted bundle) — never a second policy.
+const isDeepStrictEqual = (left: unknown, right: unknown): boolean =>
+  requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
 
 type Message = {
   id?: unknown;

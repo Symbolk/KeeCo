@@ -1,3 +1,4 @@
+import { assetLocalization, compatibleTextSchema } from '@keeco/contracts';
 /**
  * Trusted-bundle session/Run/model-settings entries (phase 5b, 2026-10-23;
  * repaired round 2026-10-23 after the in-progress review).
@@ -59,6 +60,7 @@ import { newEntityId } from '@keeco/ids';
 import { SecretsError, type SecretsErrorCode } from '@keeco/secrets/portable';
 import {
   SqliteRunStore,
+  PgMirroringSessionLedgerQueries,
   setDefaultAgentRuntimeHash,
   setDefaultAgentRuntimeDeepEqual
 } from '@keeco/agent-runtime/portable';
@@ -70,6 +72,7 @@ import {
 import {
   SqliteSessionStore,
   SqliteRunBindingPort,
+  SessionItemProjection,
   setDefaultSessionsHash,
   type SessionRunBindingPort
 } from '@keeco/session/portable';
@@ -116,6 +119,14 @@ export interface TrustedSessionStores {
   readonly catalog: SqliteModelCatalogStore;
   readonly preferences: SqliteClaimPreferencePort;
   /**
+   * The credential resolver over the keystore-backed sealed box — the SAME
+   * resolver the catalog service uses. The phase 5d execution composition
+   * hands this SAME instance to the model target and the submission resolver
+   * (rotation between admission and dispatch is absorbed by design, never
+   * cached into a binding).
+   */
+  readonly credentials: ProviderCredentialResolver;
+  /**
    * The REAL catalog application service over the same store — the SAME
    * create/update/preference policy the desktop gateway runs, composed with
    * the tenant-scoped access policy and a keystore-backed credential box.
@@ -142,8 +153,14 @@ export async function openTrustedSessionStores(
   setDefaultSessionsHash({ sha256Hex: (text) => facilities.sha256Hex(text) });
 
   // agent-runtime schema first (the sessions binding reads `agent_runs`),
-  // exactly as the desktop composition (`run-ledger.ts`) orders it.
-  const runs = await SqliteRunStore.open(driver);
+  // exactly as the desktop composition (`run-ledger.ts`) orders it. The
+  // PgMirroring session-ledger twin is REQUIRED (phase 5d): a session-bound
+  // Run submit fails closed in the store without it — no session admission
+  // queries, never a fake accepted Run. Same wiring as the desktop's
+  // personal-local composition (plugins/composition/personal-local.ts).
+  const runs = await SqliteRunStore.open(driver, {
+    sessions: new PgMirroringSessionLedgerQueries(driver)
+  });
   const runBinding: SessionRunBindingPort = new SqliteRunBindingPort(driver);
   const sessions = new SqliteSessionStore(driver, runBinding);
   await sessions.initialize();
@@ -229,7 +246,7 @@ export async function openTrustedSessionStores(
   };
   const policy = new TenantScopeModelAccessPolicy(catalog);
   const catalogService = new ModelCatalogService(catalog, credentials, probe, policy);
-  return { runs, sessions, catalog, preferences, catalogService };
+  return { runs, sessions, catalog, preferences, credentials, catalogService };
 }
 
 // -- view sanitation ---------------------------------------------------------
@@ -355,12 +372,40 @@ export function buildTrustedSessionEntries(
   };
 
   const sessionList: TrustedEntryHandler = async (payload) => {
-    if (payload !== null && payload !== undefined) failInvalid('session.list takes no payload');
+    // Optional paging payload: null/absent = first page of 50 (the shared
+    // UI's default); {cursor, limit} continues — the SAME cursor vocabulary
+    // the store mints (validated there; a garbage cursor reads as a fresh
+    // first page, never a typed leak).
+    let cursor: string | undefined;
+    let limit = 50;
+    if (payload !== null && payload !== undefined) {
+      if (!isObject(payload)) failInvalid('session.list takes no payload or {cursor?, limit?}');
+      for (const key of Object.keys(payload)) {
+        if (key !== 'cursor' && key !== 'limit') {
+          failInvalid('session.list accepts only cursor and limit');
+        }
+      }
+      cursor = optionalString(payload, 'cursor');
+      if (cursor !== undefined && (cursor.length === 0 || cursor.length > 512)) {
+        failInvalid('session.list cursor must be a bounded non-empty string');
+      }
+      const rawLimit = payload['limit'];
+      if (rawLimit !== undefined && rawLimit !== null) {
+        if (
+          !Number.isSafeInteger(rawLimit) ||
+          (rawLimit as number) < 1 ||
+          (rawLimit as number) > 100
+        ) {
+          failInvalid('session.list limit must be an integer between 1 and 100');
+        }
+        limit = rawLimit as number;
+      }
+    }
     const actor = await requireAccount();
     const page = await stores().sessions.listSessions(
       { tenantId: actor.tenantId, workspaceId: 'personal' },
       actor.userId,
-      { limit: 50 }
+      { limit, ...(cursor !== undefined ? { cursor } : {}) }
     );
     const sessions: TrustedSessionListItem[] = page.sessions.map((session) => ({
       sessionId: session.id,
@@ -446,14 +491,19 @@ export function buildTrustedSessionEntries(
       failEntry('session not found for this account');
     }
     // Durable transcript CONTENT: the items the projection folded, with their
-    // payloads — the actual persisted material the shared UI renders (user
-    // inputs and, once the execution stage appends them, agent outputs).
-    // Honestly empty until then; never fabricated metadata-only rows.
-    const items = await stores().sessions.listItems(
+    // payloads — the actual persisted material the shared UI renders. The
+    // fold runs HERE exactly as every shared read path does (the run port and
+    // work-management's message read both `SessionItemProjection.advance`
+    // before listing), so a settled run's agent_message item is visible to
+    // the FIRST reader after settlement, not only after a scheduler pass —
+    // never fabricated metadata-only rows.
+    await new SessionItemProjection({ store: stores().sessions }).advance(
       { tenantId: actor.tenantId },
-      record.id,
-      { limit }
+      record.id
     );
+    const items = await stores().sessions.listItems({ tenantId: actor.tenantId }, record.id, {
+      limit
+    });
     return {
       sessionId: record.id,
       title: record.title,
@@ -504,7 +554,9 @@ export function buildTrustedSessionEntries(
         // Keys belong to model.provider.save (sealed through the native
         // secrets facility), never to the preference row.
         if (key === 'apiKey') {
-          failInvalid('api keys are saved through model.provider.save, not the default-model preference');
+          failInvalid(
+            'api keys are saved through model.provider.save, not the default-model preference'
+          );
         }
         failInvalid('model.settings.save accepts only defaultModelId/defaultModelName');
       }
@@ -549,7 +601,9 @@ export function buildTrustedSessionEntries(
     const allowed = ['providerId', 'providerKey', 'name', 'baseUrl', 'apiKey', 'status'];
     for (const key of Object.keys(payload)) {
       if (!allowed.includes(key)) {
-        failInvalid('model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status');
+        failInvalid(
+          'model.provider.save accepts only providerId/providerKey/name/baseUrl/apiKey/status'
+        );
       }
     }
     const apiKey = optionalString(payload, 'apiKey');
@@ -557,9 +611,8 @@ export function buildTrustedSessionEntries(
       failInvalid('model.provider.save apiKey must be 8..4096 characters');
     }
     const name = optionalString(payload, 'name');
-    if (name !== undefined && (name.length === 0 || name.length > 100)) {
+    if (name !== undefined && (name.length === 0 || name.length > 100))
       failInvalid('model.provider.save name must be 1..100 characters');
-    }
     const baseUrl = optionalString(payload, 'baseUrl');
     if (baseUrl !== undefined && !HTTPS_URL_PATTERN.test(baseUrl)) {
       failInvalid('model.provider.save baseUrl must be an http(s) URL');
@@ -580,8 +633,13 @@ export function buildTrustedSessionEntries(
     const view = await throughCatalog(() =>
       providerId === undefined
         ? service.createProvider(actor, {
-            providerKey: requireField(payload, 'providerKey', PROVIDER_KEY_PATTERN, 'a lowercase slug'),
-            name: requireField(payload, 'name'),
+            providerKey: requireField(
+              payload,
+              'providerKey',
+              PROVIDER_KEY_PATTERN,
+              'a lowercase slug'
+            ),
+            name: name ?? requireField(payload, 'name'),
             baseUrl: requireField(payload, 'baseUrl', HTTPS_URL_PATTERN, 'an http(s) URL'),
             apiKey: apiKey ?? null,
             status: status ?? 'active'
@@ -610,16 +668,12 @@ export function buildTrustedSessionEntries(
    */
   const modelModelSave: TrustedEntryHandler = async (payload) => {
     if (!isObject(payload)) failInvalid('model.model.save requires an object payload');
-    const allowed = [
-      'providerId',
-      'modelId',
-      'displayName',
-      'contextLength',
-      'maxOutputTokens'
-    ];
+    const allowed = ['providerId', 'modelId', 'displayName', 'contextLength', 'maxOutputTokens'];
     for (const key of Object.keys(payload)) {
       if (!allowed.includes(key)) {
-        failInvalid('model.model.save accepts only providerId/modelId/displayName/contextLength/maxOutputTokens');
+        failInvalid(
+          'model.model.save accepts only providerId/modelId/displayName/contextLength/maxOutputTokens'
+        );
       }
     }
     const providerId = requireField(payload, 'providerId');
@@ -627,13 +681,16 @@ export function buildTrustedSessionEntries(
     if (modelId.length > MODEL_ID_MAX) {
       failInvalid('model.model.save modelId must be at most 255 characters');
     }
-    const displayName = optionalString(payload, 'displayName') ?? modelId;
-    if (displayName.length > 200) {
-      failInvalid('model.model.save displayName must be at most 200 characters');
-    }
+    const parsedName = compatibleTextSchema(200).safeParse(payload['displayName'] ?? modelId);
+    if (!parsedName.success) failInvalid('model.model.save displayName is invalid');
+    const displayName = parsedName.data;
     const boundedNumber = (value: unknown, label: string): number | null => {
       if (value === null || value === undefined) return null;
-      if (!Number.isSafeInteger(value) || (value as number) <= 0 || (value as number) > 10_000_000) {
+      if (
+        !Number.isSafeInteger(value) ||
+        (value as number) <= 0 ||
+        (value as number) > 10_000_000
+      ) {
         failInvalid(`model.model.save ${label} must be a positive integer when present`);
       }
       return value as number;
@@ -647,7 +704,7 @@ export function buildTrustedSessionEntries(
         providerId,
         modelId,
         upstreamModelId: modelId,
-        displayName,
+        ...assetLocalization({ name: displayName }),
         modelTypes: ['chat'],
         contextLength,
         maxOutputTokens,
@@ -660,34 +717,12 @@ export function buildTrustedSessionEntries(
     return { model: view };
   };
 
-  /**
-   * The native agent catalog: the ONE built-in agent this runtime itself will
-   * execute. Truthful identity fields only — no ratings, no usage counts, no
-   * plugin metadata, and NO execution-availability claim: `executionAvailable`
-   * stays false until the Run pump actually exists in the bundle, and `missing`
-   * names the concrete capability gap. The desktop agent-authoring projection
-   * (apps/api agent-center) is a different, Node-coupled authority; when the
-   * execution milestone lands, this entry integrates the REAL installed-agent
-   * descriptors instead of this single built-in row.
-   */
-  const agentCatalog: TrustedEntryHandler = async (payload) => {
-    if (payload !== null && payload !== undefined) {
-      failInvalid('agent.catalog takes no payload');
-    }
-    await requireAccount();
-    return {
-      agents: [
-        {
-          id: 'keeco-agent',
-          name: 'KeeCo Agent',
-          description: '内置 KeeCo 智能体，运行在本机受信执行域',
-          builtIn: true,
-          executionAvailable: false,
-          missing: ['model_execution_stream']
-        }
-      ]
-    };
-  };
+  // `agent.catalog` and `runtime.modes` moved to `trusted-model-entries.ts`
+  // (phase 5d enterprise round): both are the CHAT COMPOSITION's projections —
+  // they need the composed execution lane's connected-models registrar and the
+  // shared nativeRuntimeModeReadiness rule, which only exist once
+  // `openTrustedChatServices` has run. This store-only module keeps the
+  // settings/provider/model mutation entries it owns.
 
   return new Map<string, TrustedEntryHandler>([
     ['session.list', sessionList],
@@ -696,7 +731,6 @@ export function buildTrustedSessionEntries(
     ['model.settings.get', modelSettingsGet],
     ['model.settings.save', modelSettingsSave],
     ['model.provider.save', modelProviderSave],
-    ['model.model.save', modelModelSave],
-    ['agent.catalog', agentCatalog]
+    ['model.model.save', modelModelSave]
   ]);
 }

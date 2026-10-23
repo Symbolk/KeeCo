@@ -1,4 +1,8 @@
-import { createHash } from 'node:crypto';
+// Phase 5d portability seam (2026-10-23): the digest is the pure shared
+// sha256 (utf8 bytes → hex, byte-identical to createHash('sha256').update(
+// text).digest('hex')) — the same contracts module the trusted bundle and
+// every other ported package use. Portable hosts load this module without Node.
+import { sha256Hex } from '@keeco/contracts/sha256';
 import type { SessionEvent } from './runtime/session.js';
 
 export interface NativeModelBoundary {
@@ -152,9 +156,7 @@ function digest(request: Readonly<Record<string, unknown>>): string {
         })
       : request.messages
   };
-  return `sha256:${createHash('sha256')
-    .update(JSON.stringify(canonical(identity)))
-    .digest('hex')}`;
+  return `sha256:${sha256Hex(JSON.stringify(canonical(identity)))}`;
 }
 
 export function sealModelDispatchInput(

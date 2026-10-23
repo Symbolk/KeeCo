@@ -8,7 +8,8 @@ import type {
   SessionConnectorSelection,
   SessionDocumentReference
 } from '@keeco/contracts';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@keeco/contracts/sha256';
+import { encodeBase64UrlText } from './codec.js';
 import type {
   AcceptSubmissionResult,
   SessionActorRef,
@@ -1090,11 +1091,15 @@ export class SessionService {
 // ---- Pure helpers -------------------------------------------------------------------
 
 function digestOf(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  // The shared portable SHA-256 — byte-identical to the
+  // `createHash('sha256').update(json, 'utf8').digest('hex')` this used to be
+  // (parity pinned by the contracts suite), so digests computed by any runtime
+  // agree and no Node builtin remains in the service's module graph.
+  return sha256Hex(JSON.stringify(value));
 }
 
 function cursorOf(eventSeq: number): string {
-  return Buffer.from(`seq:${eventSeq}`, 'utf8').toString('base64url');
+  return encodeBase64UrlText(`seq:${eventSeq}`);
 }
 
 function promptOf(body: SubmitBody): string {

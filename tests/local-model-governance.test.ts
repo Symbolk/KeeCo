@@ -13,6 +13,7 @@ import { ProviderCredentialResolver, TenantScopeModelAccessPolicy } from '@keeco
 import {
   modelOriginForActor,
   createGovernedAdHocModelCall,
+  createGovernedDispatchModelClient,
   createPersonalLocalModelClient
 } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
@@ -113,6 +114,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
       credentials,
       principal,
       governance: { ...governance, usageMeter: null },
+      governedClient: createGovernedDispatchModelClient,
       wrap
     });
     await native.generate({

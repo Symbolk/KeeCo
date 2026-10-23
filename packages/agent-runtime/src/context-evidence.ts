@@ -1,4 +1,8 @@
-export { sessionToolEvidence, type SessionToolEvidence } from '@keeco/agent-protocol';
+// Narrowed deep import: the FULL agent-protocol barrel re-exports the Node
+// platform facilities (node:crypto/node:util installers), which would leak
+// into Node-free closures (the mobile trusted bundle) that re-export this
+// module. The context-evidence subpath is the actual owner of these symbols.
+export { sessionToolEvidence, type SessionToolEvidence } from '@keeco/agent-protocol/context-evidence';
 import type { RunRecord } from './domain/state.js';
 
 /** Historical evidence authority, separate from driver state, budgets and model binding.

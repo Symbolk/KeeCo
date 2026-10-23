@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultSessionsHash } from './platform-hash.js';
 import type { SessionItemView } from '@keeco/contracts';
 
 /** Authorization metadata plus an opaque fingerprint of the COMPLETE source item.
@@ -42,6 +42,6 @@ export function sessionItemEvidence(
     },
     fingerprint:
       fingerprint ??
-      `view-sha256:${createHash('sha256').update(JSON.stringify(item)).digest('hex')}`
+      `view-sha256:${requireDefaultSessionsHash().sha256Hex(JSON.stringify(item))}`
   };
 }

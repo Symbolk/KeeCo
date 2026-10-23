@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+// Portability seam (phase 5b): hashing routes through the shared facility
+// port instead of node:crypto directly.
+import { requireDefaultAgentRuntimeHash } from '../platform-facilities.js';
 import type { GraphPathSegment } from './driver-state.js';
 import { GraphDriverError } from './driver-state.js';
 import { stableJSON } from './snapshot.js';
@@ -19,16 +21,14 @@ export function graphNodeRequestKey(input: {
   nodeId: string;
   attempt: number;
 }): string {
-  return `graph:${createHash('sha256')
-    .update(
-      stableJSON([
-        input.runId,
-        input.generation,
-        input.planDigest,
-        input.path,
-        input.nodeId,
-        input.attempt
-      ])
-    )
-    .digest('hex')}`;
+  return `graph:${requireDefaultAgentRuntimeHash().sha256Hex(
+    stableJSON([
+      input.runId,
+      input.generation,
+      input.planDigest,
+      input.path,
+      input.nodeId,
+      input.attempt
+    ])
+  )}`;
 }

@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mobile-native-bridge": {
+      "types": "./dist/mobile-native-bridge.d.ts",
+      "import": "./dist/mobile-native-bridge.js"
+    },
     "./session-a2ui": {
       "types": "./dist/session-a2ui.d.ts",
       "import": "./dist/session-a2ui.js"
@@ -11,6 +15,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./sha256": {
+      "types": "./dist/sha256.d.ts",
+      "import": "./dist/sha256.js"
+    },
+    "./json-domain": {
+      "types": "./dist/json-domain.d.ts",
+      "import": "./dist/json-domain.js"
+    },
+    "./utf8": {
+      "types": "./dist/utf8.d.ts",
+      "import": "./dist/utf8.js"
     },
     "./graph-definition": {
       "types": "./dist/graph-definition.d.ts",
@@ -37,6 +53,7 @@
     "dist"
   ],
   "dependencies": {
+    "@noble/hashes": "2.4.0",
     "zod": "4.6.5",
     "zod-a2ui": "npm:zod@3.25.76"
   }

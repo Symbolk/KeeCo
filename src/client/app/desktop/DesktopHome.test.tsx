@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
@@ -20,7 +20,12 @@ const mocks = vi.hoisted(() => ({
   ready: true,
   attachmentNames: [] as string[],
   recent: vi.fn(),
-  login: vi.fn()
+  login: vi.fn(),
+  searchClose: false,
+  compact: false,
+  sessionLayout: undefined as
+    | { toggleHistory: () => void; historyOpen: boolean }
+    | undefined
 }));
 vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/shared/api/client')>()),
@@ -51,6 +56,12 @@ vi.mock('../session/SessionComposerAdapter', () => ({
   }
 }));
 vi.mock('../session/useSessionView', () => ({ useSessionView: () => mocks.session }));
+// The unified home reads (never creates) the host session layout: history
+// drawer, search dialog and the newConversation chain stay single-authority.
+vi.mock('../session/SessionLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../session/SessionLayout')>()),
+  useSharedSessionLayout: () => mocks.sessionLayout
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
     status: 'authenticated',
@@ -63,9 +74,14 @@ vi.mock('../../shared/agent/OfficePreview', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => mocks.recent(options) }));
 vi.mock('./SystemOverview', () => ({ SystemOverview: () => null }));
-vi.mock('./WorkspaceSearch', () => ({ WorkspaceSearch: () => null }));
+vi.mock('./WorkspaceSearch', () => ({
+  WorkspaceSearch: (props: { open: boolean; onClose: () => void }) =>
+    mocks.searchClose && props.open ? <button onClick={props.onClose}>关闭搜索</button> : null
+}));
 vi.mock('../session/SessionRecommendations', () => ({ SessionRecommendations: () => null }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({ useCompactViewport: () => false }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => mocks.compact
+}));
 
 function Destination() {
   const location = useLocation();
@@ -107,6 +123,9 @@ beforeEach(() => {
   mocks.value = '';
   mocks.ready = true;
   mocks.attachmentNames = [];
+  mocks.compact = false;
+  mocks.searchClose = false;
+  mocks.sessionLayout = undefined;
   mocks.startFresh.mockReturnValue(true);
   mocks.recent.mockReturnValue({ data: { sessions: [] }, refetch: vi.fn() });
 });
@@ -137,6 +156,99 @@ it('asks the shared adapter to prepare an idea while preserving existing text', 
   expect(screen.getByText('接着写，把想法慢慢展开。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '理清一个想法' }));
   expect(mocks.preparePrompt).toHaveBeenCalledWith('我有一个想法，想和你一起理一理：', true);
+});
+it('exposes the compact phone header on the unified mobile home with the three actions intact', () => {
+  mocks.compact = true;
+  mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
+  const { container } = setup();
+  const header = container.querySelector('.home-mobile-header') as HTMLElement;
+  expect(header).toBeTruthy();
+  expect(container.querySelector('.os-topbar')).toBeNull();
+  expect(within(header).getByRole('heading', { name: '会话' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '打开项目与会话' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '搜索工作空间' })).toBeTruthy();
+  expect(within(header).getByRole('link', { name: '新会话' })).toBeTruthy();
+  // The three home actions survive the compact presentation.
+  expect(screen.getByRole('button', { name: '理清一个想法' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '读懂一份资料，选择文件' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '也可以，只是聊聊：去交心' })).toBeTruthy();
+});
+it('omits the compact phone header outside the unified mobile home', () => {
+  const wide = setup(true);
+  expect(wide.container.querySelector('.home-mobile-header')).toBeNull();
+  wide.unmount();
+  mocks.compact = true;
+  const legacy = setup(false);
+  expect(legacy.container.querySelector('.home-mobile-header')).toBeNull();
+});
+it('toggles the existing history drawer through the shared session layout', () => {
+  mocks.compact = true;
+  const toggleHistory = vi.fn();
+  mocks.sessionLayout = { toggleHistory, historyOpen: false };
+  const { container } = setup();
+  const button = within(container.querySelector('.home-mobile-header') as HTMLElement).getByRole(
+    'button',
+    { name: '打开项目与会话' }
+  );
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(button);
+  expect(toggleHistory).toHaveBeenCalledOnce();
+});
+it('hides the history entry when no shared session layout context exists', () => {
+  mocks.compact = true;
+  const { container } = setup();
+  const header = container.querySelector('.home-mobile-header') as HTMLElement;
+  expect(within(header).queryByRole('button', { name: '打开项目与会话' })).toBeNull();
+  // Search and fresh conversation stay reachable without the layout context.
+  expect(within(header).getByRole('button', { name: '搜索工作空间' })).toBeTruthy();
+  expect(within(header).getByRole('link', { name: '新会话' })).toBeTruthy();
+});
+it('restores focus to the phone header search button when the dialog closes', () => {
+  mocks.compact = true;
+  mocks.searchClose = true;
+  const { container } = setup();
+  const button = within(
+    container.querySelector('.home-mobile-header') as HTMLElement
+  ).getByRole('button', { name: '搜索工作空间' });
+  fireEvent.click(button);
+  expect(button.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(button);
+});
+it('starts a fresh conversation through the existing location chain from the header', () => {
+  mocks.compact = true;
+  const { container } = setup();
+  fireEvent.click(
+    within(container.querySelector('.home-mobile-header') as HTMLElement).getByRole('link', {
+      name: '新会话'
+    })
+  );
+  expect(mocks.startFresh).toHaveBeenCalledOnce();
+});
+it('keeps the single home composer and its draft across viewport changes', () => {
+  mocks.compact = true;
+  mocks.value = '手机上的草稿';
+  const tree = () => (
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<DesktopHome unified />} />
+        <Route path="*" element={<Destination />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const view = render(tree());
+  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+  mocks.compact = false;
+  view.rerender(tree());
+  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+  expect(view.container.querySelector('.home-mobile-header')).toBeNull();
+  mocks.compact = true;
+  view.rerender(tree());
+  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+  expect(view.container.querySelector('.home-mobile-header')).toBeTruthy();
+  // The home overview still presents the SAME unsent draft after the flips.
+  expect(screen.getByText('接着写，把想法慢慢展开。')).toBeTruthy();
 });
 it('forwards the file tile to the shared upload flow without submitting', () => {
   mocks.attachmentNames = ['已有资料.txt'];

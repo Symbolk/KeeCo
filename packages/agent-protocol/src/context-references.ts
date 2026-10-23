@@ -1,5 +1,7 @@
-import { createHash } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import {
+  requireDefaultAgentProtocolDeepEqual,
+  requireDefaultAgentProtocolHash
+} from './platform-facilities.js';
 import type { AgentContextAssemblyRequest, AgentContextAssembly } from './context.js';
 import type { DriverTranscriptEntry } from './messages.js';
 
@@ -59,7 +61,12 @@ export async function validateReferenceAdoption(
       ...referenceRequestFacts(request),
       ...(request.signal ? { signal: request.signal } : {})
     });
-    if (!isDeepStrictEqual(expected, projectReferenceAssembly(request, current)))
+    if (
+      !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
+        expected,
+        projectReferenceAssembly(request, current)
+      )
+    )
       throw new Error('reference_adoption_changed');
   }
   request.signal?.throwIfAborted();
@@ -79,7 +86,7 @@ export function referenceRequestFacts(
 }
 
 function digest(content: string): string {
-  return `sha256:${createHash('sha256').update(content, 'utf8').digest('hex')}`;
+  return `sha256:${requireDefaultAgentProtocolHash().sha256Hex(content)}`;
 }
 
 /** Read the literal projection emitted by this port, never infer references from user prose. */
@@ -148,7 +155,10 @@ export function projectReferenceAssembly(
     assembly.version !== 'agent-references-v1' ||
     !assembly.request ||
     !Array.isArray(assembly.references) ||
-    !isDeepStrictEqual(referenceRequestFacts(request), referenceRequestFacts(assembly.request))
+    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(
+      referenceRequestFacts(request),
+      referenceRequestFacts(assembly.request)
+    )
   )
     throw new Error('reference_assembly_identity_mismatch');
   const ids = new Set<string>();

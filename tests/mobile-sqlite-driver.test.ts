@@ -12,7 +12,7 @@ import {
 } from '@keeco/storage';
 
 import type { MobileSqliteBinding } from '../apps/mobile/host/sqlite-binding.js';
-import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
+import { MobileSqliteDriver, MobileSqliteOpenError } from '../apps/mobile/host/sqlite-driver.js';
 import { sha256Hex } from '../apps/mobile/host/sqlite-sha256.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 
@@ -127,6 +127,113 @@ describe('data: mobile sqlite driver host refusals', () => {
       expect(tables.rows[0]?.['n']).toBe(0);
     } finally {
       await handle.cleanup();
+    }
+  });
+});
+
+describe('data: mobile sqlite driver native release honesty', () => {
+  /** Wraps the world's binding with armable native failures (test-only). */
+  const armableBinding = (
+    binding: NodeSqliteBinding
+  ): { facility: MobileSqliteBinding; arms: { script: boolean; close: boolean } } => {
+    const arms = { script: false, close: false };
+    return {
+      arms,
+      facility: {
+        path: binding.path,
+        exclusive: true,
+        execute: (sql, params) => binding.execute(sql, params),
+        executeScript(sql) {
+          if (arms.script) throw new Error('/Users/secret exploded');
+          binding.executeScript(sql);
+        },
+        close() {
+          if (arms.close) throw new Error('native close failed');
+          binding.close();
+        }
+      }
+    };
+  };
+
+  it('keeps a failed native close retryable: rejected, closed to new work, retry releases', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-mobile-close-retry-'));
+    const path = join(directory, 'keeco.sqlite3');
+    const binding = new NodeSqliteBinding(path, new DatabaseSync(path));
+    const { facility, arms } = armableBinding(binding);
+    try {
+      const driver = MobileSqliteDriver.open(facility);
+      expect((await driver.query('SELECT 1 AS one')).rows[0]?.['one']).toBe(1);
+      arms.close = true;
+      await expect(driver.close()).rejects.toThrow(/native close failed/u);
+      // Honest: not closed, but closed TO NEW WORK until the retry releases.
+      expect(await errorCode(() => driver.query('SELECT 1 AS one'))).toBe('sqlite_owner_closed');
+      arms.close = false;
+      await driver.close(); // the explicit retry reaches the native release
+      await expect(driver.close()).resolves.toBeUndefined(); // idempotent now
+    } finally {
+      binding.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('still leaves the driver usable after a failed dependent drain (pre-release barrier)', async () => {
+    const handle = await openMobileDriver();
+    try {
+      const remove = handle.driver.beforeClose(async () => {
+        throw new Error('dependent busy');
+      });
+      await expect(handle.driver.close()).rejects.toMatchObject({
+        code: 'sqlite_dependents_not_drained'
+      });
+      // Usable: a failed barrier releases nothing and closes nothing.
+      expect((await handle.driver.query('SELECT 1 AS one')).rows[0]?.['one']).toBe(1);
+      remove();
+      await handle.cleanup(); // a later close without the barrier releases
+    } finally {
+      await handle.cleanup();
+    }
+  });
+
+  it('reports a failed open honestly, including a failed native cleanup', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-mobile-open-fail-'));
+    try {
+      const retained = new NodeSqliteBinding(
+        join(directory, 'retained.sqlite3'),
+        new DatabaseSync(join(directory, 'retained.sqlite3'))
+      );
+      const retainedWrap = armableBinding(retained);
+      retainedWrap.arms.script = true;
+      retainedWrap.arms.close = true; // the driver's own release fails too
+      let caught: unknown;
+      try {
+        MobileSqliteDriver.open(retainedWrap.facility);
+      } catch (error) {
+        caught = error;
+      }
+      const open = caught instanceof MobileSqliteOpenError ? caught : null;
+      expect(open).not.toBeNull();
+      expect(open?.bindingRetained).toBe(true); // the caller must retry release
+      expect(open?.code).toBe('sqlite_query_failed'); // the real failure, typed
+      retainedWrap.arms.close = false;
+      retainedWrap.facility.close(); // the owner retries the retained handle
+
+      const released = new NodeSqliteBinding(
+        join(directory, 'released.sqlite3'),
+        new DatabaseSync(join(directory, 'released.sqlite3'))
+      );
+      const releasedWrap = armableBinding(released);
+      releasedWrap.arms.script = true; // open fails, but the release succeeds
+      let second: unknown;
+      try {
+        MobileSqliteDriver.open(releasedWrap.facility);
+      } catch (error) {
+        second = error;
+      }
+      const openTwo = second instanceof MobileSqliteOpenError ? second : null;
+      expect(openTwo).not.toBeNull();
+      expect(openTwo?.bindingRetained).toBe(false); // nothing left to retry
+    } finally {
+      await rm(directory, { recursive: true, force: true });
     }
   });
 });

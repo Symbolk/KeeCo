@@ -1,4 +1,7 @@
-import { isDeepStrictEqual } from 'node:util';
+// Portability seam (phase 5b): the Node default lives in the barrel; a
+// portable host (the mobile trusted bundle) installs its own deep-equal
+// before first use, so this module stays Node-builtin-free.
+import { requireDefaultAgentRuntimeDeepEqual } from './platform-facilities.js';
 import { assertContextPackInput, type ContextPackManifest } from './context-pack.js';
 import type { AttemptRecord, CallRecord, RunRecord } from './domain/state.js';
 import { runDeadlineExceeded } from './domain/state.js';
@@ -119,7 +122,7 @@ export function modelInputTransition(
     attempt.leaseExpiresAt.getTime() <= input.now.getTime() ||
     (call.deadlineAt !== null && call.deadlineAt.getTime() <= input.now.getTime()) ||
     modelInputDeadlineMs(call, input.now) <= 0 ||
-    !isDeepStrictEqual(call.input, input.expectedInput)
+    !requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(call.input, input.expectedInput)
   )
     return null;
   const state = dispatchProof(call.input);
@@ -153,12 +156,15 @@ export function modelInputTransition(
     revisions >= 2 ||
     !pack ||
     !oldPack ||
-    !isDeepStrictEqual(pack.references?.request, oldPack.references?.request) ||
+    !requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(
+      pack.references?.request,
+      oldPack.references?.request
+    ) ||
     !oldPack.references?.references.some((r) => r.id === action.sourceId) ||
-    !isDeepStrictEqual(next.tools, call.input.tools) ||
+    !requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(next.tools, call.input.tools) ||
     next.round !== call.input.round ||
     next.modelDispatch !== undefined ||
-    !isDeepStrictEqual(metadata(next), metadata(call.input))
+    !requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(metadata(next), metadata(call.input))
   )
     return null;
   assertContextPackInput(next as unknown as ModelGenerateRequest, pack);

@@ -43,11 +43,11 @@ Two directories, two runtimes:
 - `src/` — the browser container's bundle closure. Everything here must stay
   browser-safe (`entry.ts`, `pwa-shell.ts`, `pending-queue.ts`,
   `pending-transport.ts`, `private-files.ts`, `drafts.ts`, `secure-storage.ts`,
-  `index.ts`); the boundary guard enforces it.
+  `native-bridge.ts`, `index.ts`); the boundary guard enforces it.
 - `host/` — Node-side adapters (SQLite bridge, local host composition, run
-  ledger, executor, app assembly). They import `@keeco/storage/driver`,
-  `@keeco/identity`, `@keeco/agent-runtime` and `@keeco/plugin-platform`, so
-  nothing in `src/` may import from `host/`.
+  ledger, executor, app assembly, the trusted half of the native bridge). They
+  import `@keeco/storage/driver`, `@keeco/identity`, `@keeco/agent-runtime`
+  and `@keeco/plugin-platform`, so nothing in `src/` may import from `host/`.
 
 ## M0 companion shell surface (source only, unverified)
 
@@ -252,11 +252,14 @@ binding + singleton marker + audit + a live session as one transaction batch,
 and the singleton constraint makes a second default structurally impossible.
 `host/local-identity.ts` is the host seam over it:
 
-- `openMobileLocalIdentity(driver, { sessionTtlMs, rememberMeTtlMs, now? })`
+- `openMobileLocalIdentity(driver, { sessionTtlMs, rememberMeTtlMs, crypto, now? })`
   checks the driver shape and both TTLs (positive safe integers, remember-me
   not shorter than the live session) before opening, so a zero-length session
   cannot be created by accident. The returned store is A02's — this module
-  owns no policy, no default and no credential.
+  owns no policy, no default and no credential. Since the shared-portability
+  slice (2026-10-22) the seam consumes `@keeco/identity/portable` and
+  **requires** the explicit native crypto capability — no Node fallback
+  exists on this path.
 - `localDefaultAccountId(result)` reads the id from
   `login.principal.authentication.accountId`, keeping identity's nesting out of
   the caller. The first call bootstraps; every later call — and every restart
@@ -265,13 +268,19 @@ and the singleton constraint makes a second default structurally impossible.
   metadata honestly: a device host has no HTTP request, so `ip` is `null`
   rather than a placeholder address, and `deviceKey` appears only when given.
 
-Not re-exported from the browser-safe barrel, for the same reason as the
-authorization cache (`@keeco/identity` imports `pg` and Cordis at package level).
+Not re-exported from the browser-safe barrel. The identity closure itself is
+now Node/pg/Cordis-free (see `LOCAL-IDENTITY-PORTABILITY.md` and
+`npm run verify:identity-closure -w @keeco/mobile`); the authorization cache
+and other host seams still need a Node-compatible device runtime.
 
 Evidence source: `tests/mobile-local-identity.test.ts` (first bootstraps the
 default; the second call returns the same account with a new session; restart
 over the same file answers the same account; TTL and driver-shape refusals;
-honest metadata), **ran green in the T1259 gate (E-MDRV; see the run-status note above)**.
+honest metadata; explicit-crypto resolve; mid-batch bootstrap failure leaves
+no partial default; singleton-race retry outside the coordination scope),
+**ran green in the T1259 gate (E-MDRV; see the run-status note above) for the
+pre-slice assertions; the portability additions are source-only until the
+supervisor's unified verification**.
 
 ## M1 local host composition (source only, unverified)
 
@@ -457,6 +466,175 @@ closes the driver; M2 submits and finishes a run through the one authority;
 M2 without a model target fails closed; a construction failure closes the
 driver) — **written, not run** (development freeze).
 
+## Native bridge contract (source only, unverified)
+
+`src/native-bridge.ts` + `host/native-bridge-host.ts` are the ONE platform-neutral
+seam between a real native shell (Android WebView, iOS WKWebView) and the
+trusted host — the contract both platforms freeze instead of growing two
+private bridges. Full integration doc with signatures and JSON examples for
+the iOS owner: [`NATIVE-BRIDGE.md`](./NATIVE-BRIDGE.md).
+
+- The UI half is a versioned envelope protocol (v1.0) over an injected carrier
+  (`window.__keecoNativeBridge`: async `request`, optional `cancel` /
+  `onEvent`, always invoked as methods so the carrier keeps its receiver).
+  Bounded operation vocabulary (`host.describe`, `host.events`) with STRICT
+  per-operation payload schemas, a symmetric 256 KiB envelope bound (requests,
+  responses, events and host results; unserializable bodies are typed
+  failures), `nb-` correlation keys (never entity IDs), typed failures whose
+  details are fixed strings (native/carrier Error text, paths and tokens never
+  cross), per-call deadlines (`timeoutMs`, default 15 s; streams use it as the
+  idle window between events) with honest "asked to cancel" semantics, and
+  opaque stream cursors with bounded replay dedup.
+- Streams are ACCEPTANCE-FIRST: no event is delivered — and `done` never
+  settles — until the request response validates. Early events are buffered
+  (bounded by count AND aggregate bytes, each envelope measured before
+  storage) and flushed only after acceptance; a failure or
+  protocol-incompatible response discards them with zero consumer delivery,
+  and a single oversized/unserializable early event or a pre-acceptance flood
+  rejects promptly, typed, with the request cancelled. Every event must carry
+  the acceptance's ephemeral `nbc-` channel generation (host-instance- and
+  protocol-scoped, minted only by the host dispatcher BEFORE the handler runs
+  and handed to it as a trusted `{ protocol, channel }` context — never an
+  entity ID or credential), so stale-generation events cannot ride a matching
+  key and a mismatched-protocol host can never produce a validating
+  acceptance; a malformed event claiming this stream terminates it typed
+  instead of hanging. Shape/key/channel checks are integrity, not
+  authentication — native frame/origin/packaged-source verification stays
+  mandatory on the shell.
+- The trusted half (`createMobileNativeBridgeHost`) refuses oversized,
+  malformed, foreign-protocol, unknown-operation and schema-violating requests
+  before any handler runs; a vocabulary operation with no native handler
+  answers `mobile_bridge_operation_unavailable` instead of being faked, and a
+  throwing handler degrades to a fixed-detail `mobile_bridge_operation_failed`.
+  `mobileEnvironmentFromNativeDescription` maps a validated handshake into the
+  `MobileEnvironment` tier admission consumes — `secure_context` cannot be
+  claimed over the bridge and `localBackend` stays false.
+- No carrier exists in any current build, so `bridge.available === false`
+  everywhere and every native capability stays unclaimed (M1/M2 stay refused
+  with their real missing list). The synchronous device bindings stay in the
+  trusted core's execution domain (design §11.1); they are not wedged into the
+  envelope protocol. The iOS next phase (independent trusted portable bundle,
+  serial host queue, explicit suspend/drain/resume lifecycle, a bundle ABI
+  enumerating JSC's missing facilities, untangling the identity dependency
+  closure) is recorded in `NATIVE-BRIDGE.md` and not implemented.
+
+Evidence source: `tests/mobile-native-bridge.test.ts` (absent carrier, loopback
+handshake and negotiation, incompatible protocol, malformed/oversized/
+unserializable responses, unknown operations, strict payload schemas,
+cancellation before/mid-flight/sync-during-dispatch with and without a cancel
+channel, throwing cancel/unsubscribe/consumer callbacks, deadlines and invalid
+`timeoutMs`, acceptance-first streaming incl. buffered sync done,
+event-then-incompatible, event-then-failure, missing channel, buffer overflow,
+stale-generation drops, malformed-event termination, bounded replay dedup,
+host assembly refusals incl. handler-forged channels, environment mapping and
+honest tier admission) — **written, not run** (development freeze).
+
+## Trusted engine ABI + closed identity bundle (phase 3, source only, unverified)
+
+The portable identity now has a native execution seam: a CLOSED bundle a
+native trusted engine evaluates, with a versioned ABI. Full contract:
+[`TRUSTED-ABI.md`](./TRUSTED-ABI.md) — this is the summary. The ABI is a
+**candidate** until the supervisor's unified verification passes.
+
+- `src/trusted-abi.ts` — the one definition site of the seam vocabulary:
+  ABI 1.0 (strictly parsed), the settlement envelope (bounded plain-JSON
+  results, closed failure vocabulary), the call-id shape and the facility
+  validators. Pure; both native adaptations and tests validate with exactly
+  these helpers.
+- `host/trusted-engine-core.ts` — the generic mechanics: once-only
+  initialization (once-only even after a refused initialize), SYNCHRONOUS
+  admission gates with serialized async lifecycle work (suspend/close refuse
+  invokes immediately at request time; close during initialize never leaves
+  a ready engine; concurrent close callers JOIN one attempt; a FAILED close
+  stays closed to admission in the retryable `close_failed` state — no
+  restore-to-ready), bounded (64) ephemeral pending correlation where a
+  duplicate pending callId is a typed host-misuse error thrown
+  SYNCHRONOUSLY (never a settlement — the original keeps its waiter),
+  admission order duplicate → closed → suspended → not-initialized →
+  unknown-entry → overflow, ASYNC-only settlements (never a serialized
+  Promise) with drain a documented barrier awaiting the REAL task chain
+  through delivery, bounded local cancellation facts
+  (committed work is never claimed undone; deadlines are a native
+  obligation — the core has no timers), throwing-sink failures recorded as
+  `outcome_unknown`, never claimed delivered. No business logic.
+- `host/trusted-entries.ts` — the bundle entry (NO module exports: its single
+  top-level side effect assigns `globalThis.keecoTrusted` to the bundle
+  object, so the evaluated IIFE global IS that object — no namespace
+  wrapper, no host-side unwrapping): installs the shared UTF-8 encoder
+  FIRST (`host/shared-utf8.ts`, WHATWG-conforming incl. lone surrogates and
+  input conversion — bare JSC has no TextEncoder), then on initialize
+  installs the facility CSPRNG as the realm's `crypto.getRandomValues` (so
+  `uuid` mints ids with NATIVE random only), passes the native clock into
+  the identity authority, and builds the REAL authority over the injected
+  facilities (`MobileSqliteDriver` + `openMobileLocalIdentity`, no second
+  store) with fail-closed resource takeover (a failed RELEASE keeps the
+  handle for the close retry). Two entries:
+  `account.bootstrap` (ONCE per engine instance; concurrent calls join the
+  one in-flight attempt; later calls only revalidate — a revoked/expired
+  session never silently re-authenticates on retry) and `account.current`
+  (revalidated via `identity.resolve`; missing/revoked reads as `null`).
+  Garbage payloads refuse typed. The
+  session token lives only in the bundle closure — it never crosses the
+  ABI. No SQL/path/secret/arbitrary-method entry exists; the phase-1
+  bridge vocabulary was intentionally NOT extended.
+- `host/trusted-engine-host.ts` — the executable reference host
+  (`adoptTrustedBundle`): strict ABI check + whole-engine-surface check
+  before install, settlement validation gate, ONE serial queue for calls
+  AND lifecycle (a queued invoke can never run after close), bounded
+  settlement history, host-owned per-call deadlines (native obligation
+  restated: elapsed waiters get a host refusal, never a fabricated result),
+  `abandon()` for explicit outcome-unknown resolution.
+- `scripts/build-trusted.mjs` → `npm run build:trusted` — produces
+  `dist-trusted/trusted-identity.js` (IIFE; the global is assigned by the
+  entry itself and proven at runtime by the bare-VM test below — the build
+  makes no source-shape claims) AND verifies the graph in the same step (no
+  Node builtins — rejected before resolution — no `pg`, no Cordis, pinned
+  `uuid` resolving its browser condition for the native-CSPRNG random
+  path). `dist-trusted` is not a webDir and is never
+  copied into the UI.
+- Evidence: `tests/trusted-engine-vm.test.ts` evaluates the CLOSED bundle in
+  a bare VM context (no Node/DOM globals; TextEncoder neutralized) and
+  drives it through the reference host with the Node SQLite TEST
+  binding on mkdtemp-scoped temp DBs removed in `finally` (the runtime
+  global-shape proof; bootstrap/reopen
+  stable accountId; concurrent bootstrap joining one attempt; sanitized
+  view/no credential leak, entry-boundary
+  facility failure redaction, invalid facilities, strict ABI refusals
+  including `'01.0'`, UTF-8 boundary, cancellation facts with committed
+  work standing,
+  clock-driven expiry with no silent re-login, suspend/resume/close with
+  immediate admission gates), PLUS
+  direct core lifecycle-race tests with per-attempt controllable hooks
+  (close during initialize, concurrent/failed close with explicit retry,
+  duplicate callIds incl. after suspend, sync-throwing handlers, throwing
+  sinks, suspend-drain-resume ordering) and shared-validator unit tests
+  (cross-realm plain objects ACCEPTED, accessors rejected unexecuted,
+  oversize/depth/node bounds, closed failure vocabulary) — no sleeps,
+  every wait is a drain or an awaited completion. **Written, not run**
+  (development freeze). Pre-native verification only; not device evidence.
+
+## Local shared-UI packaging (phase 3, source only, unverified)
+
+- `npm run build:ui` (`scripts/build-ui.mjs`) bundles the EXISTING client
+  app (`src/client/app/main.tsx` through the existing shared pages) with the
+  EXISTING client Vite config — loaded as the config file so its aliases and
+  defines apply unchanged — overriding only what a local container needs:
+  output to `apps/mobile/dist-ui` (the Capacitor webDir), relative asset
+  base, and the three remote CDN webfont `<link>`s stripped (the build FAILS
+  if the output HTML still references a remote stylesheet — local boot never
+  depends on a remote font). The default web/desktop build is untouched.
+- `capacitor.config.json` — Capacitor 8.5.3: appId `ac.cn.tlaic.keeco`,
+  appName KeeCo, webDir `dist-ui`, `androidScheme https`, mixed content and
+  cleartext refused, NO production `server.url`.
+- **Config alone is not a security boundary.** Per the Android container
+  review, Capacitor's default WebView bridge carries legacy fallbacks,
+  generic plugin dispatch and reserved file routes; the native shell must
+  fail-closed around the trusted engine (evaluate only `dist-trusted`, never
+  dev-server URLs), which is exactly what the trusted ABI above assumes.
+  The Android scaffold is generated by the supervisor after handover; no
+  native/Gradle source is written in this phase and `apps/mobile/ios` is
+  untouched.
+
 ## What can continue without hardware or signing
 
 These are software work items A05 can still implement before a device exists:
@@ -480,9 +658,11 @@ These are software work items A05 can still implement before a device exists:
   above), the private-files store and durable read cache
   (`src/private-files.ts`; done — see above), the host shell assembly that
   wires that cache into the surface with one-source-no-fallback refusals
-  (`host/shell-host.ts`; done — see above), and the M0/M1/M2 app assembly
+  (`host/shell-host.ts`; done — see above), the M0/M1/M2 app assembly
   that composes tier resolution, the read surface, the local host and the
-  executor (`host/app.ts`; done — see above);
+  executor (`host/app.ts`; done — see above), and the platform-neutral native
+  bridge contract with its trusted host seam and client adapter
+  (`src/native-bridge.ts` + `host/native-bridge-host.ts`; done — see above);
 - the mobile acceptance matrix entries expressed as `blocked`/`manual` with
   the exact missing precondition.
 

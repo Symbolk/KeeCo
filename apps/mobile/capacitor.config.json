@@ -1,0 +1,14 @@
+{
+  "appId": "ac.cn.tlaic.keeco",
+  "appName": "KeeCo",
+  "webDir": "dist-ui",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "resolveServiceWorkerRequests": false
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  }
+}

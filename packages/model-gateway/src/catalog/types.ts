@@ -113,6 +113,31 @@ export interface ModelPreferenceRecord {
   readonly updatedAt: Date;
 }
 
+export interface DiscoveredModel {
+  readonly upstreamModelId: string;
+  readonly ownedBy: string | null;
+  readonly contextLength?: number;
+  readonly maxOutputTokens?: number;
+}
+
+/**
+ * STRUCTURAL provider-probe port: exactly the two operations the catalog
+ * application service requires. The Node `ProviderProbe` class (network
+ * handshakes via fetch) implements it as-is; a non-Node host supplies its own
+ * object — a typed-unavailable probe on mobile, where the network facility
+ * does not exist yet — WITHOUT casting a stub into the nominal class or
+ * pulling the Node implementation into a portable closure.
+ */
+export interface ProviderProbePort {
+  discoverModels(provider: ProviderRecord): Promise<DiscoveredModel[]>;
+  checkProtocol(
+    actor: CatalogActor,
+    provider: ProviderRecord,
+    protocol: string,
+    upstreamModelId?: string
+  ): Promise<ProtocolCheckRecord>;
+}
+
 /** Authenticated subject and the explicit target of this catalog operation. */
 export interface CatalogActor {
   readonly accountAuthentication?: import('@keeco/agent-protocol').ExecutionPrincipal['accountAuthentication'];

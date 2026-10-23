@@ -2,6 +2,35 @@
   height: 100dvh;
   --workspace-rail-width: 72px;
 }
+
+/*
+ * 键盘收起视口的真实高度（共享 composer 可用性）：安卓 WebView 的
+ * adjustResize 会缩小布局视口（window.innerHeight 随软键盘缩小），但
+ * dvh 不随之收缩 —— 实测里 100dvh 根仍按键盘前的高度布局，把共享
+ * composer 顶到键盘下方。紧凑视口（与 useCompactViewport 的
+ * COMPACT_MEDIA_QUERIES 同一族条件）下改为从 html/body/#root 传递
+ * 百分比高度（布局视口的真实高度），并且链条必须穿过 #root 与统一
+ * 宿主之间的每个包装层：antd 的 App 外壳（.ant-app）和主题层
+ * (.self-theme) 都会退回内容高度（实测 .ant-app 666px 把 composer 顶出
+ * 528px 视口），所以它们同样固定为 100%。:has 把这条链限定在统一宿主
+ * 渲染时，桌面/宽屏与非统一页面保持原 100dvh 行为不变。
+ */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  html:has(.unified-workspace.sess-root),
+  body:has(.unified-workspace.sess-root),
+  #root:has(.unified-workspace.sess-root) {
+    height: 100%;
+    overflow: hidden;
+  }
+  .ant-app:has(.unified-workspace.sess-root),
+  .ant-app:has(.unified-workspace.sess-root) > .self-theme {
+    height: 100%;
+    min-height: 0;
+  }
+  .unified-workspace.sess-root {
+    height: 100%;
+  }
+}
 .workspace-rail {
   flex: 0 0 var(--workspace-rail-width);
   width: var(--workspace-rail-width);
@@ -230,17 +259,25 @@
     padding-top: 6px;
   }
 }
-@media (max-width: 767px) {
+/* 同一族紧凑条件（含横屏矮视口的 coarse 分支）：否则 864×360 的横屏
+   手机在 JS 上按紧凑渲染底部导航，CSS 却仍按宽屏行布局，把导航排成
+   右侧竖条、composer 挤出视口。 */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .unified-workspace.sess-root {
-    --workspace-rail-width: max(56px, calc(56px * var(--tlaic-font-size-scale, 1)));
+    --workspace-rail-width: 0px;
+    flex-direction: column;
   }
+  /* The left rail is not rendered on phones; the bottom bar replaces it. */
   .workspace-rail {
-    padding-inline: 4px;
+    display: none;
   }
-  .unified-workspace > .sess-history {
-    left: var(--workspace-rail-width);
-    padding-top: 12px;
+  .unified-workspace > .sess-main {
+    order: 1;
+    flex: 1 1 auto;
   }
+  /* The compact 项目与会话 panel is the shared Drawer overlay (see
+     SessionLayout): it owns width, breakpoints and safe areas — no app-level
+     fixed width or overlay style here. */
   .unified-resource-nav {
     gap: 18px;
     padding-inline: 12px;
@@ -250,6 +287,188 @@
     padding: 5px 1px;
     font-size: 10px;
   }
+}
+
+/* Phone bottom navigation: a presentation shell over the same catalog routes.
+   Text + icon tabs; the active tab carries a straight underline exactly as
+   wide as its label — no filled pill, no container border. */
+.workspace-mobile-nav {
+  order: 2;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  justify-content: space-around;
+  gap: 4px;
+  padding: 6px max(8px, env(safe-area-inset-left, 0px)) max(6px, env(safe-area-inset-bottom, 0px))
+    max(8px, env(safe-area-inset-right, 0px));
+  border-top: 1px solid var(--sess-border);
+  background: var(--sess-surface);
+}
+.workspace-mobile-nav[hidden] {
+  display: none;
+}
+.workspace-mobile-tab {
+  display: flex;
+  flex: 1 1 0;
+  max-width: 10rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sess-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.workspace-mobile-tab:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+/* Shared active-tab underline primitive (phone bottom bar AND the session
+   对话/工作区 switch): the TEXT label span owns the mark, so icons and control
+   padding never widen it — a straight 2px rule exactly as wide as the text,
+   no pill, no fill, no border. */
+.workspace-underline-label {
+  position: relative;
+  display: inline-block;
+  padding: 1px 0;
+  white-space: nowrap;
+}
+.workspace-underline-label[data-active='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 0;
+  background: currentColor;
+}
+.workspace-mobile-tab[aria-current='page'] {
+  color: var(--sess-accent);
+  background: transparent;
+  font-weight: 600;
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .workspace-mobile-nav,
+  .workspace-mobile-tab {
+    transition: none;
+  }
+}
+
+/* 应用/我的 sheets ride the shared Drawer (navigation overlay size). */
+.workspace-mobile-sheet .workspace-mobile-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.workspace-mobile-sheet-search {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--sess-border);
+  border-radius: 8px;
+  font-size: 16px;
+  color: var(--sess-text);
+  background: var(--sess-subtle);
+}
+.workspace-mobile-sheet-search:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -1px;
+}
+.workspace-mobile-sheet-list {
+  display: grid;
+  gap: 4px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+.workspace-mobile-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--sess-text);
+  text-decoration: none;
+}
+.workspace-mobile-sheet-item:hover,
+.workspace-mobile-sheet-item[aria-current='page'] {
+  background: color-mix(in srgb, var(--sess-accent) 8%, transparent);
+}
+.workspace-mobile-sheet-item:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+.workspace-mobile-sheet-icon {
+  flex: 0 0 auto;
+}
+.workspace-mobile-sheet-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.workspace-mobile-sheet-copy strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.workspace-mobile-sheet-copy small {
+  font-size: 12px;
+  color: var(--sess-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-mobile-sheet-empty {
+  margin: 12px 4px;
+  color: var(--sess-muted);
+  font-size: 13px;
+}
+/* 我的 sheet 的职责分组：同一份账号条目的呈现分组。分组列表不再各自
+   内滚，整页随 Drawer 主体滚动；底部安全区落在最后一个分组之后。 */
+.workspace-mobile-sheet-group {
+  display: grid;
+  gap: 4px;
+}
+.workspace-mobile-sheet-group-title {
+  margin: 4px 6px 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sess-muted);
+}
+.workspace-mobile-sheet-group .workspace-mobile-sheet-list {
+  overflow-y: visible;
+  padding-bottom: 0;
+}
+.workspace-mobile-sheet-body > .workspace-mobile-sheet-group:last-of-type .workspace-mobile-sheet-list {
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+.workspace-mobile-sheet-login {
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--sess-accent);
+  border-radius: 8px;
+  color: var(--sess-accent);
+  background: transparent;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.workspace-mobile-sheet-login:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
 }
 
 .unified-loading {

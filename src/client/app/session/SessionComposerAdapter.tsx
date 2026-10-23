@@ -60,6 +60,7 @@ import { useNavigate } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import SessionStart from './SessionStart';
 import { consumeSessionLaunch } from './sessionLaunchContext';
 import SessionComposerInput from './SessionComposerInput';
@@ -207,6 +208,7 @@ export default function SessionComposerAdapter({
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
+  const compactViewport = useCompactViewport();
   const defaultModel = useUserDefaultModel();
   const userId = user?.id;
   const operationScope = (userId ?? 'guest') + ':' + scope;
@@ -1816,7 +1818,9 @@ export default function SessionComposerAdapter({
                 ? interfaceCopy('当前会话不可发送')
                 : sendMode === 'steer'
                   ? interfaceCopy('补充当前任务…')
-                  : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
+                  : compactViewport
+                    ? interfaceCopy('输入消息或任务…')
+                    : interfaceCopy('输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…')
             }
             submitLabel={
               busy || waitingToStart

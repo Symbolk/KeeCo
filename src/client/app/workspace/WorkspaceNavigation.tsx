@@ -1,166 +1,33 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, type Location } from 'react-router-dom';
-import {
-  Bell,
-  Bot,
-  Boxes,
-  Brain,
-  CalendarClock,
-  Folder,
-  MessageSquare,
-  MoreHorizontal,
-  PanelLeft,
-  Puzzle,
-  Search,
-  Settings2,
-  Shield,
-  Sparkles,
-  UserRound,
-  Workflow
-} from 'lucide-react';
+import { Bell, MoreHorizontal, PanelLeft, Search, Settings2, UserRound } from 'lucide-react';
+// (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { Button, Popover } from '@keeco/components/basic';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import logoMark from '../../shared/assets/logo-mark.png';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
-
-const entries = [
-  {
-    key: 'home',
-    get label() {
-      return interfaceCopy('会话');
-    },
-    get title() {
-      return interfaceCopy('会话');
-    },
-    href: '/',
-    Icon: MessageSquare,
-    matches: (path: string, search: string) =>
-      ((path === '/' || path === '/desktop') && !new URLSearchParams(search).has('purpose')) ||
-      /^\/session(\/|$)/.test(path)
-  },
-  {
-    key: 'resources',
-    get label() {
-      return interfaceCopy('资料');
-    },
-    get title() {
-      return interfaceCopy('文件与资料');
-    },
-    href: '/files',
-    Icon: Folder,
-    matches: (path: string) => /^\/(files|highlights)(\/|$)/.test(path)
-  },
-  {
-    key: 'memory',
-    get label() {
-      return interfaceCopy('记忆');
-    },
-    get title() {
-      return interfaceCopy('记忆');
-    },
-    href: '/memory/personal',
-    Icon: Brain,
-    matches: (path: string) => path.startsWith('/memory')
-  },
-  {
-    key: 'agents',
-    get label() {
-      return interfaceCopy('智能体');
-    },
-    get title() {
-      return interfaceCopy('智能体中心');
-    },
-    href: '/market/agents',
-    Icon: Bot,
-    matches: (path: string) => /^\/(market\/agents?|workspace)(\/|$)/.test(path)
-  },
-  {
-    key: 'skills',
-    get label() {
-      return interfaceCopy('技能');
-    },
-    get title() {
-      return interfaceCopy('技能');
-    },
-    href: '/market/skills',
-    Icon: Sparkles,
-    matches: (path: string) => /^\/(market\/skills?|skills)(\/|$)/.test(path)
-  },
-  {
-    key: 'plugins',
-    get label() {
-      return interfaceCopy('插件');
-    },
-    get title() {
-      return interfaceCopy('插件');
-    },
-    href: '/market/plugins',
-    Icon: Puzzle,
-    matches: (path: string) => /^\/(market\/plugins?|plugins)(\/|$)/.test(path)
-  },
-  {
-    key: 'automation',
-    get label() {
-      return interfaceCopy('自动化');
-    },
-    get title() {
-      return interfaceCopy('自动化任务');
-    },
-    href: '/automations',
-    Icon: CalendarClock,
-    matches: (path: string) => path.startsWith('/automations')
-  },
-  {
-    key: 'authorizations',
-    get label() {
-      return interfaceCopy('授权');
-    },
-    get title() {
-      return interfaceCopy('能力与授权');
-    },
-    href: '/authorizations',
-    Icon: Shield,
-    matches: (path: string) => path === '/authorizations'
-  }
-];
-
-const moreEntries = [
-  {
-    label: 'GenUI',
-    href: '/market/genui',
-    Icon: Sparkles,
-    matches: (path: string) => /^\/market\/genui(\/|$)/.test(path)
-  },
-  {
-    get label() {
-      return interfaceCopy('模型');
-    },
-    href: '/market/models',
-    Icon: Boxes,
-    matches: (path: string) => /^\/(market\/models|maas)(\/|$)/.test(path)
-  },
-  {
-    get label() {
-      return interfaceCopy('工作流');
-    },
-    href: '/market/workflows',
-    Icon: Workflow,
-    matches: (path: string) => /^\/market\/workflows?(\/|$)/.test(path)
-  }
-];
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { WorkspaceMobileNav } from './WorkspaceMobileNav';
+import {
+  workspaceNavEntries as entries,
+  workspaceNavMoreEntries as moreEntries
+} from './workspaceNavEntries';
 
 export function WorkspaceNavigation({
   surfaces,
-  homeActive
+  homeActive,
+  activateApplication
 }: {
   surfaces: { id: string; location: Location }[];
   homeActive: boolean;
+  activateApplication: (id: string, fallback: string) => void;
 }) {
   useInterfaceLanguage();
   const location = useLocation();
+  const mobile = useCompactViewport();
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
@@ -174,7 +41,7 @@ export function WorkspaceNavigation({
   const moreMenu = useRef<HTMLDivElement>(null);
   const focusMoreMenu = useRef(false);
   const moreMenuId = useId();
-  const moreActive = moreEntries.some((item) => item.matches(location.pathname));
+  const moreActive = moreEntries.some((item) => item.matches(location.pathname, location.search));
   useEffect(() => setMoreOpen(false), [location.pathname, location.search]);
   useEffect(() => {
     if (!moreOpen || !focusMoreMenu.current) return;
@@ -198,6 +65,27 @@ export function WorkspaceNavigation({
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
   }, []);
+
+  if (mobile)
+    return (
+      <>
+        {/* The phone replaces the left rail with the bottom bar; the same
+            session history panel, retained surfaces and activation authority
+            stay in charge. */}
+        <WorkspaceMobileNav surfaces={surfaces} activateApplication={activateApplication} />
+        <WorkspaceSearch
+          open={searchOpen}
+          signedIn={status === 'authenticated'}
+          onClose={() => setSearchOpen(false)}
+          beforeNavigate={history?.beforeNavigate}
+          onLogin={() => {
+            setSearchOpen(false);
+            requestLogin('manual');
+          }}
+        />
+      </>
+    );
+
   return (
     <>
       <nav className="workspace-rail" aria-label={interfaceCopy('主导航')}>
@@ -273,7 +161,7 @@ export function WorkspaceNavigation({
                     key={href}
                     to={href}
                     role="menuitem"
-                    aria-current={matches(location.pathname) ? 'page' : undefined}
+                    aria-current={matches(location.pathname, location.search) ? 'page' : undefined}
                     onClick={() => setMoreOpen(false)}
                   >
                     <Icon size={18} aria-hidden />

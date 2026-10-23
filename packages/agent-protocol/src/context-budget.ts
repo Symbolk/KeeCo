@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 import { contextInputDigest } from './context-pack.js';
 import type { ModelInputSizeRequest } from './model-input-size.js';
 
@@ -123,7 +123,7 @@ export function assessContextBudget(
   return {
     version: 'context-budget-v1',
     inputDigest: contextInputDigest(input),
-    capabilityDigest: `sha256:${createHash('sha256').update(JSON.stringify(capacity)).digest('hex')}`,
+    capabilityDigest: `sha256:${requireDefaultAgentProtocolHash().sha256Hex(JSON.stringify(capacity))}`,
     capacity,
     count: count
       ? {

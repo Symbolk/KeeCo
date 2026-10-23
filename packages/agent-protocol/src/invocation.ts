@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 export type ModelParameterSelections = Readonly<Record<string, string | number | boolean>>;
 
 /**
@@ -140,19 +140,17 @@ export interface BoundModel {
 
 /** sha256 over the non-secret model semantics; used at build AND revalidation. */
 export function modelSemanticDigest(model: Omit<BoundModel, 'semanticDigest'>): string {
-  return `sha256:${createHash('sha256')
-    .update(
-      JSON.stringify({
-        identifier: model.identifier,
-        modelCatalogId: model.modelCatalogId,
-        routeId: model.routeId,
-        providerId: model.providerId,
-        routeProtocol: model.routeProtocol,
-        upstreamModelId: model.upstreamModelId,
-        providerBaseUrl: model.providerBaseUrl
-      })
-    )
-    .digest('hex')}`;
+  return `sha256:${requireDefaultAgentProtocolHash().sha256Hex(
+    JSON.stringify({
+      identifier: model.identifier,
+      modelCatalogId: model.modelCatalogId,
+      routeId: model.routeId,
+      providerId: model.providerId,
+      routeProtocol: model.routeProtocol,
+      upstreamModelId: model.upstreamModelId,
+      providerBaseUrl: model.providerBaseUrl
+    })
+  )}`;
 }
 
 export interface BoundPlugin {

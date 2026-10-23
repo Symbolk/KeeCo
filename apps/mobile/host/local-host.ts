@@ -15,17 +15,22 @@
  * Honest preconditions, stated rather than worked around:
  *
  * - The native crypto bridge is required: the offline authorization cache
- *   cannot hash device keys without it.
+ *   cannot hash device keys without it, and (since the portability slice)
+ *   identity consumes the same bridge explicitly through
+ *   `@keeco/identity/portable` — no Node crypto fallback exists on that
+ *   path.
  * - The pending queue is opened ONLY when the shell supplies a sender AND a
  *   connectivity probe. A queue that can accept writes but never drain would
  *   be a backlog with no way out, so it is `null` instead.
  *
- * Not re-exported from the browser-safe barrel: `@keeco/identity` imports `pg`
- * and Cordis at package level, so this needs a Node-compatible device runtime.
- * An M0 PWA must never load it.
+ * Not re-exported from the browser-safe barrel. The identity seam itself now
+ * closes over the portable identity subpath (no Node/pg/Cordis), but this
+ * composition ALSO mounts run-ledger/authorization-cache and other host seams
+ * that still need a Node-compatible device runtime — the local host as a
+ * whole is NOT yet portable, and this module does not claim it is.
  */
 
-import { SqliteAccountIdentityStore, type IdentityCryptoPort } from '@keeco/identity';
+import type { SqliteAccountIdentityStore, IdentityCryptoPort } from '@keeco/identity/portable';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
 
 import {
@@ -34,7 +39,7 @@ import {
 } from './authorization-cache.js';
 import { createMobileDrafts, type MobileDraftLimits, type MobileDrafts } from '../src/drafts.js';
 import { MobileDraftSqliteStore } from './drafts-sqlite.js';
-import { openMobileLocalIdentity, type MobileLocalIdentityOptions } from './local-identity.js';
+import { openMobileLocalIdentity, type MobileLocalIdentitySettings } from './local-identity.js';
 import {
   createMobilePendingQueue,
   type MobilePendingQueue,
@@ -59,7 +64,8 @@ export interface MobileLocalQueueOptions {
 export interface MobileLocalHostOptions {
   /** The owner driver; the returned host takes ownership of it. */
   readonly driver: SqliteDriverPort;
-  readonly identity: MobileLocalIdentityOptions;
+  /** Identity TTL/clock settings; crypto is injected from `crypto` below. */
+  readonly identity: MobileLocalIdentitySettings;
   /** Native identity crypto bridge, required by the authorization cache. */
   readonly crypto: IdentityCryptoPort;
   /** The platform keystore the device credential lives in. */
@@ -91,7 +97,10 @@ export async function openMobileLocalHost(
 ): Promise<MobileLocalHost> {
   const { driver } = options;
   try {
-    const identity = await openMobileLocalIdentity(driver, options.identity);
+    const identity = await openMobileLocalIdentity(driver, {
+      ...options.identity,
+      crypto: options.crypto
+    });
     const authorizationCache = await openMobileAuthorizationCache(driver, {
       crypto: options.crypto
     });

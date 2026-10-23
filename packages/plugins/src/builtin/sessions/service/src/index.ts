@@ -1,3 +1,9 @@
+// Installs the Node hash default for the whole process — first, so every
+// store module shares one injection point (portable hosts use ./portable and
+// install their own).
+import './platform-hash-node.js';
+export * from './platform-hash.js';
+
 export * from './domain.js';
 export * from './ports.js';
 export * from './pg.js';

@@ -4,7 +4,7 @@ import {
   resolveAuthorizedModelById,
   type ModelAccessPolicy,
   type ModelPrincipal
-} from './resolver.js';
+} from './resolver-core.js';
 
 /** One default policy for UI previews, Session admission and ad-hoc execution.
  * A saved but revoked model is deliberately not replaced: authorization at

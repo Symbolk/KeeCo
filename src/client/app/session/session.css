@@ -2176,7 +2176,12 @@
     width: min(560px, 100%);
   }
 }
-@media (max-width: 760px) {
+/* Compact session chrome follows the SAME shared geometry as
+   useCompactViewport: narrow viewports, or short touch viewports (a phone in
+   landscape — with or without the soft keyboard consuming most of that
+   height) where the desktop paddings and the static history column would
+   leave no room for the conversation and composer. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-history {
     position: absolute;
     inset: 0 auto 0 0;
@@ -2244,6 +2249,72 @@
 .sess-document-sync {
   padding: 8px 16px;
   font-size: 12px;
+}
+
+/* Phone session view switch (mobile navigation design, 2026-10-23): a local
+   对话｜工作区 toggle over the SAME session workspace state. Plain text
+   options; the active option shares the workspace underline primitive
+   (.workspace-underline-label, UnifiedWorkspace.css) — a straight underline
+   exactly as wide as its label, no group fill, no pill, no border. Switching
+   never remounts the composer, editors or subscriptions. */
+.sess-view-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+}
+.sess-view-switch-button {
+  min-width: 52px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sess-muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sess-view-switch-button[aria-pressed='true'] {
+  color: var(--sess-accent);
+  font-weight: 600;
+}
+.sess-view-switch-button:disabled {
+  cursor: default;
+}
+.sess-view-switch-button:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 1px;
+}
+
+/* Compact presentation of the SAME session history: the shared Drawer owns
+   width, breakpoints and safe areas (SessionLayout); the nav here only blends
+   into the drawer surface — no app-level fixed width or overlay style. The
+   compound selector outranks older absolute-overlay rules. */
+.sess-history.sess-history-sheet {
+  position: static;
+  inset: auto;
+  width: 100%;
+  flex: 1 1 auto;
+  box-shadow: none;
+  background: transparent;
+  border-right: 0;
+  padding: 0 2px max(10px, env(safe-area-inset-bottom, 0px)) 0;
+}
+/* 抽屉内的间距与对齐细化：工具行间距、分组标题与滚动留白。触达高度
+   （44px）由 MobileWorkspace 的窄屏规则统一提供，这里不重复覆盖。 */
+.sess-history-sheet .sess-history-tools {
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.sess-history-sheet .sess-history-scroll {
+  padding: 2px 0 12px;
+}
+.sess-history-sheet .sess-history-group h2 {
+  margin: 10px 8px 4px;
 }
 /* Document ideas share the message surface, without a second card shell. */
 .sess-document-references {

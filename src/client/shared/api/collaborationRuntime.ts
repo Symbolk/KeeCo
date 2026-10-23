@@ -1,4 +1,5 @@
 import { apiBaseUrl, apiQuery } from './client';
+import { hasMobileNativeCarrier } from './mobileNativeTransport';
 import { ApiError } from './errors';
 import { parsePluginLifecycle } from './pluginLifecycle';
 import { validGoalProgress } from './collaborationGoalProgress';
@@ -360,6 +361,15 @@ export class CollaborationRuntimeChannel {
   private async ensureConnected(): Promise<void> {
     if (this.socket?.readyState === WebSocket.OPEN) return;
     if (this.connecting) return this.connecting;
+    // Inside the native trusted container there is no collaboration server
+    // behind this origin's WebSocket: opening it would only loop reconnects
+    // against localhost. Refuse typed until a trusted stream source exists.
+    if (hasMobileNativeCarrier()) {
+      this.setStatus('degraded');
+      throw new ApiError(503, '协作通道尚未接入移动端受信宿主', {
+        error: { code: 'mobile_native_unavailable' }
+      });
+    }
     this.stopped = false;
     this.setStatus(
       this.connectedOnce || this.status === 'reconnecting' ? 'reconnecting' : 'connecting'

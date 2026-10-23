@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { requireDefaultAgentProtocolHash } from './platform-facilities.js';
 import { sessionContextTranscript, type RunSessionContext } from './context.js';
 
 /** A locator is not a grant. Only derive these from the server-sealed snapshot. */
@@ -29,7 +29,7 @@ export function sessionToolEvidence(
       return [
         {
           reference: wrapper.traceReference,
-          digest: `sha256:${createHash('sha256').update(result.content).digest('hex')}`,
+          digest: `sha256:${requireDefaultAgentProtocolHash().sha256Hex(result.content)}`,
           runId: trace.runId,
           callId: trace.callId,
           toolCallId: call.id,

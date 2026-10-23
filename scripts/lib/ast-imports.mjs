@@ -29,7 +29,12 @@ export const DEFAULT_SKIP_DIRS = [
   'public',
   'coverage',
   'test-results',
-  'playwright-report'
+  'playwright-report',
+  // Generated mobile container outputs (trusted bundle / Capacitor webDir).
+  // Same rule as `dist`: build products are never source-graph inputs, so
+  // minified chunks cannot leak into boundary rules or baselines.
+  'dist-trusted',
+  'dist-ui'
 ];
 
 export function isSourceFileName(name) {

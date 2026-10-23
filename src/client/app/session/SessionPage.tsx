@@ -73,6 +73,8 @@ import { InteractionView } from './InteractionView';
 import { useInteractionTabs } from './useInteractionTabs';
 import { InteractionResourcesPane } from './InteractionResourcesPane';
 import { useSessionTabs, documentTabKey, type SessionTab } from './useSessionTabs';
+import { SessionViewSwitch } from './SessionViewSwitch';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import '../pages/AgentDocumentLayout.css';
 import { createPortal } from 'react-dom';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
@@ -180,6 +182,7 @@ function SessionPageContent() {
   const creatorUseSequence = useRef(0);
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
+  const mobile = useCompactViewport();
   const { sessionId } = useParams<{ sessionId: string }>();
   const session = useSessionView(sessionId ?? null);
   const [bottomRequest, setBottomRequest] = useState(0);
@@ -1295,7 +1298,21 @@ function SessionPageContent() {
             {interfaceCopy('会议记录')}
           </ControlButton>
         ) : null}
-        {!tabs.active ? (
+        {mobile ? (
+          <SessionViewSwitch
+            conversationActive={!tabs.active}
+            workspaceActive={Boolean(tabs.active)}
+            onConversation={tabs.active ? () => tabs.hide() : undefined}
+            onWorkspace={
+              !tabs.active
+                ? () => {
+                    if (tabs.resumeKey) void selectTab(tabs.resumeKey);
+                    else tabs.newTab();
+                  }
+                : undefined
+            }
+          />
+        ) : !tabs.active ? (
           <ControlButton
             htmlType="button"
             className="sess-icon-button"

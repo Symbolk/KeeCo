@@ -2824,7 +2824,7 @@ export function AgentInputComposer({
               ref={composerInputRef}
               inputAriaLabel={inputAriaLabel}
               disabled={inputDisabled}
-              maxRows={mobile ? 1 : 8}
+              maxRows={mobile ? 3 : 8}
               minRows={1}
               placeholder={placeholder}
               submitOnEnter={false}

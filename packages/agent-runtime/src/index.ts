@@ -1,3 +1,8 @@
+// Installs the Node facility defaults (hash + deep-equal) for the whole
+// process — first, so every subsequent module shares one injection point.
+import './platform-facilities-node.js';
+export * from './platform-facilities.js';
+
 export * from './domain/state.js';
 export * from './domain/approval.js';
 export * from './domain/driver.js';

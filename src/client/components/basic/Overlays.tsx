@@ -9,11 +9,15 @@ import {
   type ButtonProps,
   type ModalProps as AntModalProps
 } from 'antd';
+import {
+  claimNativeBack,
+  useNativeOverlayBackClaim
+} from '../../shared/hooks/useNativeBackIntent';
 import './Overlays.css';
 
 /** Business callers choose a content capacity, never a viewport calculation. */
 export type OverlaySize =
-  'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
+  | 'compact' | 'standard' | 'wide' | 'full' | 'navigation' | 'screen' | 'square';
 const widths: Record<OverlaySize, string> = {
   square: '52rem',
   screen: '100%',
@@ -44,6 +48,67 @@ export function overlayButtonProps(props?: ButtonProps, primary = false): Button
     variant: props?.variant ?? 'text'
   };
 }
+
+/**
+ * The event a hardware BACK press hands an overlay's cancel/close handler: a
+ * REAL Escape KeyboardEvent when the platform provides the constructor, so
+ * guards that read the event see the same shape the keyboard affordance
+ * produces (never a bare undefined). antd's antd-6 Modal/Drawer handlers
+ * accept DOM events of exactly this shape.
+ */
+function overlayBackPressEvent(): unknown {
+  if (typeof KeyboardEvent === 'function') {
+    return new KeyboardEvent('keydown', { key: 'Escape', bubbles: false });
+  }
+  return { key: 'Escape', type: 'keydown' };
+}
+
+/** The installed antd's cancel/close handler parameter, for one typed call. */
+type OverlayCancelHandler = (event: never) => void;
+
+/**
+ * The shared Modal's hardware-BACK path mirrors what the close affordances
+ * of the INSTALLED antd (6.x) actually do: every dismissal route (footer
+ * cancel button, close icon, mask click) funnels through `onCancel`, gated
+ * by `confirmLoading` (Modal.js handleCancel returns early while a
+ * confirmation is in flight). antd 6 has NO keyboard/Escape handling in
+ * Modal at all — the `keyboard` prop is accepted by the types but read by
+ * no code — so no ESC semantics are invented here either. A Modal without
+ * onCancel has no close affordance to drive: the press is consumed without
+ * closing.
+ */
+function modalBackClosePath(
+  onCancel: OverlayCancelHandler | undefined,
+  confirmLoading: boolean | undefined,
+  keyboard: boolean | undefined
+): () => void {
+  return () => {
+    if (confirmLoading) return; // busy confirmation: consume, never close
+    // A caller-declared `keyboard: false` is a refusal of keyboard-class
+    // dismissal. The installed antd 6 accepts the prop even where its own
+    // ESC implementation is absent — a hardware BACK must honor the caller's
+    // declared refusal regardless: consume without closing.
+    if (keyboard === false) return;
+    onCancel?.(overlayBackPressEvent() as never);
+  };
+}
+
+/**
+ * The shared Drawer's hardware-BACK path mirrors rc-drawer's own Escape
+ * handling (Drawer.js onEsc): `onClose(event)` runs ONLY when `keyboard` is
+ * enabled; a keyboard:false drawer is nondismissible from the back key — the
+ * press is consumed without closing, exactly as it ignores Escape.
+ */
+function drawerBackClosePath(
+  onClose: OverlayCancelHandler | undefined,
+  keyboard: boolean | undefined
+): () => void {
+  return () => {
+    if (keyboard === false) return;
+    onClose?.(overlayBackPressEvent() as never);
+  };
+}
+
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {
   overlaySize?: OverlaySize;
   bodyLayout?: 'scroll' | 'canvas' | 'fixed';
@@ -57,13 +122,29 @@ function ResponsiveModal({
   okType,
   okButtonProps,
   cancelButtonProps,
+  confirmLoading,
   destroyOnClose,
   destroyOnHidden,
+  open,
+  keyboard,
+  onCancel,
   ...props
 }: ModalProps) {
+  // A shared Modal claims hardware BACK while it is the topmost OPEN overlay
+  // (native carrier only; web/desktop never dispatches, so nothing changes).
+  // The press drives the SAME onCancel its cancel affordances use — or is
+  // consumed without closing while confirmLoading/nondismissible.
+  useNativeOverlayBackClaim(
+    open === true,
+    modalBackClosePath(onCancel, confirmLoading, keyboard)
+  );
   return (
     <AntModal
       {...props}
+      open={open}
+      keyboard={keyboard}
+      confirmLoading={confirmLoading}
+      onCancel={onCancel}
       centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       width={overlayWidth(overlaySize)}
@@ -111,8 +192,190 @@ function modalOptions({
     cancelButtonProps: overlayButtonProps(props.cancelButtonProps)
   };
 }
+
+/**
+ * Per-dialog UI-only DOM markers identifying EACH imperative modal's OWN
+ * real rendered Cancel affordance to that modal's hardware-BACK claim. Every
+ * `modalAction` invocation stamps its own marker (a module-local monotonic
+ * counter under this explicit UI prefix) onto the cancelButtonProps it
+ * passes to antd, through the initial config and every update form — so the
+ * claim selects EXACTLY its own dialog's button and can never fall through
+ * to a different dialog's Cancel (a noncancelable topmost info dialog must
+ * never cancel the confirmation beneath it). The marker is a transient
+ * `data-*` presentation attribute — explicitly NOT an entity ID, never a
+ * UUID, not a secret, and carrying no semantics beyond this UI targeting.
+ * React forwards `data-*` attributes to the rendered <button>, so antd's own
+ * ConfirmCancelBtn/ActionButton keep full ownership of the click: the live
+ * onCancel contract (callback arity, the close function passed to
+ * parameter-taking callbacks), async rejection/resolution, the hook-promise
+ * settlement via onConfirm(false), loading state and afterClose. Nothing
+ * here simulates, replays or second-guesses antd's cancel authority.
+ */
+const NATIVE_BACK_CANCEL_ATTR = 'data-keeco-back-cancel';
+const NATIVE_BACK_CANCEL_PREFIX = 'keeco-back-cancel-';
+let nativeBackCancelMarkerSeq = 0;
+
+/** The part of an imperative modal config the hardware-BACK path depends on. */
+type ImperativeBackConfig = {
+  keyboard?: ModalFuncProps['keyboard'];
+  cancelButtonProps?: ButtonProps;
+  afterClose?: () => void;
+};
+
+function markedCancelButtonProps(props: ButtonProps | undefined, marker: string): ButtonProps {
+  return {
+    ...props,
+    // data-* attributes reach the rendered button; the cast only covers the
+    // attribute the ButtonProps type does not model.
+    [NATIVE_BACK_CANCEL_ATTR]: marker
+  } as ButtonProps;
+}
+
+function escapeMarker(marker: string): string {
+  // The marker is prefix+digits (selector-safe by construction); escape when
+  // the platform provides CSS.escape, pass through otherwise.
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(marker)
+    : marker;
+}
+
+/**
+ * Clicks THIS dialog's REAL rendered enabled Cancel button — never OK, never
+ * a synthetic destroy, never another dialog's button. Selection is by the
+ * exact per-invocation marker, so a topmost dialog WITHOUT a cancel
+ * affordance (custom footer, non-okCancel info) simply matches nothing and
+ * the press is consumed without touching anything else — an underlying
+ * confirmation stays exactly as it was. The same closed-silent outcome holds
+ * for a disconnected button, one already in leave motion, a disabled cancel,
+ * or a caller-declared `keyboard: false` refusal.
+ */
+function clickRealCancelAffordance(
+  marker: string,
+  keyboard: () => boolean | undefined
+): boolean {
+  // A caller-declared refusal of keyboard-class dismissal binds the hardware
+  // BACK too — consume without driving any affordance.
+  if (keyboard() === false) return true;
+  const button = document.querySelector<HTMLButtonElement>(
+    `button[${NATIVE_BACK_CANCEL_ATTR}="${escapeMarker(marker)}"]`
+  );
+  if (button === null) return true; // no cancel affordance rendered: consume only
+  if (!button.isConnected) return true;
+  // Already closing (leave motion): not dismissible; this dialog's own
+  // wrapped afterClose releases its claim.
+  if (button.closest('.ant-zoom-leave, .ant-fade-leave, .ant-slide-leave') !== null) {
+    return true;
+  }
+  if (button.disabled || button.getAttribute('aria-disabled') === 'true') {
+    return true; // disabled cancel affordance: consume without closing
+  }
+  button.click();
+  return true;
+}
+
 function modalAction<T extends (props: AntModalFuncProps) => unknown>(action: T) {
-  return (props: ModalFuncProps) => action(modalOptions(props)) as ReturnType<T>;
+  return (props: ModalFuncProps) => {
+    // THIS invocation's own marker: every config it ever hands to antd —
+    // initial, object update, functional update — stamps the same value, so
+    // the claim below can select exactly this dialog's Cancel button.
+    const marker = `${NATIVE_BACK_CANCEL_PREFIX}${(nativeBackCancelMarkerSeq += 1)}`;
+    let currentKeyboard = props.keyboard;
+    const keyboard = () => currentKeyboard;
+    let released = false;
+    let releaseClaim: (() => void) | undefined;
+    // The claim releases exactly once, through EVERY afterClose antd actually
+    // runs — the injected one and any later update's. Object updates without
+    // an afterClose never erase the injected key (antd merges over the live
+    // config), and a `delete` keeps partial updates from clobbering it.
+    const releaseOnce = () => {
+      if (released) return;
+      released = true;
+      releaseClaim?.();
+      releaseClaim = undefined;
+    };
+    const wrapAfterClose =
+      (userAfterClose?: () => void) =>
+      (): void => {
+        releaseOnce();
+        userAfterClose?.();
+      };
+    // The INITIAL config always carries a wrapped afterClose (even when the
+    // caller provided none) so the claim can never leak.
+    const decorateInitial = (config: ImperativeBackConfig): ModalFuncProps =>
+      ({
+        ...config,
+        cancelButtonProps: markedCancelButtonProps(config.cancelButtonProps, marker),
+        afterClose: wrapAfterClose(config.afterClose)
+      }) as ModalFuncProps;
+    // UPDATE configs re-wrap only an afterClose the caller actually provides;
+    // without the key the previous wrapped one survives antd's merge, and the
+    // key is deleted rather than set to undefined so a partial update cannot
+    // erase the release chain.
+    const decorate = (config: ImperativeBackConfig): ModalFuncProps => {
+      const decorated = {
+        ...config,
+        // Updates bypass modalOptions (antd merges raw), so keep the shared
+        // button styling as well as this dialog's marker on the update's own
+        // props — a later update can re-render the footer without losing the
+        // claim's target.
+        cancelButtonProps: markedCancelButtonProps(
+          overlayButtonProps(config.cancelButtonProps),
+          marker
+        )
+      } as ModalFuncProps;
+      if (typeof config.afterClose === 'function') {
+        decorated.afterClose = wrapAfterClose(config.afterClose);
+      } else {
+        delete decorated.afterClose;
+      }
+      return decorated;
+    };
+    const decorateUpdate = (
+      config: ModalFuncProps | ((prev: ModalFuncProps) => ModalFuncProps)
+    ): ModalFuncProps | ((prev: ModalFuncProps) => ModalFuncProps) => {
+      if (typeof config === 'function') {
+        // Functional updates decorate the config antd ACTUALLY applies — the
+        // merged result the visible buttons render — not a stale snapshot.
+        return (prev: ModalFuncProps) => {
+          const next = config(prev);
+          if ('keyboard' in next) currentKeyboard = next.keyboard;
+          return decorate(next);
+        };
+      }
+      if ('keyboard' in config) currentKeyboard = config.keyboard;
+      return decorate(config);
+    };
+
+    // Imperative confirm/info/… modals mount OUTSIDE React's tree, so they
+    // claim hardware BACK imperatively at CALL time (open order) and release
+    // through antd's own afterClose chain.
+    const handle = action(modalOptions(decorateInitial(props))) as
+      | { destroy?: () => void; update?: (config: unknown) => void }
+      | undefined;
+    releaseClaim = claimNativeBack(() => clickRealCancelAffordance(marker, keyboard));
+
+    // Return the ORIGINAL antd handle — the wrapper only SHADOWS `update` (to
+    // keep decorating what antd applies, so the marker and the afterClose
+    // wrap survive every update form). Everything else reaches the real
+    // handle through the prototype chain: `destroy`, the useModal instance's
+    // promise `then` (a modal.confirm await stays PENDING until the person
+    // actually decides — onConfirm is the only settlement authority), and
+    // any runtime API antd adds. No independent result promise, no synthetic
+    // authority, no truthy cast.
+    const wrapped = Object.create(handle ?? {}) as {
+      destroy?: () => void;
+      update?: (config: unknown) => void;
+    };
+    Object.defineProperty(wrapped, 'update', {
+      value: (config: unknown): void => {
+        handle?.update?.(
+          decorateUpdate(config as ModalFuncProps | ((prev: ModalFuncProps) => ModalFuncProps))
+        );
+      },
+      configurable: true
+    });
+    return wrapped as ReturnType<T>;
+  };
 }
 function modalApi<T extends ReturnType<typeof AntModal.useModal>[0]>(api: T) {
   return {
@@ -164,14 +427,25 @@ export function Drawer({
   headerHidden = false,
   rootClassName,
   placement = 'right',
+  keyboard,
   destroyOnClose,
   destroyOnHidden,
+  open,
+  onClose,
   ...props
 }: DrawerProps) {
   const vertical = placement === 'top' || placement === 'bottom';
+  // A shared Drawer claims hardware BACK while it is the topmost OPEN overlay
+  // (native carrier only). The press drives the SAME onClose its mask and
+  // close button use when keyboard is enabled — existing guards stay in
+  // charge; a keyboard:false drawer consumes without closing.
+  useNativeOverlayBackClaim(open === true, drawerBackClosePath(onClose, keyboard));
   return (
     <AntDrawer
       {...props}
+      open={open}
+      keyboard={keyboard}
+      onClose={onClose}
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       placement={placement}
       size={vertical ? 'min(40rem, 90dvh)' : overlayWidth(overlaySize, 'drawer')}

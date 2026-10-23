@@ -13,6 +13,7 @@ import { ContentState, PageErrorBoundary } from '@keeco/components/basic';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { useAuth } from '@keeco/shared/auth';
 import { hasManagementSurface } from '../../shared/auth/productSurface';
+import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';
 import { normalizeManagementPathname, resolveManagementRoute } from '../../shared/menu/resolve';
@@ -74,6 +75,9 @@ function WorkspaceHost({
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
+  // The ONE subscription for native hardware-back intents; inert without a
+  // native carrier, so web/desktop behavior stays byte-for-byte the same.
+  useNativeBackIntentController();
   const current = surfaceFor(location);
   const homeActive = current.id === 'home' || current.id === 'session';
   const [surfaces, setSurfaces] = useState<Surface[]>(() =>
@@ -111,11 +115,25 @@ function WorkspaceHost({
     },
     [navigate, surfaces]
   );
+  // The host's own document-dirty warnings refuse a native hardware-BACK
+  // route pop for the surface the user is leaving — the same protection the
+  // beforeunload guard gives the page on the web.
+  const routeBackRefusal = useCallback(
+    () => !warnings.current.has(current.id),
+    [current.id]
+  );
 
   return (
     <SessionLayout
       historyAvailable={homeActive}
-      navigation={<WorkspaceNavigation surfaces={surfaces} homeActive={homeActive} />}
+      routeBackRefusal={routeBackRefusal}
+      navigation={
+        <WorkspaceNavigation
+          surfaces={surfaces}
+          homeActive={homeActive}
+          activateApplication={activateApplication}
+        />
+      }
     >
       {surfaces.map((surface) => (
         <SurfacePanel

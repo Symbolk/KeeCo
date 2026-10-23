@@ -142,6 +142,41 @@
   }
 }
 
+/*
+ * 极矮触摸视口（横屏软键盘 ~122px）：composer 仍然可用。项目上下文行
+ * 与输入面压缩自身的留白和最小高度，但输入行与发送/停止按钮保持原有
+ * 行高和触达尺寸；被让出的高度由页面内容区（HomeOverview.css /
+ * session.css 同一条件）承担。能力不删减——上下文行只是变矮。
+ */
+@media (max-height: 320px) and (pointer: coarse) {
+  .agent-input-composer {
+    gap: 6px;
+  }
+  /* The chrome row renders even when its conditional controls are all empty;
+     in a ~122px viewport that empty strip (30px + gap) is the difference
+     between the send button fitting and not. Empty means no capability is
+     hidden — a row with real controls stays visible. The inline flex style
+     needs !important to yield. */
+  .agent-input-composer-chrome-row:empty {
+    display: none !important;
+    margin-bottom: 0;
+  }
+  .agent-input-composer-context-bar {
+    --composer-context-control-height: 32px;
+  }
+  .agent-home-composer {
+    grid-template-rows: minmax(36px, 1fr) auto;
+    min-height: 0;
+    padding: 4px 8px;
+  }
+  .agent-home-composer textarea,
+  .agent-home-composer .agent-composer__tag-mirror {
+    min-height: 28px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+}
+
 .agent-home-ws-status {
   position: absolute;
   top: 17px;
@@ -2495,11 +2530,18 @@
   grid-row: 3;
   min-width: 0;
 }
+/* 缩放只走一条通道：font-size 表达式显式包含 --tlaic-font-size-scale，
+   appearanceTypographyCss 检测到该变量后不再二次包裹（勿换成
+   var(--keeco-…) 已缩放 token，会被再包一层造成双重放大）。
+   level1 时 scale=12/14<1，calc 结果 13.7px 被 max 压回 16px，
+   因此 16px 地板在各档都成立，iOS 聚焦不会放大；level4 时 20.57px。
+   line-height 用字面 24px 由插件做同样的单次缩放；min-height 用同一
+   scale 变量对齐「一行缩放行高 + 内边距」，内联高度短暂滞后时也不裁字。 */
 .agent-input-composer[data-mobile] .agent-home-composer textarea.agent-composer__input {
-  min-height: 0;
+  min-height: calc(24px * var(--tlaic-font-size-scale, 1) + 12px);
   max-height: none;
   padding: 6px 2px;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--tlaic-font-size-scale, 1)));
   line-height: 24px;
 }
 .agent-input-composer[data-mobile] .agent-home-composer-actions > .agent-composer__actions {

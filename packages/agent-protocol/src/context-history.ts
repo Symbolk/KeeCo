@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import { requireDefaultAgentProtocolDeepEqual, requireDefaultAgentProtocolHash } from './platform-facilities.js';
 import type { SessionToolEvidence } from './context-evidence.js';
 import { referenceRequestFacts, type AgentReferenceRequest } from './context-references.js';
 import type { ModelToolSpec } from './model.js';
@@ -37,8 +36,8 @@ export function mergeHistoryAdoptions(
   for (const adoption of adoptions) {
     assertHistoryAdoption(adoption.request, adoption);
     if (
-      !isDeepStrictEqual(adoption.request, first.request) ||
-      !isDeepStrictEqual(adoption.strategy, first.strategy)
+      !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(adoption.request, first.request) ||
+      !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(adoption.strategy, first.strategy)
     )
       throw new Error('context_history_merge_mismatch');
   }
@@ -149,7 +148,7 @@ export function isolatedHistoricalPairIndex(
 }
 
 export function historyContentDigest(content: string): string {
-  return `sha256:${createHash('sha256').update(content, 'utf8').digest('hex')}`;
+  return `sha256:${requireDefaultAgentProtocolHash().sha256Hex(content)}`;
 }
 
 /** Schema object key order may change through JSONB without changing the readback contract. */
@@ -196,7 +195,7 @@ export function assertHistoryAdoption(
     !adoption.strategy.version ||
     (adoption.containerDigest !== undefined &&
       !/^sha256:[a-f0-9]{64}$/.test(adoption.containerDigest)) ||
-    !isDeepStrictEqual(referenceRequestFacts(request), adoption.request) ||
+    !requireDefaultAgentProtocolDeepEqual().deepStrictEqual(referenceRequestFacts(request), adoption.request) ||
     !adoption.entries.length ||
     new Set(adoption.entries.map((entry) => entry.toolCallId)).size !== adoption.entries.length ||
     new Set(adoption.entries.map((entry) => entry.reference)).size !== adoption.entries.length ||

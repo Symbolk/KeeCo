@@ -8,6 +8,10 @@
       "types": "./dist/index.js",
       "import": "./dist/index.js"
     },
+    "./portable": {
+      "types": "./dist/portable.js",
+      "import": "./dist/portable.js"
+    },
     "./graph-plan": {
       "types": "./dist/graph/plan.d.ts",
       "import": "./dist/graph/plan.js"

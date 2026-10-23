@@ -15,56 +15,17 @@ import {
   type AccountClosureReceipt
 } from './account-closure.js';
 
-export class AccountIdentityError extends Error {
-  readonly statusCode: number;
-  constructor(
-    readonly code:
-      | 'account_unavailable'
-      | 'invalid_credentials'
-      | 'login_locked'
-      | 'email_already_registered'
-      | 'invalid_password'
-      | 'verified_email_required'
-      | 'external_identity_org_mismatch'
-      | 'bound_user_inactive'
-      | 'external_identity_unbound'
-      | 'external_identity_already_bound'
-      | 'local_account_binding_forbidden'
-      | 'fresh_authentication_required'
-      | 'password_already_set'
-      | 'account_backend_unavailable'
-  ) {
-    super(code);
-    this.name = 'AccountIdentityError';
-    this.statusCode =
-      code === 'login_locked'
-        ? 429
-        : code === 'email_already_registered'
-          ? 409
-          : code === 'invalid_password'
-            ? 400
-            : code === 'account_backend_unavailable'
-              ? 503
-              : 401;
-  }
-}
-export interface AccountPrincipal {
-  authentication: AccountAuthentication;
-  email: string;
-  displayName: string;
-  session: {
-    id: string;
-    createdAt: string;
-    expiresAt: string;
-    rememberMe: boolean;
-    ip: string | null;
-    userAgent: string | null;
-  };
-}
-export interface AccountLogin {
-  token: string;
-  principal: AccountPrincipal;
-}
+// Neutral declarations (mobile shared-portability slice): the class and the
+// principal/login shapes live in account-contract.ts so the SQLite account
+// authority can import them without a Node/PG closure. Re-exported here —
+// the SAME objects — so every existing import path and instanceof check
+// keeps its identity.
+export {
+  AccountIdentityError,
+  type AccountPrincipal,
+  type AccountLogin
+} from './account-contract.js';
+import { AccountIdentityError, type AccountLogin, type AccountPrincipal } from './account-contract.js';
 export interface AccountIdentityOptions {
   sessionTtlMs: number;
   rememberMeTtlMs: number;

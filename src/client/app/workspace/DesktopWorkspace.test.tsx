@@ -318,14 +318,25 @@ describe('unified application shell', () => {
     expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
   });
 
-  it('removes the mobile history overlay when the main rail switches applications', async () => {
+  it('removes the mobile history overlay when switching applications from the bottom bar', async () => {
     state.appearance = { style: 'android', compact: true };
     setup();
-    fireEvent.click(screen.getByRole('button', { name: '展开会话侧栏' }));
-    expect(screen.getByRole('button', { name: '关闭会话历史' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: '文件与资料' }));
+    const bar = screen.getByRole('navigation', { name: '主导航' });
+    // On the session surface the 会话 tab reveals the existing 项目与会话
+    // panel — the SAME single history content inside the shared drawer.
+    fireEvent.click(within(bar).getByRole('link', { name: '会话' }));
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    expect(screen.getByRole('dialog', { name: '项目与会话' })).toBeTruthy();
+    expect(within(history).getByRole('link', { name: '新会话' })).toBeTruthy();
+    expect(within(history).getByRole('button', { name: '搜索会话' })).toBeTruthy();
+    // Applications open through the SAME catalog via the 应用 sheet.
+    fireEvent.click(within(bar).getByRole('button', { name: '全部应用' }));
+    const sheet = await screen.findByRole('dialog', { name: '全部应用' });
+    fireEvent.click(within(sheet).getByRole('link', { name: /^文件与资料/ }));
     await screen.findByLabelText('文件草稿');
-    expect(screen.queryByRole('button', { name: '关闭会话历史' })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
+    );
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });
 
@@ -376,19 +387,54 @@ describe('unified application shell', () => {
     }
   });
 
-  it('toggles compact conversation history from the logo while preserving its draft', async () => {
+  it('toggles compact conversation history from the bottom bar while preserving its draft', async () => {
     state.appearance = { style: 'android', compact: true };
     const router = setup('/session/one');
     const input = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '窄屏会话草稿' } });
     const location = router.state.location;
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: '展开会话侧栏' }));
+    const bar = screen.getByRole('navigation', { name: '主导航' });
+    const sessionsTab = within(bar).getByRole('link', { name: '会话' });
+    fireEvent.click(sessionsTab);
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: '收起会话侧栏' }));
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    fireEvent.click(sessionsTab);
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
+    );
     expect(router.state.location).toBe(location);
     expect(input.value).toBe('窄屏会话草稿');
+  });
+
+  it('restores retained surfaces and drafts when switching groups on phones', async () => {
+    state.appearance = { style: 'android', compact: true };
+    const router = setup('/session/one');
+    const sessionInput = (await screen.findByLabelText('会话草稿')) as HTMLInputElement;
+    fireEvent.change(sessionInput, { target: { value: '会话里的草稿' } });
+    const bar = screen.getByRole('navigation', { name: '主导航' });
+    // Open a resource detail route with state-bearing search inside the app.
+    await act(async () => {
+      await router.navigate('/files?id=first');
+    });
+    const fileInput = (await screen.findByLabelText('文件草稿')) as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { value: '文件里的草稿' } });
+    // Switch to the third group (我的 → 系统设置), then back to 应用 → 文件与资料.
+    fireEvent.click(within(bar).getByRole('button', { name: '个人中心' }));
+    const accountSheet = await screen.findByRole('dialog', { name: '个人中心' });
+    fireEvent.click(within(accountSheet).getByRole('link', { name: /^系统设置/ }));
+    await screen.findByLabelText('设置草稿');
+    fireEvent.click(within(bar).getByRole('button', { name: '全部应用' }));
+    const appsSheet = await screen.findByRole('dialog', { name: '全部应用' });
+    fireEvent.click(within(appsSheet).getByRole('link', { name: /^文件与资料/ }));
+    // The retained document/detail route AND its draft come back — the sheet
+    // selection went through the host's activation authority.
+    await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
+    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件里的草稿');
+    // Back on 会话: the retained session route and draft return, not a bare
+    // home href that would strand the conversation.
+    fireEvent.click(within(bar).getByRole('link', { name: '会话' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/session/one'));
+    expect((screen.getByLabelText('会话草稿') as HTMLInputElement).value).toBe('会话里的草稿');
   });
 
   it('preserves home and conversation drafts while other applications are active', async () => {
@@ -481,8 +527,13 @@ describe('unified application shell', () => {
     state.appearance = { style: 'android', compact: true };
     setup();
     expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '展开会话侧栏' }));
-    const history = screen.getByRole('navigation', { name: '会话历史' });
+    const bar = screen.getByRole('navigation', { name: '主导航' });
+    fireEvent.click(within(bar).getByRole('link', { name: '会话' }));
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    // The panel stays searchable on phones through the same session search.
+    fireEvent.click(within(history).getByRole('button', { name: '搜索会话' }));
+    expect(await screen.findByRole('dialog', { name: '搜索会话' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭搜索' }));
     fireEvent.click(await within(history).findByRole('link', { name: '已有会话' }));
     await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
   });

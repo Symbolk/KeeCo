@@ -42,7 +42,7 @@ it('keeps task selection in the extension menu and preserves the mobile draft', 
   expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
 });
 
-it('caps multiline mobile drafts to one visible line without losing content', () => {
+it('bounds multiline mobile drafts to three readable rows without losing content', () => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
   const computedStyle = window.getComputedStyle;
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
@@ -55,7 +55,9 @@ it('caps multiline mobile drafts to one visible line without losing content', ()
   render(view({ value }));
   const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
   expect(input.value).toBe(value);
-  expect(parseFloat(input.style.height)).toBeLessThan(60);
+  // maxRows=3: three scaled rows (3 × 24px) plus 12px padding cap the box at
+  // 84px; longer drafts scroll inside instead of being clipped to one line.
+  expect(parseFloat(input.style.height)).toBe(84);
   expect(input.style.overflowY).toBe('auto');
   expect(screen.queryByRole('button', { name: '选择执行权限' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '输入选项' }));

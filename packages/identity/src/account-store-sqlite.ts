@@ -1,14 +1,33 @@
 import { newEntityId } from '@keeco/ids';
-import { newSessionToken } from './password.js';
-import { hashSessionToken } from './store.js';
-import { LoginDeviceError, describeLoginDevice, type LoginDeviceView } from './login-devices.js';
+import {
+  LoginDeviceError,
+  describeLoginDevice,
+  type LoginDeviceView
+} from './login-device-contract.js';
 import {
   AccountIdentityError,
   type AccountLogin,
+  type AccountOwnerUserView,
   type AccountPrincipal
-} from './account-identity.js';
+} from './account-contract.js';
+import {
+  assertIdentityCryptoShape,
+  requireDefaultIdentityCrypto,
+  type IdentityCryptoPort
+} from './platform-crypto.js';
 import type { AccountIdentityStorePort, AccountUseCaseMetadata } from './account-store.js';
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
+
+/**
+ * Neutral module (mobile shared-portability slice, 2026-10-22): this file's
+ * import closure is deliberately free of Node builtins, `pg` and Cordis, so
+ * the portable subpath (`@keeco/identity/portable`) can bundle it for a
+ * non-Node trusted runtime. Session token hashing and minting go through the
+ * injectable `IdentityCryptoPort` (same semantics as the Node barrel's
+ * node:crypto defaults: sha256 hex, 32-byte base64url); Node consumers keep
+ * that behavior via the process default the barrel installs, mobile hosts
+ * pass their native crypto explicitly.
+ */
 
 /**
  * Structural view of the single SQLite owner (`@keeco/storage` SqliteDatabase).
@@ -50,6 +69,13 @@ export interface SqliteAccountStoreOptions {
   sessionTtlMs: number;
   rememberMeTtlMs: number;
   now?: () => Date;
+  /**
+   * Token hashing/minting capability. Omitted on Node: the package barrel
+   * installs `nodeIdentityCrypto` as the process default, which is then used —
+   * byte-for-byte the old node:crypto behavior. Non-Node hosts must pass
+   * (or register) an explicit capability; nothing here falls back to Node.
+   */
+  crypto?: IdentityCryptoPort;
 }
 
 export function isUniqueViolation(error: unknown, table: string): boolean {
@@ -78,7 +104,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
       JOIN identity_account_credentials c ON c.account_id=a.id AND c.version=s.credential_version
       JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
       WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-      params: [hashSessionToken(token), this.now().toISOString()],
+      params: [this.crypto.sha256Hex(token), this.now().toISOString()],
       expectRows: 1
     };
   }
@@ -176,12 +202,21 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     });
   }
   private readonly now: () => Date;
+  private readonly crypto: IdentityCryptoPort;
 
   private constructor(
     private readonly db: SqliteOwnerDatabase,
     private readonly options: SqliteAccountStoreOptions
   ) {
     this.now = options.now ?? (() => new Date());
+    // Explicit capability wins; otherwise the process default the Node barrel
+    // installs. Fail at open() time, not mid-transaction.
+    if (options.crypto === undefined) {
+      this.crypto = requireDefaultIdentityCrypto();
+    } else {
+      assertIdentityCryptoShape(options.crypto);
+      this.crypto = options.crypto;
+    }
   }
 
   /** Applies the identity domain migrations (v1+v2), then returns the store. */
@@ -197,22 +232,29 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     metadata: AccountUseCaseMetadata,
     attempt = 0
   ): Promise<{ login: AccountLogin; tenantId: string }> {
-    return this.db.coordinate('identity-local-default', async () => {
-      const saved = (
-        await this.db.query('SELECT account_id FROM identity_local_defaults WHERE singleton=1')
-      ).rows[0];
-      if (saved) return this.loginExisting(String(saved['account_id']), metadata);
-      try {
-        return await this.bootstrap(metadata);
-      } catch (error) {
-        // A concurrent writer (another process) won the singleton insert; its
-        // account becomes the one and only default. One bounded retry.
-        if (attempt === 0 && isUniqueViolation(error, 'identity_local_defaults')) {
-          return this.localDefault(metadata, 1);
-        }
-        throw error;
+    // The singleton-winner retry runs OUTSIDE the coordination scope: a
+    // non-reentrant in-process mutex must never be re-acquired while still
+    // held (static finding 2026-10-22 — the old recursive call deadlocked the
+    // bounded cross-process winner retry). `coordinate` has fully released by
+    // the time the catch below runs, so the retry re-enters cleanly, still
+    // bounded to one re-drive, and the singleton UNIQUE constraint remains
+    // the structural authority — there is exactly one default either way.
+    try {
+      return await this.db.coordinate('identity-local-default', async () => {
+        const saved = (
+          await this.db.query('SELECT account_id FROM identity_local_defaults WHERE singleton=1')
+        ).rows[0];
+        if (saved) return this.loginExisting(String(saved['account_id']), metadata);
+        return this.bootstrap(metadata);
+      });
+    } catch (error) {
+      // A concurrent writer (another process) won the singleton insert; its
+      // account becomes the one and only default. One bounded retry.
+      if (attempt === 0 && isUniqueViolation(error, 'identity_local_defaults')) {
+        return this.localDefault(metadata, 1);
       }
-    });
+      throw error;
+    }
   }
 
   private async bootstrap(
@@ -224,7 +266,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     const userId = newEntityId();
     const email = `default.${accountId}@accounts.invalid`;
     const { token, tokenHash, sessionId, expiresAt, deviceId } = this.prepareSession(metadata);
-    const deviceKeyHash = metadata.deviceKey ? hashSessionToken(metadata.deviceKey) : null;
+    const deviceKeyHash = metadata.deviceKey ? this.crypto.sha256Hex(metadata.deviceKey) : null;
     const bootstrapStatements: SqliteOwnerStatement[] = [
       {
         sql: "INSERT INTO identity_accounts(id,authentication_mode,status,created_at) VALUES (?,'account','active',?)",
@@ -347,7 +389,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
       const blocked = (
         await this.db.query(
           'SELECT 1 AS blocked FROM identity_login_devices WHERE account_id=? AND key_hash=? AND blocked_at IS NOT NULL',
-          [accountId, hashSessionToken(metadata.deviceKey)]
+          [accountId, this.crypto.sha256Hex(metadata.deviceKey)]
         )
       ).rows[0];
       if (blocked) throw new LoginDeviceError('DEVICE_BLOCKED');
@@ -365,7 +407,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
           expiresAt,
           metadata.ip,
           metadata.userAgent,
-          ...(metadata.deviceKey ? [accountId, hashSessionToken(metadata.deviceKey)] : [deviceId]),
+          ...(metadata.deviceKey ? [accountId, this.crypto.sha256Hex(metadata.deviceKey)] : [deviceId]),
           now
         ]
       }
@@ -387,10 +429,10 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
 
   /** Shared session material; the device row identity is decided by the caller's bind step. */
   private prepareSession(_metadata: AccountUseCaseMetadata) {
-    const token = `acs_${newSessionToken()}`;
+    const token = `acs_${this.crypto.randomUrlSafeToken()}`;
     return {
       token,
-      tokenHash: hashSessionToken(token),
+      tokenHash: this.crypto.sha256Hex(token),
       sessionId: newEntityId(),
       expiresAt: new Date(this.now().getTime() + this.options.sessionTtlMs).toISOString(),
       deviceId: newEntityId()
@@ -410,7 +452,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     freshDeviceId: string,
     now: string
   ): SqliteOwnerStatement[] {
-    const keyHash = metadata.deviceKey ? hashSessionToken(metadata.deviceKey) : null;
+    const keyHash = metadata.deviceKey ? this.crypto.sha256Hex(metadata.deviceKey) : null;
     const userAgent = metadata.userAgent?.slice(0, 1024) ?? null;
     if (!keyHash) {
       // Historical placeholder device, exactly like the PG path creates for
@@ -505,6 +547,47 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     };
   }
 
+  /**
+   * The account's owner-user row, derived ONLY from the persisted binding
+   * (`identity_accounts.owner_user_id` → `identity_users`), never from the
+   * input: the same rule as the role projection at bootstrap. A missing or
+   * dangling binding answers null — no fabricated user, no fallback rows.
+   * Read-only; the schema and the bootstrap writer stay the one authority.
+   */
+  async ownerUser(accountId: string): Promise<AccountOwnerUserView | null> {
+    const row = (
+      await this.db.query(
+        `SELECT a.id AS account_id,u.id AS user_id,u.tenant_id,u.email,u.display_name,u.status,u.roles
+         FROM identity_accounts a
+         JOIN identity_users u ON u.id=a.owner_user_id
+         WHERE a.id=? AND a.status='active' AND a.authentication_mode='account'`,
+        [accountId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    let roles: string[] = [];
+    const rawRoles = row['roles'];
+    if (typeof rawRoles === 'string' && rawRoles.length > 0) {
+      try {
+        const parsed: unknown = JSON.parse(rawRoles);
+        if (Array.isArray(parsed)) {
+          roles = parsed.filter((role): role is string => typeof role === 'string');
+        }
+      } catch {
+        roles = []; // a corrupt projection reads as no roles, never as a guess
+      }
+    }
+    return {
+      accountId: String(row['account_id']),
+      userId: String(row['user_id']),
+      tenantId: String(row['tenant_id']),
+      email: String(row['email']),
+      displayName: String(row['display_name']),
+      status: String(row['status']),
+      roles
+    };
+  }
+
   async resolve(token: string): Promise<AccountPrincipal | null> {
     if (!token.startsWith('acs_')) return null;
     const row = (
@@ -515,7 +598,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
          JOIN identity_accounts a ON a.id=c.account_id AND a.status='active' AND a.authentication_mode='account'
          WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?
          AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)`,
-        [hashSessionToken(token), this.now().toISOString()]
+        [this.crypto.sha256Hex(token), this.now().toISOString()]
       )
     ).rows[0];
     if (!row) return null;
@@ -551,7 +634,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
        JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
        WHERE s.token_hash=? AND s.authenticated_by='local-default'
          AND s.revoked_at IS NULL AND s.expires_at<=? LIMIT 1`,
-      [hashSessionToken(token), this.now().toISOString()]
+      [this.crypto.sha256Hex(token), this.now().toISOString()]
     );
     return result.rows.length === 1 || this.canResumeClaimedDefault(token);
   }
@@ -570,7 +653,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
       ) SELECT 1 FROM claimed c JOIN identity_local_defaults d ON d.account_id=c.id AND d.singleton=1
         JOIN identity_accounts a ON a.id=c.id AND a.status='active' AND a.owner_user_id=c.owner_id
         WHERE c.depth>0 LIMIT 1`,
-      [hashSessionToken(token)]
+      [this.crypto.sha256Hex(token)]
     );
     return result.rows.length === 1;
   }
@@ -580,7 +663,7 @@ export class SqliteAccountIdentityStore implements AccountIdentityStorePort {
     await this.db.transaction([
       {
         sql: 'UPDATE identity_account_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL',
-        params: [this.now().toISOString(), hashSessionToken(token)]
+        params: [this.now().toISOString(), this.crypto.sha256Hex(token)]
       }
     ]);
   }

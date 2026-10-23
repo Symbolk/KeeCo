@@ -1,8 +1,20 @@
 import { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useOutletContext } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import {
+  BrowserRouter,
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useOutletContext
+} from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
+import {
+  resetNativeRouteBackBaselineForTest,
+  useNativeBackIntentController
+} from '../../shared/hooks/useNativeBackIntent';
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 const historyData = vi.hoisted(() => ({ title: '测试会话' }));
 vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
@@ -54,13 +66,61 @@ function Fixture() {
     </MemoryRouter>
   );
 }
+
+/** Mounts the real back-intent subscription once, as the workspace host does. */
+function BackControllerProbe() {
+  useNativeBackIntentController();
+  return null;
+}
 afterEach(() => {
   cleanup();
   appearance.style = 'ios';
   appearance.compact = true;
   historyData.title = '测试会话';
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  backHarness.calls = [];
+  backHarness.listeners = [];
 });
+
+/** Fake native carrier driving the REAL back-intent receive path. */
+const backHarness = vi.hoisted(() => ({
+  calls: [] as Array<{ operation: string; payload: Record<string, unknown> | null }>,
+  listeners: [] as Array<(event: unknown) => void>
+}));
+
+function installBackCarrier(): void {
+  const carrier = {
+    request: (envelope: {
+      key: string;
+      operation: string;
+      payload: Record<string, unknown> | null;
+    }) => {
+      backHarness.calls.push({ operation: envelope.operation, payload: envelope.payload });
+      return Promise.resolve({
+        kind: 'result',
+        protocol: { major: 1, minor: 4 },
+        key: envelope.key,
+        result: { acknowledged: true }
+      });
+    },
+    onEvent: (listener: (event: unknown) => void) => {
+      backHarness.listeners.push(listener);
+      return () => {
+        const at = backHarness.listeners.indexOf(listener);
+        if (at >= 0) backHarness.listeners.splice(at, 1);
+      };
+    }
+  };
+  vi.stubGlobal('__keecoNativeBridge', carrier);
+}
+
+/** One DISTINCT physical press = one FRESH host token (v1.4 issuedAt rides). */
+function pushHardwareBack(requestId = 'nbk-0123456789abcdef'): void {
+  for (const listener of [...backHarness.listeners]) {
+    listener({ kind: 'navigation.back', requestId, issuedAt: Date.now() });
+  }
+}
 it('reconciles a background generated title without remounting the editor', async () => {
   vi.useFakeTimers();
   appearance.compact = false;
@@ -124,8 +184,12 @@ it.each(['ios', 'android'])(
     await waitFor(() => expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull());
     expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
     fireEvent.click(screen.getByText('打开历史'));
-    fireEvent.click(screen.getByRole('button', { name: '关闭会话历史' }));
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    // The compact panel is the shared drawer overlay; its own collapse button
+    // (the same single history content) closes it.
+    fireEvent.click(screen.getByRole('button', { name: '收起会话历史' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
+    );
   }
 );
 it('closes the desktop sidebar when the viewport becomes compact', async () => {
@@ -139,6 +203,34 @@ it('closes the desktop sidebar when the viewport becomes compact', async () => {
   expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
 });
 
+it('hardware back closes the compact history drawer through its own owner', async () => {
+  appearance.style = 'android';
+  installBackCarrier();
+  const { container } = render(
+    <>
+      <BackControllerProbe />
+      <Fixture />
+    </>
+  );
+  fireEvent.click(screen.getByText('打开历史'));
+  await screen.findByRole('navigation', { name: '会话历史' });
+  expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(true);
+  await act(async () => {
+    pushHardwareBack();
+  });
+  // The drawer closed through the same setHistoryOpen its close affordance
+  // uses, and the typed reply reported the press consumed.
+  await waitFor(() =>
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
+  );
+  expect(container.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
+  await vi.waitFor(() => expect(backHarness.calls).toHaveLength(1));
+  expect(backHarness.calls[0]?.payload).toEqual({
+    requestId: 'nbk-0123456789abcdef',
+    consumed: true
+  });
+});
+
 it('opens project files in the content host without replacing project/session navigation', async () => {
   appearance.compact = false;
   render(<Fixture />);
@@ -149,4 +241,197 @@ it('opens project files in the content host without replacing project/session na
   expect(within(history).getByRole('button', { name: '项目' })).toBeTruthy();
   expect(within(history).queryByRole('tabpanel')).toBeNull();
   expect(screen.getByRole('tabpanel', { name: '项目文件' }).textContent).toBe('代码项目');
+});
+
+/**
+ * Route-level hardware BACK against the REAL browser history. The authority
+ * is the EXISTING router: React Router's createBrowserHistory keeps its own
+ * entry index in `history.state.idx`, and the app-owned back is "current
+ * index above the mount baseline". No key stack approximates it (a REPLACE
+ * must not mint a back entry; a deep link must not adopt the tab's older
+ * entries; a remount must not forget what the real history still owns).
+ */
+describe('hardware route back (real browser history authority)', () => {
+  /** In-app navigation probes exercising the app's own navigate calls. */
+  function NavigateProbe() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button onClick={() => navigate('/session/one')}>推入会话</button>
+        <button onClick={() => navigate('/session/two', { replace: true })}>替换会话</button>
+      </>
+    );
+  }
+
+  function LocationProbe() {
+    const location = useLocation();
+    return <output aria-label="路由地址">{location.pathname}</output>;
+  }
+
+  function BrowserFixture({ routeBackRefusal }: { routeBackRefusal?: () => boolean }) {
+    return (
+      <BrowserRouter>
+        <Routes>
+          <Route element={<SessionLayout routeBackRefusal={routeBackRefusal} />}>
+            <Route path="/session" element={<Content />} />
+            <Route path="/session/:id" element={<Content />} />
+          </Route>
+        </Routes>
+        <NavigateProbe />
+        <LocationProbe />
+      </BrowserRouter>
+    );
+  }
+
+  function currentPath(): string {
+    return screen.getByLabelText('路由地址').textContent;
+  }
+
+  afterEach(() => {
+    // Forget the captured baseline so the next test's mount re-arms it, and
+    // drop any state.idx the router wrote onto the shared jsdom history.
+    resetNativeRouteBackBaselineForTest();
+    window.history.pushState(null, '', '/');
+  });
+
+  it('a REPLACE at the session root owns NO back entry (no phantom back)', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    // The app REPLACES within its own root entry (idx unchanged): the press
+    // must report unconsumed — the platform default back stays native's.
+    await act(async () => {
+      fireEvent.click(screen.getByText('替换会话'));
+    });
+    expect(currentPath()).toBe('/session/two');
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls).toHaveLength(1));
+    expect(backHarness.calls[0]?.payload?.consumed).toBe(false);
+    expect(currentPath()).toBe('/session/two'); // nothing was popped
+  });
+
+  it('push → replace → back pops exactly once to the pushed entry, then unconsumed', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText('推入会话'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('替换会话'));
+    });
+    expect(currentPath()).toBe('/session/two');
+    // ONE press pops the single owned entry — the REPLACE rewrote the pushed
+    // entry itself, so one back lands on the pre-push root, consumed:true;
+    // never a double pop, never a phantom second entry.
+    await act(async () => {
+      pushHardwareBack('nbk-fedcba9876543210');
+    });
+    await vi.waitFor(() =>
+      expect(backHarness.calls[0]?.payload).toEqual({
+        requestId: 'nbk-fedcba9876543210',
+        consumed: true
+      })
+    );
+    await waitFor(() => expect(currentPath()).toBe('/session'));
+    // Below the baseline there is no app-owned entry left: unconsumed.
+    await act(async () => {
+      pushHardwareBack('nbk-0f0e0d0c0b0a0908');
+    });
+    await vi.waitFor(() => expect(backHarness.calls[1]?.payload?.consumed).toBe(false));
+    expect(currentPath()).toBe('/session');
+  });
+
+  it('an initial deep link adopts NO back entry from the pre-existing tab history', async () => {
+    appearance.style = 'android';
+    // The user had an older entry; the app DEEP-LINKED over it (replace at
+    // start): that older entry belongs to the tab, not the app.
+    window.history.replaceState({}, '', '/session/one');
+    installBackCarrier();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls[0]?.payload?.consumed).toBe(false));
+    expect(currentPath()).toBe('/session/one');
+  });
+
+  it('a layout REMOUNT keeps the mount baseline: pushed entries stay owned', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    const view = render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText('推入会话'));
+    });
+    // The layout host remounts (route element swap/recreation): the real
+    // history still owns the pushed entry, so the press still pops it.
+    view.unmount();
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture />
+      </>
+    );
+    expect(currentPath()).toBe('/session/one');
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls[0]?.payload?.consumed).toBe(true));
+    await waitFor(() => expect(currentPath()).toBe('/session'));
+  });
+
+  it('a refused routeBackRefusal CONSUMES the press without popping', async () => {
+    appearance.style = 'android';
+    window.history.replaceState({}, '', '/session');
+    installBackCarrier();
+    let allowPop = false;
+    render(
+      <>
+        <BackControllerProbe />
+        <BrowserFixture routeBackRefusal={() => allowPop} />
+      </>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByText('推入会话'));
+    });
+    // The host's document-dirty refusal says no: consumed (handled), and the
+    // route is NOT popped — the same protection beforeunload gives the web.
+    await act(async () => {
+      pushHardwareBack();
+    });
+    await vi.waitFor(() => expect(backHarness.calls[0]?.payload?.consumed).toBe(true));
+    expect(currentPath()).toBe('/session/one');
+    // Once the refusal clears, the next press pops normally.
+    allowPop = true;
+    await act(async () => {
+      pushHardwareBack('nbk-1122334455667788');
+    });
+    await vi.waitFor(() => expect(backHarness.calls[1]?.payload?.consumed).toBe(true));
+    await waitFor(() => expect(currentPath()).toBe('/session'));
+  });
 });

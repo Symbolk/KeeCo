@@ -1,11 +1,14 @@
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { resolveDefaultModelIdentifier } from '../default-model.js';
-import { lookupProtocol } from '@keeco/model-adapters';
+// Deep import into the PURE protocol registry (not the adapter barrel): the
+// barrel pulls the provider factories and node:timers, which would break the
+// Node-free mobile closure that loads this service.
+import { lookupProtocol } from '@keeco/model-adapters/providers/catalog';
 import { newEntityId } from '@keeco/ids';
-import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
+import type { ProviderProbePort, DiscoveredModel } from './types.js';
 import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
-import type { ModelAccessPolicy, ModelPrincipal } from '../resolver.js';
-import { resolveAuthorizedModel, modelCandidates } from '../resolver.js';
+import type { ModelAccessPolicy, ModelPrincipal } from '../resolver-core.js';
+import { resolveAuthorizedModel, modelCandidates } from '../resolver-core.js';
 import type {
   CatalogActor,
   GrantRecord,
@@ -178,7 +181,9 @@ export class ModelCatalogService {
   constructor(
     private readonly store: ModelCatalogStore,
     private readonly credentials: ProviderCredentialResolver,
-    private readonly probe: ProviderProbe,
+    // Structural port: the Node ProviderProbe class conforms; a portable
+    // host supplies its own object with the same two operations.
+    private readonly probe: ProviderProbePort,
     private readonly policy: ModelAccessPolicy,
     /** B04: fired after provider rows change so governed LLM routes refresh. */
     private readonly onProvidersChanged?: () => void

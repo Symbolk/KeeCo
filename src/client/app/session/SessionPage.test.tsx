@@ -32,7 +32,8 @@ const mocks = vi.hoisted(() => ({
   fork: vi.fn(),
   archive: vi.fn(),
   refreshHistory: vi.fn(),
-  canCloseTab: vi.fn()
+  canCloseTab: vi.fn(),
+  compact: false
 }));
 vi.mock('react', async (original) => {
   const react = await original<typeof import('react')>();
@@ -67,6 +68,9 @@ vi.mock('./useSessionOptimizations', () => ({
   })
 }));
 vi.mock('./useSessionView', () => ({ useSessionView: () => mocks.view }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => mocks.compact
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
@@ -149,6 +153,7 @@ function render(ui: ReactNode) {
 
 beforeEach(() => {
   sessionStorage.clear();
+  mocks.compact = false;
   mocks.describeResource.mockReset();
   mocks.creationsLoaded = true;
   mocks.optimizationsLoaded = true;
@@ -760,6 +765,29 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
       'true'
     )
   );
+  localStorage.clear();
+});
+
+it('offers the 对话/工作区 switch on phones and keeps the conversation mounted underneath', async () => {
+  localStorage.clear();
+  mocks.compact = true;
+  open();
+  // The desktop rail button is replaced by the in-header switch on phones.
+  expect(screen.queryByRole('button', { name: '打开工作区' })).toBeNull();
+  expect(screen.getByRole('group', { name: '会话视图' })).toBeTruthy();
+  expect(screen.getByText('既有正文')).toBeTruthy();
+  const conversation = screen.getByRole('button', { name: '对话' });
+  const workspace = screen.getByRole('button', { name: '工作区' });
+  expect(conversation.getAttribute('aria-pressed')).toBe('true');
+  expect(workspace.getAttribute('aria-pressed')).toBe('false');
+  // The conversation stays mounted (stacked, hidden) so composer and scroll
+  // state survive the round trip through the workspace tab.
+  fireEvent.click(workspace);
+  expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
+  expect(screen.getByText('既有正文')).toBeTruthy();
+  fireEvent.click(conversation);
+  expect(screen.queryByRole('region', { name: '标签页首页' })).toBeNull();
+  expect(screen.getByText('既有正文')).toBeTruthy();
   localStorage.clear();
 });
 

@@ -7,12 +7,12 @@ import { OpenAIResponsesModelAdapter } from './openai-responses.js';
 import type { ProtocolModelClient, ResolvedModelBinding } from './types.js';
 import { KNOWN_PROTOCOLS } from './types.js';
 
+// Moved to the pure registry so Node-free closures import the same answer
+// without the adapter factories; re-exported here for existing consumers.
+export { isLanguageProtocol } from './catalog.js';
+
 export function isKnownProtocol(protocol: string): protocol is (typeof KNOWN_PROTOCOLS)[number] {
   return lookupProtocol(protocol) !== undefined;
-}
-
-export function isLanguageProtocol(protocol: string): boolean {
-  return lookupProtocol(protocol)?.modelClient === true;
 }
 
 /**

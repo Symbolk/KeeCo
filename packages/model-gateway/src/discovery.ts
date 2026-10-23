@@ -1,5 +1,11 @@
 import type { ModelCatalogStore } from './catalog/port.js';
-import type { CatalogActor, ProtocolCheckRecord, ProviderRecord } from './catalog/types.js';
+import type {
+  CatalogActor,
+  DiscoveredModel,
+  ProtocolCheckRecord,
+  ProviderRecord,
+  ProviderProbePort
+} from './catalog/types.js';
 import { CatalogError } from './catalog/types.js';
 import { ProviderCredentialResolver } from './credentials.js';
 
@@ -99,20 +105,19 @@ export interface ProviderProbeOptions {
   readonly timeoutMs?: number;
 }
 
-export interface DiscoveredModel {
-  readonly upstreamModelId: string;
-  readonly ownedBy: string | null;
-  readonly contextLength?: number;
-  readonly maxOutputTokens?: number;
-}
+// `DiscoveredModel` moved to catalog/types.ts (the shared record layer) so
+// the structural ProviderProbePort there can name it without importing this
+// Node-coupled module.
+export type { DiscoveredModel } from './catalog/types.js';
 
 /**
  * Provider probing: model discovery ({base}/models) and per-protocol
  * handshakes whose evidence lands in provider_protocol_checks. All failures
  * are sanitized to kind/status/upstream-request-id — never response bodies or
- * credential material.
+ * credential material. Implements the structural `ProviderProbePort`; the
+ * catalog service accepts any conforming object.
  */
-export class ProviderProbe {
+export class ProviderProbe implements ProviderProbePort {
   private readonly fetchImpl: FetchLike;
   constructor(private readonly options: ProviderProbeOptions) {
     this.fetchImpl = options.fetchImpl ?? fetch;

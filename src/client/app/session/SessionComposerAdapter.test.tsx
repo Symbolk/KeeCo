@@ -44,6 +44,11 @@ import type { UseSessionViewResult } from './useSessionView';
 const externalCatalog = vi.hoisted(() => ({
   agents: [] as import('@keeco/contracts').ExternalAgentAvailability[]
 }));
+/** Mutable compact-viewport flag behind the useCompactViewport mock. */
+const viewport = vi.hoisted(() => ({ compact: false }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => viewport.compact
+}));
 vi.mock('../../shared/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
     data: externalCatalog,
@@ -155,6 +160,7 @@ vi.mock('@keeco/components/advanced', () => ({
     value,
     onValueChange,
     onSubmit,
+    placeholder,
     leadingChrome,
     inputContext,
     attachedTop,
@@ -184,6 +190,7 @@ vi.mock('@keeco/components/advanced', () => ({
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
+    placeholder?: string;
     leadingChrome?: import('react').ReactNode;
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
@@ -256,6 +263,7 @@ vi.mock('@keeco/components/advanced', () => ({
       <textarea
         aria-label="message"
         value={value}
+        placeholder={placeholder}
         onChange={(e) => onValueChange(e.target.value)}
       />
       <button onClick={onSubmit}>send</button>
@@ -352,6 +360,7 @@ afterEach(() => {
   skills.current = [];
   runtimeModes.current = undefined;
   modelCatalog.current = [];
+  viewport.compact = false;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -509,6 +518,7 @@ function renderWithProps(
       onChange: (id: string | null) => void;
       onRestore: () => void;
     };
+    locked?: boolean;
     onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
@@ -532,6 +542,7 @@ function renderWithProps(
           <SessionComposerAdapter
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
+            locked={props.locked}
             showStart={props.showStart}
             scope={scope}
             session={session}
@@ -555,6 +566,7 @@ function renderWithProps(
               <SessionComposerAdapter
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
+                locked={next.locked}
                 showStart={next.showStart}
                 scope={next.scope ?? scope}
                 session={session}
@@ -2573,4 +2585,40 @@ it('requires external directory consent for the current saved project binding be
   } finally {
     projectFolder.path = undefined;
   }
+});
+
+describe('phone placeholder (R22)', () => {
+  it('shortens only the default placeholder on a compact viewport', () => {
+    viewport.compact = true;
+    renderComposer(hookWith(okSubmit()));
+    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('输入消息或任务…');
+  });
+  it('keeps the desktop instruction placeholder on wide viewports', () => {
+    renderComposer(hookWith(okSubmit()));
+    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe(
+      '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
+    );
+  });
+  it('keeps every phone placeholder within one composer row at the largest font scale', () => {
+    viewport.compact = true;
+    renderComposer(hookWith(okSubmit()));
+    const placeholder = screen.getByLabelText('message').getAttribute('placeholder') ?? '';
+    // 8 full-width glyphs ≈ 144px at the 18px appearance level — one row in
+    // the ~256px textarea box of a 390px phone. Longer text would wrap and
+    // clip behind the single-row (maxRows=1) mobile composer.
+    expect([...placeholder].length).toBeLessThanOrEqual(8);
+  });
+  it('keeps the locked and steer placeholder states unchanged on a compact viewport', async () => {
+    viewport.compact = true;
+    const lockedView = renderWithProps(hookWith(okSubmit()), { locked: true });
+    expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('当前会话不可发送');
+    lockedView.unmount();
+    cleanup();
+    // steer: a live run plus the immediate append mode switches the composer.
+    renderComposer(hookWith(okSubmit(), { liveRun: { id: 'run-live-placeholder' } }));
+    act(() => setMessageAppendMode('immediate', 'user'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('message').getAttribute('placeholder')).toBe('补充当前任务…')
+    );
+  });
 });

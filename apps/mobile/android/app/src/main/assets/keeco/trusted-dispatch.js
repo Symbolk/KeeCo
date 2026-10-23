@@ -1,0 +1,185 @@
+/*
+ * KeeCo fixed native adapter — dispatch layer (phase 4).
+ *
+ * This file is a PACKAGED, IMMUTABLE input evaluated exactly once, after the
+ * closed trusted bundle, on the native QuickJS realm. It is hand-audited
+ * native source (apps/mobile/android/.../assets/keeco/trusted-dispatch.js),
+ * never regenerated from anything the UI provides.
+ *
+ * Hard rules it implements:
+ *  - No payload VALUE is ever interpolated into evaluated source. Native
+ *    hands payloads over as JSON strings through __keecoTakePending(); this
+ *    script reads them and dispatches to fixed engine methods only.
+ *  - Every blob crosses as a {"__blob__":[bytes]} JSON marker; the marker is
+ *    converted back into (and filled into) the ORIGINAL Uint8Array here, so
+ *    nothing depends on implicit typed-array bridging.
+ *  - getRandomValues FILLS the supplied array with native SecureRandom bytes
+ *    and returns that same array (the WebCrypto contract).
+ */
+(function () {
+  'use strict';
+
+  function toWire(value) {
+    if (value instanceof Uint8Array) {
+      var bytes = new Array(value.length);
+      for (var i = 0; i < value.length; i++) bytes[i] = value[i];
+      return { __blob__: bytes };
+    }
+    return value;
+  }
+
+  function fromWire(value) {
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Array.isArray(value.__blob__)
+    ) {
+      var raw = value.__blob__;
+      var bytes = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) bytes[i] = raw[i] & 0xff;
+      return bytes;
+    }
+    return value;
+  }
+
+  function unwrapSqlite(raw) {
+    var outcome = JSON.parse(raw);
+    if (outcome && outcome.__error__) {
+      throw new Error(outcome.__error__);
+    }
+    return outcome;
+  }
+
+  var sqlitePath = unwrapSqlite(__keecoSqlite('path', null, null)).value;
+
+  var sqliteBinding = {
+    path: sqlitePath,
+    exclusive: true,
+    execute: function (sql, params) {
+      var wired = [];
+      for (var i = 0; i < params.length; i++) wired.push(toWire(params[i]));
+      var outcome = unwrapSqlite(__keecoSqlite('execute', sql, JSON.stringify(wired)));
+      var rows = [];
+      for (var r = 0; r < outcome.rows.length; r++) {
+        var source = outcome.rows[r];
+        var row = {};
+        for (var key in source) {
+          if (Object.prototype.hasOwnProperty.call(source, key)) {
+            row[key] = fromWire(source[key]);
+          }
+        }
+        rows.push(row);
+      }
+      return { read: outcome.read, rows: rows, changes: outcome.changes };
+    },
+    executeScript: function (sql) {
+      unwrapSqlite(__keecoSqlite('script', sql, null));
+    },
+    close: function () {
+      unwrapSqlite(__keecoSqlite('close', null, null));
+    }
+  };
+
+  var cryptoFacility = {
+    getRandomValues: function (bytes) {
+      var secure = JSON.parse(__keecoRandomBytes(bytes.length));
+      for (var i = 0; i < bytes.length; i++) bytes[i] = secure[i] & 0xff;
+      return bytes;
+    },
+    sha256Hex: function (text) {
+      return __keecoSha256Hex(String(text));
+    },
+    randomUrlSafeToken: function () {
+      return __keecoToken();
+    }
+  };
+
+  var clockFacility = {
+    now: function () {
+      return __keecoNow();
+    }
+  };
+
+  /*
+   * Secrets facility (provider api keys): seal returns an opaque keystore
+   * ref; open returns the plaintext or null ONLY when the ref names nothing
+   * stored. Typed native failures (corrupt envelope / tag mismatch / key
+   * invalidated / unavailable) cross as Error objects and are NEVER mapped
+   * to null — a broken stored credential must not read as an absence.
+   */
+  var secretsFacility = {
+    seal: function (plaintext) {
+      var outcome = JSON.parse(__keecoSeal(String(plaintext)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_seal_failed: ' + outcome.__error__);
+      }
+      return outcome.value;
+    },
+    open: function (ref) {
+      var outcome = JSON.parse(__keecoOpen(String(ref)));
+      if (outcome && outcome.__error__) {
+        throw new Error('keeco_secret_open_failed: ' + outcome.__error__);
+      }
+      return outcome.value === null ? null : outcome.value;
+    }
+  };
+
+  globalThis.__keecoEngine = null;
+
+  globalThis.__keecoAbiVersion = function () {
+    return typeof keecoTrusted === 'object' && keecoTrusted !== null
+      ? String(keecoTrusted.abiVersion)
+      : null;
+  };
+
+  globalThis.__keecoUtf8 = function (text) {
+    return JSON.stringify(keecoTrusted.utf8.encode(text));
+  };
+
+  globalThis.__keecoInstall = function () {
+    globalThis.__keecoEngine = keecoTrusted.install({
+      settle: function (callId, envelope) {
+        __keecoSettle(String(callId), JSON.stringify(envelope));
+      }
+    });
+  };
+
+  globalThis.__keecoCall = function (method) {
+    var engine = globalThis.__keecoEngine;
+    var raw = __keecoTakePending();
+    var pending = raw === null || raw === undefined || raw === '' ? null : JSON.parse(raw);
+    switch (method) {
+      case 'initialize':
+        return engine.initialize({
+          facilities: {
+            crypto: cryptoFacility,
+            sqlite: sqliteBinding,
+            clock: clockFacility,
+            secrets: secretsFacility
+          },
+          settings: {
+            sessionTtlMs: pending.sessionTtlMs,
+            rememberMeTtlMs: pending.rememberMeTtlMs
+          }
+        });
+      case 'invoke':
+        engine.invoke(pending.entry, pending.payload, pending.callId);
+        return null;
+      case 'cancel':
+        return engine.cancel(pending.callId);
+      case 'state':
+        return engine.state();
+      case 'drain':
+        return engine.drain();
+      case 'suspend':
+        return engine.suspend();
+      case 'resume':
+        return engine.resume();
+      case 'close':
+        return engine.close();
+      default:
+        throw new Error('unknown dispatch method');
+    }
+  };
+})();

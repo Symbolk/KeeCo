@@ -39,3 +39,5 @@ Windows、原生 Intel 及额外创建集成验收未完成，旧版公开下载
 在线 Web 基于原服务器版本 test-1262ff4e331f，仅更新下载页的三个源码文件；对应镜像 keeco:downloads-0-0-9-beta，运行 release 为 independent-execution-53319c9a1c99。数据库迁移与后端源码不变。本地日常环境保持当前工作区和 test 分支。
 
 发布证据保存于本地 .local/desktop-release/0.0.9-beta；不把含本地路径的 publication-plan.json 或私有运行日志上传公共目录。
+
+上线复查发现静态资源预加载突发触发受信宿主 32 个并发连接交接上限，部分请求返回空 503。测试边缘配置新增独立 GET/HEAD /assets/* 连接池，上限 8、keepalive 4 秒，API/WebSocket 继续使用原路由，宿主准入上限未放宽。Caddy validate/reload 成功后，三个连续与三个并发的独立未登录浏览器上下文均通过，未出现 HTTP 5xx；下载链接全部指向 0.0.9-beta。

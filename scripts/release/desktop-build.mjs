@@ -174,7 +174,13 @@ async function prepareBackend(destination, platform, arch) {
   // esbuild's JS launcher normally creates this during postinstall. Select the
   // pinned target binary directly; never execute a foreign-platform installer.
   const esbuildDir = join(destination, 'node_modules/esbuild');
-  const terminalNative = join(destination, 'node_modules/node-pty/prebuilds', `${platform}-${arch}`);
+  const terminalPrebuilds = join(destination, 'node_modules/node-pty/prebuilds');
+  // node-pty ships all platforms in one tarball. Keep only the requested ABI.
+  for (const entry of await readdir(terminalPrebuilds)) {
+    if (entry !== `${platform}-${arch}`)
+      await rm(join(terminalPrebuilds, entry), { recursive: true });
+  }
+  const terminalNative = join(terminalPrebuilds, `${platform}-${arch}`);
   if (!existsSync(terminalNative)) throw new Error(`Missing target terminal runtime: ${platform}-${arch}`);
   if (platform === 'darwin') await chmod(join(terminalNative, 'spawn-helper'), 0o755);
   if (existsSync(esbuildDir)) {

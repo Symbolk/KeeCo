@@ -7942,5 +7942,6 @@
   "搜索应用": "Search apps",
   "没有匹配的应用": "No matching apps",
   "设置与授权": "Settings and permissions",
-  "请核对企业提供的地址，并确认已连接企业网络或 VPN，再重试。": "Check the address supplied by your organization and connect to its network or VPN, then try again."
+  "请核对企业提供的地址，并确认已连接企业网络或 VPN，再重试。": "Check the address supplied by your organization and connect to its network or VPN, then try again.",
+  "测试版与安装说明": "Test builds and installation notes"
 }

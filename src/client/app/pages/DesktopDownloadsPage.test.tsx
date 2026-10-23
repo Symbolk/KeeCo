@@ -85,7 +85,7 @@ it('keeps mobile QR publication pages available when the desktop catalog fails',
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   render(<DesktopDownloadsPage />);
   await screen.findByRole('alert');
-  expect(screen.getAllByText('准备中')).toHaveLength(2);
+  expect(screen.getAllByText('测试版与安装说明')).toHaveLength(2);
   for (const [platform, title] of [
     ['android', 'Android'],
     ['ios', 'iOS']

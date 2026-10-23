@@ -108,7 +108,7 @@ function WebDownloadsPage() {
                 {title}
                 {interfaceCopy(' 客户端')}
               </h2>
-              <span className="desktop-downloads-unavailable">{interfaceCopy('准备中')}</span>
+              <span className="desktop-downloads-unavailable">{interfaceCopy('测试版与安装说明')}</span>
               <a
                 href={url}
                 target="_blank"

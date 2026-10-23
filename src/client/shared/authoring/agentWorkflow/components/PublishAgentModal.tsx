@@ -1,3 +1,4 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import {
   Alert,
@@ -5,7 +6,6 @@ import {
   Descriptions,
   Flex,
   Form,
-  Input,
   Modal,
   Result,
   Tag,
@@ -16,10 +16,9 @@ import { useEffect, useState } from 'react';
 import { AgentPublishFlowError, type AgentPublishProgress } from '../model/agentPublishFlow';
 
 const { Paragraph, Text } = Typography;
-const { TextArea } = Input;
 
 interface PublishAgentFormValues {
-  releaseNotes?: string;
+  releaseNotes?: import('@keeco/contracts').AssetText;
 }
 
 interface PublishAgentModalProps {
@@ -35,7 +34,7 @@ interface PublishAgentModalProps {
    */
   onUsePersonal?: () => Promise<void>;
   onPublish: (input: {
-    releaseNotes: string;
+    releaseNotes: import('@keeco/contracts').AssetText;
     onProgress: (progress: AgentPublishProgress) => void;
   }) => Promise<unknown>;
 }
@@ -70,7 +69,7 @@ export function PublishAgentModal({
     setProgress({ stage: 'saving', title: '正在保存当前配置' });
     try {
       await onPublish({
-        releaseNotes: values.releaseNotes?.trim() ?? '',
+        releaseNotes: values.releaseNotes ?? {},
         onProgress: setProgress
       });
       setPublished(true);
@@ -186,13 +185,7 @@ export function PublishAgentModal({
               label="发布说明（可选）"
               extra="记录本次主要变化，便于后续审计和回滚判断。"
             >
-              <TextArea
-                autoSize={{ minRows: 3, maxRows: 6 }}
-                maxLength={500}
-                showCount
-                placeholder="例如：优化知识检索与未命中回答"
-                disabled={publishing}
-              />
+              <LocalizedTextInput label="版本说明" multiline />
             </Form.Item>
           </Form>
 

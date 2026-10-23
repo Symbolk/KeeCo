@@ -1,5 +1,8 @@
+import { migrateAssetDocument, migrateAssetRecord } from '@keeco/contracts';
 import { serialize, deserialize } from 'node:v8';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { fingerprintSpec, type AgentSpec } from './spec.js';
+import { fingerprintWorkflowSpec, type WorkflowSpec } from './workflow-spec.js';
 import { newEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import { InMemoryAgentPlatformStore } from './memory.js';
@@ -12,6 +15,11 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
     await db.migrate('agent-platform', 1, [
       {
         sql: 'CREATE TABLE agent_platform_state(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL,state BLOB NOT NULL)'
+      }
+    ]);
+    await db.migrate('agent-platform-localization', 1, [
+      {
+        sql: 'CREATE TABLE agent_localization_backup (map_name TEXT NOT NULL, record_key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(map_name,record_key))'
       }
     ]);
     await db.migrate('agent-platform-chunks', 1, [
@@ -34,6 +42,7 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
       const row = (
         await this.db.query('SELECT revision,state FROM agent_platform_state WHERE singleton=1')
       ).rows[0];
+      const backups: { sql: string; params: string[] }[] = [];
       const state = new InMemoryAgentPlatformStore();
       if (row) {
         let bytes: Buffer;
@@ -71,10 +80,42 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
         };
         if (stored.schema !== 1 || !stored.maps || typeof stored.maps !== 'object')
           throw new Error('Unsupported Agent platform storage');
+        for (const mapName of ['agents', 'workflows', 'drafts', 'workflowDrafts']) {
+          const records = stored.maps[mapName];
+          if (!records) continue;
+          const upgraded = new Map(records);
+          for (const [key, value] of records) {
+            const before = JSON.stringify(value);
+            const draft = value as { spec: unknown; version: number; digest: string };
+            const isDraft = mapName === 'drafts' || mapName === 'workflowDrafts';
+            const spec = isDraft ? migrateAssetDocument(draft.spec) : undefined;
+            const changed = isDraft && JSON.stringify(spec) !== JSON.stringify(draft.spec);
+            const next = isDraft
+              ? changed
+                ? {
+                    ...draft,
+                    spec,
+                    digest:
+                      mapName === 'drafts'
+                        ? fingerprintSpec(spec as AgentSpec).digest
+                        : fingerprintWorkflowSpec(spec as WorkflowSpec).digest,
+                    version: draft.version + 1
+                  }
+                : value
+              : migrateAssetRecord(value as object);
+            if (JSON.stringify(next) === before) continue;
+            backups.push({
+              sql: 'INSERT OR IGNORE INTO agent_localization_backup VALUES(?,?,?)',
+              params: [mapName, key, before]
+            });
+            upgraded.set(key, next);
+          }
+          stored.maps[mapName] = upgraded;
+        }
         state.restore(stored.maps);
       }
       const result = await run(state);
-      if (write) {
+      if (write || backups.length) {
         const bytes = serialize({ schema: 1, maps: state.snapshot() });
         if (bytes.length > 128 * 1024 * 1024)
           throw new Error('Agent platform checkpoint exceeds host storage budget');
@@ -89,6 +130,7 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
             encoded.slice(offset, offset + 256 * 1024)
           ]);
         await this.db.transaction([
+          ...backups,
           row
             ? {
                 sql: 'UPDATE agent_platform_state SET state=?,revision=revision+1 WHERE singleton=1 AND revision=? RETURNING revision',

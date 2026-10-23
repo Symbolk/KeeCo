@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 /** Server-side release projection shared by admitted and standard packages. */
 export function projectDisplay(
   sourceNamespace: string,
@@ -9,12 +10,23 @@ export function projectDisplay(
 ): Record<string, unknown> {
   const product = (release['product'] as Record<string, unknown>) ?? {};
   return {
-    schemaVersion: 'tlaic.plugin.display/v1',
+    schemaVersion: 'keeco.plugin.display/v3',
     product: {
+      ...assetLocalization(product),
       sourceNamespace,
       packageKey,
-      name: typeof product['name'] === 'string' ? product['name'] : packageKey,
-      summary: typeof product['summary'] === 'string' ? product['summary'] : '',
+      name:
+        assetLocalization(product).name ??
+        assetLocalization({
+          name: typeof product['name'] === 'string' ? product['name'] : packageKey
+        }).name ??
+        {},
+      summary:
+        assetLocalization(product).summary ??
+        assetLocalization({
+          summary: typeof product['summary'] === 'string' ? product['summary'] : ''
+        }).summary ??
+        {},
       publisher: typeof product['publisher'] === 'string' ? product['publisher'] : 'KeeCo',
       publisherOrigin: product['publisherOrigin'] === 'third-party' ? 'third-party' : 'first-party',
       distributionSource: 'enterprise',

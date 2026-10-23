@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import type {
   AkoActor,
   AkoCandidate,
@@ -70,7 +71,7 @@ export class SkillsAdmin {
 
   async createSkill(
     invocation: SkillsAdminInvocation,
-    input: { key: string; name: string; description?: string }
+    input: AssetLocalization & { key: string; name: string; description?: string }
   ) {
     await this.permit(invocation.actor, 'workspace.content.manage');
     return this.host.authoring.createSkill({
@@ -82,7 +83,7 @@ export class SkillsAdmin {
 
   async updateSkill(
     invocation: SkillsAdminInvocation,
-    input: { skillId: string; name: string; description?: string }
+    input: AssetLocalization & { skillId: string; name: string; description?: string }
   ) {
     await this.permit(invocation.actor, 'workspace.content.manage');
     return this.host.authoring.updateProfile({ ...input, tenantId: invocation.actor.tenantId });

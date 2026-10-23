@@ -141,14 +141,14 @@ function hubSearchPage(overrides: Partial<SkillHubSearchPage> = {}): SkillHubSea
       {
         sourceKey: 'community',
         remoteAssetId: HUB_ASSET_ID,
-        name: 'word-processor',
-        assetName: '文档整理',
+        name: { zh: '文档整理', en: 'word-processor' },
+
         description: '整理文档排版并批量转换。',
         publishSource: 'community',
         version: '1.2.0',
         lastModifiedAt: '2026-09-01T00:00:00Z',
         subscribeTimes: 12,
-        tags: [{ tagName: '文档' }],
+        tags: [{ label: { zh: '文档' } }],
         installed: { skillId: 'skl_hub01', revisionId: 'srev_a', version: '1.2.0' }
       },
       {
@@ -181,7 +181,7 @@ function hubDetail(): SkillHubDetail {
       { version: '1.3.0', publishedAt: '2026-09-28T00:00:00Z', packageAvailable: false },
       {
         version: '1.2.0',
-        changelog: '修复',
+        changelog: { zh: '修复' },
         publishedAt: '2026-09-01T00:00:00Z',
         packageAvailable: true
       }

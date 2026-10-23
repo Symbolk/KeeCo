@@ -1,7 +1,11 @@
+import type { AssetText } from './asset-localization.js';
 /** Read-only public files explicitly declared by the plugin's distribution. */
 export interface PluginDocumentationFile {
   path: string;
-  title: string;
+  title: AssetText;
+  language?: 'zh' | 'en';
+  /** Stable logical document path shared by language variants. */
+  documentPath?: string;
   content: string;
   digest: string;
 }

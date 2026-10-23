@@ -1,3 +1,4 @@
+import { assetSearchText } from '@keeco/contracts';
 import type { AvailableAgentGrant, Agent } from '@keeco/shared/api';
 
 export type AgentSourceKind = NonNullable<Agent['sourceKind']>;
@@ -108,12 +109,7 @@ export function presentAgentAuthorization(
 export function agentMatchesKeyword(agent: Agent, keyword: string): boolean {
   const query = keyword.trim().toLowerCase();
   if (!query) return true;
-  const haystack = [
-    agent.name,
-    agent.description ?? '',
-    agent.id,
-    presentAgentSourceKind(agent.sourceKind)
-  ]
+  const haystack = [assetSearchText(agent), agent.id, presentAgentSourceKind(agent.sourceKind)]
     .join(' ')
     .toLowerCase();
   return haystack.includes(query);

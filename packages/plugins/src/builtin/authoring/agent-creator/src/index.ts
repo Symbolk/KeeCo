@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { authoringGuidance, loadAuthoringSkill } from '@keeco/authoring-guidance';
 import type { Plugin } from '@keeco/cordis';
 import { creatorDigest, CreatorError, type CreatorContribution } from '@keeco/creator-runtime';
@@ -62,8 +63,13 @@ export function agentCreatorContribution(): CreatorContribution {
             dependencies: keys,
             content: {
               ...(data.target ? { target: data.target } : {}),
-              name: data.name,
-              description: data.description,
+              ...assetLocalization(data),
+              name:
+                assetLocalization(data).name ?? assetLocalization({ name: data.name }).name ?? {},
+              description:
+                assetLocalization(data).description ??
+                assetLocalization({ description: data.description }).description ??
+                {},
               instruction: data.instruction,
               modelId: data.modelId,
               existingSkillIds: data.existingSkillIds,

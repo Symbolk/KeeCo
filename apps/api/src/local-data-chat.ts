@@ -567,12 +567,15 @@ export async function mountLocalDataChat(options: {
     };
     return [
       {
-        schemaVersion: 'tlaic.plugin.display/v1',
+        schemaVersion: 'keeco.plugin.display/v3',
         product: {
           sourceNamespace: 'keeco-data',
           packageKey: DATA_PACKAGE_NAME,
-          name: DATA_DISPLAY_NAME,
-          summary: '统一接入、跨文档/关系/表格查询与原始证据核验。',
+          name: { zh: DATA_DISPLAY_NAME, en: 'Data workspace' },
+          summary: {
+            zh: '统一接入、跨文档/关系/表格查询与原始证据核验。',
+            en: 'Connect data, query across documents, relationships and tables, and verify original evidence.'
+          },
           documentation:
             '安装并启用后，加入当前会话组合并保存，即可通过聊天使用。首次安装会启用查看已接入资料、接入指定文档和跨数据查询三个能力；你可以在账号能力授权中单独撤销。\n\n当前支持已有 KeeCo 文本文档和 CSV，保留原文。关系 CSV 使用 subject、relation、object 三列；条件文档需有独立的 `Condition: relation=object` 行。可将文档条件、关系和两张表结合计算，并回看原文证据。\n\n接入文档及查询前，请配置一个可用的 embedding 模型，并在聊天中选择生成模型。多个 embedding 候选会明确报错，当前尚不支持自动选择。插件不会自动扫描全部文件。',
           publisher: 'KeeCo',

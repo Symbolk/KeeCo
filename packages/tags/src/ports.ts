@@ -1,3 +1,4 @@
+import type { LocalizedText } from '@keeco/contracts';
 import type { Tag } from './types.js';
 
 /**
@@ -38,28 +39,28 @@ export interface ListResult {
 }
 
 export interface CreateCommand {
-  label: string;
+  label: LocalizedText;
   iconKey: string;
   avatarUrl: string;
   badge: string;
   colorTheme: string;
   colorHex: string;
   type: string;
-  description: string;
+  description: LocalizedText;
   status: string;
   sortOrder: number;
 }
 
 /** Partial update: undefined means "not sent", explicit value (even '') means set. */
 export interface UpdateCommand {
-  label?: string;
+  label?: LocalizedText;
   iconKey?: string;
   avatarUrl?: string;
   badge?: string;
   colorTheme?: string;
   colorHex?: string;
   type?: string;
-  description?: string;
+  description?: LocalizedText;
   status?: string;
   sortOrder?: number;
 }
@@ -76,9 +77,9 @@ export interface TagsTx {
 
 export interface TagStore {
   list(query: ListQuery): Promise<ListResult>;
-  /** Active-only, normalized/deduplicated key lookup (legacy ListByLabels). */
-  listByLabelKeys(keys: readonly string[], tx?: TagsTx): Promise<Tag[]>;
-  /** Merge-upsert on label key conflict (legacy createSQL semantics). */
+  /** Active-only, deduplicated authoritative ID lookup. */
+  listByIds(keys: readonly string[], tx?: TagsTx): Promise<Tag[]>;
+  /** Create a separate entity; display names are never identity keys. */
   create(command: CreateCommand, tx?: TagsTx): Promise<Tag>;
   update(id: string, command: UpdateCommand, tx?: TagsTx): Promise<Tag>;
   delete(id: string, tx?: TagsTx): Promise<void>;
@@ -86,10 +87,10 @@ export interface TagStore {
 
 /**
  * Narrow reader consumed by other domains (model-gateway tagRefs projection)
- * — the legacy tags.Reader surface: active tags for a set of display labels.
+ * — active tags for a set of authoritative IDs.
  */
 export interface TagReader {
-  listByLabels(labels: readonly string[]): Promise<Tag[]>;
+  listByIds(labels: readonly string[]): Promise<Tag[]>;
 }
 
 export interface TagsAuditEntry {
@@ -146,14 +147,14 @@ export interface TagUsageSnapshot {
  * trigger one full scan per tag.
  */
 export interface TagUsageReader {
-  usageByLabels(labels: readonly string[]): Promise<TagUsageSnapshot>;
+  usageByIds(labels: readonly string[]): Promise<TagUsageSnapshot>;
 }
 
 /** Explicitly-unavailable reader for sources whose wiring is not released. */
 export class UnavailableTagUsageReader implements TagUsageReader {
   constructor(private readonly unavailableSources: readonly TagUsageSource[]) {}
 
-  async usageByLabels(): Promise<TagUsageSnapshot> {
+  async usageByIds(): Promise<TagUsageSnapshot> {
     return { counts: new Map(), sources: [], unavailable: this.unavailableSources };
   }
 }

@@ -1,4 +1,5 @@
-import type { PluginDisplayDocument } from '@linkeedeck/plugin-contracts';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import type { PluginDisplayDocument as ProtocolPluginDisplayDocument } from '@linkeedeck/plugin-contracts';
 import type { ExecutionPluginCatalogItemView } from '../api/types';
 import type {
   InstalledPluginPackage,
@@ -8,7 +9,17 @@ import type {
   PluginRemoteDeployment
 } from '../api/pluginMarket';
 
-export type { PluginDisplayDocument } from '@linkeedeck/plugin-contracts';
+export type PluginDisplayDocument = Omit<
+  ProtocolPluginDisplayDocument,
+  'product' | 'schemaVersion'
+> & {
+  schemaVersion: 'tlaic.plugin.display/v1' | 'keeco.plugin.display/v2' | 'keeco.plugin.display/v3';
+  product: Omit<ProtocolPluginDisplayDocument['product'], 'name' | 'summary'> &
+    AssetLocalization & {
+      name: import('@keeco/contracts').AssetText;
+      summary: import('@keeco/contracts').AssetText;
+    };
+};
 
 export type DisplayDelivery = PluginDisplayDocument['product']['delivery'];
 export type DisplayProtocol = NonNullable<PluginDisplayDocument['release']>['protocol'];
@@ -29,12 +40,15 @@ export function catalogItemToDisplay(
   const hasRelease = isDigest(labeledDigest);
   const releaseDigest = hasRelease ? labeledDigest : item.latestKnown.digest;
   return {
-    schemaVersion: 'tlaic.plugin.display/v1',
+    schemaVersion: Object.keys(assetLocalization(item.display)).length
+      ? 'keeco.plugin.display/v3'
+      : 'tlaic.plugin.display/v1',
     product: {
       sourceNamespace: namespaceFromSource(item.source),
       packageKey,
-      name: item.display.name,
-      summary: item.display.summary,
+      ...assetLocalization(item.display),
+      name: assetLocalization(item.display).name ?? item.display.name,
+      summary: assetLocalization(item.display).summary ?? item.display.summary,
       ...(item.display.icon ? { icon: item.display.icon } : {}),
       publisher: item.display.providerName || 'KeeCo',
       publisherOrigin: origin,
@@ -116,12 +130,15 @@ export function installedPackageToDisplay(
     };
   const digest = plugin.manifestDigest;
   return {
-    schemaVersion: 'tlaic.plugin.display/v1',
+    schemaVersion: Object.keys(assetLocalization(plugin)).length
+      ? 'keeco.plugin.display/v3'
+      : 'tlaic.plugin.display/v1',
     product: {
+      ...assetLocalization(plugin),
       sourceNamespace: 'enterprise',
       packageKey: plugin.pluginKey,
-      name: plugin.displayName || plugin.name,
-      summary: plugin.description || plugin.name,
+      name: assetLocalization(plugin).name ?? (plugin.displayName || plugin.name),
+      summary: assetLocalization(plugin).summary ?? (plugin.description || plugin.name),
       publisher: plugin.developer.name || 'KeeCo',
       publisherOrigin: 'first-party',
       distributionSource: 'enterprise',
@@ -225,12 +242,15 @@ export function executionItemToDisplay(
       context: { ...item.cordisDocument.context, kind: contextKind }
     };
   return {
-    schemaVersion: 'tlaic.plugin.display/v1',
+    schemaVersion: Object.keys(assetLocalization(item)).length
+      ? 'keeco.plugin.display/v3'
+      : 'tlaic.plugin.display/v1',
     product: {
+      ...assetLocalization(item),
       sourceNamespace: 'enterprise',
       packageKey: item.packageKey || item.id,
-      name: item.name,
-      summary: item.summary,
+      name: assetLocalization(item).name ?? item.name,
+      summary: assetLocalization(item).summary ?? item.summary,
       ...(item.icon ? { icon: item.icon } : {}),
       publisher: item.providerName,
       publisherOrigin: 'third-party',

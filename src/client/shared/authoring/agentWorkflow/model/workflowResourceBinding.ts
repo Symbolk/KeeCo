@@ -1,3 +1,4 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { AgentPluginView } from '@keeco/shared/api';
 import { parseValueSchema } from '@keeco/shared/agent-lifecycle';
 import type {
@@ -1161,7 +1162,7 @@ function packagePluginResources(plugins: readonly AgentPluginView[]) {
         dependencyId,
         projectId: plugin.pluginKey,
         name: `${plugin.displayName} · ${plugin.componentKey}`,
-        description: plugin.description,
+        description: assetDisplayView(plugin).description,
         kind: 'plugin',
         operations: normalizePluginOperations(plugin.operations),
         revisionDigest,

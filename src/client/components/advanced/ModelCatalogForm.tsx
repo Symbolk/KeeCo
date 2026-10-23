@@ -1,3 +1,5 @@
+import type { AssetLocalization } from '@keeco/contracts';
+import { AssetLocalizationFields } from './AssetLocalizationFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
   Alert,
@@ -49,7 +51,7 @@ export interface ModelCatalogPriceTierValues {
   imageOutputPrice?: number;
 }
 
-export interface ModelCatalogFormValues {
+export interface ModelCatalogFormValues extends AssetLocalization {
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;
   publicModelId?: string;
@@ -58,7 +60,6 @@ export interface ModelCatalogFormValues {
   upstreamModelId?: string;
   upstreamModelName?: string;
   baseModelName?: string;
-  displayName?: string;
   modelVendor?: string;
   modelSource?: ModelSource;
   modelTypes?: string[];
@@ -169,7 +170,7 @@ export function modelSpecCatalogDefaults(
   return {
     modelSpecId: spec?.id,
     baseModelName: spec?.baseModelName,
-    displayName: spec?.baseModelName,
+    name: { zh: spec?.baseModelName ?? '', en: spec?.baseModelName ?? '' },
     modelVendor: spec ? spec.publisher || spec.vendor : undefined,
     modelTypes: spec?.modelTypes ?? [],
     capabilities: spec?.modelFeatures ?? [],
@@ -320,9 +321,9 @@ export function ModelCatalogForm<T extends object>({
           <Form.Item name="baseModelName" hidden>
             <Input />
           </Form.Item>
-          <Form.Item name="displayName" hidden>
-            <Input />
-          </Form.Item>
+          <FormFull>
+            <AssetLocalizationFields placeholderName="Model" />
+          </FormFull>
           <Form.Item name="modelVendor" hidden>
             <Input />
           </Form.Item>

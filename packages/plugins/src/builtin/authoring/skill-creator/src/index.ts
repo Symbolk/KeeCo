@@ -1,3 +1,5 @@
+import { compatibleTextSchema } from '@keeco/contracts';
+import { assetLocalization, assetLocalizationShape } from '@keeco/contracts';
 import { authoringGuidance, loadAuthoringSkill } from '@keeco/authoring-guidance';
 import type { Plugin } from '@keeco/cordis';
 import {
@@ -20,8 +22,9 @@ export const skillCreatorInput = z.strictObject({
     .string()
     .regex(/^[a-z][a-z0-9._-]{0,63}$/)
     .default('skill'),
-  name: z.string().trim().min(1).max(200),
-  description: z.string().trim().min(1).max(2000),
+  ...assetLocalizationShape,
+  name: compatibleTextSchema(200),
+  description: compatibleTextSchema(2000),
   instruction: z.string().trim().min(1).max(60000),
   references: creatorReferenceMaterials.optional(),
   examples: z
@@ -79,8 +82,13 @@ export function skillCreatorContribution(): CreatorContribution {
             content: {
               ...(data.benchmarkPlanId ? { benchmarkPlanId: data.benchmarkPlanId } : {}),
               ...(data.target ? { target: data.target } : {}),
-              name: data.name,
-              description: data.description,
+              ...assetLocalization(data),
+              name:
+                assetLocalization(data).name ?? assetLocalization({ name: data.name }).name ?? {},
+              description:
+                assetLocalization(data).description ??
+                assetLocalization({ description: data.description }).description ??
+                {},
               instruction: data.instruction,
               ...(data.references ? { references: data.references } : {})
             },

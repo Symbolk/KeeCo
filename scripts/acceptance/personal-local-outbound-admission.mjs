@@ -210,7 +210,7 @@ const seedModel = async (host) => {
     upstreamModelId: 'local-wire',
     upstreamModelName: null,
     baseModelName: null,
-    displayName: '隔离联调模型',
+    name: { zh: '隔离联调模型' },
     modelVendor: null,
     modelTypes: ['chat'],
     modelFeatures: [],

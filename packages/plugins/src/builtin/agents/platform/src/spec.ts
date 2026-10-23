@@ -1,3 +1,4 @@
+import { assetLocalizationShape, compatibleTextSchema, localizedAsset } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -63,9 +64,10 @@ export const legacyAgentSpecSchema = z.strictObject({
   apiVersion: z.string(),
   kind: z.string(),
   metadata: z.strictObject({
+    ...assetLocalizationShape,
     key: z.string().default(''),
-    name: z.string().default(''),
-    description: z.string().default(''),
+    name: compatibleTextSchema(200).default(''),
+    description: compatibleTextSchema().default(''),
     tags: z.array(z.string()).default([])
   }),
   protocolPolicy: z.strictObject({ a2a: z.boolean() }).optional(),
@@ -118,8 +120,8 @@ export const legacyAgentSpecSchema = z.strictObject({
     .default({ system: '', guardrails: [] }),
   conversation: z
     .strictObject({
-      greeting: z.string().default(''),
-      suggestedQuestions: z.array(z.string()).default([]),
+      greeting: compatibleTextSchema(4000).default(''),
+      suggestedQuestions: z.array(compatibleTextSchema(200)).max(8).default([]),
       followUp: z
         .strictObject({
           enabled: z.boolean().default(false),
@@ -335,7 +337,7 @@ export function validateAgentSpec(spec: AgentSpec): ValidationIssue[] {
   if (spec.kind !== AGENT_KIND) error('spec_kind', 'kind', `kind must be ${AGENT_KIND}`);
   if (spec.metadata.key.trim() === '')
     error('metadata_key_required', 'metadata.key', 'metadata.key is required');
-  if (spec.metadata.name.trim() === '')
+  if (localizedAsset(spec.metadata, 'zh-CN').name.trim() === '')
     error('metadata_name_required', 'metadata.name', 'metadata.name is required');
   if (spec.instructions.system.trim() === '')
     warning('instructions_empty', 'instructions.system', 'system instruction is empty');

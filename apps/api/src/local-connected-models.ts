@@ -517,7 +517,7 @@ export class LocalConnectedModels {
         providerId: item.providerId ?? decodeURIComponent(item.modelId.split('/')[1]!),
         ownerUserId: null,
         modelId: item.modelId,
-        displayName: item.name,
+        name: { zh: item.name },
         providerName: item.source,
         legacyModelIds: [],
         upstreamModelId: item.upstreamModelId ?? item.modelId,

@@ -358,7 +358,7 @@ try {
       providerId: connection.data.id,
       modelId: 'office-catalog-fixture',
       upstreamModelId: 'fixture',
-      displayName: 'Isolated Office fixture'
+      name: { zh: 'Isolated Office fixture' }
     },
     201
   );

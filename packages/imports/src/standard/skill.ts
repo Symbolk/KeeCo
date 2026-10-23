@@ -1,3 +1,4 @@
+import { documentAssetLocalization } from '@keeco/contracts';
 import { parseDocument } from 'yaml';
 import { contentDigest, decodeUtf8 } from '../formats/util.js';
 import { isObject } from './types.js';
@@ -31,6 +32,7 @@ export function parseAgentSkill(
     throw new Error('Invalid SKILL.md YAML aliases');
   }
   if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  documentAssetLocalization(metadata);
   const name = metadata['name'];
   if (
     typeof name !== 'string' ||
@@ -72,4 +74,15 @@ export function parseAgentSkill(
     digest: contentDigest(bytes),
     allowedTools: typeof metadata['allowed-tools'] === 'string' ? metadata['allowed-tools'] : null
   };
+}
+
+/** Read optional KeeCo display metadata without changing external skill identity or instruction bytes. */
+export function readSkillLocalization(text: string) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!match) return {};
+  const doc = parseDocument(match[1]!, { uniqueKeys: true });
+  if (doc.errors.length || doc.warnings.length) throw new Error('Invalid SKILL.md YAML');
+  const metadata: unknown = doc.toJS({ maxAliasCount: 32 });
+  if (!isObject(metadata)) throw new Error('Skill frontmatter must be a mapping');
+  return documentAssetLocalization(metadata);
 }

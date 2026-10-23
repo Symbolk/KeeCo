@@ -115,7 +115,7 @@ try {
     {
       providerId: provider.data.id,
       modelId: 'fixture',
-      displayName: '方案隔离模型',
+      name: { zh: '方案隔离模型' },
       upstreamModelId: 'fixture',
       protocol: 'openai.chat'
     },
@@ -147,7 +147,9 @@ try {
   await dialog.getByText('修正答案，保留导出名。', { exact: true }).waitFor();
   const settleDialog = async () => {
     await dialog.evaluate(async (element) => {
-      await new Promise((done) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done)));
+      await new Promise((done) =>
+        globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(done))
+      );
       await Promise.all(
         element.ownerDocument
           .getAnimations()

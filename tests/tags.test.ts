@@ -42,15 +42,14 @@ const brokenPort: TagsPermissionPort = {
 
 const tag = (id: string, label: string, over: Partial<Tag> = {}): Tag => ({
   id,
-  label,
-  labelKey: label.trim().toLowerCase(),
+  label: { zh: label },
   iconKey: '',
   avatarUrl: '',
   badge: '',
   colorTheme: 'system',
   colorHex: '',
   type: 'general',
-  description: '',
+  description: { zh: '' },
   status: 'active',
   sortOrder: 1,
   usageCount: 0,
@@ -60,14 +59,14 @@ const tag = (id: string, label: string, over: Partial<Tag> = {}): Tag => ({
 });
 
 const createCommand = (over: Partial<CreateCommand> = {}): CreateCommand => ({
-  label: 'New Tag',
+  label: { zh: 'New Tag' },
   iconKey: '',
   avatarUrl: '',
   badge: '',
   colorTheme: 'system',
   colorHex: '',
   type: 'general',
-  description: '',
+  description: { zh: '' },
   status: 'active',
   sortOrder: 0,
   ...over
@@ -103,48 +102,19 @@ describe('create as legacy merge-upsert', () => {
   it('creates a new tag with a 12-char id and zero usage', async () => {
     const { deps } = makeFixture();
     const service = new TagsService(deps());
-    const created = await service.create(MANAGER, createCommand({ label: 'Vision' }));
+    const created = await service.create(MANAGER, createCommand({ label: { zh: 'Vision' } }));
     expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect(created.usageCount).toBe(0);
   });
 
-  it('merges same-label creates case-insensitively without losing detail', async () => {
-    const { deps } = makeFixture([
-      tag('existing0001', 'Vision', {
-        iconKey: 'eye',
-        badge: 'HOT',
-        colorTheme: 'violet',
-        colorHex: '#7C3AED',
-        type: 'feature',
-        description: 'vision models',
-        sortOrder: 7
-      })
-    ]);
-    const service = new TagsService(deps());
-    const merged = await service.create(
+  it('keeps separate entities when their translated labels match', async () => {
+    const service = new TagsService(makeFixture([tag('existing0001', 'Vision')]).deps());
+    const created = await service.create(
       MANAGER,
-      createCommand({
-        label: '  vision ', // same label key
-        iconKey: '', // empty keeps existing
-        badge: 'NEW', // non-empty replaces
-        colorTheme: 'system', // default keeps existing
-        colorHex: '', // empty keeps existing
-        type: 'general', // default keeps existing
-        description: '', // empty keeps existing
-        status: 'disabled', // status is always taken
-        sortOrder: 0 // zero keeps existing
-      })
+      createCommand({ label: { zh: 'Vision', en: 'Vision' } })
     );
-    expect(merged.id).toBe('existing0001');
-    expect(merged.label).toBe('vision');
-    expect(merged.iconKey).toBe('eye');
-    expect(merged.badge).toBe('NEW');
-    expect(merged.colorTheme).toBe('violet');
-    expect(merged.colorHex).toBe('#7C3AED');
-    expect(merged.type).toBe('feature');
-    expect(merged.description).toBe('vision models');
-    expect(merged.status).toBe('disabled');
-    expect(merged.sortOrder).toBe(7);
+    expect(created.id).not.toBe('existing0001');
+    expect((await service.listByIds(['existing0001']))[0]?.label).toEqual({ zh: 'Vision' });
   });
 
   it('audits exactly one tag.create per successful create', async () => {
@@ -159,15 +129,15 @@ describe('create as legacy merge-upsert', () => {
 describe('partial update semantics', () => {
   it('distinguishes unset fields from explicit empty values', async () => {
     const { store, deps } = makeFixture([
-      tag('keep00000001', 'Keep', { badge: 'KEEP', description: 'kept' })
+      tag('keep00000001', 'Keep', { badge: 'KEEP', description: { zh: 'kept' } })
     ]);
     const service = new TagsService(deps());
     const cleared = await service.update(MANAGER, 'keep00000001', { badge: '' });
     expect(cleared.badge).toBe('');
-    expect(cleared.description).toBe('kept'); // untouched
+    expect(cleared.description).toEqual({ zh: 'kept' }); // untouched
     const untouched = await service.update(MANAGER, 'keep00000001', {});
     expect(untouched.badge).toBe('');
-    expect(untouched.description).toBe('kept');
+    expect(untouched.description).toEqual({ zh: 'kept' });
     expect(
       (
         await store.list(
@@ -186,24 +156,17 @@ describe('partial update semantics', () => {
     ).toBe(1);
   });
 
-  it('re-keys the label and rejects a collision with another tag', async () => {
-    const { deps } = makeFixture([tag('aaaaaaaaaaaa', 'Alpha'), tag('bbbbbbbbbbbb', 'Beta')]);
-    const service = new TagsService(deps());
-    const renamed = await service.update(MANAGER, 'aaaaaaaaaaaa', { label: 'Gamma' });
-    expect(renamed.label).toBe('Gamma');
-    expect(renamed.labelKey).toBe('gamma');
-    // Renaming Beta onto Gamma's key collides.
-    await expect(service.update(MANAGER, 'bbbbbbbbbbbb', { label: 'gamma' })).rejects.toMatchObject(
-      {
-        kind: 'conflict',
-        code: 'tag_conflict'
-      }
+  it('renames either language without changing identity or merging entities', async () => {
+    const service = new TagsService(
+      makeFixture([tag('aaaaaaaaaaaa', 'Alpha'), tag('bbbbbbbbbbbb', 'Beta')]).deps()
     );
-    // Re-setting its own label (same key, same row) is fine.
-    await expect(
-      service.update(MANAGER, 'aaaaaaaaaaaa', { label: 'GAMMA' })
-    ).resolves.toMatchObject({
-      label: 'GAMMA'
+    const renamed = await service.update(MANAGER, 'aaaaaaaaaaaa', { label: { en: 'Gamma' } });
+    expect(renamed.label).toEqual({ zh: 'Alpha', en: 'Gamma' });
+    const other = await service.update(MANAGER, 'bbbbbbbbbbbb', { label: { en: 'Gamma' } });
+    expect(other.id).toBe('bbbbbbbbbbbb');
+    expect((await service.listByIds(['aaaaaaaaaaaa']))[0]?.label).toEqual({
+      zh: 'Alpha',
+      en: 'Gamma'
     });
   });
 
@@ -238,7 +201,7 @@ describe('list and reader projection', () => {
       sort: 'label',
       order: 'desc'
     });
-    expect(page.items.map((entry) => entry.label)).toEqual(['Gamma', 'Beta', 'Alpha']);
+    expect(page.items.map((entry) => entry.label.zh)).toEqual(['Gamma', 'Beta', 'Alpha']);
     // 'a' matches every seed label (alpha, beta, gamma) — the legacy ILIKE set.
     const filtered = await service.list(ACTOR, {
       page: 1,
@@ -262,14 +225,19 @@ describe('list and reader projection', () => {
       sort: 'sort_order',
       order: 'asc'
     });
-    expect(byType.items.map((entry) => entry.label)).toEqual(['Gamma']);
+    expect(byType.items.map((entry) => entry.label.zh)).toEqual(['Gamma']);
   });
 
-  it('listByLabels returns active tags only, deduplicated case-insensitively', async () => {
+  it('listByIds returns active tags only, deduplicated case-insensitively', async () => {
     const service = new TagsService(makeFixture(seeds).deps());
-    const found = await service.listByLabels(['alpha', 'ALPHA', 'beta', 'ghost']);
-    expect(found.map((entry) => entry.label)).toEqual(['Alpha']);
-    expect(await service.listByLabels([])).toEqual([]);
+    const found = await service.listByIds([
+      'aaaaaaaaaaaa',
+      'aaaaaaaaaaaa',
+      'bbbbbbbbbbbb',
+      'ghost'
+    ]);
+    expect(found.map((entry) => entry.label.zh)).toEqual(['Alpha']);
+    expect(await service.listByIds([])).toEqual([]);
   });
 
   it('normalizes query bounds and rejects unknown sorts to defaults', () => {
@@ -306,7 +274,7 @@ describe('usage-count honesty', () => {
       private readonly unavailable: readonly ('models' | 'agents')[] = []
     ) {}
 
-    async usageByLabels(labels: readonly string[]): Promise<TagUsageSnapshot> {
+    async usageByIds(labels: readonly string[]): Promise<TagUsageSnapshot> {
       this.calls += 1;
       this.lastLabels.push([...labels]);
       const hits = new Map<string, number>();
@@ -321,7 +289,7 @@ describe('usage-count honesty', () => {
   const seeds = [tag('aaaaaaaaaaaa', 'Alpha'), tag('bbbbbbbbbbbb', 'Beta')];
 
   it('maps counts by exact label in ONE aggregate read per page', async () => {
-    const reader = new CountingUsageReader(new Map([['alpha', 4]]));
+    const reader = new CountingUsageReader(new Map([['aaaaaaaaaaaa', 4]]));
     const service = new TagsService(makeFixture(seeds).deps({ usage: reader }));
     const page = await service.list(ACTOR, {
       page: 1,
@@ -335,14 +303,14 @@ describe('usage-count honesty', () => {
     });
     expect(reader.calls).toBe(1);
     expect(page.usageUnavailable).toBeUndefined();
-    expect(page.items.map((entry) => [entry.label, entry.usageCount])).toEqual([
+    expect(page.items.map((entry) => [entry.label.zh, entry.usageCount])).toEqual([
       ['Alpha', 4],
       ['Beta', 0] // requested from the reader and genuinely absent
     ]);
   });
 
   it('discloses unreadable sources instead of presenting them as zero', async () => {
-    const reader = new CountingUsageReader(new Map([['alpha', 2]]), ['agents']);
+    const reader = new CountingUsageReader(new Map([['aaaaaaaaaaaa', 2]]), ['agents']);
     const { deps } = makeFixture(seeds);
     const partial = new TagsService(deps({ usage: reader }));
     const page = await partial.list(ACTOR, {
@@ -372,7 +340,7 @@ describe('usage-count honesty', () => {
   });
 
   it('UnavailableTagUsageReader reports its sources explicitly', async () => {
-    const snapshot = await new UnavailableTagUsageReader(['agents']).usageByLabels();
+    const snapshot = await new UnavailableTagUsageReader(['agents']).usageByIds();
     expect(snapshot).toEqual({ counts: new Map(), sources: [], unavailable: ['agents'] });
   });
 });
@@ -456,7 +424,7 @@ describe('transactional audit with rollback', () => {
       })
     );
     expect(page.total).toBe(1);
-    expect(page.items[0]).toMatchObject({ label: 'Alpha', badge: 'A' });
+    expect(page.items[0]).toMatchObject({ label: { zh: 'Alpha' }, badge: 'A' });
     expect(audit.entries).toHaveLength(0);
   });
 
@@ -478,14 +446,14 @@ describe('transactional audit with rollback', () => {
               order: 'asc'
             })
           )
-        ).items.map((entry) => entry.label);
+        ).items.map((entry) => entry.label.zh ?? '');
         throw new Error('audit write failed');
       }
     };
     const service = new TagsService(deps({ audit: observing }));
-    await expect(service.create(MANAGER, createCommand({ label: 'Staged' }))).rejects.toThrow(
-      'audit write failed'
-    );
+    await expect(
+      service.create(MANAGER, createCommand({ label: { zh: 'Staged' } }))
+    ).rejects.toThrow('audit write failed');
     expect(seen).toEqual(['Alpha']);
   });
 
@@ -520,7 +488,7 @@ describe('transactional audit with rollback', () => {
     expect(page.total).toBe(1);
   });
 
-  it('still serves reads (list, listByLabels) with the audit writer absent', async () => {
+  it('still serves reads (list, listByIds) with the audit writer absent', async () => {
     const { deps } = makeFixture([tag('aaaaaaaaaaaa', 'Alpha')]);
     const service = new TagsService(deps({ audit: null }));
     expect(
@@ -537,7 +505,7 @@ describe('transactional audit with rollback', () => {
         })
       ).total
     ).toBe(1);
-    expect((await service.listByLabels(['alpha'])).length).toBe(1);
+    expect((await service.listByIds(['aaaaaaaaaaaa'])).length).toBe(1);
   });
 });
 
@@ -548,9 +516,9 @@ describe('official Cordis plugin lifecycle', () => {
     const fiber = ctx.plugin(createTagsPlugin(deps()), {});
     await fiber;
     try {
-      expect((await ctx.tags.tags.listByLabels(['alpha'])).map((entry) => entry.label)).toEqual([
-        'Alpha'
-      ]);
+      expect(
+        (await ctx.tags.tags.listByIds(['aaaaaaaaaaaa'])).map((entry) => entry.label.zh)
+      ).toEqual(['Alpha']);
     } finally {
       await fiber.dispose();
     }
@@ -599,9 +567,9 @@ describe('official Cordis plugin lifecycle', () => {
     await disposing;
     // The admitted call converged and committed, audit and all.
     await expect(inFlight).resolves.toMatchObject({ badge: 'B' });
-    expect((await store.listByLabelKeys(['alpha']))[0]?.badge).toBe('B');
+    expect((await store.listByIds(['aaaaaaaaaaaa']))[0]?.badge).toBe('B');
     // New calls reject.
-    await expect(service.listByLabels(['alpha'])).rejects.toMatchObject({
+    await expect(service.listByIds(['aaaaaaaaaaaa'])).rejects.toMatchObject({
       kind: 'unavailable',
       code: 'tags_unavailable'
     });
@@ -611,9 +579,9 @@ describe('official Cordis plugin lifecycle', () => {
 describe('command normalization', () => {
   it('create: trims, defaults, and validates', () => {
     expect(
-      normalizeCreate(createCommand({ label: '  X ', colorHex: '#7C3AED', type: 'hot' }))
-    ).toMatchObject({ label: 'X', colorHex: '#7C3AED', type: 'hot', status: 'active' });
-    expect(() => normalizeCreate(createCommand({ label: '' }))).toThrowError(TagsError);
+      normalizeCreate(createCommand({ label: { zh: '  X ' }, colorHex: '#7C3AED', type: 'hot' }))
+    ).toMatchObject({ label: { zh: 'X' }, colorHex: '#7C3AED', type: 'hot', status: 'active' });
+    expect(() => normalizeCreate(createCommand({ label: { zh: '' } }))).toThrowError(TagsError);
     expect(() => normalizeCreate(createCommand({ colorHex: 'purple' }))).toThrowError(TagsError);
     expect(() => normalizeCreate(createCommand({ type: 'nope' }))).toThrowError(TagsError);
     expect(() => normalizeCreate(createCommand({ status: 'banned' }))).toThrowError(TagsError);
@@ -625,7 +593,7 @@ describe('command normalization', () => {
       type: 'general',
       status: 'active'
     });
-    expect(() => normalizeUpdate({ label: '' })).toThrowError(TagsError);
+    expect(() => normalizeUpdate({ label: { zh: '' } })).toThrowError(TagsError);
     expect(normalizeUpdate({ sortOrder: -1 })).toEqual({ sortOrder: -1 }); // passed through like the legacy bind
   });
 

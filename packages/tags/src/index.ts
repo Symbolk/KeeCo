@@ -28,7 +28,7 @@ export {
 export {
   TagsService,
   normalizeCreate,
-  normalizeLabelKeys,
+  normalizeTagIds,
   normalizeListQuery,
   normalizeUpdate,
   validStatus,

@@ -1,3 +1,4 @@
+import { assetLocalizationShape, type AssetLocalization } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
@@ -77,6 +78,7 @@ const hubTagWire = z.object({
 });
 
 export const hubSearchRowWire = z.object({
+  ...assetLocalizationShape,
   publishSource: z.string().optional(),
   id: z.string().optional(),
   assetId: z.string().optional(),
@@ -111,6 +113,7 @@ export const hubSearchPageBoWire = z.object({
 });
 
 export const hubDetailWire = z.object({
+  ...assetLocalizationShape,
   id: z.string().optional(),
   key: z.string().optional(),
   name: z.string().optional(),
@@ -179,18 +182,15 @@ export interface HubSourceRef {
 }
 
 export interface HubAssetTag {
-  tagName: string;
-  tagEnName?: string;
+  label: import('@keeco/contracts').LocalizedText;
 }
 
-export interface HubAssetSummaryItem {
+export interface HubAssetSummaryItem extends Omit<AssetLocalization, 'name' | 'description'> {
   remoteAssetId: string;
   /** Upstream field; absent when the hub did not send a recognizable value. */
   publishSource?: HubPublishSource | undefined;
-  name: string;
-  assetName?: string | undefined;
-  assetNameEn?: string | undefined;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   helpUrl?: string | undefined;
   contactName?: string | undefined;
   version?: string | undefined;
@@ -215,17 +215,17 @@ export interface HubSearchPage {
 export interface HubVersionEntry {
   version: string;
   /** Upstream changelog text; null/absent both mean "not provided". */
-  changelog?: string | undefined;
+  changelog?: import('@keeco/contracts').LocalizedText | undefined;
   publishedAt: string | null;
   packageAvailable: boolean;
 }
 
-export interface HubAssetDetail {
+export interface HubAssetDetail extends Omit<AssetLocalization, 'name' | 'description'> {
   sourceKey: string;
   remoteAssetId: string;
   key?: string | undefined;
-  name: string;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   publishSource?: HubPublishSource | undefined;
   /** Upstream publish pointer — not semver-max and not a local install state. */
   latestVersion?: string | undefined;

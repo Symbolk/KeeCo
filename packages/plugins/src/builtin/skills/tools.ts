@@ -1,3 +1,5 @@
+import { compatibleTextSchema } from '@keeco/contracts';
+import { assetLocalizationShape } from '@keeco/contracts';
 import { z } from 'zod';
 import { suiteInputSchema, type SkillsAdmin, type SkillsAdminInvocation } from '@keeco/skills';
 import type { ExecutionInstructionProvider, RunRecord } from '@keeco/agent-runtime';
@@ -149,8 +151,9 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
               'Create a Skill project for the authenticated user. This does not publish a revision.',
             schema: z.strictObject({
               key: z.string().min(1),
-              name: z.string().min(1).max(200),
-              description: z.string().max(2000).optional()
+              ...assetLocalizationShape,
+              name: compatibleTextSchema(200),
+              description: compatibleTextSchema(2000).optional()
             }),
             sideEffect: 'external-unknown' as const,
             async run(input: Record<string, unknown>, run: RunRecord) {
@@ -170,8 +173,9 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
               'Update the name and description of a Skill project without publishing a revision.',
             schema: z.strictObject({
               skillId: z.string().min(1),
-              name: z.string().min(1).max(200),
-              description: z.string().max(2000).optional()
+              ...assetLocalizationShape,
+              name: compatibleTextSchema(200),
+              description: compatibleTextSchema(2000).optional()
             }),
             sideEffect: 'external-unknown' as const,
             async run(input: Record<string, unknown>, run: RunRecord) {

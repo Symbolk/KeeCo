@@ -84,7 +84,7 @@ try {
           providerId: provider.id,
           modelId: row.modelId,
           upstreamModelId: row.modelId,
-          displayName: row.modelId,
+          name: { zh: row.modelId },
           protocol: row.expectedRoutes[0].protocol
         },
         201

@@ -1,3 +1,4 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Select, Space } from '@keeco/components/basic';
 import { useState } from 'react';
@@ -29,7 +30,7 @@ export function AgentGrantCreatePanel({ agent }: { agent: Agent }) {
       await createGrant.mutateAsync({
         releaseId: values.releaseId,
         body: {
-          displayName: agent.name,
+          displayName: assetDisplayView(agent).name,
           visibility: {
             scope: values.scope,
             userIds: values.scope === 'users' ? (values.userIds ?? []) : []

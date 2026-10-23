@@ -1,3 +1,4 @@
+import { useAssetDisplay } from '../assetLocalization';
 import {
   useMutation,
   useQuery,
@@ -55,31 +56,39 @@ import { queryKeys } from './queryKeys';
 type QueryOptions<T> = Omit<UseQueryOptions<T, ApiError>, 'queryKey' | 'queryFn'>;
 
 export function useAgents(options?: QueryOptions<Agent[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<Agent[], ApiError>({
     queryKey: queryKeys.agentLifecycle.agents,
     queryFn: agentLifecycleApi.listAgents,
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
 
 export function useAgentPlugins(options?: QueryOptions<AgentPluginView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<AgentPluginView[], ApiError>({
     queryKey: queryKeys.agentLifecycle.plugins,
     queryFn: agentLifecycleApi.listPlugins,
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
 
 export function useSelfAgentPlugins(options?: QueryOptions<AgentPluginView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<AgentPluginView[], ApiError>({
     queryKey: queryKeys.agentLifecycle.selfPlugins,
     queryFn: agentLifecycleApi.listSelfPlugins,
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
 
 export function useAgent(agentId?: string, options?: QueryOptions<Agent>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<Agent, ApiError>({
+    select: (data) => displayAsset(data),
     ...options,
     queryKey: queryKeys.agentLifecycle.agent(agentId ?? 'none'),
     queryFn: () => agentLifecycleApi.getAgent(requireID(agentId)),
@@ -88,9 +97,11 @@ export function useAgent(agentId?: string, options?: QueryOptions<Agent>) {
 }
 
 export function useWorkflows(options?: QueryOptions<Workflow[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<Workflow[], ApiError>({
     queryKey: queryKeys.agentLifecycle.workflows,
     queryFn: workflowApi.listWorkflows,
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
@@ -133,15 +144,19 @@ export function useUpdateWorkflowAuthorizationMode(
 
 /** Marketplace surface: member-scoped tenant workflow catalog. */
 export function useSelfWorkflows(options?: QueryOptions<Workflow[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<Workflow[], ApiError>({
     queryKey: queryKeys.agentLifecycle.selfWorkflows,
     queryFn: workflowApi.listSelfWorkflows,
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
 
 export function useWorkflow(workflowId?: string, options?: QueryOptions<Workflow>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<Workflow, ApiError>({
+    select: (data) => displayAsset(data),
     ...options,
     queryKey: queryKeys.agentLifecycle.workflow(workflowId ?? 'none'),
     queryFn: () => workflowApi.getWorkflow(requireID(workflowId)),
@@ -180,14 +195,24 @@ export function useCreateAgent(
   options?: UseMutationOptions<
     Agent,
     ApiError,
-    { name: string; spec: AgentSpec; boundWorkflowId?: string | null; avatarRef?: string | null }
+    {
+      name: import('@keeco/contracts').AssetText;
+      spec: AgentSpec;
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+    }
   >
 ) {
   const queryClient = useQueryClient();
   return useMutation<
     Agent,
     ApiError,
-    { name: string; spec: AgentSpec; boundWorkflowId?: string | null; avatarRef?: string | null }
+    {
+      name: import('@keeco/contracts').AssetText;
+      spec: AgentSpec;
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+    }
   >({
     ...options,
     mutationFn: agentLifecycleApi.createAgent,
@@ -200,10 +225,18 @@ export function useCreateAgent(
 }
 
 export function useCreateWorkflow(
-  options?: UseMutationOptions<Workflow, ApiError, { name: string; spec: WorkflowSpec }>
+  options?: UseMutationOptions<
+    Workflow,
+    ApiError,
+    { name: import('@keeco/contracts').AssetText; spec: WorkflowSpec }
+  >
 ) {
   const queryClient = useQueryClient();
-  return useMutation<Workflow, ApiError, { name: string; spec: WorkflowSpec }>({
+  return useMutation<
+    Workflow,
+    ApiError,
+    { name: import('@keeco/contracts').AssetText; spec: WorkflowSpec }
+  >({
     ...options,
     mutationFn: workflowApi.createWorkflow,
     onSuccess: async (workflow, variables, context, mutationContext) => {

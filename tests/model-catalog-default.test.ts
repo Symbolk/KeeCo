@@ -48,7 +48,7 @@ describe('model library default', () => {
           providerId: provider.id,
           modelId: name,
           upstreamModelId: name,
-          displayName: name
+          name: { zh: name }
         });
         expect(response.statusCode, response.body).toBe(201);
         const created = response.json().data;

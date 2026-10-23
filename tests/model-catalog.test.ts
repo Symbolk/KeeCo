@@ -101,7 +101,7 @@ async function seedPlatformModel(
     modelId: overrides.modelId ?? 'gpt-pro',
     legacyModelIds: overrides.legacyModelIds ?? ['gpt-4-legacy'],
     upstreamModelId: 'gpt-pro-upstream',
-    displayName: 'GPT Pro',
+    name: { zh: 'GPT Pro' },
     protocol: 'openai.chat'
   });
   return { providerId: provider.id, modelId: model.id };
@@ -259,7 +259,7 @@ function catalogContract(
         providerId: own.id,
         modelId: 'own-admin',
         upstreamModelId: 'upstream',
-        displayName: 'Own'
+        name: { zh: 'Own' }
       });
       const route = (await h.service.listRoutes(person, model.id))[0]!;
       await expect(
@@ -433,7 +433,7 @@ function catalogContract(
         modelId: 'private-pro',
         legacyModelIds: [],
         upstreamModelId: 'private-pro-upstream',
-        displayName: 'Private Pro',
+        name: { zh: 'Private Pro' },
         protocol: 'openai.chat'
       });
       const policy = new TenantScopeModelAccessPolicy(h.store);
@@ -474,7 +474,7 @@ function catalogContract(
         modelId: 'private-tenant-grant',
         legacyModelIds: [],
         upstreamModelId: 'private-tenant-grant',
-        displayName: 'Private tenant grant',
+        name: { zh: 'Private tenant grant' },
         protocol: 'openai.chat'
       });
       const storedModel = await h.store.getModel(TENANT_A, model.id);
@@ -522,7 +522,7 @@ function catalogContract(
         modelId: 'private-a',
         legacyModelIds: [],
         upstreamModelId: 'private-a-upstream',
-        displayName: 'Private A',
+        name: { zh: 'Private A' },
         protocol: 'openai.chat'
       });
       // User B cannot see A's provider, so B brings their own.
@@ -539,7 +539,7 @@ function catalogContract(
         modelId: 'private-b',
         legacyModelIds: [],
         upstreamModelId: 'private-b-upstream',
-        displayName: 'Private B',
+        name: { zh: 'Private B' },
         protocol: 'openai.chat'
       });
       const authoring = await h.service.listModelsForUser(USER_A, 'authoring');
@@ -777,7 +777,7 @@ function catalogContract(
           modelId: 'private-a',
           legacyModelIds: [],
           upstreamModelId: 'private-a-upstream',
-          displayName: 'Private A',
+          name: { zh: 'Private A' },
           protocol: 'openai.chat'
         });
         const denied = createDatabaseModelClient({
@@ -820,7 +820,7 @@ function catalogContract(
         modelId: 'private-a',
         legacyModelIds: [],
         upstreamModelId: 'private-a-upstream',
-        displayName: 'Private A',
+        name: { zh: 'Private A' },
         protocol: 'openai.chat'
       });
       await expect(

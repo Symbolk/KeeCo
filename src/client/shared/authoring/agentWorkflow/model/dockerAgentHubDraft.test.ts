@@ -189,8 +189,8 @@ describe('dockerAgentHubDraft', () => {
     expect(applied.spec.image.ref).toBe(selectedImage);
     expect(applied.metadata).toMatchObject({
       key: 'tl-claw',
-      displayName: 'TL-Claw',
-      description: '租户工作空间'
+      name: { zh: 'TL-Claw' },
+      description: { zh: '租户工作空间' }
     });
     expect(applied.spec.services.map((service) => service.name)).toEqual(['ui', 'control-gateway']);
     expect(applied.spec.storage?.[0]?.mountPath).toBe('/home/node');

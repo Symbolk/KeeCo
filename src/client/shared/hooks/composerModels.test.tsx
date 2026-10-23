@@ -1,3 +1,4 @@
+import { setupI18n } from '../i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -61,6 +62,32 @@ afterEach(() => {
 });
 
 describe('personal providers in the collaboration model picker', () => {
+  it('renders stored bilingual names in the active language without changing routing identity', async () => {
+    const { directory, wrapper } = setup();
+    const model = {
+      modelCatalogId: 'tenant-model',
+      modelId: 'stable-route',
+      providerId: 'tenant',
+      displayName: 'Legacy',
+      name: { zh: '中文模型', en: 'English model' }
+    } as unknown as AuthorizedModel;
+    directory.mockResolvedValue({ data: [model] });
+    const language = setupI18n();
+    await language.changeLanguage('zh-CN');
+    const { result } = renderHook(() => useSelfExecutionModels(), { wrapper });
+    await waitFor(() => expect(result.current.data?.[0]?.displayName).toBe('中文模型'));
+    await act(async () => {
+      await language.changeLanguage('en-US');
+    });
+    expect(result.current.data?.[0]).toMatchObject({
+      displayName: 'English model',
+      modelId: 'stable-route'
+    });
+    expect(model.displayName).toBe('Legacy');
+    await act(async () => {
+      await language.changeLanguage('zh-CN');
+    });
+  });
   it('resolves a restored personal catalog selection without waiting for upstream discovery', async () => {
     const { catalog, discovery, wrapper } = setup();
     const { result } = renderHook(

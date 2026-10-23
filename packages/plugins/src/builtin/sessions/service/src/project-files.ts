@@ -206,7 +206,11 @@ export class PgProjectFiles {
       return operation(new PgProjectFileTree(db, actor, id));
     });
   }
-  observeNode(actor: ProjectActor, id: string, path: string) {
+  observeNode(
+    actor: ProjectActor,
+    id: string,
+    path: string
+  ): ReturnType<PgProjectFileTree['observe']> {
     return this.treeOperation(actor, id, false, (tree) => tree.observe(path));
   }
   copy(
@@ -222,14 +226,18 @@ export class PgProjectFiles {
   importTree(actor: ProjectActor, id: string, snapshot: ProjectTreeTransfer, destination: string) {
     return this.treeOperation(actor, id, true, (tree) => tree.importTree(snapshot, destination));
   }
-  createDirectory(actor: ProjectActor, id: string, input: { path: string }) {
+  createDirectory(
+    actor: ProjectActor,
+    id: string,
+    input: { path: string }
+  ): ReturnType<PgProjectFileTree['createDirectory']> {
     return this.treeOperation(actor, id, true, (tree) => tree.createDirectory(input));
   }
   move(
     actor: ProjectActor,
     id: string,
     input: { path: string; destination: string; expectedRevision: string }
-  ) {
+  ): ReturnType<PgProjectFileTree['move']> {
     return this.treeOperation(actor, id, true, (tree) => tree.move(input));
   }
   removeNode(actor: ProjectActor, id: string, input: { path: string; expectedRevision: string }) {

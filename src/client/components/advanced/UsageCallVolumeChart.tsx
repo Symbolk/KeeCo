@@ -2,19 +2,13 @@ import { theme } from 'antd';
 import { chartTypography } from './chartTypography';
 import { Alert, Button, DatePicker, Empty, Spin, Typography } from '@keeco/components/basic';
 import enUSLocale from 'antd/locale/en_US';
-import jaJPLocale from 'antd/locale/ja_JP';
-import koKRLocale from 'antd/locale/ko_KR';
 import zhCNLocale from 'antd/locale/zh_CN';
-import zhTWLocale from 'antd/locale/zh_TW';
 import { BarChart, LineChart } from 'echarts/charts';
 import { AriaComponent, GridComponent, TooltipComponent } from 'echarts/components';
 import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import dayjs from 'dayjs';
-import 'dayjs/locale/ja';
-import 'dayjs/locale/ko';
 import 'dayjs/locale/zh-cn';
-import 'dayjs/locale/zh-tw';
 import type { Dayjs } from 'dayjs';
 import { ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -1368,16 +1362,10 @@ function currentLanguage(): LanguageCode {
 
 function datePickerLocale(language: LanguageCode) {
   if (language === 'en-US') return enUSLocale.DatePicker;
-  if (language === 'ja-JP') return jaJPLocale.DatePicker;
-  if (language === 'ko-KR') return koKRLocale.DatePicker;
-  if (language === 'zh-TW') return zhTWLocale.DatePicker;
   return zhCNLocale.DatePicker;
 }
 
 function dayjsLocaleName(language: LanguageCode) {
-  if (language === 'ja-JP') return 'ja';
-  if (language === 'ko-KR') return 'ko';
-  if (language === 'zh-TW') return 'zh-tw';
   if (language === 'en-US') return 'en';
   return 'zh-cn';
 }
@@ -1404,26 +1392,6 @@ function naturalPeriodCopy(language: LanguageCode) {
         billing: '按天曲线'
       }
     },
-    'zh-TW': {
-      pickerAriaLabel: '選擇統計時間',
-      shortcutAriaLabel: '快捷選擇自然週期',
-      shortcutTitle: '快捷選擇',
-      currentPeriod: '回到目前週期',
-      periodLabels: {
-        day: '自然日',
-        week: '自然週',
-        month: '自然月',
-        year: '自然年',
-        billing: '最近結算週期'
-      },
-      periodDetails: {
-        day: '小時曲線',
-        week: '按日曲線',
-        month: '按日曲線',
-        year: '按月曲線',
-        billing: '按日曲線'
-      }
-    },
     'en-US': {
       pickerAriaLabel: 'Select usage period',
       shortcutAriaLabel: 'Natural period shortcuts',
@@ -1442,46 +1410,6 @@ function naturalPeriodCopy(language: LanguageCode) {
         month: 'Daily',
         year: 'Monthly',
         billing: 'Daily'
-      }
-    },
-    'ja-JP': {
-      pickerAriaLabel: '集計期間を選択',
-      shortcutAriaLabel: '自然期間のショートカット',
-      shortcutTitle: 'ショートカット',
-      currentPeriod: '現在の期間へ',
-      periodLabels: {
-        day: '日',
-        week: '週',
-        month: '月',
-        year: '年',
-        billing: '直近の請求期間'
-      },
-      periodDetails: {
-        day: '時間別',
-        week: '日別',
-        month: '日別',
-        year: '月別',
-        billing: '日別'
-      }
-    },
-    'ko-KR': {
-      pickerAriaLabel: '통계 기간 선택',
-      shortcutAriaLabel: '자연 기간 빠른 선택',
-      shortcutTitle: '빠른 선택',
-      currentPeriod: '현재 기간으로',
-      periodLabels: {
-        day: '일',
-        week: '주',
-        month: '월',
-        year: '년',
-        billing: '최근 결제 주기'
-      },
-      periodDetails: {
-        day: '시간별',
-        week: '일별',
-        month: '일별',
-        year: '월별',
-        billing: '일별'
       }
     }
   };
@@ -1565,8 +1493,6 @@ function weekdayLabel(date: Date) {
 
 function weekdayLabels(language: LanguageCode) {
   if (language === 'en-US') return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  if (language === 'ja-JP') return ['月', '火', '水', '木', '金', '土', '日'];
-  if (language === 'ko-KR') return ['월', '화', '수', '목', '금', '토', '일'];
   return ['一', '二', '三', '四', '五', '六', '日'];
 }
 

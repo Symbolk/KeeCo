@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { resolveNativeBinding } from '@keeco/model-gateway';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import { readResourceIdentity, type UserRecord } from '@keeco/identity';
@@ -420,6 +421,7 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
       // archive withdraws the skill from NEW seals (existing pins freeze).
       const skill = await service.getSkill(tenantId, { id: revision.skillId });
       return {
+        ...assetLocalization(revision.manifest),
         skillId: revision.skillId,
         status: revision.status,
         revoked: revision.revoked,

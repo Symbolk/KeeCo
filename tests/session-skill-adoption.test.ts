@@ -124,7 +124,7 @@ describe('skill adoption from durable model inputs', () => {
       timelineAt: '2026-10-03T08:00:00.000Z'
     });
     expect(JSON.parse(String(first[0]?.payload['detail']))).toMatchObject({
-      name: '材料摘要',
+      name: { zh: '材料摘要' },
       adoption: 'prompt_context'
     });
     f.calls.push({

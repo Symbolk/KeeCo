@@ -15,8 +15,17 @@ import {
 
 vi.mock('./ComposerCommandCatalog', () => ({
   useReservedComposerCommands: () => ['/permission'],
-  useComposerCommandCatalog: () => [{ id: 'permission', command: '/permission', name: '权限',
-    description: '切换操作批准方式', plugin: 'command-permission', version: '0.1.0', action: { type: 'permission' } }]
+  useComposerCommandCatalog: () => [
+    {
+      id: 'permission',
+      command: '/permission',
+      name: '权限',
+      description: '切换操作批准方式',
+      plugin: 'command-permission',
+      version: '0.1.0',
+      action: { type: 'permission' }
+    }
+  ]
 }));
 
 function ComposerHarness({
@@ -935,8 +944,8 @@ describe('AgentInputComposer', () => {
         id: 'agent-creator',
         command: '/agent-creator',
         name: '创建智能体',
-        nameZh: '创建智能体',
-        nameEn: 'Agent Creator',
+
+        searchText: 'Agent Creator',
         description: '会话内创建',
         placement: 'leading'
       },
@@ -944,8 +953,8 @@ describe('AgentInputComposer', () => {
         id: 'skill-creator',
         command: '/skill-creator',
         name: '创建技能',
-        nameZh: '创建技能',
-        nameEn: 'Skill Creator',
+
+        searchText: 'Skill Creator',
         description: '会话内创建',
         placement: 'leading'
       },
@@ -953,8 +962,8 @@ describe('AgentInputComposer', () => {
         id: 'agent-optimize',
         command: '/agent-optimize',
         name: '优化智能体',
-        nameZh: '优化智能体',
-        nameEn: 'Agent Optimizer',
+
+        searchText: 'Agent Optimizer',
         description: '会话内优化',
         placement: 'leading'
       },
@@ -962,8 +971,8 @@ describe('AgentInputComposer', () => {
         id: 'skill-optimize',
         command: '/skill-optimize',
         name: '优化技能',
-        nameZh: '优化技能',
-        nameEn: 'Skill Optimizer',
+
+        searchText: 'Skill Optimizer',
         description: '会话内优化',
         placement: 'leading'
       }
@@ -974,12 +983,8 @@ describe('AgentInputComposer', () => {
     fireEvent.change(input, { target: { value: '/' } });
     const palette = screen.getByRole('listbox', { name: '选择快捷指令' });
     for (const command of commands) {
-      expect(
-        within(palette).getByRole('option', { name: new RegExp(command.nameZh!) })
-      ).toBeTruthy();
-      expect(
-        within(palette).getByText(`${command.command} · ${command.nameEn} · ${command.description}`)
-      ).toBeTruthy();
+      expect(within(palette).getByRole('option', { name: new RegExp(command.name) })).toBeTruthy();
+      expect(within(palette).getByText(`${command.command} · ${command.description}`)).toBeTruthy();
     }
     for (const [query, command] of [
       ['agent-creator', commands[0]!],
@@ -989,7 +994,7 @@ describe('AgentInputComposer', () => {
     ] as const) {
       fireEvent.change(input, { target: { value: `/${query}` } });
       const current = screen.getByRole('listbox', { name: '选择快捷指令' });
-      fireEvent.click(within(current).getByRole('option', { name: new RegExp(command.nameZh!) }));
+      fireEvent.click(within(current).getByRole('option', { name: new RegExp(command.name) }));
       expect(input.value).toBe(`${command.command} `);
     }
     expect(onSubmit).not.toHaveBeenCalled();

@@ -1,3 +1,6 @@
+import { assetSearchText, localizedAsset } from '@keeco/contracts';
+import { i18n } from '../i18n';
+import { useTranslation } from 'react-i18next';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -61,6 +64,7 @@ export interface PluginCatalogSurfaceProps {
 }
 
 export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCatalogSurfaceProps) {
+  useTranslation();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useState<ExactOfferRef>();
@@ -116,6 +120,7 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
     return items.filter((item) =>
       [
         friendlyName(item),
+        assetSearchText(item.display),
         friendlySummary(item),
         item.display.providerName,
         item.latestKnown.offerId,
@@ -560,12 +565,12 @@ export function offerContract(
 }
 
 export function friendlyName(item: Pick<PluginCatalogItem, 'display'>) {
-  const original = item.display.name.trim();
+  const original = localizedAsset(item.display, i18n.language || 'zh-CN').name.trim();
   return original || '未命名插件';
 }
 
 export function friendlySummary(item: Pick<PluginCatalogItem, 'display'>) {
-  return item.display.summary.trim() || '暂无说明';
+  return localizedAsset(item.display, i18n.language || 'zh-CN').description.trim() || '暂无说明';
 }
 
 function catalogSearchValue(params: URLSearchParams, searchKey: string) {

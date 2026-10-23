@@ -1,3 +1,6 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
+import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -6,7 +9,6 @@ import {
   Descriptions,
   Form,
   Grid,
-  Input,
   Radio,
   Select,
   Space,
@@ -114,7 +116,7 @@ interface PluginValues {
 
 interface ReleaseValues {
   channel: 'stable' | 'beta' | 'canary';
-  releaseNotes?: string;
+  releaseNotes?: import('@keeco/contracts').AssetText;
 }
 
 interface AuthorizationValues {
@@ -264,14 +266,18 @@ export default function OciStudioPage() {
   const parsedInput = parseOciImageInputReference(savedInputReference);
   const sourceInitialValues = useMemo<Partial<OciImageSelectionValues>>(
     () => ({
-      name: agentQuery.data?.name ?? '',
-      description: agentDraftQuery.data?.spec.metadata.description ?? '',
+      ...assetLocalization(agentDraftQuery.data?.spec.metadata),
+      name:
+        assetLocalization(agentDraftQuery.data?.spec.metadata).name ?? agentQuery.data?.name ?? '',
+      description:
+        assetLocalization(agentDraftQuery.data?.spec.metadata).description ??
+        localizedAsset(agentDraftQuery.data?.spec.metadata ?? {}, 'zh-CN').description,
       imageRepository: parsedInput.repository,
       imageVersion: parsedInput.version,
       localImageRef: initialSource === 'local_image' ? savedInputReference : undefined
     }),
     [
-      agentDraftQuery.data?.spec.metadata.description,
+      agentDraftQuery.data?.spec.metadata,
       agentQuery.data?.name,
       initialSource,
       parsedInput.repository,
@@ -448,18 +454,23 @@ export default function OciStudioPage() {
       const invalid = validateDockerAgentImageReference(resolved.resolvedImageRef);
       if (invalid) throw new Error(`镜像仓库未返回有效摘要：${invalid}`);
       setInspection(resolved);
-      const name = values.name.trim();
-      const description = values.description?.trim() || '';
+      const name = localizedAsset(values, 'zh-CN').name;
+      if (!name) throw new Error('请至少填写一种语言的名称');
+      const description = localizedAsset(values, 'zh-CN').description;
 
       if (!agentId) {
         const packageKey = runtimePackageKeyFromInspection(resolved);
         const input = {
+          ...assetLocalization(values),
           key: packageKey || buildAgentKey(name),
-          name,
-          description,
+          name: assetLocalization(values).name ?? { zh: name },
+          description: assetLocalization(values).description ?? { zh: description },
           imageReference: resolved.resolvedImageRef
         };
-        const agent = await createAgent.mutateAsync({ name, spec: createDockerAgentSpec(input) });
+        const agent = await createAgent.mutateAsync({
+          name: input.name,
+          spec: createDockerAgentSpec(input)
+        });
         let registeredBaseline: SandboxRuntimePackageDraft | undefined;
         try {
           const candidate = await agentLifecycleApi.getRuntimePackageDraft(agent.id);
@@ -498,8 +509,12 @@ export default function OciStudioPage() {
           agentLifecycleApi.getDraft(agentId)
         ]);
         const manifest = applyAllImageSuggestionsExceptEnv(freshRuntimeDraft.manifest, resolved);
-        manifest.metadata.displayName = name;
-        manifest.metadata.description = description;
+        Object.assign(manifest.metadata, assetLocalization(values));
+        delete manifest.metadata.displayName;
+        manifest.metadata.name = assetLocalization(values).name ?? { zh: name };
+        manifest.metadata.description = assetLocalization(values).description ?? {
+          zh: description
+        };
         const runtimeDraft = await updateRuntimeDraft.mutateAsync({
           agentId,
           expectedVersion: freshRuntimeDraft.version,
@@ -509,8 +524,9 @@ export default function OciStudioPage() {
           withArtifactRevisionDigest(freshAuthoringDraft.spec, resolved.resolvedImageRef),
           runtimeDraft.manifest
         );
-        spec.metadata.name = name;
-        spec.metadata.description = description;
+        Object.assign(spec.metadata, assetLocalization(values));
+        spec.metadata.name = assetLocalization(values).name ?? { zh: name };
+        spec.metadata.description = assetLocalization(values).description ?? { zh: description };
         await updateAgentDraft.mutateAsync({
           agentId,
           expectedVersion: freshAuthoringDraft.version,
@@ -547,6 +563,7 @@ export default function OciStudioPage() {
         ),
         deployment
       );
+      Object.assign(spec.metadata, assetLocalization(manifest.metadata));
       spec = await pinSelectedModel(spec, modelCatalogId);
       spec = materializeOciResourceDependencies(spec, {
         plugins: pluginsQuery.data ?? [],
@@ -673,7 +690,7 @@ export default function OciStudioPage() {
         agentId,
         draftVersion: authoringDraft.version,
         digest: authoringDraft.digest,
-        releaseNotes: values.releaseNotes?.trim() || '',
+        releaseNotes: values.releaseNotes ?? {},
         channel: values.channel,
         rolloutConstraints: [
           `deployment-target=${deploymentTarget}`,
@@ -730,7 +747,7 @@ export default function OciStudioPage() {
       await createGrant.mutateAsync({
         releaseId: releaseForGrant.releaseId,
         body: {
-          displayName: agentQuery.data?.name,
+          displayName: agentQuery.data ? assetDisplayView(agentQuery.data).name : undefined,
           visibility: {
             scope: values.visibilityScope,
             userIds: values.visibilityScope === 'users' ? (values.userIds ?? []) : []
@@ -950,12 +967,7 @@ export default function OciStudioPage() {
                         />
                       </Form.Item>
                       <Form.Item name="releaseNotes" label="版本说明">
-                        <Input.TextArea
-                          rows={3}
-                          maxLength={500}
-                          showCount
-                          placeholder="本次发布包含哪些变化"
-                        />
+                        <LocalizedTextInput label="版本说明" multiline />
                       </Form.Item>
                     </Form>
                   </ProCard>

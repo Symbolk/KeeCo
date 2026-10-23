@@ -1,3 +1,4 @@
+import { localizedText, compatibleTextSchema } from './asset-localization.js';
 import { z } from 'zod';
 import { productSessionIdSchema } from './session.js';
 
@@ -123,12 +124,20 @@ export const surfaceComponentSchema = z.discriminatedUnion('component', [
       .array(
         z.strictObject({
           key: z.string().min(1).max(120),
-          label: z.string().min(1).max(300),
+          label: compatibleTextSchema(300),
           input: z.enum(['text', 'textarea', 'number', 'select', 'multiselect']),
-          options: z.array(z.string().max(300)).max(32).optional(),
+          options: z
+            .array(
+              z.union([
+                z.string().max(300),
+                z.strictObject({ value: z.string().max(300), label: compatibleTextSchema(300) })
+              ])
+            )
+            .max(32)
+            .optional(),
           required: z.boolean().optional(),
-          placeholder: z.string().max(300).optional(),
-          help: z.string().max(600).optional(),
+          placeholder: compatibleTextSchema(300).optional(),
+          help: compatibleTextSchema(600).optional(),
           initialValue: z.unknown().optional()
         })
       )
@@ -150,7 +159,8 @@ export type SurfaceComponent = z.infer<typeof surfaceComponentSchema>;
 /** Shared usability validation; action owners still enforce their domain permissions. */
 export function surfaceFormErrors(
   components: readonly SurfaceComponent[],
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  language = 'zh-CN'
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const component of components) {
@@ -162,7 +172,7 @@ export function surfaceFormErrors(
         (typeof value === 'string' && !value.trim()) ||
         (Array.isArray(value) && value.length === 0);
       if (empty) {
-        if (field.required) errors[field.key] = `请填写${field.label}`;
+        if (field.required) errors[field.key] = `请填写${localizedText(field.label, language)}`;
         continue;
       }
       if (field.input === 'number' && (typeof value !== 'number' || !Number.isFinite(value)))
@@ -171,13 +181,22 @@ export function surfaceFormErrors(
         errors[field.key] = '请输入文字';
       if (
         field.input === 'select' &&
-        (typeof value !== 'string' || !field.options?.includes(value))
+        (typeof value !== 'string' ||
+          !field.options?.some(
+            (option) => (typeof option === 'string' ? option : option.value) === value
+          ))
       )
         errors[field.key] = '请选择有效选项';
       if (
         field.input === 'multiselect' &&
         (!Array.isArray(value) ||
-          value.some((entry) => typeof entry !== 'string' || !field.options?.includes(entry)))
+          value.some(
+            (entry) =>
+              typeof entry !== 'string' ||
+              !field.options?.some(
+                (option) => (typeof option === 'string' ? option : option.value) === entry
+              )
+          ))
       )
         errors[field.key] = '请选择有效选项';
     }

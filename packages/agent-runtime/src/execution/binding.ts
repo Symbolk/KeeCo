@@ -1,3 +1,9 @@
+import {
+  localizedText,
+  assetLocalization,
+  assetLocalizationSchema,
+  type AssetLocalization
+} from '@keeco/contracts';
 import type {
   PrincipalSource,
   MachinePrincipalSource,
@@ -284,7 +290,10 @@ export interface BoundTool {
     readonly selectionOperations: readonly string[];
   };
   /** Presentation captured at binding time, never resolved from a newer tool registration. */
-  readonly display?: { readonly provider: string; readonly operation: string };
+  readonly display?: AssetLocalization & {
+    readonly provider: import('@keeco/contracts').AssetText;
+    readonly operation: import('@keeco/contracts').AssetText;
+  };
   readonly capability: string;
   /** Registry version recorded at resolution; 'unresolved' when undeclared. */
   readonly capabilityVersion: string;
@@ -327,7 +336,7 @@ export interface BoundTool {
  *   v2 SKILL.md asset bytes read from artifacts — the entry document only,
  *   NOT the full closure.
  */
-export interface BoundSkill {
+export interface BoundSkill extends AssetLocalization {
   readonly skillId: string;
   readonly revisionId: string;
   readonly revisionSourceDigest: string;
@@ -675,8 +684,9 @@ export function buildExecutionBinding(
     // contracts capabilitySchema version: opaque 1..40 ('unresolved' fits).
     assertOpaqueString(tool.capabilityVersion, 'tool.capabilityVersion', 1, 40);
     if (tool.display !== undefined) {
-      assertOpaqueString(tool.display.provider, 'tool.display.provider', 1, 200);
-      assertOpaqueString(tool.display.operation, 'tool.display.operation', 1, 100);
+      assetLocalizationSchema.parse(assetLocalization(tool.display));
+      assertOpaqueString(localizedText(tool.display.provider), 'tool.display.provider', 1, 200);
+      assertOpaqueString(localizedText(tool.display.operation), 'tool.display.operation', 1, 100);
     }
     // B03 sealed executor facts: epoch is the live registry's snapshot
     // counter (positive integer); digests/ids follow the shared bounds.

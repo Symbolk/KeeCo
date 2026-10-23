@@ -163,7 +163,7 @@ export async function seed({
         providerId: provider.id,
         modelId: 'layout-model-' + i,
         upstreamModelId: 'layout-model-' + i,
-        displayName: title + ' 模型 ' + i,
+        name: { zh: title + ' 模型 ' + i },
         modelVendor: 'OpenAI',
         modelTypes: ['llm'],
         modelFeatures: ['reasoning', 'tool_call'],

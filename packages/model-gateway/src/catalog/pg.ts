@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { CatalogError } from './types.js';
 import { newEntityId } from '@keeco/ids';
 import { GatewaySecurityPolicyService } from '../security-policy.js';
@@ -15,7 +16,7 @@ import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch
 const PROVIDER_COLUMNS =
   'id, tenant_id, provider_key, name, base_url, credential_ref, rpm_limit, tpm_limit, spend_limit_micros, status, owner_user_id, created_at, updated_at';
 const MODEL_COLUMNS =
-  'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, display_name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, created_at, updated_at';
+  'id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids, upstream_model_id, upstream_model_name, base_model_name, name, model_vendor, model_types, model_features, protocol_capabilities, web_search_enabled, context_length, max_output_tokens, model_source, pricing, status, description, created_at, updated_at';
 const ROUTE_COLUMNS =
   'id, tenant_id, model_catalog_id, provider_id, upstream_model_id, priority, weight, compliance_tags, protocol_capabilities, protocol, status, route_kind, created_at, updated_at';
 
@@ -134,7 +135,8 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     set('credential_ref', patch.credentialRef ?? null, '::text');
     if (patch.rpmLimit !== undefined) sets.add('rpm_limit=$?', patch.rpmLimit, '::int');
     if (patch.tpmLimit !== undefined) sets.add('tpm_limit=$?', patch.tpmLimit, '::int');
-    if (patch.spendLimitMicros !== undefined) sets.add('spend_limit_micros=$?', patch.spendLimitMicros, '::bigint');
+    if (patch.spendLimitMicros !== undefined)
+      sets.add('spend_limit_micros=$?', patch.spendLimitMicros, '::bigint');
     set('status', patch.status ?? null, '::text');
     let owner = '';
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
@@ -171,10 +173,10 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     try {
       const result = await this.pool.query(
         `INSERT INTO models (id, tenant_id, provider_id, owner_user_id, model_id, legacy_model_ids,
-            upstream_model_id, upstream_model_name, base_model_name, display_name, model_vendor,
+            upstream_model_id, upstream_model_name, base_model_name, name, model_vendor,
             model_types, model_features, protocol_capabilities, web_search_enabled, context_length,
-            max_output_tokens, model_source, pricing, status, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20, now(), now())
+            max_output_tokens, model_source, pricing, status, description, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb, now(), now())
          RETURNING ${MODEL_COLUMNS}`,
         [
           input.id,
@@ -186,7 +188,7 @@ export class PgModelCatalogStore implements ModelCatalogStore {
           input.upstreamModelId,
           input.upstreamModelName,
           input.baseModelName,
-          input.displayName,
+          JSON.stringify(assetLocalization(input).name ?? {}),
           input.modelVendor,
           [...input.modelTypes],
           [...input.modelFeatures],
@@ -200,7 +202,8 @@ export class PgModelCatalogStore implements ModelCatalogStore {
           input.pricing === null || input.pricing === undefined
             ? null
             : JSON.stringify(input.pricing),
-          input.status
+          input.status,
+          JSON.stringify(assetLocalization(input).description ?? {})
         ]
       );
       return { outcome: 'created', model: modelRow(result.rows[0]!) };
@@ -277,7 +280,10 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     if (patch.upstreamModelId !== undefined) set('upstream_model_id', patch.upstreamModelId);
     if (patch.upstreamModelName !== undefined) set('upstream_model_name', patch.upstreamModelName);
     if (patch.baseModelName !== undefined) set('base_model_name', patch.baseModelName);
-    if (patch.displayName !== undefined) set('display_name', patch.displayName);
+    for (const field of ['name', 'description'] as const) {
+      if (patch[field] !== undefined)
+        sets.add(field + '=' + field + ' || $?', JSON.stringify(patch[field]), '::jsonb');
+    }
     if (patch.modelVendor !== undefined) set('model_vendor', patch.modelVendor);
     if (patch.modelTypes !== undefined) set('model_types', [...patch.modelTypes], '::text[]');
     if (patch.modelFeatures !== undefined)
@@ -530,18 +536,29 @@ export class PgModelCatalogStore implements ModelCatalogStore {
 
   async getCatalogDefault(tenantId: string): Promise<string | null> {
     const result = await this.pool.query<{ model_catalog_id: string }>(
-      'SELECT model_catalog_id FROM model_catalog_defaults WHERE tenant_id=$1', [tenantId]
+      'SELECT model_catalog_id FROM model_catalog_defaults WHERE tenant_id=$1',
+      [tenantId]
     );
     return result.rows[0]?.model_catalog_id ?? null;
   }
 
-  async setCatalogDefault(tenantId: string, modelCatalogId: string, updatedBy: string): Promise<void> {
-    const result = await this.pool.query(`INSERT INTO model_catalog_defaults(tenant_id,model_catalog_id,updated_by)
+  async setCatalogDefault(
+    tenantId: string,
+    modelCatalogId: string,
+    updatedBy: string
+  ): Promise<void> {
+    const result = await this.pool.query(
+      `INSERT INTO model_catalog_defaults(tenant_id,model_catalog_id,updated_by)
       SELECT $1,id,$3 FROM models WHERE tenant_id=$1 AND id=$2 AND owner_user_id IS NULL AND NOT deleted AND status='enabled'
       ON CONFLICT(tenant_id) DO UPDATE SET model_catalog_id=EXCLUDED.model_catalog_id,updated_by=EXCLUDED.updated_by,updated_at=now()`,
-      [tenantId, modelCatalogId, updatedBy]);
+      [tenantId, modelCatalogId, updatedBy]
+    );
     if (result.rowCount !== 1)
-      throw new CatalogError('modelhub_invalid_request', 409, 'Catalog model is no longer available');
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        409,
+        'Catalog model is no longer available'
+      );
   }
 
   async savePreference(
@@ -617,7 +634,7 @@ function modelRow(row: QueryResultRow): ModelRecord {
     upstreamModelName:
       row['upstream_model_name'] === null ? null : String(row['upstream_model_name']),
     baseModelName: row['base_model_name'] === null ? null : String(row['base_model_name']),
-    displayName: String(row['display_name']),
+    ...assetLocalization({ name: row['name'], description: row['description'] }),
     modelVendor: row['model_vendor'] === null ? null : String(row['model_vendor']),
     modelTypes: (row['model_types'] as string[]) ?? [],
     modelFeatures: (row['model_features'] as string[]) ?? [],

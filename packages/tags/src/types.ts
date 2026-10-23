@@ -1,9 +1,10 @@
+import type { LocalizedText } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 
 /**
  * Global tag domain types (P21a), ported from the legacy Go
- * `tags/domain/tag.go`. Tags are platform-global, case-insensitively
- * de-duplicated display labels shared by models, agents and future surfaces.
+ * `tags/domain/tag.go`. Tags are platform-global entities addressed by ID. Display labels may
+ * coincide and may change independently in either language.
  */
 
 export type TagStatus = 'active' | 'disabled';
@@ -27,16 +28,14 @@ export type TagType = (typeof TAG_TYPES)[number];
 
 export interface Tag {
   id: string;
-  label: string;
-  /** lower(trim(label)) — the global uniqueness key. */
-  labelKey: string;
+  label: LocalizedText;
   iconKey: string;
   avatarUrl: string;
   badge: string;
   colorTheme: string;
   colorHex: string;
   type: string;
-  description: string;
+  description: LocalizedText;
   status: TagStatus;
   sortOrder: number;
   usageCount: number;
@@ -88,8 +87,4 @@ export class TagsError extends Error {
 
 export function newTagId(_randomBytes: (length: number) => Uint8Array): string {
   return newEntityId();
-}
-
-export function tagLabelKey(label: string): string {
-  return label.trim().toLowerCase();
 }

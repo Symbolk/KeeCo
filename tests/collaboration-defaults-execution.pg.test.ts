@@ -140,7 +140,7 @@ describePg('persisted preferences through production API and independent worker'
             providerId: connected.json().data.id,
             modelId: `model-${model}`,
             upstreamModelId: `upstream-${model}`,
-            displayName: model,
+            name: { zh: model },
             protocolCapabilities: {
               'openai.chat': { parameterProfile: executionPreferenceProfile }
             }

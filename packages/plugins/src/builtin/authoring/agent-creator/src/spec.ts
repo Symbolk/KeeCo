@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { isGraphAgentSpec, parseAgentSpec, type GraphAgentSpec } from '@keeco/agent-platform';
 import type { Expression, ValueSchema } from '@keeco/contracts/graph-definition';
 
@@ -24,8 +25,8 @@ export interface CreatorAgentResources {
 export interface CreatorAgentContent {
   target?: { agentId: string; expectedDraftVersion: number } | undefined;
   research?: import('@keeco/contracts').AgentResearch | undefined;
-  name: string;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   instruction: string;
   modelId?: string | undefined;
   existingSkillIds: string[];
@@ -86,7 +87,16 @@ export function creatorAgentSpec(input: {
     apiVersion: 'agent.tlaic.io/v1alpha1',
     kind: 'Agent',
     ...(content.research ? { research: content.research } : {}),
-    metadata: { key: input.key, name: content.name, description: content.description, tags: [] },
+    metadata: {
+      ...assetLocalization(content),
+      key: input.key,
+      name: assetLocalization(content).name ?? assetLocalization({ name: content.name }).name ?? {},
+      description:
+        assetLocalization(content).description ??
+        assetLocalization({ description: content.description }).description ??
+        {},
+      tags: []
+    },
     interface: { inputSchemaRef: '#/schemas/Request', outputSchemaRef: '#/schemas/Response' },
     graph: {
       schemaVersion: 'agent-graph.tlaic.io/v1alpha1',

@@ -183,7 +183,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        displayName: 'Fixture',
+        name: { zh: 'Fixture' },
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },

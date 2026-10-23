@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 /**
  * Model catalog records — database-owned model assets. Field names mirror the
  * legacy modelhub contract (P22 maps old rows 1:1). `credentialRef` holds the
@@ -35,7 +36,7 @@ export interface ProviderRecord {
   readonly updatedAt: Date;
 }
 
-export interface ModelRecord {
+export interface ModelRecord extends AssetLocalization {
   readonly id: string;
   readonly tenantId: string;
   readonly providerId: string;
@@ -45,7 +46,6 @@ export interface ModelRecord {
   readonly upstreamModelId: string;
   readonly upstreamModelName: string | null;
   readonly baseModelName: string | null;
-  readonly displayName: string;
   readonly modelVendor: string | null;
   readonly modelTypes: readonly string[];
   readonly modelFeatures: readonly string[];

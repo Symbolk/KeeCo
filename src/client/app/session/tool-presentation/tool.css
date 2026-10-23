@@ -314,3 +314,10 @@
     transition: none;
   }
 }
+.sess-tool-error-summary {
+  margin: 3px 0 6px 24px;
+  color: var(--app-text-secondary, var(--app-muted));
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

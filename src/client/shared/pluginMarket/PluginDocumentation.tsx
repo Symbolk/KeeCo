@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { lazy, Suspense, useState } from 'react';
 import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
@@ -45,14 +47,24 @@ export function PluginDocumentation({
   documentTitle?: string;
   initialPath?: string;
 }) {
+  const { i18n } = useTranslation();
+  const locale = i18n.language.startsWith('en') ? 'en' : 'zh';
   const [selected, setSelected] = useState(initialPath);
-  const current = files.find((file) => file.path === selected) ?? files[0];
+  const requested = files.find((file) => file.path === selected);
+  const logicalPath = requested?.documentPath ?? selected;
+  const localized = files.find(
+    (file) => (file.documentPath ?? file.path) === logicalPath && file.language === locale
+  );
+  const current = localized ?? requested ?? files[0];
   const content = current?.content ?? markdown ?? '';
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
   const markdownBody = frontmatter ? content.slice(frontmatter[0].length) : content;
   const body = (
     <>
-      <article className="plugin-documentation-content" aria-label={current?.title ?? '插件说明'}>
+      <article
+        className="plugin-documentation-content"
+        aria-label={localizedText(current?.title, i18n.language) || '插件说明'}
+      >
         {frontmatter && (
           <Suspense fallback={<p className="plugin-documentation-source">正在读取技能信息…</p>}>
             <ResourceFrontmatter key={current?.path ?? content} source={frontmatter[1] ?? ''} />
@@ -106,7 +118,14 @@ export function PluginDocumentation({
   return (
     <section className="plugin-documentation" aria-label="插件文档">
       {files.length ? (
-        <ResourceFileBrowser files={files} selectedPath={current?.path} onSelect={setSelected}>
+        <ResourceFileBrowser
+          files={files.map((file) => ({
+            ...file,
+            title: localizedText(file.title, i18n.language)
+          }))}
+          selectedPath={current?.path}
+          onSelect={setSelected}
+        >
           {body}
         </ResourceFileBrowser>
       ) : (

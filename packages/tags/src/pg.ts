@@ -1,3 +1,4 @@
+import type { LocalizedText } from '@keeco/contracts';
 import { randomBytes } from 'node:crypto';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import type {
@@ -14,31 +15,20 @@ import type {
   TagsTx,
   UpdateCommand
 } from './ports.js';
-import { TagsError, newTagId, tagLabelKey, type Tag } from './types.js';
+import { TagsError, newTagId, type Tag } from './types.js';
 
-/**
- * PostgreSQL global-tag persistence, ported from the legacy
- * `tags/repository/postgres/repository.go`. All statements are constant,
- * parameterized SQL; ORDER BY comes from an allowlisted fragment map keyed by
- * `sort:order`, never from request text. Usage counts come from one aggregate
- * join per source, with the LEGACY counting semantics: one count per
- * referencing ROW (model / agent-catalog row), exact display-label equality
- * — no case folding, no trimming. The agent_catalog source mounts only while
- * that relation exists (the agent-platform projection is not released in
- * this repo yet), and a missing source is disclosed, never reported as zero.
- */
+/** PostgreSQL tag persistence. Names are bilingual metadata; references use tag IDs. */
 
 interface TagRow extends QueryResultRow {
   id: string;
-  label: string;
-  label_key: string;
+  label: LocalizedText;
   icon_key: string;
   avatar_url: string;
   badge: string;
   color_theme: string;
   color_hex: string;
   type: string;
-  description: string;
+  description: LocalizedText;
   status: Tag['status'];
   sort_order: number;
   usage_count: number;
@@ -60,7 +50,6 @@ export interface PgTagsTx extends TagsTx {
 const toTag = (row: TagRow): Tag => ({
   id: row.id,
   label: row.label,
-  labelKey: row.label_key,
   iconKey: row.icon_key,
   avatarUrl: row.avatar_url,
   badge: row.badge,
@@ -80,12 +69,12 @@ const tagNotFound = (): TagsError =>
 const tagConflict = (): TagsError =>
   new TagsError('conflict', 'tag_conflict', 'Tag already exists.');
 
-const SELECT_COLUMNS = `t.id, t.label, t.label_key, t.icon_key, t.avatar_url, t.badge,
+const SELECT_COLUMNS = `t.id, t.label, t.icon_key, t.avatar_url, t.badge,
     t.color_theme, t.color_hex, t.type, t.description, t.status, t.sort_order,
     t.created_at, t.updated_at`;
 
 /** RETURNING lists cannot use the SELECT alias — bare column names. */
-const RETURNING_COLUMNS = `id, label, label_key, icon_key, avatar_url, badge,
+const RETURNING_COLUMNS = `id, label, icon_key, avatar_url, badge,
     color_theme, color_hex, type, description, status, sort_order,
     created_at, updated_at`;
 
@@ -106,38 +95,11 @@ const ORDER_FRAGMENTS: Record<string, string> = {
   'updated_at:desc': 't.updated_at DESC, t.label ASC'
 };
 
-/** Per-label usage from models, legacy usage-fragment-1 semantics:
- * count(*) FROM models WHERE NOT deleted AND (label = ANY(model_types) OR
- * label = ANY(model_features)). The counting unit is the MODEL ROW and the
- * match is EXACT display-label equality — no case folding, no trimming.
- * The unnest + count(DISTINCT id) shape preserves that in one aggregate:
- * duplicate array elements, or the same label in both columns, still count
- * the model exactly once. The relation is guaranteed by
- * migrations/0006_model_catalog.sql (same column names), so unlike
- * agent_catalog there is no existence probe — a missing models table is a
- * deployment error, never a silently degraded source. */
-const MODELS_USAGE_SQL = `
-  SELECT x.label AS key, count(DISTINCT x.model_id)::int AS n
-  FROM (
-    SELECT m.id AS model_id, unnest(m.model_types) AS label
-      FROM models m WHERE NOT m.deleted
-    UNION ALL
-    SELECT m.id AS model_id, unnest(m.model_features) AS label
-      FROM models m WHERE NOT m.deleted
-  ) x
-  GROUP BY 1`;
+/** Count distinct references by ID, independent of display language. */
+const MODELS_USAGE_SQL = `SELECT l.tag_id AS key, count(DISTINCT l.asset_id)::int AS n FROM asset_tag_links l JOIN models m ON m.id=l.asset_id AND NOT m.deleted WHERE l.asset_kind='model' GROUP BY l.tag_id`;
 
-/** Per-label usage from agent catalog rows, legacy usage-fragment-2
- * semantics: count(*) FROM agent_catalog WHERE label = ANY(tags). The
- * counting unit is the CATALOG ROW — the legacy table has no deleted column
- * and the legacy fragment filters nothing; duplicate tags in one row count
- * it once. Mounted only while the relation exists (E01 owns its release). */
-const AGENTS_USAGE_SQL = `
-  SELECT x.label AS key, count(DISTINCT x.agent_id)::int AS n
-  FROM (
-    SELECT a.id AS agent_id, unnest(a.tags) AS label FROM agent_catalog a
-  ) x
-  GROUP BY 1`;
+/** Agent reference counts use the same authoritative tag IDs. */
+const AGENTS_USAGE_SQL = `SELECT l.tag_id AS key, count(DISTINCT l.asset_id)::int AS n FROM asset_tag_links l JOIN agent_catalog a ON a.id=l.asset_id WHERE l.asset_kind='agent' GROUP BY l.tag_id`;
 
 export class PgTagStore implements TagStore {
   constructor(private readonly pool: Pool) {}
@@ -157,19 +119,19 @@ export class PgTagStore implements TagStore {
     const usage = agentSource
       ? `COALESCE(u.n, 0) + COALESCE(a.n, 0) AS usage_count`
       : `COALESCE(u.n, 0) AS usage_count`;
-    // Legacy match: the tag's display label, exact equality.
+    // Reference identity is independent of translated labels.
     const joins = `
-      LEFT JOIN (${MODELS_USAGE_SQL}) u ON u.key = t.label
-      ${agentSource ? `LEFT JOIN (${AGENTS_USAGE_SQL}) a ON a.key = t.label` : ''}`;
+      LEFT JOIN (${MODELS_USAGE_SQL}) u ON u.key = t.id
+      ${agentSource ? `LEFT JOIN (${AGENTS_USAGE_SQL}) a ON a.key = t.id` : ''}`;
     const filters = `
       ($1 = '' OR t.type = $1)
       AND ($2 = '' OR t.status = $2)
       AND (
         $3 = ''
-        OR t.label ILIKE '%' || $3 || '%'
+        OR t.label::text ILIKE '%' || $3 || '%'
         OR t.badge ILIKE '%' || $3 || '%'
         OR t.type ILIKE '%' || $3 || '%'
-        OR t.description ILIKE '%' || $3 || '%'
+        OR t.description::text ILIKE '%' || $3 || '%'
       )`;
     const fragment = ORDER_FRAGMENTS[`${query.sort}:${query.order}`]!;
     const from = `FROM global_tags t${joins} WHERE ${filters}`;
@@ -192,11 +154,11 @@ export class PgTagStore implements TagStore {
     };
   }
 
-  async listByLabelKeys(keys: readonly string[], tx?: TagsTx): Promise<Tag[]> {
+  async listByIds(keys: readonly string[], tx?: TagsTx): Promise<Tag[]> {
     const result = await this.executor(tx).query<TagRow>(
       `SELECT ${SELECT_COLUMNS}
        FROM global_tags t
-       WHERE t.status = 'active' AND t.label_key = ANY($1)
+       WHERE t.status = 'active' AND t.id = ANY($1)
        ORDER BY t.sort_order ASC, t.label ASC`,
       [[...keys]]
     );
@@ -209,33 +171,20 @@ export class PgTagStore implements TagStore {
     // stored detail and everything else (label, status) is taken as sent.
     const result = await this.executor(tx).query<TagRow>(
       `INSERT INTO global_tags
-         (id, label, label_key, icon_key, avatar_url, badge, color_theme, color_hex,
+         (id, label, icon_key, avatar_url, badge, color_theme, color_hex,
           type, description, status, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       ON CONFLICT (label_key) DO UPDATE SET
-         label = EXCLUDED.label,
-         icon_key = CASE WHEN EXCLUDED.icon_key = '' THEN global_tags.icon_key ELSE EXCLUDED.icon_key END,
-         avatar_url = CASE WHEN EXCLUDED.avatar_url = '' THEN global_tags.avatar_url ELSE EXCLUDED.avatar_url END,
-         badge = CASE WHEN EXCLUDED.badge = '' THEN global_tags.badge ELSE EXCLUDED.badge END,
-         color_theme = CASE WHEN EXCLUDED.color_theme = 'system' THEN global_tags.color_theme ELSE EXCLUDED.color_theme END,
-         color_hex = CASE WHEN EXCLUDED.color_hex = '' THEN global_tags.color_hex ELSE EXCLUDED.color_hex END,
-         type = CASE WHEN EXCLUDED.type = 'general' THEN global_tags.type ELSE EXCLUDED.type END,
-         description = CASE WHEN EXCLUDED.description = '' THEN global_tags.description ELSE EXCLUDED.description END,
-         status = EXCLUDED.status,
-         sort_order = CASE WHEN EXCLUDED.sort_order = 0 THEN global_tags.sort_order ELSE EXCLUDED.sort_order END,
-         updated_at = now()
+       VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
        RETURNING ${RETURNING_COLUMNS}`,
       [
         id,
-        command.label,
-        tagLabelKey(command.label),
+        JSON.stringify(command.label),
         command.iconKey,
         command.avatarUrl,
         command.badge,
         command.colorTheme,
         command.colorHex,
         command.type,
-        command.description,
+        JSON.stringify(command.description),
         command.status,
         command.sortOrder
       ]
@@ -250,30 +199,28 @@ export class PgTagStore implements TagStore {
     const result = await this.executor(tx)
       .query<TagRow>(
         `UPDATE global_tags SET
-         label = COALESCE($1, label),
-         label_key = COALESCE($2, label_key),
-         icon_key = COALESCE($3, icon_key),
-         avatar_url = COALESCE($4, avatar_url),
-         badge = COALESCE($5, badge),
-         color_theme = COALESCE($6, color_theme),
-         color_hex = COALESCE($7, color_hex),
-         type = COALESCE($8, type),
-         description = COALESCE($9, description),
-         status = COALESCE($10, status),
-         sort_order = COALESCE($11, sort_order),
+         label = label || COALESCE($1::jsonb, '{}'::jsonb),
+         icon_key = COALESCE($2, icon_key),
+         avatar_url = COALESCE($3, avatar_url),
+         badge = COALESCE($4, badge),
+         color_theme = COALESCE($5, color_theme),
+         color_hex = COALESCE($6, color_hex),
+         type = COALESCE($7, type),
+         description = description || COALESCE($8::jsonb, '{}'::jsonb),
+         status = COALESCE($9, status),
+         sort_order = COALESCE($10, sort_order),
          updated_at = now()
-       WHERE id = $12
+       WHERE id = $11
        RETURNING ${RETURNING_COLUMNS}`,
         [
-          command.label ?? null,
-          command.label !== undefined ? tagLabelKey(command.label) : null,
+          command.label === undefined ? null : JSON.stringify(command.label),
           command.iconKey ?? null,
           command.avatarUrl ?? null,
           command.badge ?? null,
           command.colorTheme ?? null,
           command.colorHex ?? null,
           command.type ?? null,
-          command.description ?? null,
+          command.description === undefined ? null : JSON.stringify(command.description),
           command.status ?? null,
           command.sortOrder ?? null,
           id
@@ -364,21 +311,15 @@ export class PgTagsAuditWriter implements TagsAuditWriter {
   }
 }
 
-/**
- * Reference-count reader over the same aggregates as the store list: one call
- * resolves every requested label, with the same legacy semantics (exact
- * display-label match, one count per referencing row). The agents source
- * contributes only while agent_catalog exists; otherwise it is reported
- * unavailable, never as zero.
- */
+/** Reference-count reader over migrated ID associations. */
 export class PgTagUsageReader implements TagUsageReader {
   constructor(private readonly pool: Pool) {}
 
-  async usageByLabels(labels: readonly string[]): Promise<TagUsageSnapshot> {
+  async usageByIds(labels: readonly string[]): Promise<TagUsageSnapshot> {
     if (labels.length === 0) {
       return { counts: new Map(), sources: [], unavailable: [] };
     }
-    // Legacy match: exact display labels as supplied — no folding, no trim.
+    // IDs are compared exactly.
     const exact = [...labels];
     const counts = new Map<string, number>();
     const sources: TagUsageSource[] = ['models'];

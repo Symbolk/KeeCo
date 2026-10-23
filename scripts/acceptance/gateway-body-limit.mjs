@@ -108,7 +108,7 @@ try {
       providerId: provider.data.id,
       modelId: 'body-limit',
       upstreamModelId: 'synthetic',
-      displayName: 'Body limit'
+      name: { zh: 'Body limit' }
     },
     201
   );

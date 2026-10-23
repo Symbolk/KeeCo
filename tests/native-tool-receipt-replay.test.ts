@@ -1,3 +1,4 @@
+import { migrateToolDisplay } from '@keeco/contracts';
 /** Prepared for unified verification: real ToolRuntime and bridge, no substitute dispatch loop. */
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -410,7 +411,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
   it('persists the exact pre-execution refusal without invoking the protected tool', async () => {
     const h = await fixture();
     const body = vi.fn(async () => ({ privateMemory: 'must not be read' }));
-    h.tools.register({ ...definition(body, 'none'), name: 'memory.read' });
+    const display = { provider: '记忆', operation: '读取记忆' };
+    h.tools.register({ ...definition(body, 'none'), name: 'memory.read', display });
     const detach = h.context.on('tools/pre-execute', async (exec, next) => {
       if (exec.name === 'memory.read') throw new Error('capability_not_authorized');
       return next();
@@ -429,7 +431,11 @@ describe('native tools use durable intent and receipt under the held writer', ()
       const record = h.ledger
         .correlationsOf('tool-run')
         .find((call) => call.callId === 'tool:denied-memory');
-      expect(record?.intent).toMatchObject({ arguments: {}, notDispatched: true });
+      expect(record?.intent).toMatchObject({
+        arguments: {},
+        notDispatched: true,
+        display: migrateToolDisplay(display)
+      });
       expect(record?.receipt).toMatchObject({
         outcome: 'failed',
         toolResultVersion: 'native-tool-result-v1',
@@ -811,7 +817,10 @@ it('persists declared presentation on the admitted dispatch without changing too
       h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:display-call')
     ).toMatchObject({
       providerOrTool: 'opaque_tool_id',
-      intent: { display, executionPin: { capability: 'opaque_tool_id' } }
+      intent: {
+        display: migrateToolDisplay(display),
+        executionPin: { capability: 'opaque_tool_id' }
+      }
     });
     expect(await h.tools.execute(input)).toEqual(result);
   } finally {

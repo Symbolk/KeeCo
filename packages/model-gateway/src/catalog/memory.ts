@@ -1,3 +1,4 @@
+import { migrateAssetRecord, mergeAssetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
@@ -133,7 +134,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
   ): Promise<{ outcome: 'created'; model: ModelRecord } | { outcome: 'conflict' }> {
     if (this.modelConflict(input)) return { outcome: 'conflict' };
     const now = new Date();
-    const record: ModelRecord = { ...input, createdAt: now, updatedAt: now };
+    const record: ModelRecord = { ...migrateAssetRecord(input), createdAt: now, updatedAt: now };
     this.models.set(record.id, record);
     return { outcome: 'created', model: clone(record) };
   }
@@ -198,7 +199,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
         ? { upstreamModelName: patch.upstreamModelName }
         : {}),
       ...(patch.baseModelName !== undefined ? { baseModelName: patch.baseModelName } : {}),
-      ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
+      ...mergeAssetLocalization(record, patch),
       ...(patch.modelVendor !== undefined ? { modelVendor: patch.modelVendor } : {}),
       ...(patch.modelTypes !== undefined ? { modelTypes: [...patch.modelTypes] } : {}),
       ...(patch.modelFeatures !== undefined ? { modelFeatures: [...patch.modelFeatures] } : {}),
@@ -394,7 +395,11 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
     return this.catalogDefaults.get(tenantId) ?? null;
   }
 
-  async setCatalogDefault(tenantId: string, modelCatalogId: string, _updatedBy: string): Promise<void> {
+  async setCatalogDefault(
+    tenantId: string,
+    modelCatalogId: string,
+    _updatedBy: string
+  ): Promise<void> {
     this.catalogDefaults.set(tenantId, modelCatalogId);
   }
 

@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Plugin } from '@keeco/cordis';
 import type { SessionGuard } from './session-auth.js';
@@ -196,8 +197,8 @@ export function installedAgentCardSource(deps: {
           if (await lifecycle.isA2ADisabled(scope.tenantId, installation.agentId)) continue;
           published.push({
             agentKey: installation.agentId,
-            name: spec.metadata.name || installation.agentId,
-            description: spec.metadata.description ?? '',
+            name: localizedAsset(spec.metadata, 'en-US').name || installation.agentId,
+            description: localizedAsset(spec.metadata, 'zh-CN').description,
             // The immutable revision identity is the honest card version.
             version: resolved.revision.revisionDigest,
             skills: spec.dependencyRequirements

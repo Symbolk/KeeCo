@@ -1,3 +1,6 @@
+import { i18n as assetI18n } from '@keeco/shared/i18n';
+import { localizedText, localizedAsset } from '@keeco/contracts';
+import { assetSearchText } from '@keeco/contracts';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -131,7 +134,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
         if (packageSkillIds.has(item.id)) return false;
         const matchesKeyword =
           !keyword ||
-          [item.name, item.key ?? '', item.description, ...(item.operations ?? [])]
+          [assetSearchText(item), item.key ?? '', ...(item.operations ?? [])]
             .join('\n')
             .toLocaleLowerCase()
             .includes(keyword);
@@ -149,7 +152,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
         (item) =>
           (activeTag === 'all' || activeTag === 'agent-plugins') &&
           (!keyword ||
-            [item.name, item.description, item.packageKey]
+            [assetSearchText(item), item.packageKey]
               .join('\n')
               .toLocaleLowerCase()
               .includes(keyword))
@@ -597,7 +600,7 @@ function useSkillLaunch() {
 }
 
 function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const launch = useSkillLaunch();
   const [sourceKey, setSourceKey] = useState<string>();
   const [keyword, setKeyword] = useState('');
@@ -690,11 +693,13 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                           key={item.remoteAssetId}
                           className="skills-hub-card"
                           item={{
-                            title: item.assetName || item.name,
-                            description: item.description,
+                            title: localizedAsset({ ...item, name: item.name }, i18n.language).name,
+                            description: localizedAsset(item, i18n.language).description,
                             icon: <CloudDownload size={22} strokeWidth={1.75} />,
                             source: item.publishSource ?? effectiveSource ?? '远程技能',
-                            tags: item.tags.slice(0, 4).map((tag) => tag.tagName),
+                            tags: item.tags
+                              .slice(0, 4)
+                              .map((tag) => localizedText(tag.label, assetI18n.language)),
                             status: item.installed
                               ? `已安装${item.installed.version ? ` · v${item.installed.version}` : ''}`
                               : item.version
@@ -713,7 +718,10 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                                     launch({
                                       skillId: item.installed!.skillId,
                                       revisionId: item.installed!.revisionId,
-                                      name: item.assetName || item.name
+                                      name: localizedAsset(
+                                        { ...item, name: item.name },
+                                        i18n.language
+                                      ).name
                                     })
                                   }
                                 >
@@ -753,6 +761,7 @@ function HubItemDrawer({
   item: SkillHubSearchItem | null;
   onClose: () => void;
 }) {
+  const { i18n } = useTranslation();
   const detailQuery = useSkillHubDetail(item?.sourceKey, item?.remoteAssetId, {
     enabled: Boolean(item)
   });
@@ -796,7 +805,11 @@ function HubItemDrawer({
       onClose={onClose}
       overlaySize="standard"
       destroyOnHidden
-      title={item ? `${item.assetName || item.name} · 远程技能` : '远程技能'}
+      title={
+        item
+          ? `${localizedAsset({ ...item, name: item.name }, i18n.language).name} · 远程技能`
+          : '远程技能'
+      }
     >
       {item ? (
         <div className="skills-hub-detail">
@@ -815,12 +828,22 @@ function HubItemDrawer({
                   column={1}
                   bordered
                   items={[
-                    { key: 'name', label: '名称', children: item?.assetName || data.name },
-                    { key: 'key', label: '标识', children: <code>{data.name}</code> },
+                    {
+                      key: 'name',
+                      label: '名称',
+                      children: localizedAsset({ ...item, ...data, name: data.name }, i18n.language)
+                        .name
+                    },
+                    {
+                      key: 'key',
+                      label: '标识',
+                      children: <code>{data.key ?? data.remoteAssetId}</code>
+                    },
                     {
                       key: 'description',
                       label: '描述',
-                      children: data.description || '—'
+                      children:
+                        localizedAsset({ ...item, ...data }, i18n.language).description || '—'
                     },
                     ...(data.publishSource
                       ? [{ key: 'source', label: '发布来源', children: data.publishSource }]
@@ -857,7 +880,7 @@ function HubItemDrawer({
                     options={data.versions.map((entry) => ({
                       value: entry.version,
                       label: entry.packageAvailable
-                        ? `v${entry.version}${entry.changelog ? ` · ${entry.changelog}` : ''}`
+                        ? `v${entry.version}${entry.changelog ? ` · ${localizedText(entry.changelog, i18n.language)}` : ''}`
                         : `v${entry.version}（无安装包）`,
                       disabled: !entry.packageAvailable
                     }))}
@@ -883,7 +906,8 @@ function HubItemDrawer({
                         launch({
                           skillId: data.installed!.skillId,
                           revisionId: data.installed!.revisionId,
-                          name: item?.assetName || data.name
+                          name: localizedAsset({ ...item, ...data, name: data.name }, i18n.language)
+                            .name
                         })
                       }
                     >

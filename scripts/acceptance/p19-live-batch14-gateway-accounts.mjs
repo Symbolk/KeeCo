@@ -141,7 +141,7 @@ const model = await call('POST', '/api/v1/models', cookie, {
   providerId,
   modelId: `batch14/${runKey}`,
   upstreamModelId: `batch14-model-${runKey}`,
-  displayName: `Batch14 Model ${runKey}`
+  name: { zh: `Batch14 Model ${runKey}` }
 });
 if (model.status !== 201) fail(`model create: ${model.status}`);
 const modelId = model.json['data']?.['id'] ?? '';

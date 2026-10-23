@@ -89,13 +89,13 @@ describe('PublishAgentModal', () => {
     expect(screen.queryByText('发布历史')).toBeNull();
     expect(screen.queryByRole('combobox', { name: '发布版本' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('发布说明（可选）'), {
+    fireEvent.change(screen.getByLabelText('版本说明 · 简体中文'), {
       target: { value: '优化办公问答体验' }
     });
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
 
     await waitFor(() => expect(onPublish).toHaveBeenCalledTimes(1));
-    expect(onPublish.mock.calls[0][0]).toMatchObject({ releaseNotes: '优化办公问答体验' });
+    expect(onPublish.mock.calls[0][0]).toMatchObject({ releaseNotes: { zh: '优化办公问答体验' } });
     expect(await screen.findByText('发布完成')).toBeTruthy();
   });
 

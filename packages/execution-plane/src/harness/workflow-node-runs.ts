@@ -52,7 +52,7 @@ export interface WorkflowNodeRunFact {
   id: string;
   nodeId: string;
   nodeKind: string;
-  displayName?: string;
+  displayName?: import('@keeco/contracts').AssetText;
   pathId: string;
   status: string;
   attemptNumber: number;

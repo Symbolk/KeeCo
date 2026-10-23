@@ -1,3 +1,5 @@
+import type { AssetDisplayMetadata } from '../assetLocalization';
+import type { AssetLocalization } from '@keeco/contracts';
 import type { AgentReleaseChannel } from './agentLifecycle';
 /**
  * Wire DTOs — exact JSON shapes returned by the Go handlers. Platform-owned
@@ -242,7 +244,6 @@ export type GlobalTagType =
 export interface GlobalTagView {
   id: string;
   label: string;
-  labelKey: string;
   iconKey: string;
   avatarUrl: string;
   badge: string;
@@ -258,14 +259,14 @@ export interface GlobalTagView {
 }
 
 export interface CreateGlobalTagRequest {
-  label: string;
+  label: import('@keeco/contracts').LocalizedText;
   iconKey?: string;
   avatarUrl?: string;
   badge?: string;
   colorTheme?: string;
   colorHex?: string;
   type?: GlobalTagType;
-  description?: string;
+  description?: import('@keeco/contracts').LocalizedText;
   status?: GlobalTagStatus;
   sortOrder?: number;
 }
@@ -573,7 +574,7 @@ export interface AgentExperienceSurface {
   path: string;
 }
 
-export interface AgentReleaseProjection {
+export interface AgentReleaseProjection extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
   releaseId: string;
   agentId: string;
   revisionId: string;
@@ -821,11 +822,11 @@ export interface SandboxPackageImageSpec {
   ref: string;
 }
 
-export interface SandboxPackageManifestMetadata {
+export interface SandboxPackageManifestMetadata extends Omit<AssetLocalization, 'description'> {
   key: string;
   version: string;
   displayName?: string;
-  description?: string;
+  description?: import('@keeco/contracts').AssetText;
 }
 
 export interface SandboxPackageManifestSpec {
@@ -1013,7 +1014,8 @@ export type CreateTenantInstallationRequest = CreateAgentGrantRequest;
 /** @deprecated Use UpdateAgentGrantRequest. */
 export type UpdateTenantInstallationRequest = UpdateAgentGrantRequest;
 
-export interface AgentCatalogView {
+export interface AgentCatalogView extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
+  conversation?: import('@keeco/contracts').ConversationSpec;
   enterpriseProvided?: boolean;
   id: string;
   tenantId?: string;
@@ -1074,7 +1076,7 @@ export interface TenantAgentAdminView extends AgentCatalogView {
   pinned: boolean;
 }
 
-export interface TenantSkillView {
+export interface TenantSkillView extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
   enterpriseProvided?: boolean;
   id: string;
   tenantId: string;
@@ -1098,7 +1100,10 @@ export interface TenantSkillView {
 }
 
 /** Agent Plugins skill component and its actual KeeCo publication state. */
-export interface StandardPackageSkillView {
+export interface StandardPackageSkillView extends Omit<
+  AssetDisplayMetadata,
+  'name' | 'description'
+> {
   packageId: string;
   packageKey: string;
   packageDigest: string;
@@ -1114,7 +1119,7 @@ export interface StandardPackageSkillView {
   publicationDigest?: string;
 }
 
-export interface PluginView {
+export interface PluginView extends Omit<AssetDisplayMetadata, 'description'> {
   installationHandle: string;
   packageKey: string;
   packageVersion: string;
@@ -1131,10 +1136,10 @@ export interface PluginView {
   protocol: 'builtin' | 'http' | 'mcp';
 }
 
-export interface CreateTenantSkillRequest {
+export interface CreateTenantSkillRequest extends Omit<AssetLocalization, 'name' | 'description'> {
   key?: string;
-  name: string;
-  description?: string;
+  name: import('@keeco/contracts').AssetText;
+  description?: import('@keeco/contracts').AssetText;
   instruction?: string;
 }
 
@@ -1148,7 +1153,7 @@ export interface SkillAssetEntryView {
   sizeBytes: number;
 }
 
-export interface SkillManifestView {
+export interface SkillManifestView extends AssetLocalization {
   schemaVersion: 'skill-manifest.tlaic.io/v1' | 'skill-manifest.tlaic.io/v2';
   /** v2 only: logical path of the instruction entry asset. */
   entry?: string;
@@ -2184,7 +2189,7 @@ export interface ModelPriceTier {
   explicitCacheCreate1hPriceCentsPer1k?: number;
 }
 
-export interface CatalogView {
+export interface CatalogView extends AssetDisplayMetadata {
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;
   id: string;
@@ -2420,7 +2425,7 @@ export interface ProviderRouteMutationRequest {
   status: 'enabled' | 'disabled';
 }
 
-export interface CreateCatalogRequest {
+export interface CreateCatalogRequest extends AssetLocalization {
   protocol?: ModelProtocol;
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;
@@ -2486,7 +2491,7 @@ export interface CreateGrantRequest {
 // ---- Modelhub: self authorized models ----
 
 /** Authorized execution-model projection normalized for Agent/Workflow authoring. */
-export interface AuthorizedModelAuthoringView {
+export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
   /** Gateway-projected protocol evidence retained for prompt debugging. */
   nativeProtocols?: ModelProtocol[];
   ingressProtocols?: ModelProtocol[];
@@ -2501,7 +2506,7 @@ export interface AuthorizedModelAuthoringView {
   modelFeatures: string[];
 }
 
-export interface AuthorizedModel {
+export interface AuthorizedModel extends AssetDisplayMetadata {
   /** Catalog entity ID returned by the local model projection. */
   id?: string;
   enterpriseProvided?: boolean;
@@ -4916,7 +4921,10 @@ export interface ExecutionPluginAbilityView {
   succeededTitle?: string;
 }
 
-export interface ExecutionPluginCatalogItemView {
+export interface ExecutionPluginCatalogItemView extends Omit<
+  AssetDisplayMetadata,
+  'name' | 'summary'
+> {
   lifecycle?: {
     packageKey: string;
     action: 'install' | 'enable' | 'disable';

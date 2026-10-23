@@ -1,3 +1,4 @@
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { SkillError } from './types.js';
 import type {
@@ -75,8 +76,7 @@ const toSkill = (row: SkillRow): SkillRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
   key: row.key,
-  name: row.name,
-  description: row.description,
+  ...assetLocalization({ name: row.name, description: row.description }),
   status: row.status,
   latestRevisionId: row.latest_revision_id,
   latestRevisionNumber: Number(row.latest_revision_number),
@@ -120,15 +120,15 @@ export class PgSkillStore implements SkillStore {
     const result = await this.pool.query(
       `INSERT INTO skills (id, tenant_id, key, name, description, status, latest_operations,
          created_by, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$9)
+       VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8,$9,$9)
        ON CONFLICT (tenant_id, key) DO NOTHING
        RETURNING id`,
       [
         record.id,
         record.tenantId,
         record.key,
-        record.name,
-        record.description,
+        JSON.stringify(assetLocalization(record).name),
+        JSON.stringify(assetLocalization(record).description),
         record.status,
         JSON.stringify(record.latestOperations),
         record.createdBy,
@@ -141,13 +141,18 @@ export class PgSkillStore implements SkillStore {
   async updateSkillProfile(
     tenantId: string,
     id: string,
-    name: string,
-    description: string,
+    localization: AssetLocalization,
     now: Date
   ): Promise<boolean> {
     const result = await this.pool.query(
-      'UPDATE skills SET name=$3, description=$4, updated_at=$5 WHERE tenant_id=$1 AND id=$2',
-      [tenantId, id, name, description, now]
+      'UPDATE skills SET name=name || $3::jsonb, description=description || $4::jsonb, updated_at=$5 WHERE tenant_id=$1 AND id=$2',
+      [
+        tenantId,
+        id,
+        JSON.stringify(localization?.name ?? {}),
+        JSON.stringify(localization?.description ?? {}),
+        now
+      ]
     );
     return result.rowCount === 1;
   }
@@ -279,8 +284,9 @@ export class PgSkillStore implements SkillStore {
     expectedDraft?: {
       ownerUserId: string;
       contentDigest: string;
-      name: string;
-      description: string;
+      localization?: AssetLocalization;
+      name: import('@keeco/contracts').AssetText;
+      description: import('@keeco/contracts').AssetText;
     };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const client = await this.pool.connect();
@@ -296,8 +302,10 @@ export class PgSkillStore implements SkillStore {
         if (
           draft.rows[0]?.content_digest !== expected.contentDigest ||
           skill.createdBy !== expected.ownerUserId ||
-          skill.name !== expected.name ||
-          skill.description !== expected.description
+          (expected.localization !== undefined &&
+            JSON.stringify(assetLocalization(skill)) !== JSON.stringify(expected.localization)) ||
+          JSON.stringify(skill.name) !== JSON.stringify(expected.name) ||
+          JSON.stringify(skill.description) !== JSON.stringify(expected.description)
         )
           throw new SkillError('skill_conflict', 'Confirmed Skill draft changed');
       }

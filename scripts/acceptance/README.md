@@ -551,7 +551,6 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 
 真实桌面通知入口：`node scripts/acceptance/meeting-agenda-native.mjs --app <当前代码构建的 KeeCo.app> --evidence <独立报告目录>`。使用真实打包宿主、原生 Notification 和日历辅助程序，创建独立 SQLite／附件／cookie／浏览器目录及钥匙串身份，不替换通知、媒体或供应商接口。脚本创建一条明确标注的验收提醒，等待 60 秒，需在系统通知中点击「KeeCo 日程通知验收」；不自动打开会议或采集音频。分别记录原生 show 回执与真实点击打开卡片，两项均成功且清理完成才报告通过。系统日历仅查询可用权限及列表数量，不主动授权、不读取事件；报告不保留日历名称和账号。运行结束关闭宿主并清理临时数据和对应钥匙串项。此入口不等同于 DMG 安装、签名、真实供应商授权或会议录音验收。
 
-
 ## 跨页面字体与主题色验收
 
 用 Node 24 执行 `node scripts/acceptance/appearance-pages.mjs`，工作区前端需已由 `scripts/dev.ts` 启动。
@@ -560,8 +559,12 @@ Outlook 日程路径同样包含在 `meeting-agenda.mjs`：真实插件/API/加�
 会话使用生产共享渲染组件和临时 Markdown／图表样例，检查正文、标题、列表、表格、代码、链接和 Mermaid；不发送模型请求，不验证智能体执行或对话存储。代码保留等宽字体，字号跟随设置。
 证据在 `.local/appearance-pages-acceptance/`，须同时 `passed=true`、`cleaned=true`。这不是安装包、在线 Web 或第三方插件自定义界面的验收。
 
-
 ## 项目文件夹概览
 
 运行 `node scripts/acceptance/project-overview.mjs`，需要工作区 Vite 5173、已构建的 API 和本机 Chrome。使用临时 SQLite、附件、独立 cookie、内存密钥及真实临时 Git 仓库，验证关联／未关联两类项目、通过宿主选择后保存、更换和取消关联、真实文件路由、刷新恢复、设备标识与窄屏布局。原生目录选择由明确的宿主测试端口提供，不计为原生选择器或真实模型执行验收。报告和截图在 `.local/project-overview-acceptance/`，结束关闭进程并清理临时数据，要求 `passed=true` 且 `cleaned=true`。
+
 - `node scripts/acceptance/project-files-references.mjs`：使用工作区 5173 前端、临时 SQLite、独立附件目录和 cookie，验收合并后的“文件”入口、旧资料链接、项目参考标签和统一搜索、固定版本预览，以及移除引用保留原文档／历史版本／项目文件。测试结束自动清理；截图和报告位于 `.local/project-files-local-acceptance/`，不写入日常数据。
+
+## 资产双语化
+
+当前工作区后端和桌面宿主构建完成、5173 前端运行时，使用 Node 24 执行 `node scripts/acceptance/asset-localization.mjs`。独立 Electron 宿主、SQLite、附件、cookie、浏览器 profile 和钥匙串身份，验证语言菜单仅简体中文／English、资产列表切换、双语资料编辑、已发布修订不变和完整重启恢复。检查 `.local/asset-localization-acceptance/report.json` 同时 `passed=true`、`cleaned=true`；不会写入日常 `.keeco` 或 `.keeco-dev`。不代表安装包、在线 Web 或 PostgreSQL 迁移验收。

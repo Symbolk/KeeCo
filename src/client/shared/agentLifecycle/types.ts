@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 export const AGENT_API_VERSION = 'agent.tlaic.io/v1alpha1' as const;
 export const AGENT_KIND = 'Agent' as const;
 export const AGENT_GRAPH_SCHEMA_VERSION = 'agent-graph.tlaic.io/v1alpha1' as const;
@@ -229,10 +230,10 @@ export interface WorkflowSpec {
   dependencyRequirements: DependencyRequirement[];
 }
 
-export interface WorkflowMetadata {
+export interface WorkflowMetadata extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: string;
-  description?: string;
+  name: import('@keeco/contracts').AssetText;
+  description?: import('@keeco/contracts').AssetText | undefined;
   tags: string[];
 }
 
@@ -242,8 +243,8 @@ export interface WorkflowInterface {
 }
 
 export interface ConversationSpec {
-  greeting?: string;
-  suggestedQuestions?: string[];
+  greeting?: import('@keeco/contracts').AssetText;
+  suggestedQuestions?: import('@keeco/contracts').AssetText[];
   followUp?: FollowUpSpec;
 }
 
@@ -252,10 +253,10 @@ export interface FollowUpSpec {
   instruction?: string;
 }
 
-export interface AgentMetadata {
+export interface AgentMetadata extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: string;
-  description?: string;
+  name: import('@keeco/contracts').AssetText;
+  description?: import('@keeco/contracts').AssetText | undefined;
   tags: string[];
 }
 
@@ -351,7 +352,7 @@ export interface ExperienceSpec {
 export interface ExperienceSurface {
   id: string;
   kind: ExperienceSurfaceKind;
-  title: string;
+  title: import('@keeco/contracts').AssetText;
   serviceName?: string;
   path?: string;
 }
@@ -405,7 +406,7 @@ export interface WorkflowLimits {
 interface NodeSpecBase {
   id: string;
   /** User-facing business step name. The stable node id remains the execution identity. */
-  displayName?: string;
+  displayName?: import('@keeco/contracts').AssetText;
   kindVersion: typeof NODE_KIND_VERSION;
   inputs: InputBinding[];
   outputs: OutputPort[];
@@ -944,6 +945,15 @@ export interface NamedSchema {
 }
 
 export interface ValueSchema {
+  presentation?: {
+    label?: import('@keeco/contracts').LocalizedText;
+    help?: import('@keeco/contracts').LocalizedText;
+    placeholder?: import('@keeco/contracts').LocalizedText;
+    options?: {
+      value: string | number | boolean | null;
+      label: import('@keeco/contracts').LocalizedText;
+    }[];
+  };
   type: SchemaType;
   description?: string;
   nullable?: boolean;

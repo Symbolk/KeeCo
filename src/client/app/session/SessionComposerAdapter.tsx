@@ -1,3 +1,5 @@
+import { useAssetDisplay } from '@keeco/shared/assetLocalization';
+import { assetSearchText } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
 import { apiCommand } from '../../shared/api/client';
@@ -249,7 +251,15 @@ export default function SessionComposerAdapter({
           }))
         : loadSessionAttachmentRefs(userId, scope)
   });
-  const { attachments, restoreSettled: attachmentRestoreSettled, handleFiles, removeAttachment, removeMany, submitRefs, uploadedRefs } = attachmentsApi;
+  const {
+    attachments,
+    restoreSettled: attachmentRestoreSettled,
+    handleFiles,
+    removeAttachment,
+    removeMany,
+    submitRefs,
+    uploadedRefs
+  } = attachmentsApi;
   const [modelId, setModelId] = useState(initialCapabilities.modelId);
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>(
     initialCapabilities.knowledgeBaseIds
@@ -354,6 +364,7 @@ export default function SessionComposerAdapter({
   );
   const [appendMode] = useMessageAppendMode(userId);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
+  const displayCommand = useAssetDisplay();
   const isSessionCommand = commands?.some((command) => command.id === leadingCommand) ?? false;
   const sendMode =
     !goalOptions &&
@@ -428,9 +439,11 @@ export default function SessionComposerAdapter({
   const meetingModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
   const meetingModelName =
-    models.data?.find((item) => (item.modelCatalogId || item.modelId) === meetingModelId)?.displayName ||
+    models.data?.find((item) => (item.modelCatalogId || item.modelId) === meetingModelId)
+      ?.displayName ||
     (modelId === 'auto' ? defaultModel.data?.displayName : undefined) ||
-    meetingModelId || '';
+    meetingModelId ||
+    '';
   const setMeetingAnalysisModel = meeting?.setAnalysisModel;
   useEffect(() => {
     setMeetingAnalysisModel?.(meetingModelId, meetingModelName);
@@ -446,7 +459,11 @@ export default function SessionComposerAdapter({
   }>();
   useEffect(() => {
     const changed = (event: Event) => {
-      if ((event as CustomEvent<string>).detail !== (session.state.session?.projectId ?? projectContext?.projectId)) return;
+      if (
+        (event as CustomEvent<string>).detail !==
+        (session.state.session?.projectId ?? projectContext?.projectId)
+      )
+        return;
       setExternalProject(undefined);
       setDirectoryAccessRequested(false);
     };
@@ -468,8 +485,14 @@ export default function SessionComposerAdapter({
     ? (agentId.slice('external:'.length) as import('@keeco/contracts').ExternalAgentProvider)
     : undefined;
   const nativeHistory = session.state.session?.externalAgent;
-  const pendingAuthorizedSend = useRef<{ scope: string; value: string; provider: string } | undefined>(undefined);
-  const [authorizedSend, setAuthorizedSend] = useState<{ scope: string; value: string; provider: string }>();
+  const pendingAuthorizedSend = useRef<
+    { scope: string; value: string; provider: string } | undefined
+  >(undefined);
+  const [authorizedSend, setAuthorizedSend] = useState<{
+    scope: string;
+    value: string;
+    provider: string;
+  }>();
   useEffect(() => {
     pendingAuthorizedSend.current = undefined;
     setAuthorizedSend(undefined);
@@ -480,12 +503,23 @@ export default function SessionComposerAdapter({
     let active = true;
     const provider = nativeHistory.provider;
     void apiCommand<{ grant: ExternalProjectGrant | null }>(
-      `/api/v1/external-agents/${provider}/projects/choose`, { sessionId: nativeSessionId }
-    ).then(({ grant }) => {
-      if (active && grant?.state === 'active') setExternalProject({ provider, grant });
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [signedIn, user?.accountId, nativeSessionId, nativeHistory?.provider, nativeHistory?.resumeSupported]);
+      `/api/v1/external-agents/${provider}/projects/choose`,
+      { sessionId: nativeSessionId }
+    )
+      .then(({ grant }) => {
+        if (active && grant?.state === 'active') setExternalProject({ provider, grant });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [
+    signedIn,
+    user?.accountId,
+    nativeSessionId,
+    nativeHistory?.provider,
+    nativeHistory?.resumeSupported
+  ]);
 
   const selectableAgents: AgentInputComposerAgent[] = [
     ...(agents.data ?? []),
@@ -902,13 +936,23 @@ export default function SessionComposerAdapter({
       </div>
     ) : null;
 
-  const compactModelId = modelId === 'auto' ? defaultModel.data?.effectiveModelId ?? undefined : modelId;
+  const compactModelId =
+    modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
   const compaction = useSessionCompaction({
-    sessionId: existingSession?.id, modelId: compactModelId, refresh: session.refresh,
-    disabled: !existingSession || !signedIn || Boolean(locked) ||
-      existingSession.lifecycle !== 'open' || Boolean(session.state.liveRun) ||
-      hasPendingSessionInput(session.state) || session.submitting || session.state.role !== 'owner' ||
-      session.state.eventHead < 0 || Boolean(externalProvider)
+    sessionId: existingSession?.id,
+    modelId: compactModelId,
+    refresh: session.refresh,
+    disabled:
+      !existingSession ||
+      !signedIn ||
+      Boolean(locked) ||
+      existingSession.lifecycle !== 'open' ||
+      Boolean(session.state.liveRun) ||
+      hasPendingSessionInput(session.state) ||
+      session.submitting ||
+      session.state.role !== 'owner' ||
+      session.state.eventHead < 0 ||
+      Boolean(externalProvider)
   });
 
   const handleSubmit = useCallback(
@@ -922,7 +966,11 @@ export default function SessionComposerAdapter({
         setNotice('请使用默认助手，在当前任务结束后执行已审阅方案。');
         return;
       }
-      if (!reviewedPlan && goalOptions && (externalProvider || nativeHistory || documentReferences.length)) {
+      if (
+        !reviewedPlan &&
+        goalOptions &&
+        (externalProvider || nativeHistory || documentReferences.length)
+      ) {
         setNotice('持续目标请使用原生助手或智能体；文档修改选区请先单独发送。当前草稿已保留。');
         return;
       }
@@ -952,11 +1000,14 @@ export default function SessionComposerAdapter({
           requiresProjectGrant ||= !!project.localFolder;
           // Imported sessions retain their host-owned cwd without a separate
           // project folder binding. An explicitly unlinked binding still blocks.
-          const expectedPath = project.localFolder?.path ??
+          const expectedPath =
+            project.localFolder?.path ??
             (project.folderRevision ? undefined : nativeHistory?.projectPath);
           if (nativeHistory && expectedPath !== nativeHistory.projectPath) {
             setExternalProject(undefined);
-            setNotice('项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。');
+            setNotice(
+              '项目文件夹已变更或解除关联，无法沿用原会话目录。请恢复原目录关联或新建会话。'
+            );
             return;
           }
           if (externalProject && externalProject.grant.path !== expectedPath) {
@@ -970,8 +1021,11 @@ export default function SessionComposerAdapter({
         }
       }
       if (
-        requiresProjectGrant && externalProvider &&
-        (projectGrantChanged || externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
+        requiresProjectGrant &&
+        externalProvider &&
+        (projectGrantChanged ||
+          externalProject?.provider !== externalProvider ||
+          externalProject.grant.state !== 'active')
       ) {
         setNotice(undefined);
         pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
@@ -1121,7 +1175,9 @@ export default function SessionComposerAdapter({
                       // keep its approval policy without carrying a stale native mode.
                       ...(externalProvider
                         ? { taskMode: 'execute' as const }
-                        : executionOptions.taskMode ? { taskMode: executionOptions.taskMode } : {})
+                        : executionOptions.taskMode
+                          ? { taskMode: executionOptions.taskMode }
+                          : {})
                     }
                   : submittedExecutionOptions
             }
@@ -1234,15 +1290,37 @@ export default function SessionComposerAdapter({
 
   useEffect(() => {
     if (!authorizedSend) return;
-    if (authorizedSend.scope !== scope || authorizedSend.value !== value || authorizedSend.provider !== externalProvider) {
+    if (
+      authorizedSend.scope !== scope ||
+      authorizedSend.value !== value ||
+      authorizedSend.provider !== externalProvider
+    ) {
       setAuthorizedSend(undefined);
       return;
     }
-    if (externalAgents.loading || !externalAgents.data?.agents.find(agent => agent.provider === externalProvider)?.available) return;
-    if (nativeHistory && (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')) return;
+    if (
+      externalAgents.loading ||
+      !externalAgents.data?.agents.find((agent) => agent.provider === externalProvider)?.available
+    )
+      return;
+    if (
+      nativeHistory &&
+      (externalProject?.provider !== externalProvider || externalProject.grant.state !== 'active')
+    )
+      return;
     setAuthorizedSend(undefined);
     void handleSubmit();
-  }, [authorizedSend, scope, value, externalProvider, externalAgents.loading, externalAgents.data, nativeHistory, externalProject, handleSubmit]);
+  }, [
+    authorizedSend,
+    scope,
+    value,
+    externalProvider,
+    externalAgents.loading,
+    externalAgents.data,
+    nativeHistory,
+    externalProject,
+    handleSubmit
+  ]);
 
   const livePermissionRun = session.state.liveRun as { runId?: string; id?: string } | null;
   const permissionRunId = livePermissionRun?.runId ?? livePermissionRun?.id;
@@ -1321,17 +1399,24 @@ export default function SessionComposerAdapter({
 
   const composer = (
     <>
-      {goalSettingsOpen ? <SessionGoalSettings key={operationScope} value={goalOptions}
-        onClose={() => setGoalSettingsOpen(false)} onSelect={(goal) => {
-          setGoalOptions(goal);
-          setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
-          setGoalSettingsOpen(false);
-          composerInput.current?.focus();
-        }} /> : null}
+      {goalSettingsOpen ? (
+        <SessionGoalSettings
+          key={operationScope}
+          value={goalOptions}
+          onClose={() => setGoalSettingsOpen(false)}
+          onSelect={(goal) => {
+            setGoalOptions(goal);
+            setExecutionOptions((current) => ({ ...current, taskMode: 'execute' }));
+            setGoalSettingsOpen(false);
+            composerInput.current?.focus();
+          }}
+        />
+      ) : null}
       {showStart && !externalProvider ? (
         <div className="agent-conversation-welcome">
           <div className="sess-composer">
             <SessionStart
+              conversation={agents.data?.find((agent) => agent.id === agentId)?.conversation}
               disabled={!signedIn || Boolean(locked) || session.submitting}
               projectId={projectContext?.projectId ?? undefined}
               sessionId={session.state.session?.id}
@@ -1347,10 +1432,14 @@ export default function SessionComposerAdapter({
       <div className="sess-composer-wrap" data-embedded={renderSurface ? true : undefined}>
         <OfficeConversationReview />
         <div className="sess-composer">
-          {compaction.status ? <p className="sess-notice" role={compaction.error ? 'alert' : 'status'}>
-            {compaction.status}
-            {compaction.pending ? <ControlButton onClick={compaction.cancel}>取消压缩</ControlButton> : null}
-          </p> : null}
+          {compaction.status ? (
+            <p className="sess-notice" role={compaction.error ? 'alert' : 'status'}>
+              {compaction.status}
+              {compaction.pending ? (
+                <ControlButton onClick={compaction.cancel}>取消压缩</ControlButton>
+              ) : null}
+            </p>
+          ) : null}
           {signedIn &&
             session.state.session?.id &&
             (session.state.session.lastTaskMode === 'plan' ||
@@ -1547,14 +1636,22 @@ export default function SessionComposerAdapter({
                   ? {
                       projectId: currentProjectId ?? undefined,
                       sessionId:
-                        nativeHistory?.resumeSupported && nativeHistory.provider === agentAccessProvider
-                          ? session.state.session?.id : undefined,
+                        nativeHistory?.resumeSupported &&
+                        nativeHistory.provider === agentAccessProvider
+                          ? session.state.session?.id
+                          : undefined,
                       originalPath:
-                        nativeHistory?.provider === agentAccessProvider ? nativeHistory.projectPath : undefined,
+                        nativeHistory?.provider === agentAccessProvider
+                          ? nativeHistory.projectPath
+                          : undefined,
                       grant:
-                        externalProject?.provider === agentAccessProvider ? externalProject.grant : undefined,
+                        externalProject?.provider === agentAccessProvider
+                          ? externalProject.grant
+                          : undefined,
                       onChange: (grant) =>
-                        setExternalProject(grant ? { provider: agentAccessProvider, grant } : undefined)
+                        setExternalProject(
+                          grant ? { provider: agentAccessProvider, grant } : undefined
+                        )
                     }
                   : undefined
               }
@@ -1702,22 +1799,41 @@ export default function SessionComposerAdapter({
             submitLabel={
               busy || waitingToStart ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'
             }
-            commands={[...workspaceCommands, ...(commands ?? []).map((command) => ({ ...command, placement: 'leading' as const }))]}
+            commands={[
+              ...workspaceCommands,
+              ...(commands ?? []).map((command) => ({
+                ...displayCommand(command),
+                searchText: assetSearchText(command),
+                placement: 'leading' as const
+              }))
+            ]}
             compact={{
               pending: compaction.pending,
-              disabledReason: !signedIn ? '登录后可压缩上下文'
-                : !existingSession ? '开始会话后可压缩上下文'
-                : locked || existingSession.lifecycle !== 'open' ? '当前会话不可操作'
-                : busy || hasPendingSessionInput(session.state) || session.submitting ? '任务结束后可压缩上下文'
-                : session.state.role !== 'owner' ? '只有会话所有者可压缩上下文'
-                : externalProvider ? '外部智能体会话暂不支持压缩'
-                : session.state.eventHead < 0 ? '暂无可压缩的历史'
-                : !compactModelId ? '请选择用于压缩的模型' : undefined,
-              onExecute: () => { void compaction.start(); }
+              disabledReason: !signedIn
+                ? '登录后可压缩上下文'
+                : !existingSession
+                  ? '开始会话后可压缩上下文'
+                  : locked || existingSession.lifecycle !== 'open'
+                    ? '当前会话不可操作'
+                    : busy || hasPendingSessionInput(session.state) || session.submitting
+                      ? '任务结束后可压缩上下文'
+                      : session.state.role !== 'owner'
+                        ? '只有会话所有者可压缩上下文'
+                        : externalProvider
+                          ? '外部智能体会话暂不支持压缩'
+                          : session.state.eventHead < 0
+                            ? '暂无可压缩的历史'
+                            : !compactModelId
+                              ? '请选择用于压缩的模型'
+                              : undefined,
+              onExecute: () => {
+                void compaction.start();
+              }
             }}
             submitPending={session.submitting || creatorDeciding}
             submitDisabled={
-              compaction.pending || Boolean(locked) ||
+              compaction.pending ||
+              Boolean(locked) ||
               (externalProject?.provider === externalProvider &&
                 externalProject?.grant.state === 'pending')
             }
@@ -1743,12 +1859,18 @@ export default function SessionComposerAdapter({
             onModelChange={setModelId}
             permission={executionOptions.approvalMode}
             taskMode={{
-              value: externalProvider ? 'execute' : executionOptions.taskMode ?? 'execute',
-              unavailableModes: externalProvider ? {
-                ask: '所选本地智能体暂不支持问答模式',
-                plan: '所选本地智能体暂不支持计划模式'
-              } : undefined,
-              disabledReason: session.submitting ? '正在提交，请稍候' : sendMode === 'steer' ? '当前追加内容沿用运行中的任务方式' : undefined,
+              value: externalProvider ? 'execute' : (executionOptions.taskMode ?? 'execute'),
+              unavailableModes: externalProvider
+                ? {
+                    ask: '所选本地智能体暂不支持问答模式',
+                    plan: '所选本地智能体暂不支持计划模式'
+                  }
+                : undefined,
+              disabledReason: session.submitting
+                ? '正在提交，请稍候'
+                : sendMode === 'steer'
+                  ? '当前追加内容沿用运行中的任务方式'
+                  : undefined,
               onChange: (taskMode) => {
                 if (externalProvider) return;
                 setGoalOptions(undefined);
@@ -1757,7 +1879,12 @@ export default function SessionComposerAdapter({
               },
               goal: {
                 active: Boolean(goalOptions),
-                disabledReason: externalProvider || nativeHistory ? '外部智能体的持续目标尚未接通' : documentReferences.length ? '文档修改选区请先单独发送' : undefined,
+                disabledReason:
+                  externalProvider || nativeHistory
+                    ? '外部智能体的持续目标尚未接通'
+                    : documentReferences.length
+                      ? '文档修改选区请先单独发送'
+                      : undefined,
                 onSelect: () => setGoalSettingsOpen(true)
               }
             }}

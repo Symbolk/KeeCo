@@ -1,3 +1,5 @@
+import { migrateToolDisplay } from '@keeco/contracts';
+import type { AssetLocalization } from '@keeco/contracts';
 /**
  * Tool registry and execution pipeline (C07 native capability surface).
  *
@@ -1420,10 +1422,10 @@ export interface ToolDefinition extends ToolSchema {
   /** Host-owned catalogue visibility; never supplied by model arguments. */
   readonly catalogScope?: { readonly tenantId: string };
   /** Author-declared display facts; never used for dispatch or authorization. */
-  readonly display?: {
-    readonly provider: string;
-    readonly operation: string;
-    readonly summary?: string;
+  readonly display?: AssetLocalization & {
+    readonly provider: import('@keeco/contracts').AssetText;
+    readonly operation: import('@keeco/contracts').AssetText;
+    readonly summary?: import('@keeco/contracts').AssetText | undefined;
   };
   /** Trusted dispatch binding, never part of the model-facing schema. */
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
@@ -2350,7 +2352,7 @@ export class ToolRuntime extends Service {
     if (!definition || definition.name !== exec.name) return null;
     return {
       name: definition.name,
-      ...(definition.display ? { display: { ...definition.display } } : {}),
+      ...(definition.display ? { display: migrateToolDisplay(definition.display) } : {}),
       parameters: definition.parameters,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown'

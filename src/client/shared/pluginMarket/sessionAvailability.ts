@@ -1,4 +1,4 @@
-import type { PluginDisplayDocument } from '@linkeedeck/plugin-contracts';
+import type { PluginDisplayDocument } from './display';
 
 /** Admission is computed by the same server catalog as the session chooser. */
 export function sessionAvailabilityLabel(document: PluginDisplayDocument): string | undefined {

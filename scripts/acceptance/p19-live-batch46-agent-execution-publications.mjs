@@ -108,7 +108,7 @@ const model = await call('POST', '/api/v1/models', cookie, {
   providerId,
   modelId: `batch46/${runKey}`,
   upstreamModelId: `batch46-model-${runKey}`,
-  displayName: `Batch46 Model ${runKey}`
+  name: { zh: `Batch46 Model ${runKey}` }
 });
 if (model.status !== 201) fail(`model create: ${model.status}`);
 const modelId = model.json?.['data']?.['id'] ?? '';

@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
 import type { NativeAgentToolContribution } from './native-agent-tools.js';
@@ -19,7 +20,9 @@ export function createBuiltinMcpServer(
     server.registerTool(
       tool.id,
       {
-        title: tool.display ? `${tool.display.provider} · ${tool.display.operation}` : tool.id,
+        title: tool.display
+          ? `${localizedText(tool.display.provider)} · ${localizedText(tool.display.operation)}`
+          : tool.id,
         description: tool.description,
         inputSchema: tool.schema,
         annotations: { readOnlyHint: (tool.sideEffect ?? 'none') === 'none' }

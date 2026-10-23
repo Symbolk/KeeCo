@@ -211,10 +211,8 @@ export function registerSessionCreatorRoutes(
           ...options.registry.commands().map((command) => ({
             id: command.name,
             command: `/${command.name}`,
-            nameZh: command.title,
-            nameEn: command.titleEn ?? command.name,
-            name: command.title,
-            description: command.description
+            name: { zh: command.title, en: command.titleEn ?? command.name },
+            description: { zh: command.description }
           })),
           ...(options.additionalCommands?.() ?? [])
         ]

@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 /**
  * Agent/Session ownership junction (handoff C10, §3.3 sessions.ts; §27 R04).
  *
@@ -125,7 +126,10 @@ export type BeginDispatchResult =
 export interface ToolDispatchIntent {
   /** A terminal refusal recorded before dispatch; this record never authorizes execution. */
   readonly notDispatched?: true;
-  readonly display?: { readonly provider: string; readonly operation: string };
+  readonly display?: AssetLocalization & {
+    readonly provider: import('@keeco/contracts').AssetText;
+    readonly operation: import('@keeco/contracts').AssetText;
+  };
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   readonly schemaDigest: string;
   readonly arguments: Record<string, unknown>;

@@ -2,7 +2,6 @@ import {
   MAX_SKILL_ENTRY_BYTES,
   MAX_SKILL_ASSET_BYTES,
   validAssetPath,
-  SKILL_MANIFEST_SCHEMA_V1,
   SKILL_MANIFEST_SCHEMA_V2,
   canonicalSkillManifest,
   instructionAsset,
@@ -373,7 +372,7 @@ export async function readInstructionDocument(input: {
   try {
     if (guard.signal.aborted)
       throw interruptError(entry, revision, guard, 'before any byte was read');
-    if (canonical.schemaVersion === SKILL_MANIFEST_SCHEMA_V1) {
+    if (canonical.manifest.instructionTemplate !== undefined) {
       const text = canonical.manifest.instructionTemplate ?? '';
       if (sha256Digest(text) !== entry.contentDigest)
         throw new SkillError(

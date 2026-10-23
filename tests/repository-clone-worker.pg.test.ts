@@ -148,7 +148,7 @@ testPg.each(
           providerId: catalogProvider.id,
           modelId: 'clone-worker-model',
           upstreamModelId: 'clone-worker-model',
-          displayName: 'Clone worker fixture'
+          name: { zh: 'Clone worker fixture' }
         })
       ).data;
       const user = (

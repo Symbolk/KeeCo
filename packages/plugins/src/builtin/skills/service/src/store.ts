@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import type {
   SkillAssetMetaRecord,
   SkillDraftRecord,
@@ -20,8 +21,7 @@ export interface SkillStore {
   updateSkillProfile(
     tenantId: string,
     id: string,
-    name: string,
-    description: string,
+    localization: AssetLocalization,
     now: Date
   ): Promise<boolean>;
   updateSkillStatus(
@@ -59,8 +59,9 @@ export interface SkillStore {
     expectedDraft?: {
       ownerUserId: string;
       contentDigest: string;
-      name: string;
-      description: string;
+      localization?: AssetLocalization;
+      name: import('@keeco/contracts').AssetText;
+      description: import('@keeco/contracts').AssetText;
     };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }>;
   getRevision(tenantId: string, id: string): Promise<SkillRevisionRecord | null>;

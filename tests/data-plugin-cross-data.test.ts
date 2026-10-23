@@ -163,7 +163,7 @@ beforeEach(async () => {
     await catalog.createModel(actor, {
       providerId: provider.id,
       modelId,
-      displayName: modelId,
+      name: { zh: modelId },
       upstreamModelId: 'fixture',
       protocol
     });

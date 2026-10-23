@@ -1,3 +1,4 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { CapabilityItem } from './CapabilityDirectory';
 
 // Product explanations only. Operation-specific effects must not be inferred
@@ -294,7 +295,10 @@ export function capabilityDetails(capability: CapabilityItem) {
   const specific = details[capability.id];
   if (specific) return { description: specific[0], impact: specific[1] };
   // Owners supply the concise operation purpose for both built-ins and plugins.
-  const purpose = capability.description.replace(/^(让智能体|帮助智能体|智能体可以)/u, '');
+  const purpose = assetDisplayView(capability).description.replace(
+    /^(让智能体|帮助智能体|智能体可以)/u,
+    ''
+  );
   return {
     description: `智能体可以借助 KeeCo ${purpose}`,
     impact:

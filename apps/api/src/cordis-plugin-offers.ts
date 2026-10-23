@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { digestOf, sha256Hex } from './plugin-market-shared.js';
 
@@ -6,8 +7,15 @@ import { digestOf, sha256Hex } from './plugin-market-shared.js';
 export function cordisPluginOffer(document: CordisPluginDocument) {
   const offerId = `cordis.${sha256Hex(JSON.stringify([document.product.sourceNamespace, document.product.packageKey, ...(document.native ? [document.native.installationId] : [])])).slice(0, 40)}`;
   const display = {
-    name: document.product.name,
-    summary: document.product.summary,
+    ...assetLocalization(document.product),
+    name:
+      assetLocalization(document.product).name ??
+      assetLocalization({ name: document.product.name }).name ??
+      {},
+    summary:
+      assetLocalization(document.product).summary ??
+      assetLocalization({ summary: document.product.summary }).summary ??
+      {},
     providerName: document.product.publisher,
     icon: '',
     abilities: document.product.sceneTags,

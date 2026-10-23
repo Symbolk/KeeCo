@@ -165,7 +165,7 @@ it('accepts a creator command, saves a private Skill with retained code through 
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        displayName: 'Fixture',
+        name: { zh: 'Fixture' },
         upstreamModelId: 'fixture',
         protocol: 'openai.chat',
         contextLength: 32768,

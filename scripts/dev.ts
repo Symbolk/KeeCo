@@ -82,6 +82,7 @@ function startApi() {
         electronBinary!,
         [
           resolve('apps/desktop'),
+          `--user-data-dir=${join(config.personal!.dataRoot!, 'desktop-profile')}`,
           '--data-root',
           config.personal!.dataRoot!,
           '--node-binary',

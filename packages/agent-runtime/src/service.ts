@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import { modelFacingToolSchema } from './execution/tool-schema.js';
 import { discoveredModelTools } from './execution/tool-discovery.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
@@ -665,9 +666,11 @@ export class AgentRunService {
     // F02.1: seal the execution authority with the resolved binding, before
     // the row exists — the sealed kind is part of the run's durable identity
     // and a duplicate submission returns the original row's kind.
-    const executionKind = directExternalCapability(binding.binding) ? 'legacy' : this.defaultExecutionKind
-      ? this.defaultExecutionKind({ binding: binding.binding })
-      : 'legacy';
+    const executionKind = directExternalCapability(binding.binding)
+      ? 'legacy'
+      : this.defaultExecutionKind
+        ? this.defaultExecutionKind({ binding: binding.binding })
+        : 'legacy';
     let result: SubmitOutcome;
     try {
       result = await this.store.submitRun({
@@ -954,11 +957,14 @@ export class AgentRunService {
         initial = this.pinDriver({
           ...this.driver.initialize(run.input.prompt),
           phase: 'tools',
-          pendingTools: [{
-            // Host request correlation, not a generated entity or model-produced call.
-            toolCallId: `direct:${run.id}`, name: direct,
-            arguments: JSON.stringify({ prompt: run.input.prompt })
-          }]
+          pendingTools: [
+            {
+              // Host request correlation, not a generated entity or model-produced call.
+              toolCallId: `direct:${run.id}`,
+              name: direct,
+              arguments: JSON.stringify({ prompt: run.input.prompt })
+            }
+          ]
         });
       }
     } catch {
@@ -1756,7 +1762,10 @@ export class AgentRunService {
       | readonly {
           capability: string;
           operations: readonly string[];
-          display?: { readonly provider: string; readonly operation: string };
+          display?: AssetLocalization & {
+            readonly provider: import('@keeco/contracts').AssetText;
+            readonly operation: import('@keeco/contracts').AssetText;
+          };
         }[]
       | null
   ): ModelToolSpec[] {
@@ -3093,13 +3102,24 @@ export class AgentRunService {
     if (directExternalCapability(run.binding)) {
       const call = roundCalls.length === 1 ? roundCalls[0] : undefined;
       const result = call?.result;
-      if (!call || call.status !== 'succeeded' || result?.state !== 'completed' ||
-          typeof result.output !== 'string') {
-        await this.failRun(run, 'internal_error', '外部智能体未确认任务完成，请检查连接或审批结果。');
+      if (
+        !call ||
+        call.status !== 'succeeded' ||
+        result?.state !== 'completed' ||
+        typeof result.output !== 'string'
+      ) {
+        await this.failRun(
+          run,
+          'internal_error',
+          '外部智能体未确认任务完成，请检查连接或审批结果。'
+        );
         return;
       }
       await this.applyDriverTransition(state, run.driverVersion, runId, (current) => ({
-        ...current, phase: 'done', pendingTools: [], finalOutput: result.output as string
+        ...current,
+        phase: 'done',
+        pendingTools: [],
+        finalOutput: result.output as string
       }));
       await this.step(runId);
       return;

@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import type { AgentPlatformStore } from '@keeco/agent-platform';
 import type { SkillService } from '@keeco/skills';
 import type { ConversionProductWriter } from '../ports.js';
@@ -54,7 +55,7 @@ export function createCatalogProductWriter(
           return {
             kind: 'agent',
             id: agent.id,
-            name: agent.name,
+            name: localizedAsset(agent, 'zh-CN').name,
             revision: `draft:${draft.version}`,
             definitionDigest: draft.digest
           };
@@ -70,7 +71,7 @@ export function createCatalogProductWriter(
           return {
             kind: 'workflow',
             id: workflow.id,
-            name: workflow.name,
+            name: localizedAsset(workflow, 'zh-CN').name,
             revision: `draft:${draft.version}`,
             definitionDigest: draft.digest
           };
@@ -93,7 +94,7 @@ export function createCatalogProductWriter(
           return {
             kind: 'skill',
             id: skill.id,
-            name: skill.name,
+            name: localizedAsset(skill, 'zh-CN').name,
             revision: 'draft:1',
             definitionDigest: draft.contentDigest
           };

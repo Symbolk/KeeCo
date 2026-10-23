@@ -310,7 +310,7 @@ it('executes model-generated questions and GenUI through the real SQLite Harness
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        displayName: '隔离模型',
+        name: { zh: '隔离模型' },
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },

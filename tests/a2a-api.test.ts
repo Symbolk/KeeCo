@@ -471,7 +471,7 @@ async function startProductionHarness(
     modelId: 'gpt-loopback',
     legacyModelIds: [],
     upstreamModelId: 'gpt-loopback-upstream',
-    displayName: 'Loopback',
+    name: { zh: 'Loopback' },
     protocol: 'openai.chat'
   });
 

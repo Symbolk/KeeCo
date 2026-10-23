@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -116,8 +117,9 @@ const DEBUG_ADMISSION_STATUS: Record<string, number> = {
 function toWorkflowView(workflow: WorkflowRecord, draft: WorkflowDraftRecord | null) {
   return {
     id: workflow.id,
+    ...assetLocalization(draft?.spec.metadata),
     name: workflow.name,
-    ...(draft?.spec.metadata.description ? { description: draft.spec.metadata.description } : {}),
+
     ...(draft && draft.spec.metadata.tags.length > 0 ? { tags: draft.spec.metadata.tags } : {}),
     version: workflow.version,
     createdBy: workflow.createdBy,
@@ -388,7 +390,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   app.post('/api/v1/workflows', async (request, reply) => {
     const who = await resolveActor(request);
     const body = (request.body ?? {}) as {
-      name?: string;
+      name?: import('@keeco/contracts').AssetText;
       spec?: unknown;
       idempotencyKey?: string;
     };
@@ -410,7 +412,10 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
 
   app.post('/api/v1/workflows/imports', async (request, reply) => {
     const who = await resolveActor(request);
-    const body = (request.body ?? {}) as { name?: string; source?: unknown };
+    const body = (request.body ?? {}) as {
+      name?: import('@keeco/contracts').AssetText;
+      source?: unknown;
+    };
     try {
       if (typeof body.name !== 'string' || body.source === undefined)
         throw new AgentPlatformError('agent_invalid', 'name and source are required');
@@ -732,7 +737,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
     const body = (request.body ?? {}) as {
       revisionId?: string;
       channel?: 'stable' | 'beta' | 'canary';
-      releaseNotes?: string;
+      releaseNotes?: import('@keeco/contracts').AssetText;
       rolloutConstraints?: string[];
       environmentId?: string;
       executionMode?: 'auto' | 'sandbox' | 'platform' | 'external';

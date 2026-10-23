@@ -144,7 +144,7 @@ export class AgentPlatformError extends Error {
 export interface AgentRecord {
   readonly id: string;
   readonly tenantId: string;
-  readonly name: string;
+  readonly name: import('@keeco/contracts').LocalizedText;
   readonly boundWorkflowId: string | null;
   /**
    * Server-side avatar identity (T1): a bundled static path or
@@ -256,8 +256,8 @@ export interface AgentRevisionRecord {
 export interface WorkflowRecord {
   readonly id: string;
   readonly tenantId: string;
-  readonly name: string;
-  readonly description: string;
+  readonly name: import('@keeco/contracts').LocalizedText;
+  readonly description: import('@keeco/contracts').LocalizedText;
   readonly tags: readonly string[];
   readonly version: number;
   readonly idempotencyKey: string | null;

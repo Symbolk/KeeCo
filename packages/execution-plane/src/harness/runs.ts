@@ -23,7 +23,11 @@ import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-resp
 import { snapshotLoadedSkills } from './skill-snapshot.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
-import { contextOverflowRecovery, confirmedContextOverflow, type NativeContextOverflow } from './context-overflow.js';
+import {
+  contextOverflowRecovery,
+  confirmedContextOverflow,
+  type NativeContextOverflow
+} from './context-overflow.js';
 import { isProviderHttpError } from '@keeco/agent-runtime';
 import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import { NativeToolVisibility } from './tool-visibility.js';
@@ -41,10 +45,7 @@ import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
 import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
-import {
-  modelFacingToolSchema,
-  ReferenceMaterialChangedError
-} from '@keeco/agent-runtime';
+import { modelFacingToolSchema, ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
@@ -531,9 +532,11 @@ export class AgentRunBridge {
           input.executionBinding,
           this.generation.internalContext().tools.definitions()
         );
-        const visibility = input.sessionContext && input.executionBinding?.tools.some(
-          (tool) => tool.capability === 'agent.capabilities'
-        ) ? new NativeToolVisibility() : undefined;
+        const visibility =
+          input.sessionContext &&
+          input.executionBinding?.tools.some((tool) => tool.capability === 'agent.capabilities')
+            ? new NativeToolVisibility()
+            : undefined;
         if (visibility) {
           if (input.resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
           agentCtx.on('tools/commit', async (exec, result) => {
@@ -549,28 +552,38 @@ export class AgentRunBridge {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
           const visible = visibility ? visibility.project(schemas) : schemas;
-          return visible.filter((schema) => {
-            const definition = scopedTools?.get(schema.name);
-            return taskModeAllowsTool(input.sessionContext?.executionOptions?.taskMode, definition
-              ? { sideEffect: definition.sideEffect ?? 'external-unknown', executionPin: definition.executionPin }
-              : undefined);
-          }).map((schema) => {
-            const pin = scopedTools?.get(schema.name)?.executionPin;
-            // Fixed-operation tools have no operation argument to constrain.
-            if (!pin || pin.operation !== undefined) return schema;
-            const sealed = input.executionBinding!.tools.find(
-              (tool) => tool.capability === pin.capability
-            );
-            if (!sealed) return schema;
-            return { ...schema, parameters: modelFacingToolSchema(schema.parameters, sealed) };
-          });
+          return visible
+            .filter((schema) => {
+              const definition = scopedTools?.get(schema.name);
+              return taskModeAllowsTool(
+                input.sessionContext?.executionOptions?.taskMode,
+                definition
+                  ? {
+                      sideEffect: definition.sideEffect ?? 'external-unknown',
+                      executionPin: definition.executionPin
+                    }
+                  : undefined
+              );
+            })
+            .map((schema) => {
+              const pin = scopedTools?.get(schema.name)?.executionPin;
+              // Fixed-operation tools have no operation argument to constrain.
+              if (!pin || pin.operation !== undefined) return schema;
+              const sealed = input.executionBinding!.tools.find(
+                (tool) => tool.capability === pin.capability
+              );
+              if (!sealed) return schema;
+              return { ...schema, parameters: modelFacingToolSchema(schema.parameters, sealed) };
+            });
         };
         agentCtx.on('tools/pre-execute', async (exec, next) => {
           const mode = input.sessionContext?.executionOptions?.taskMode;
           if (!taskModeAllowsTool(mode, agentCtx.tools.dispatchFacts(exec))) {
-            throw new Error(mode === 'plan'
-              ? '当前为计划模式，此操作会修改资源。请先审阅方案，再通过新输入选择执行。'
-              : '当前为问答模式，此操作会修改资源。需要实际操作时，请通过新输入选择执行。');
+            throw new Error(
+              mode === 'plan'
+                ? '当前为计划模式，此操作会修改资源。请先审阅方案，再通过新输入选择执行。'
+                : '当前为问答模式，此操作会修改资源。需要实际操作时，请通过新输入选择执行。'
+            );
           }
           if (!exec.agent || hold.toolRecovery) return next();
           const pending = await this.ledger.loadRunInputs(ownership.runId);
@@ -596,7 +609,9 @@ export class AgentRunBridge {
                 ? [
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
                     'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
-                  ].filter(Boolean).join('\n\n')
+                  ]
+                    .filter(Boolean)
+                    .join('\n\n')
                 : ''
           });
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
@@ -628,12 +643,16 @@ export class AgentRunBridge {
               result.tools = projectTools(result.tools);
               context.signal?.throwIfAborted();
               const reminder = nativePlanProgressReminder(
-                ownership.runId, await this.ledger.loadCorrelations(ownership.runId)
+                ownership.runId,
+                await this.ledger.loadCorrelations(ownership.runId)
               );
               context.signal?.throwIfAborted();
-              if (reminder) result.contexts.push({
-                name: `keeco-plan-progress:${ownership.runId}`, text: reminder, interpolate: false
-              });
+              if (reminder)
+                result.contexts.push({
+                  name: `keeco-plan-progress:${ownership.runId}`,
+                  text: reminder,
+                  interpolate: false
+                });
             }
             return result;
           });
@@ -1806,7 +1825,8 @@ function attachDurableToolDispatch(
       schemaDigest: facts
         ? `sha256:${createHash('sha256').update(JSON.stringify(facts.parameters)).digest('hex')}`
         : 'unavailable:not-dispatched',
-      ...(facts?.executionPin ? { executionPin: facts.executionPin } : {})
+      ...(facts?.executionPin ? { executionPin: facts.executionPin } : {}),
+      ...(facts?.display ? { display: facts.display } : {})
     };
     const begin = await ledger.beginDispatch({
       ownership,
@@ -1899,11 +1919,17 @@ function attachDurableDispatch(
       const overflowRecovery = (reason: string) =>
         modelInput && session && sessions && hold.compact && isAgentLoopRequest(options)
           ? contextOverflowRecovery({
-              runId: ownership.runId, callId, input: modelInput, reason, session, ledger,
+              runId: ownership.runId,
+              callId,
+              input: modelInput,
+              reason,
+              session,
+              ledger,
               compact: hold.compact,
               held: () => !hold.lost && holds.get(ownership.runtimeSessionId) === hold,
               flush: async () => {
-                if (!(await sessions.flush(session))) throw new Error('native_context_recovery_persistence_unavailable');
+                if (!(await sessions.flush(session)))
+                  throw new Error('native_context_recovery_persistence_unavailable');
               }
             })
           : null;
@@ -2099,7 +2125,9 @@ function attachDurableDispatch(
           return;
         }
         if (receipt.outcome === 'failed' && modelInput) {
-          const saved = (await ledger.loadCorrelations(ownership.runId, [callId])).find((row) => row.callId === callId);
+          const saved = (await ledger.loadCorrelations(ownership.runId, [callId])).find(
+            (row) => row.callId === callId
+          );
           if (saved && confirmedContextOverflow(saved, modelInput.requestDigest)) {
             const recovery = overflowRecovery(receipt.reason ?? '上下文超过模型容量');
             if (recovery) throw recovery;
@@ -2251,12 +2279,26 @@ function attachDurableDispatch(
                   : `dispatch ${callId} failed (${chunk.reason.kind})`;
               const cause = adapterFailureCause(chunk);
               const contextOverflow: NativeContextOverflow | undefined =
-                chunk.reason.kind === 'error' && modelInput && modelEntered && !modelOutputObserved &&
-                !options.signal?.aborted && !hold.lost && isProviderHttpError(cause) &&
-                cause.code === 'provider_context_exceeded' && (cause.status === 400 || cause.status === 403)
-                  ? { version: 'native-context-overflow-v1', requestDigest: modelInput.requestDigest, status: cause.status }
+                chunk.reason.kind === 'error' &&
+                modelInput &&
+                modelEntered &&
+                !modelOutputObserved &&
+                !options.signal?.aborted &&
+                !hold.lost &&
+                isProviderHttpError(cause) &&
+                cause.code === 'provider_context_exceeded' &&
+                (cause.status === 400 || cause.status === 403)
+                  ? {
+                      version: 'native-context-overflow-v1',
+                      requestDigest: modelInput.requestDigest,
+                      status: cause.status
+                    }
                   : undefined;
-              const failedResult = { ...assembler.result(), finish: chunk.reason, ...(contextOverflow ? { contextOverflow } : {}) };
+              const failedResult = {
+                ...assembler.result(),
+                finish: chunk.reason,
+                ...(contextOverflow ? { contextOverflow } : {})
+              };
               await ledger.recordReceipt(
                 record,
                 receiptOf(

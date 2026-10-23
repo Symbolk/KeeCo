@@ -20,9 +20,9 @@ export interface BuiltinToolContribution {
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   readonly executionTimeoutMs?: number;
   readonly display?: {
-    readonly provider: string;
-    readonly operation: string;
-    readonly summary?: string;
+    readonly provider: import('@keeco/contracts').AssetText;
+    readonly operation: import('@keeco/contracts').AssetText;
+    readonly summary?: import('@keeco/contracts').AssetText | undefined;
   };
   run(
     input: Record<string, unknown>,

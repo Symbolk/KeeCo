@@ -186,7 +186,7 @@ describePg('independent team spaces', () => {
         providerId: provider.json().data.id,
         modelId: 'team-model',
         upstreamModelId: 'upstream',
-        displayName: 'Team model'
+        name: { zh: 'Team model' }
       }
     });
     expect(model.statusCode, model.body).toBe(201);

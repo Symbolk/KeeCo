@@ -350,7 +350,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     // The local identity: linkee.<sourceKey>.<remoteAssetId>.
     const skill = await f.skills.getSkill(TENANT, { key: SKILL_KEY });
     expect(skill.id).toBe(installed.localSkillId);
-    expect(skill.name).toBe('word-processor');
+    expect(skill.name).toEqual({ zh: 'word-processor' });
     expect(skill.latestRevisionId).toBe(installed.localRevisionId);
 
     const revision = await f.skills.getRevision(TENANT, installed.localRevisionId!);
@@ -361,6 +361,8 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     // The sealed manifest is exactly the imported files, content-addressed.
     expect(revision.manifestDigest).toBe(
       canonicalSkillManifest({
+        name: { zh: 'word-processor' },
+        description: { zh: '文档整理技能，处理排版与批量转换任务。' },
         entry: 'SKILL.md',
         assets: [
           {
@@ -662,7 +664,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(installed.status).toBe('installed');
     const skill = await f.skills.getSkill(TENANT, { key: SKILL_KEY });
     expect(skill.id).toBe(installed.localSkillId);
-    expect(skill.name).toBe('community-event-kit');
+    expect(skill.name).toEqual({ zh: 'community-event-kit' });
     expect(skill.latestRevisionId).toBe(installed.localRevisionId);
   });
 
@@ -837,7 +839,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     expect(rows[0]?.skill).toMatchObject({
       id: installed.localSkillId,
       key: SKILL_KEY,
-      name: 'word-processor',
+      name: { zh: 'word-processor' },
       status: 'active'
     });
     expect(rows[0]?.revision).toEqual({

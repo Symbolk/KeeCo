@@ -152,7 +152,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
           providerId: sharedProvider.json().data.id,
           modelId: 'enterprise-model',
           upstreamModelId: 'upstream',
-          displayName: 'Enterprise'
+          name: { zh: 'Enterprise' }
         }
       });
       expect(sharedModel.statusCode).toBe(201);

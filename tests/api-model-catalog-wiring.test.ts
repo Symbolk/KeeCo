@@ -212,7 +212,7 @@ describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
         providerId: provider['id'],
         modelId: 'wiring-model',
         upstreamModelId: 'wiring-model-upstream',
-        displayName: 'Wiring Model'
+        name: { zh: 'Wiring Model' }
       }
     });
     expect(modelResponse.statusCode).toBe(201);

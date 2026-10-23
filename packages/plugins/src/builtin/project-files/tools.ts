@@ -107,7 +107,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.list',
       description:
-        'List one level of the file workspace of this session\'s project: files with their version and size, plus the subdirectories implied by deeper paths. Use prefixes to walk the tree; paths are workspace-relative like "src/index.ts".',
+        'List one level of the file workspace of this session\'s project: files with their version and size, plus subdirectories. Start here when exploring a project; omit prefix for its root, then use returned directory names as prefixes to walk the tree. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
       schema: z.strictObject({
         prefix: z.string().max(512).optional()
       }),
@@ -124,7 +124,7 @@ export function projectFileNativeTools(
     {
       id: 'project.files.read',
       description:
-        "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
+        "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Discover project.files.list and list the directory before choosing files; do not guess filenames or pass directories, '.' or '/' to this reader. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
       schema: z.strictObject({
         path: z.string().min(1).max(512),
         offset: z.number().int().min(0).max(64_000_000).optional(),

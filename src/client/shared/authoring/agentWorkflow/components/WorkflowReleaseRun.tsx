@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, Button, Input, InputNumber, Select, Space, Spin } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
@@ -54,6 +56,7 @@ function WorkflowReleaseRunForViewer({
   viewerId: string;
   onSessionOpened?: (() => void) | undefined;
 }) {
+  const { i18n } = useTranslation();
   const navigate = useNavigate();
   const storageKey = `workflow-release-run:${viewerId}:${release.workflowId}:${release.id}`;
   const [spec, setSpec] = useState<WorkflowSpec>();
@@ -169,7 +172,9 @@ function WorkflowReleaseRunForViewer({
           const value = values[field.name];
           if (value === undefined || value === '') {
             if (field.required && field.schema.type !== 'null')
-              throw new Error(`请填写${fieldLabel(field.name)}。`);
+              throw new Error(
+                `请填写${localizedText(field.schema.presentation?.label, i18n.language) || fieldLabel(field.name)}。`
+              );
             if (field.required) parsed[field.name] = null;
             continue;
           }
@@ -238,11 +243,18 @@ function WorkflowReleaseRunForViewer({
           ) : null}
           {fields.map((field) => (
             <label key={field.name} style={{ display: 'block' }}>
-              {fieldLabel(field.name)}
+              {localizedText(field.schema.presentation?.label, i18n.language) ||
+                fieldLabel(field.name)}
               {field.required ? '（必填）' : ''}
+              {field.schema.presentation?.help ? (
+                <p>{localizedText(field.schema.presentation.help, i18n.language)}</p>
+              ) : null}
               <WorkflowInput
                 schema={field.schema}
-                label={fieldLabel(field.name)}
+                label={
+                  localizedText(field.schema.presentation?.label, i18n.language) ||
+                  fieldLabel(field.name)
+                }
                 value={displayedValue(field.name)}
                 disabled={!!intent || busy}
                 onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
@@ -302,6 +314,27 @@ function WorkflowInput({
   disabled: boolean;
   onChange: (value: string | number | boolean | undefined) => void;
 }) {
+  const { i18n } = useTranslation();
+  const placeholder = localizedText(schema.presentation?.placeholder, i18n.language);
+  if (schema.presentation?.options?.length)
+    return (
+      <Select
+        aria-label={label}
+        placeholder={placeholder}
+        disabled={disabled}
+        value={value == null ? undefined : JSON.stringify(value)}
+        onChange={(key) =>
+          onChange(
+            schema.presentation?.options?.find((entry) => JSON.stringify(entry.value) === key)
+              ?.value ?? undefined
+          )
+        }
+        options={schema.presentation.options.map((entry) => ({
+          value: JSON.stringify(entry.value),
+          label: localizedText(entry.label, i18n.language)
+        }))}
+      />
+    );
   if (schema.type === 'boolean')
     return (
       <Select
@@ -333,7 +366,8 @@ function WorkflowInput({
       disabled={disabled}
       autoSize={{ minRows: 2, maxRows: 8 }}
       placeholder={
-        schema.type === 'object' || schema.type === 'array' ? '输入 JSON 内容' : undefined
+        placeholder ||
+        (schema.type === 'object' || schema.type === 'array' ? '输入 JSON 内容' : undefined)
       }
       onChange={(event) => onChange(event.target.value)}
     />

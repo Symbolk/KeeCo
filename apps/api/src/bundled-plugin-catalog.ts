@@ -1,3 +1,5 @@
+import { bundledPluginEnglish } from './bundled-plugin-translations.js';
+import type { AssetLocalization } from '@keeco/contracts';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import type { LockedProfile } from '@keeco/plugins';
 
@@ -7,12 +9,12 @@ import type { LockedProfile } from '@keeco/plugins';
 export interface BundledPluginDocument {
   /** Runtime adapter metadata from the mounted plugin, not marketplace state. */
   sessionModule?: import('@keeco/plugins').SessionPluginDescription;
-  schemaVersion: 'tlaic.plugin.display/v1';
-  product: {
+  schemaVersion: 'tlaic.plugin.display/v1' | 'keeco.plugin.display/v2' | 'keeco.plugin.display/v3';
+  product: AssetLocalization & {
     sourceNamespace: 'bundled';
     packageKey: string;
-    name: string;
-    summary: string;
+    name: import('@keeco/contracts').AssetText;
+    summary: import('@keeco/contracts').AssetText;
     documentation?: string;
     publisher: 'KeeCo';
     publisherOrigin: 'first-party';
@@ -42,10 +44,30 @@ export interface BundledPluginDocument {
 }
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
-  ['coding-skills', '编程技能', '提供需求分析、开发验证、Git 管理和代码审查的版本化技能。', ['代码', '技能']],
-  ['creator-registry', '创建流程注册', '登记创建处理器，连接会话需求、草稿和发布流程。', ['创建', '运行']],
-  ['optimization-registry', '优化流程注册', '协调优化处理器、候选评测和采用流程。', ['优化', '运行']],
-  ['automation-creator', '自动任务创建', '在会话中准备自动任务草稿，确认后发布。', ['自动化', '创建']],
+  [
+    'coding-skills',
+    '编程技能',
+    '提供需求分析、开发验证、Git 管理和代码审查的版本化技能。',
+    ['代码', '技能']
+  ],
+  [
+    'creator-registry',
+    '创建流程注册',
+    '登记创建处理器，连接会话需求、草稿和发布流程。',
+    ['创建', '运行']
+  ],
+  [
+    'optimization-registry',
+    '优化流程注册',
+    '协调优化处理器、候选评测和采用流程。',
+    ['优化', '运行']
+  ],
+  [
+    'automation-creator',
+    '自动任务创建',
+    '在会话中准备自动任务草稿，确认后发布。',
+    ['自动化', '创建']
+  ],
   ['sandbox', '代码执行环境', '为获准的调试和执行提供隔离文件与命令环境。', ['执行', '代码']],
   [
     'agent-creator',
@@ -162,12 +184,18 @@ export function bundledPluginCatalog(
     const readme = bundledPluginDocumentation(key)[0];
     return {
       ...(row.session ? { sessionModule: row.session } : {}),
-      schemaVersion: 'tlaic.plugin.display/v1',
+      schemaVersion: 'keeco.plugin.display/v3',
       product: {
         sourceNamespace: 'bundled',
         packageKey: key,
-        name: display.name,
-        summary: display.summary,
+        name: {
+          zh: display.name,
+          ...(bundledPluginEnglish[key] ? { en: bundledPluginEnglish[key][0] } : {})
+        },
+        summary: {
+          zh: display.summary,
+          ...(bundledPluginEnglish[key] ? { en: bundledPluginEnglish[key][1] } : {})
+        },
         ...(readme ? { documentation: readme.content } : {}),
         publisher: 'KeeCo',
         publisherOrigin: 'first-party',

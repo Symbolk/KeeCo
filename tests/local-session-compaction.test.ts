@@ -118,7 +118,7 @@ it('compacts through the SQLite model authority and retains original source on r
     const model = await post('/api/v1/models?scope=own', {
       providerId: provider.data.id,
       modelId: 'summary',
-      displayName: 'summary',
+      name: { zh: 'summary' },
       upstreamModelId: 'summary',
       protocol: 'openai.chat',
       contextLength: 32768,

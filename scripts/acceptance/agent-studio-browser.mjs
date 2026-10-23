@@ -373,7 +373,7 @@ try {
     providerId: provider.id,
     modelId: realModel ?? 'studio-fixture',
     upstreamModelId: realModel ?? 'studio-fixture',
-    displayName: liveBinding?.model.displayName ?? '隔离调试模型',
+    name: { zh: liveBinding?.model.displayName ?? '隔离调试模型' },
     protocol: 'openai.chat'
   });
   await app.listen({ host: '127.0.0.1', port: verify ? 0 : port });

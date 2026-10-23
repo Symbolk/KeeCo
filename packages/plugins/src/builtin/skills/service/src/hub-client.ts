@@ -1,3 +1,4 @@
+import { assetLocalization, documentAssetLocalization } from '@keeco/contracts';
 import { isIP } from 'node:net';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
@@ -374,10 +375,14 @@ export class SkillHubClient {
     return {
       remoteAssetId,
       publishSource: asPublishSource(row.publishSource),
-      name: row.assetName ?? row.name ?? remoteAssetId,
-      assetName: row.assetName,
-      assetNameEn: row.assetNameEn,
-      description: row.assetDescription ?? row.description ?? '',
+      name: assetLocalization({
+        ...row,
+        name: row.assetName ?? row.name ?? remoteAssetId,
+        nameZh: row.assetName,
+        nameEn: row.assetNameEn
+      }).name!,
+
+      description: { zh: row.assetDescription ?? row.description ?? '' },
       helpUrl: row.helpUrl,
       contactName: row.contactName,
       version: row.version,
@@ -386,8 +391,10 @@ export class SkillHubClient {
       tags: (row.tags ?? [])
         .filter((tag) => typeof tag.tagName === 'string' || typeof tag.tagEnName === 'string')
         .map((tag) => ({
-          tagName: tag.tagName ?? tag.tagEnName ?? '',
-          ...(tag.tagEnName ? { tagEnName: tag.tagEnName } : {})
+          label: {
+            ...(tag.tagName ? { zh: tag.tagName } : {}),
+            ...(tag.tagEnName ? { en: tag.tagEnName } : {})
+          }
         }))
     };
   }
@@ -410,9 +417,15 @@ export class SkillHubClient {
       const result: HubAssetDetail = {
         sourceKey,
         remoteAssetId,
+        ...documentAssetLocalization(parsed.catalogMetadata),
+        ...assetLocalization(parsed),
         key: parsed.key,
-        name: parsed.name ?? remoteAssetId,
-        description: parsed.description ?? '',
+        name: assetLocalization(parsed).name ??
+          assetLocalization({ name: parsed.name }).name ?? { zh: remoteAssetId },
+        description:
+          assetLocalization(parsed).description ??
+          assetLocalization({ description: parsed.description }).description ??
+          {},
         publishSource: asPublishSource(parsed.publishSource),
         latestVersion: parsed.latestVersion ?? undefined,
         author: parsed.author ?? undefined,
@@ -425,7 +438,7 @@ export class SkillHubClient {
           .filter((version) => typeof version.version === 'string' && version.version !== '')
           .map((version) => ({
             version: version.version!,
-            changelog: version.changelog ?? undefined,
+            changelog: version.changelog == null ? undefined : { zh: version.changelog },
             publishedAt: parseHubBeijingTime(version.publishedAt),
             packageAvailable: version.packageAvailable !== false
           })),

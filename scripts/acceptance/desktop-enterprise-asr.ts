@@ -134,7 +134,7 @@ try {
       providerId: provider.id,
       modelId: modelId!,
       upstreamModelId: modelId!,
-      displayName: displayName!,
+      name: { zh: displayName! },
       protocol: 'dashscope.asr.realtime',
       modelTypes: ['audio']
     });

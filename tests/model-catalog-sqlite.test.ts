@@ -53,7 +53,7 @@ const model = (overrides: Partial<Omit<ModelRecord, 'createdAt' | 'updatedAt'>> 
     upstreamModelId: 'acme-large',
     upstreamModelName: null,
     baseModelName: null,
-    displayName: 'Acme Large',
+    name: { en: 'Acme Large' },
     modelVendor: 'acme',
     modelTypes: ['chat'],
     modelFeatures: [],
@@ -98,14 +98,23 @@ afterEach(async () => {
 
 describe('providers', () => {
   it('reads only the model resource owner content policy and retains it across catalog recreation', async () => {
-    const policy = { dlpEnabled: true, dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'SECRET' }] };
-    await database.query('INSERT INTO gateway_security_policies VALUES(?,?)', [tenant, JSON.stringify(policy)]);
+    const policy = {
+      dlpEnabled: true,
+      dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'SECRET' }]
+    };
+    await database.query('INSERT INTO gateway_security_policies VALUES(?,?)', [
+      tenant,
+      JSON.stringify(policy)
+    ]);
     expect((await store.getSecurityPolicy(tenant)).dlpEnabled).toBe(true);
     expect((await store.getSecurityPolicy('other')).dlpEnabled).toBe(false);
     const reopened = new SqliteModelCatalogStore(database);
     await reopened.initialize();
     expect(await reopened.getSecurityPolicy(tenant)).toMatchObject(policy);
-    await database.query('UPDATE gateway_security_policies SET policy=? WHERE tenant_id=?', ['invalid-json', tenant]);
+    await database.query('UPDATE gateway_security_policies SET policy=? WHERE tenant_id=?', [
+      'invalid-json',
+      tenant
+    ]);
     await expect(store.getSecurityPolicy(tenant)).rejects.toThrow();
   });
   it('is partial-unique per (tenant, providerKey, owner) and frees the key on delete', async () => {
@@ -180,16 +189,16 @@ describe('models', () => {
     await provider();
     await model();
     const updated = await store.updateModel(tenant, 'm1', {
-      displayName: 'Renamed',
+      name: { zh: 'Renamed' },
       contextLength: null
     });
     expect(updated).toMatchObject({
-      displayName: 'Renamed',
+      name: { zh: 'Renamed' },
       contextLength: null,
       maxOutputTokens: 8_192,
       modelId: 'acme/large'
     });
-    expect(await store.updateModel('tenant-b', 'm1', { displayName: 'x' })).toBeNull();
+    expect(await store.updateModel('tenant-b', 'm1', { name: { zh: 'x' } })).toBeNull();
   });
 });
 
@@ -374,4 +383,62 @@ describe('personal preferences', () => {
       .catch((error: unknown) => error);
     expect((failure as CatalogError).httpStatus).toBe(403);
   });
+});
+
+it('retains bilingual model metadata through partial updates and database reopen', async () => {
+  await provider();
+  await model({
+    name: { zh: '通用模型', en: 'General model' },
+    description: { zh: '处理常见任务', en: 'Handle common tasks' }
+  });
+  await store.updateModel(tenant, 'm1', { name: { en: 'Updated model' }, description: { en: '' } });
+  await database.close();
+  database = await SqliteDatabase.open(join(directory, 'catalog.db'));
+  store = new SqliteModelCatalogStore(database);
+  await store.initialize();
+  expect(await store.getModel(tenant, 'm1')).toMatchObject({
+    name: { zh: '通用模型', en: 'Updated model' },
+    description: { zh: '处理常见任务', en: '' },
+    modelId: 'acme/large'
+  });
+});
+
+it('upgrades stored legacy model text once, removes old fields and retains an exact recovery copy', async () => {
+  await provider();
+  await model();
+  const row = (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'"))
+    .rows[0]!;
+  const old = JSON.parse(String(row.record));
+  delete old.name;
+  old.displayName = '旧模型';
+  old.nameEn = 'Legacy model';
+  old.descriptionZh = '旧描述';
+  const bytes = JSON.stringify(old);
+  await database.query("UPDATE model_catalog_entries SET record=? WHERE id='m1'", [bytes]);
+  const reopened = new SqliteModelCatalogStore(database);
+  await reopened.initialize();
+  const upgraded = await reopened.getModel(tenant, 'm1');
+  expect(upgraded).toMatchObject({
+    id: 'm1',
+    name: { zh: '旧模型', en: 'Legacy model' },
+    description: { zh: '旧描述' }
+  });
+  for (const field of ['displayName', 'nameEn', 'descriptionZh', 'originalText'])
+    expect(upgraded).not.toHaveProperty(field);
+  const stored = String(
+    (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'")).rows[0]!.record
+  );
+  expect(JSON.parse(stored)).not.toHaveProperty('displayName');
+  expect(
+    (await database.query("SELECT record FROM model_localization_backup WHERE id='m1'")).rows[0]!
+      .record
+  ).toBe(bytes);
+  await reopened.initialize();
+  expect(
+    (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'")).rows[0]!.record
+  ).toBe(stored);
+  expect(
+    (await database.query("SELECT record FROM model_localization_backup WHERE id='m1'")).rows[0]!
+      .record
+  ).toBe(bytes);
 });

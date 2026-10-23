@@ -134,7 +134,7 @@ async function fixture(reply: () => Promise<string>) {
     upstreamModelId: 'isolated-title-model',
     upstreamModelName: null,
     baseModelName: null,
-    displayName: 'Title protocol stand-in',
+    name: { zh: 'Title protocol stand-in' },
     modelVendor: null,
     modelTypes: ['chat'],
     modelFeatures: [],
@@ -299,17 +299,15 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     finish('模型标题');
     await h.restart();
     expect((await h.read(id)).title).toBe('人工确定的标题');
-    const events = await h
-      .host()
-      .runtime.context.personalLocalSessions.store.listEvents(
-        {
-          tenantId: (
-            await h.host().app.inject({ method: 'GET', url: '/api/v1/me', headers: h.headers })
-          ).json().tenantId
-        },
-        id,
-        { afterSeq: -1 }
-      );
+    const events = await h.host().runtime.context.personalLocalSessions.store.listEvents(
+      {
+        tenantId: (
+          await h.host().app.inject({ method: 'GET', url: '/api/v1/me', headers: h.headers })
+        ).json().tenantId
+      },
+      id,
+      { afterSeq: -1 }
+    );
     expect(
       events.events
         .filter((event) => event.type === 'session.renamed')

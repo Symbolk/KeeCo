@@ -227,7 +227,7 @@ try {
     const rows = Array.isArray(models) ? models : models.data;
     report.models = rows.map((x) => ({
       modelId: x.modelId,
-      displayName: x.displayName,
+      name: { zh: x.displayName },
       providerName: x.providerName
     }));
     await persist();
@@ -269,7 +269,7 @@ try {
       upstreamModelId: process.env.ANTHROPIC_MODEL,
       upstreamModelName: null,
       baseModelName: null,
-      displayName: '隔离真实模型',
+      name: { zh: '隔离真实模型' },
       modelVendor: null,
       modelTypes: ['chat'],
       modelFeatures: [],

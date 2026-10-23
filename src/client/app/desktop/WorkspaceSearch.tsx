@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { apiCommand } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -76,6 +77,7 @@ function WorkspaceSearchPanel({
   initialCategory = 'all',
   beforeNavigate
 }: SearchProps) {
+  const { i18n } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const management = useManagementScopes(user);
@@ -122,7 +124,12 @@ function WorkspaceSearchPanel({
       () => {
         void apiCommand<Response>(
           '/api/v1/search/query',
-          { query, category: requestCategory, offset },
+          {
+            query,
+            category: requestCategory,
+            offset,
+            language: i18n.language.startsWith('en') ? 'en' : 'zh'
+          },
           { signal: controller.signal }
         )
           .then((result) => {
@@ -158,7 +165,7 @@ function WorkspaceSearchPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [requestCategory, offset, query, signedIn, retry]);
+  }, [requestCategory, offset, query, signedIn, retry, i18n.language]);
 
   // 功能入口与该身份可见的管理菜单共用全局搜索。
   const apps = useMemo(() => {

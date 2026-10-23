@@ -314,7 +314,7 @@ describe('cloud use and management credentials (isolated TEST)', () => {
         providerId: provider.json().data.id,
         modelId: 'enterprise-model',
         upstreamModelId: 'enterprise-model',
-        displayName: 'Enterprise model'
+        name: { zh: 'Enterprise model' }
       }
     });
     expect(model.statusCode, model.body).toBe(201);

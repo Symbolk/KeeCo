@@ -1,3 +1,6 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
+import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
+import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { Alert, App, Button, Form, Input, Modal } from '@keeco/components/basic';
 import { BadgeCheck, Download, GitBranch, Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -10,10 +13,10 @@ import { DataTable } from '@keeco/components';
 import type { TenantSkillView } from '@keeco/shared/api';
 import SkillDrawer from './SkillDrawer';
 
-interface CreateSkillForm {
+interface CreateSkillForm extends Omit<AssetLocalization, 'name' | 'description'> {
   instruction: string;
-  name: string;
-  description?: string;
+  name: import('@keeco/contracts').AssetText;
+  description?: import('@keeco/contracts').AssetText;
 }
 
 export default function SkillsPage() {
@@ -50,13 +53,15 @@ export default function SkillsPage() {
     try {
       const skill = await createSkill.mutateAsync({
         instruction: values.instruction,
-        name: values.name.trim(),
-        description: values.description?.trim() || undefined
+        ...assetLocalization(values),
+        name: assetLocalization(values).name ?? localizedAsset(values, 'zh-CN').name,
+        description:
+          assetLocalization(values).description ?? localizedAsset(values, 'zh-CN').description
       });
-      void message.success(`技能 ${skill.name} 已保存，可以使用`);
+      void message.success(`技能 ${assetDisplayView(skill).name} 已保存，可以使用`);
       setCreateOpen(false);
       createForm.resetFields();
-      setDrawerSkill(skill);
+      setDrawerSkill(assetDisplayView(skill));
     } catch (error) {
       setCreateError(
         error instanceof Error && error.message ? error.message : '创建失败，请稍后重试'
@@ -169,23 +174,7 @@ export default function SkillsPage() {
       >
         <Form form={createForm} layout="vertical" disabled={createSkill.isPending}>
           {createError ? <Alert type="error" title={createError} showIcon /> : null}
-          <Form.Item
-            name="name"
-            label="名称"
-            rules={[
-              { required: true, message: '请输入名称' },
-              { max: 200, message: '名称不能超过 200 字符' }
-            ]}
-          >
-            <Input placeholder="如 周报摘要技能" />
-          </Form.Item>
-          <Form.Item
-            name="description"
-            label="描述"
-            rules={[{ max: 2000, message: '描述不能超过 2000 字符' }]}
-          >
-            <Input.TextArea rows={3} placeholder="技能的用途与适用场景" />
-          </Form.Item>
+          <AssetLocalizationFields />
           <Form.Item
             name="instruction"
             label="技能正文"

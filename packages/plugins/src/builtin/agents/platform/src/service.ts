@@ -1,3 +1,4 @@
+import { assetLocalization, localizedText, migrateAssetDocument } from '@keeco/contracts';
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { createHash } from 'node:crypto';
 import {
@@ -53,7 +54,7 @@ export class AgentAuthoringService {
    */
   async createAgent(input: {
     tenantId: string;
-    name: string;
+    name: import('@keeco/contracts').AssetText;
     actor: string;
     spec?: unknown;
     idempotencyKey?: string;
@@ -61,12 +62,18 @@ export class AgentAuthoringService {
     avatarRef?: string | null;
   }): Promise<{ agent: AgentRecord; replayed: boolean }> {
     requireValues(input.tenantId, input.actor);
-    const name = input.name.trim();
-    if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    let name: import('@keeco/contracts').LocalizedText;
+    try {
+      name = assetLocalization({ name: input.name }).name;
+    } catch {
+      throw new AgentPlatformError('agent_invalid', 'name is invalid');
+    }
+    const displayName = localizedText(name).trim();
+    if (displayName === '') throw new AgentPlatformError('agent_invalid', 'name is required');
     const spec =
       input.spec !== undefined
-        ? parseAuthoringSpec(input.spec, parseAgentSpec)
-        : defaultAgentSpec(name);
+        ? parseAuthoringSpec(migrateAssetDocument(input.spec), parseAgentSpec)
+        : migrateAssetDocument(defaultAgentSpec(displayName));
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
@@ -195,7 +202,7 @@ export class AgentAuthoringService {
     requireValues(input.actor);
     const current = await this.getDraft(input.tenantId, input.agentId);
     assertVersion(input.expectedVersion, current.version);
-    const spec = parseAuthoringSpec(input.spec, parseAgentSpec);
+    const spec = parseAuthoringSpec(migrateAssetDocument(input.spec), parseAgentSpec);
     if (!isAgentSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',

@@ -84,7 +84,7 @@ const stats = {
 };
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (...args) => {
-  const url = String(args[0] instanceof Request ? args[0].url : args[0]);
+  const url = String(args[0] instanceof globalThis.Request ? args[0].url : args[0]);
   if (url.startsWith(upstream)) {
     if (++stats.requests > 60) throw Error('Real-model acceptance request budget exhausted');
     console.log(JSON.stringify({ event: 'real-provider-request', number: stats.requests }));
@@ -105,7 +105,9 @@ async function report() {
     traces = (await db.query('SELECT record FROM data_model_traces')).rows.map((r) =>
       JSON.parse(String(r.record))
     );
-  } catch {}
+  } catch {
+    /* Optional trace table can be absent. */
+  }
   await writeFile(
     join(evidence, 'report.json'),
     JSON.stringify({ ...stats, runs, calls, traces }, null, 2),
@@ -190,7 +192,7 @@ try {
       });
       if (response.body) for await (const chunk of response.body) res.write(chunk);
       res.end();
-    } catch (error) {
+    } catch {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
       res.end(
         JSON.stringify({
@@ -251,7 +253,7 @@ try {
     upstreamModelId: modelEnv.ANTHROPIC_MODEL,
     upstreamModelName: null,
     baseModelName: null,
-    displayName: `真实模型 ${modelEnv.ANTHROPIC_MODEL}`,
+    name: { zh: `真实模型 ${modelEnv.ANTHROPIC_MODEL}` },
     modelVendor: null,
     modelTypes: ['chat'],
     modelFeatures: [],

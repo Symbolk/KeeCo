@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import type {
   GrantRecord,
   ModelPreferenceRecord,
@@ -17,14 +18,13 @@ export interface ProviderPatch {
   status?: ProviderRecord['status'];
 }
 
-export interface ModelPatch {
+export interface ModelPatch extends AssetLocalization {
   providerId?: string;
   modelId?: string;
   legacyModelIds?: readonly string[];
   upstreamModelId?: string;
   upstreamModelName?: string | null;
   baseModelName?: string | null;
-  displayName?: string;
   modelVendor?: string | null;
   modelTypes?: readonly string[];
   modelFeatures?: readonly string[];
@@ -56,7 +56,9 @@ export interface ListPage {
 /** Store port for the model catalog. All reads/writes are tenant-scoped. */
 export interface ModelCatalogStore {
   /** Live content policy of the actual model resource owner, independent of the caller's home. */
-  getSecurityPolicy(tenantId: string): Promise<import('../security-policy.js').GatewaySecurityPolicy>;
+  getSecurityPolicy(
+    tenantId: string
+  ): Promise<import('../security-policy.js').GatewaySecurityPolicy>;
   getCatalogDefault(tenantId: string): Promise<string | null>;
   setCatalogDefault(tenantId: string, modelCatalogId: string, updatedBy: string): Promise<void>;
   // Providers

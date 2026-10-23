@@ -6,6 +6,59 @@ import {
   presentCall
 } from './callPresentation';
 
+it('names historical native calls and decodes their failure envelopes without changing receipts', () => {
+  const receipt = {
+    parameters: JSON.stringify({ path: 'README.md' }),
+    output: JSON.stringify({
+      isError: true,
+      error: { message: 'project_file_not_found: 本地文件不存在。' },
+      content: []
+    }),
+    reason: 'project_file_not_found: 本地文件不存在。'
+  };
+  const view = presentCall({
+    tool: 'project.files.read',
+    status: 'failed',
+    detail: JSON.stringify(receipt)
+  });
+  expect(view).toMatchObject({
+    label: '读取项目文件',
+    subject: 'README.md',
+    error: receipt.reason,
+    hasOutput: false,
+    status: 'failed',
+    technical: receipt
+  });
+  expect(
+    presentCall({
+      tool: 'external.claude-code.run',
+      status: 'external-unknown',
+      receipt: { reason: 'external_agent_claude_version_unsupported' }
+    })
+  ).toMatchObject({
+    label: 'Claude Code · 执行任务',
+    status: 'unknown',
+    error: 'external_agent_claude_version_unsupported'
+  });
+  expect(presentCall({ tool: '', status: 'failed' }).label).toBe('未识别的工具调用');
+});
+
+it('unwraps native success values without treating content envelopes as business output', () => {
+  expect(
+    presentCall({
+      tool: 'project.files.list',
+      status: 'succeeded',
+      receipt: {
+        output: { isError: false, value: { entries: [{ name: '设计.docx' }] }, content: [] }
+      }
+    })
+  ).toMatchObject({
+    label: '浏览项目文件',
+    output: { entries: [{ name: '设计.docx' }] },
+    hasOutput: true
+  });
+});
+
 it('shows an unsent superseded model call without implying a result or pending execution', () => {
   expect(
     presentCall({
@@ -257,7 +310,7 @@ it('presents known activities in human language while retaining their exact iden
 });
 it('does not invent the purpose of unknown functions or discard their original identifier', () => {
   expect(presentCall({ tool: 'plugin.private_function_v2' })).toMatchObject({
-    label: '使用工具',
+    label: '使用工具 · plugin.private_function_v2',
     identity: 'plugin.private_function_v2'
   });
   expect(presentCall({ tool: 'custom', title: '核对库存' })).toMatchObject({
@@ -297,7 +350,7 @@ it('renders server-provided actions independently of the original function name'
   ).toMatchObject({ label: '读取文件', category: 'read', subject: 'session.ts' });
   expect(
     presentCall({ tool: 'plugin.opaque-v7', activity: { version: 99, action: 'fileRead' } })
-  ).toMatchObject({ label: '使用工具' });
+  ).toMatchObject({ label: '使用工具 · plugin.opaque-v7' });
 });
 
 it('presents the real Office operation and filename without exposing internal identifiers', () => {
@@ -524,7 +577,9 @@ it('shows declared plugin and operation while retaining the protocol identity', 
     });
     expect(view.label).toBe(`${label} · 保存草稿`);
   }
-  expect(presentCall({ tool: 'skill_creator_create' }).label).toBe('使用工具');
+  expect(presentCall({ tool: 'skill_creator_create' }).label).toBe(
+    '使用工具 · skill_creator_create'
+  );
 });
 
 it('uses the same declared display for live events before history hydration', () => {

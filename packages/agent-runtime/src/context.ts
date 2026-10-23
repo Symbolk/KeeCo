@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import type { DriverTranscriptEntry, AgentContextComposer } from '@keeco/agent-protocol';
 export * from '@keeco/agent-protocol/context';
 
@@ -9,7 +10,10 @@ export const SESSION_EXECUTION_INSTRUCTIONS =
  * the schema, where the model chooses the operation, without rewriting output. */
 export function describeToolForModel(
   description: string,
-  display?: { readonly provider: string; readonly operation: string }
+  display?: AssetLocalization & {
+    readonly provider: import('@keeco/contracts').AssetText;
+    readonly operation: import('@keeco/contracts').AssetText;
+  }
 ): string {
   if (!display) return description;
   return (

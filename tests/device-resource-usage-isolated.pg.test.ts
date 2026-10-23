@@ -99,7 +99,7 @@ it.each([
           providerId: createdProvider.json().data.id,
           modelId: 'isolated-model',
           upstreamModelId: 'isolated-upstream',
-          displayName: 'Enterprise model',
+          name: { zh: 'Enterprise model' },
           protocol: 'openai.chat',
           ...(bounded ? { contextLength: 100000, maxOutputTokens: 64 } : {}),
           pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }

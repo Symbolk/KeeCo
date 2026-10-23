@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
   canonicalizeSpec,
@@ -69,8 +70,8 @@ function reference(
   return {
     kind: 'agent',
     entityId: id,
-    name: spec.metadata.name,
-    summary: spec.metadata.description ?? '',
+    name: localizedAsset(spec.metadata, 'zh-CN').name,
+    summary: localizedAsset(spec.metadata, 'zh-CN').description,
     version,
     digest: creatorDigest({ specDigest: canonicalizeSpec(spec).digest, authoring }),
     authoring
@@ -277,7 +278,7 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
         const { agent } = await options.agents.createAgent({
           tenantId: input.actor.tenantId,
           actor: input.actor.userId,
-          name: authoring.content.name,
+          name: localizedAsset(authoring.content, 'zh-CN').name,
           spec,
           idempotencyKey: `creator:${creatorDigest({ actor: creatorActorIdentity(input.actor), operationKey: input.operationKey })}`
         });

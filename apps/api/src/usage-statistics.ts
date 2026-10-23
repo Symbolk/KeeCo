@@ -337,7 +337,7 @@ export function registerUsageStatisticsRoutes(
         'by_model',
         'model_id',
         'LEFT JOIN models m ON m.id = e.model_catalog_id',
-        `m.display_name`
+        `COALESCE(m.name->>'zh',m.name->>'en','')`
       );
       await breakdown(
         'by_provider',

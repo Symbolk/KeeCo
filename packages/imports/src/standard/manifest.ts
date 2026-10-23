@@ -1,3 +1,4 @@
+import { documentAssetLocalization } from '@keeco/contracts';
 import { decodeUtf8 } from '../formats/util.js';
 import { PLUGIN_SCHEMA, diagnostic, isObject } from './types.js';
 import type { StandardDiagnostic } from './types.js';
@@ -19,6 +20,7 @@ export function parseStandardManifest(bytes: Uint8Array): {
   if (!isObject(raw)) throw new Error('plugin.json must contain an object');
   if (raw['$schema'] !== PLUGIN_SCHEMA)
     throw new Error('Unsupported or missing Agent Plugins schema');
+  documentAssetLocalization(raw);
   const name = raw['name'];
   if (
     typeof name !== 'string' ||

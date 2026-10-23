@@ -21,7 +21,8 @@ const report = {
   cleaned: false
 };
 const calls = [];
-let completionMode = false, completionStep = 0;
+let completionMode = false,
+  completionStep = 0;
 const completionObjective = '读取当前会话，并核对会话归属。';
 const wire = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
@@ -50,15 +51,39 @@ const wire = createServer(async (req, res) => {
   }
   calls.push(body);
   const completionCalls = [
-    { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['session.current', 'agent.finish'] }) },
+    {
+      name: 'agent_capabilities',
+      arguments: JSON.stringify({ names: ['session.current', 'agent.finish'] })
+    },
     { name: 'session_current', arguments: '{}' },
-    { name: 'agent_finish', arguments: JSON.stringify({ status: 'completed', summary: '已核对当前会话。', goalCompletion: {
-      objective: completionObjective, summary: '已读取当前会话及其项目归属。',
-      criteria: [{ requirement: '从当前会话服务读取实际归属信息', callIds: ['goal-completion-2'] }]
-    } }) }
+    {
+      name: 'agent_finish',
+      arguments: JSON.stringify({
+        status: 'completed',
+        summary: '已核对当前会话。',
+        goalCompletion: {
+          objective: completionObjective,
+          summary: '已读取当前会话及其项目归属。',
+          criteria: [
+            { requirement: '从当前会话服务读取实际归属信息', callIds: ['goal-completion-2'] }
+          ]
+        }
+      })
+    }
   ];
   const completionCall = completionMode ? completionCalls[completionStep++] : undefined;
-  const delta = completionCall ? { role: 'assistant', tool_calls: [{ index: 0, id: `goal-completion-${completionStep}`, type: 'function', function: completionCall }] }
+  const delta = completionCall
+    ? {
+        role: 'assistant',
+        tool_calls: [
+          {
+            index: 0,
+            id: `goal-completion-${completionStep}`,
+            type: 'function',
+            function: completionCall
+          }
+        ]
+      }
     : { role: 'assistant', content: '已完成本轮隔离检查。' };
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for (const entry of [
@@ -149,7 +174,7 @@ try {
     {
       providerId: provider.data.id,
       modelId: 'fixture',
-      displayName: '目标隔离模型',
+      name: { zh: '目标隔离模型' },
       upstreamModelId: 'fixture',
       protocol: 'openai.chat',
       contextLength: 100000,
@@ -278,7 +303,7 @@ try {
   // Revoke the selected model after the human context is accepted, before
   // goal creation reaches the host. The UI does not inject a refused result.
   let revoked = false;
-  await page.route(/\/sessions\/[^/]+\/goals$/, async route => {
+  await page.route(/\/sessions\/[^/]+\/goals$/, async (route) => {
     if (!revoked && route.request().method() === 'POST') {
       revoked = true;
       await post(`/api/v1/models/update?scope=own&id=${model.data.id}`, { status: 'disabled' });
@@ -286,7 +311,11 @@ try {
     await route.continue();
   });
   await page.getByRole('textbox').fill('等待模型恢复后重试的目标');
-  const refusedCreated = page.waitForResponse(response => /\/sessions\/[^/]+\/goals$/.test(new URL(response.url()).pathname) && response.request().method() === 'POST');
+  const refusedCreated = page.waitForResponse(
+    (response) =>
+      /\/sessions\/[^/]+\/goals$/.test(new URL(response.url()).pathname) &&
+      response.request().method() === 'POST'
+  );
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const refusedResponse = await refusedCreated;
   assert.equal(refusedResponse.status(), 201, await refusedResponse.text());
@@ -298,15 +327,25 @@ try {
     await page.keyboard.press('Escape');
   };
   await openGoals();
-  let pausedGoal = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(entry => entry.id === refusedGoal.id);
+  let pausedGoal = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
+    (entry) => entry.id === refusedGoal.id
+  );
   assert.equal(pausedGoal.status, 'paused');
   assert.equal(pausedGoal.nextWake, null);
   assert.equal(pausedGoal.attention.reason, 'model_unavailable');
   assert.equal(calls.length, 2);
-  assert.deepEqual(pausedGoal.tokenUsage, { status: 'available', charged: 0, reserved: 0, remaining: 200000 });
+  assert.deepEqual(pausedGoal.tokenUsage, {
+    status: 'available',
+    charged: 0,
+    reserved: 0,
+    remaining: 200000
+  });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openGoals();
-  const card = page.getByRole('region', { name: '目标续行' }).locator('.sess-goal-card').filter({ hasText: '等待模型恢复后重试的目标' });
+  const card = page
+    .getByRole('region', { name: '目标续行' })
+    .locator('.sess-goal-card')
+    .filter({ hasText: '等待模型恢复后重试的目标' });
   await card.getByText('等待处理', { exact: true }).waitFor();
   await card.getByText(/所选模型当前不可用或授权已变化/).waitFor();
   await page.screenshot({ path: join(evidence, 'goal-refused.png'), animations: 'disabled' });
@@ -315,9 +354,11 @@ try {
   const recoveryDeadline = Date.now() + 20000;
   let recovered;
   while (Date.now() < recoveryDeadline) {
-    recovered = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(entry => entry.id === refusedGoal.id);
+    recovered = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
+      (entry) => entry.id === refusedGoal.id
+    );
     if (recovered.tokenUsage?.charged === 110) break;
-    await new Promise(done => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 100));
   }
   assert.equal(calls.length, 3);
   assert.equal(recovered.status, 'budget_exhausted');
@@ -325,34 +366,64 @@ try {
   assert.deepEqual(recovered.quota, pausedGoal.quota);
   assert.deepEqual(recovered.authorization, pausedGoal.authorization);
   assert.equal(recovered.tokenUsage.charged, 110);
-  const recoveredInputs = await host.runtime.context.personalLocalSessions.admission.listInputs({ tenantId: refusedGoal.tenantId }, sessionId);
-  const recoveredWakes = recoveredInputs.filter(input => input.authorityCeiling?.goalContinuation?.goalId === refusedGoal.id);
+  const recoveredInputs = await host.runtime.context.personalLocalSessions.admission.listInputs(
+    { tenantId: refusedGoal.tenantId },
+    sessionId
+  );
+  const recoveredWakes = recoveredInputs.filter(
+    (input) => input.authorityCeiling?.goalContinuation?.goalId === refusedGoal.id
+  );
   assert.equal(recoveredWakes.length, 1);
   assert.equal(recoveredWakes[0].authorityCeiling.goalContinuation.wake, 1);
-  report.checks.push('real model revocation pauses without a call or wake charge, survives reload, and explicit retry preserves consent and budget');
+  report.checks.push(
+    'real model revocation pauses without a call or wake charge, survives reload, and explicit retry preserves consent and budget'
+  );
   const authorizations = (await get('/api/v1/account/capability-authorizations')).capabilities;
   const completionTools = ['agent.capabilities', 'session.current', 'agent.finish'];
-  const selected = authorizations.filter(entry => completionTools.includes(entry.id));
+  const selected = authorizations.filter((entry) => completionTools.includes(entry.id));
   assert.equal(selected.length, completionTools.length);
-  await post('/api/v1/account/capability-settings/batch', { enabled: true, items: selected.map(entry => ({ capability: entry.id, revision: entry.settingsRevision, definitionDigest: entry.definitionDigest })) });
+  await post('/api/v1/account/capability-settings/batch', {
+    enabled: true,
+    items: selected.map((entry) => ({
+      capability: entry.id,
+      revision: entry.settingsRevision,
+      definitionDigest: entry.definitionDigest
+    }))
+  });
   completionMode = true;
   const sourceCredential = await post('/api/v1/session-drafts', {}, 201);
-  const source = await post('/api/v1/session-inputs', { submissionToken: sourceCredential.submissionToken, sessionId, kind: 'context', text: completionObjective });
+  const source = await post('/api/v1/session-inputs', {
+    submissionToken: sourceCredential.submissionToken,
+    sessionId,
+    kind: 'context',
+    text: completionObjective
+  });
   const completionCredential = await post('/api/v1/session-drafts', {}, 201);
-  const { goal: completing } = await post(`/api/v1/sessions/${sessionId}/goals`, {
-    creationToken: completionCredential.submissionToken, objective: completionObjective,
-    sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
-    execution: { modelId: model.data.id, executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } },
-    nextWake: new Date().toISOString(), quota: { maxWakes: 1, maxTokens: 200000, maxElapsedMs: 60000 }
-  }, 201);
+  const { goal: completing } = await post(
+    `/api/v1/sessions/${sessionId}/goals`,
+    {
+      creationToken: completionCredential.submissionToken,
+      objective: completionObjective,
+      sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
+      execution: {
+        modelId: model.data.id,
+        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+      },
+      nextWake: new Date().toISOString(),
+      quota: { maxWakes: 1, maxTokens: 200000, maxElapsedMs: 60000 }
+    },
+    201
+  );
   let completed;
   // A new goal can observe the previous run before its settlement is projected.
   // The scheduler deliberately waits 30 seconds before retrying a busy session.
   const completionDeadline = Date.now() + 60000;
   while (Date.now() < completionDeadline) {
-    completed = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(entry => entry.id === completing.id);
+    completed = (await get(`/api/v1/sessions/${sessionId}/goals`)).goals.find(
+      (entry) => entry.id === completing.id
+    );
     if (completed.status === 'complete') break;
-    await new Promise(done => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 100));
   }
   assert.equal(completed.status, 'complete', JSON.stringify(completed));
   assert.equal(completed.completion.kind, 'agent_reported');
@@ -360,12 +431,20 @@ try {
   assert.equal(completionStep, 4);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openGoals();
-  const completedCard = page.getByRole('region', { name: '目标续行' }).locator('.sess-goal-card').filter({ hasText: completionObjective });
+  const completedCard = page
+    .getByRole('region', { name: '目标续行' })
+    .locator('.sess-goal-card')
+    .filter({ hasText: completionObjective });
   await completedCard.getByText('智能体报告完成', { exact: true }).waitFor();
   await completedCard.getByText('查看完成依据（1 项）', { exact: true }).click();
   await completedCard.getByText('从当前会话服务读取实际归属信息', { exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'goal-completion-report.png'), animations: 'disabled' });
-  report.checks.push('committed tool evidence completes the whole goal, survives reload and displays an agent report distinct from human confirmation');
+  await page.screenshot({
+    path: join(evidence, 'goal-completion-report.png'),
+    animations: 'disabled'
+  });
+  report.checks.push(
+    'committed tool evidence completes the whole goal, survives reload and displays an agent report distinct from human confirmation'
+  );
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

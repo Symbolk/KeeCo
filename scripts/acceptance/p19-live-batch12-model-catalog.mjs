@@ -216,7 +216,7 @@ const modelCreated = await call('POST', '/api/v1/models', cookie, {
   providerId,
   modelId: `batch12/${runKey}`,
   upstreamModelId: `batch12-model-${runKey}`,
-  displayName: `Batch12 Model ${runKey}`,
+  name: { zh: `Batch12 Model ${runKey}` },
   modelTypes: ['文本生成'],
   contextLength: 8192,
   pricing: { currency: 'CNY', inputPer1k: '0.0010', outputPer1k: '0.0020' }
@@ -386,7 +386,7 @@ const ownModel = await call('POST', '/api/self/v1/maas/models', memberCookie, {
   providerId: ownProviderId,
   modelId: `batch12-own/${runKey}`,
   upstreamModelId: `batch12-model-b-${runKey}`,
-  displayName: `Batch12 Own Model ${runKey}`
+  name: { zh: `Batch12 Own Model ${runKey}` }
 });
 if (ownModel.status !== 201 || !ownModel.json['data']?.['id']) {
   fail(`own model create: ${ownModel.status}`);

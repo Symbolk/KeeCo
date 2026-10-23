@@ -137,7 +137,7 @@ async function world() {
         providerId: (connection.json() as { data: { id: string } }).data.id,
         modelId: 'assistant-fixture',
         upstreamModelId: 'fixture',
-        displayName: 'Assistant fixture'
+        name: { zh: 'Assistant fixture' }
       }
     });
     expect(created.statusCode, created.body).toBe(201);
@@ -544,7 +544,7 @@ describePg('authenticated Cordis business acceptance', () => {
         providerId: model.providerId,
         modelId: 'assistant-fixture-profiled',
         upstreamModelId: 'fixture',
-        displayName: 'Assistant fixture (profiled)',
+        name: { zh: 'Assistant fixture (profiled)' },
         protocolCapabilities: { parameterProfile: executionPreferenceProfile }
       }
     });

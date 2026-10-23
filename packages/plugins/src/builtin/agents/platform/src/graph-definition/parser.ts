@@ -1,3 +1,4 @@
+import { localizedTextSchema, compatibleTextSchema, localizedText } from '@keeco/contracts';
 import { agentResearchSchema, sessionConnectorSelectionSchema } from '@keeco/contracts';
 // Definition grammar ported from the frozen first-party client.
 // Kept in the domain package: no runtime import from client/apps.
@@ -297,13 +298,42 @@ function validateMetadata(value: unknown): void {
   const object = closedObject(
     value,
     '/metadata',
-    ['key', 'name', 'description', 'tags'],
+    [
+      'key',
+      'name',
+      'description',
+      'tags',
+      'summary',
+      'originalText',
+      'nameZh',
+      'nameEn',
+      'descriptionZh',
+      'descriptionEn'
+    ],
     ['key', 'name', 'tags']
   );
+  for (const field of ['nameZh', 'nameEn', 'descriptionZh', 'descriptionEn']) {
+    if (object[field] !== undefined) {
+      const text = stringValue(object[field], '/metadata/' + field, true);
+      if (text.length > (field.startsWith('name') ? 200 : 8000))
+        fail('/metadata/' + field, 'text is too long');
+    }
+  }
+  if (object.summary !== undefined) compatibleTextSchema(1000).parse(object.summary);
+  if (object.originalText !== undefined) {
+    const original = closedObject(
+      object.originalText,
+      '/metadata/originalText',
+      ['name', 'description', 'summary'],
+      []
+    );
+    for (const [key, value] of Object.entries(original))
+      stringValue(value, '/metadata/originalText/' + key, true);
+  }
   identifier(object.key, '/metadata/key');
-  stringValue(object.name, '/metadata/name');
+  compatibleTextSchema(200).parse(object.name);
   if (object.description !== undefined) {
-    stringValue(object.description, '/metadata/description', true);
+    compatibleTextSchema().parse(object.description);
   }
   stringArray(object.tags, '/metadata/tags', identifier);
 }
@@ -449,7 +479,7 @@ function validateConversation(value: unknown): void {
     []
   );
   if (object.greeting !== undefined) {
-    const greeting = stringValue(object.greeting, '/conversation/greeting', true);
+    const greeting = localizedText(compatibleTextSchema(4000).parse(object.greeting));
     if ([...greeting].length > 4000) {
       fail('/conversation/greeting', 'greeting exceeds maximum length');
     }
@@ -461,7 +491,7 @@ function validateConversation(value: unknown): void {
     }
     for (const [index, item] of questions.entries()) {
       const path = `/conversation/suggestedQuestions/${index}`;
-      const question = stringValue(item, path, true);
+      const question = localizedText(compatibleTextSchema(200).parse(item));
       if (question.trim() === '') {
         fail(path, 'suggested question cannot be blank');
       }
@@ -512,7 +542,7 @@ function validateExperience(value: unknown): void {
     );
     identifier(surface.id, `${path}/id`);
     const kind = enumValue(surface.kind, `${path}/kind`, EXPERIENCE_SURFACE_KINDS);
-    stringValue(surface.title, `${path}/title`);
+    compatibleTextSchema(200).parse(surface.title);
     if (kind !== 'chat') {
       identifier(surface.serviceName, `${path}/serviceName`);
       normalizedPath(surface.path, `${path}/path`);
@@ -623,8 +653,12 @@ function validateNode(value: unknown, path: string, agentGraph: boolean): void {
   );
   identifier(node.id, `${path}/id`);
   if (node.displayName !== undefined) {
-    const displayName = stringValue(node.displayName, `${path}/displayName`, true).trim();
-    if ([...displayName].length > 80) {
+    const displayName = Object.values(
+      typeof node.displayName === 'object'
+        ? (compatibleTextSchema(80).parse(node.displayName) as Record<string, string>)
+        : { original: stringValue(node.displayName, `${path}/displayName`, true) }
+    ).join('');
+    if (typeof node.displayName === 'string' && [...displayName].length > 80) {
       fail(`${path}/displayName`, 'displayName must be at most 80 characters');
     }
     if (
@@ -1720,7 +1754,17 @@ function validateValueSchema(value: unknown, path: string): asserts value is Val
   const schema = closedObject(
     value,
     path,
-    ['type', 'description', 'nullable', 'format', 'enum', 'properties', 'required', 'items'],
+    [
+      'type',
+      'description',
+      'presentation',
+      'nullable',
+      'format',
+      'enum',
+      'properties',
+      'required',
+      'items'
+    ],
     ['type', 'enum', 'properties', 'required']
   );
   const type = enumValue(schema.type, `${path}/type`, [
@@ -1732,6 +1776,30 @@ function validateValueSchema(value: unknown, path: string): asserts value is Val
     'object',
     'array'
   ]);
+  if (schema.presentation !== undefined) {
+    const presentation = closedObject(
+      schema.presentation,
+      path + '/presentation',
+      ['label', 'help', 'placeholder', 'options'],
+      []
+    );
+    for (const field of ['label', 'help', 'placeholder'])
+      if (presentation[field] !== undefined)
+        localizedTextSchema(field === 'help' ? 8000 : 300).parse(presentation[field]);
+    if (presentation.options !== undefined)
+      for (const [index, item] of arrayValue(
+        presentation.options,
+        path + '/presentation/options'
+      ).entries()) {
+        const option = closedObject(item, path + '/presentation/options/' + index, [
+          'value',
+          'label'
+        ]);
+        if (option.value !== null && !['string', 'number', 'boolean'].includes(typeof option.value))
+          fail(path + '/presentation/options/' + index, 'option value must be scalar');
+        localizedTextSchema(300).parse(option.label);
+      }
+  }
   if (schema.description !== undefined) {
     const description = stringValue(schema.description, `${path}/description`, true);
     if ([...description].length > 500) {

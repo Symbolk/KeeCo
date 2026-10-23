@@ -1,3 +1,4 @@
+import { documentAssetLocalization } from '@keeco/contracts';
 import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
 import { sessionCommandSupply } from './session-command-plugins.js';
 import type { Pool, QueryResultRow } from 'pg';
@@ -30,6 +31,7 @@ export function standardMarketRelease(revision: StandardRevision): {
     ...(revision.originalVersion ? { version: revision.originalVersion } : {}),
     standardSequence: revision.sequence,
     product: {
+      ...documentAssetLocalization(manifest),
       sourceNamespace,
       packageKey: revision.packageKey,
       name,

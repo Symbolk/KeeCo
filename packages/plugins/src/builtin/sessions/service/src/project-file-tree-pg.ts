@@ -184,10 +184,12 @@ export class PgProjectFileTree {
     }
     return { prefix: head, entries: entries.slice(0, 2000), truncated: entries.length > 2000 };
   }
-  async observe(path: string) {
+  async observe(path: string): Promise<ReturnType<typeof observeProjectTreeNode>> {
     return observeProjectTreeNode(await this.state(), path);
   }
-  async createDirectory(input: { path: string }) {
+  async createDirectory(input: {
+    path: string;
+  }): Promise<ReturnType<typeof observeProjectTreeNode>> {
     const state = await this.state();
     await this.directories(state, planProjectDirectoryCreate(state, input.path));
     return this.observe(input.path);

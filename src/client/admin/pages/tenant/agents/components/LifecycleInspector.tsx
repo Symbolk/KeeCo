@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { i18n as assetI18n } from '@keeco/shared/i18n';
 import {
   Alert,
   App,
@@ -307,7 +309,9 @@ export function LifecycleDeploymentPanel({
                   {releaseChannelLabel(release.channel)}
                 </Tag>
               </Space>
-              <Paragraph>{release.releaseNotes || '无发布说明'}</Paragraph>
+              <Paragraph>
+                {localizedText(release.releaseNotes, assetI18n.language) || '无发布说明'}
+              </Paragraph>
             </div>
           </div>
         ))}

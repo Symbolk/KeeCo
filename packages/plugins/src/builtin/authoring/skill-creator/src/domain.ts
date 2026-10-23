@@ -1,3 +1,6 @@
+import { compatibleTextSchema } from '@keeco/contracts';
+import { localizedAsset } from '@keeco/contracts';
+import { assetLocalizationShape, assetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
   canonicalSkillManifest,
@@ -28,8 +31,9 @@ const contentSchema = z.strictObject({
       draftContentDigest: z.string().nullable()
     })
     .optional(),
-  name: z.string().trim().min(1).max(200),
-  description: z.string().trim().min(1).max(2000),
+  ...assetLocalizationShape,
+  name: compatibleTextSchema(200),
+  description: compatibleTextSchema(2000),
   instruction: z.string().trim().min(1).max(60000),
   references: creatorReferenceMaterials.optional()
 });
@@ -43,9 +47,16 @@ function instruction(content: z.infer<typeof contentSchema>): string {
 
 function draftDigest(skill: SkillRecord, draft: SkillDraftRecord): string {
   return creatorDigest({
+    ...assetLocalization(skill),
     skillId: skill.id,
-    name: skill.name,
-    description: skill.description,
+    name:
+      assetLocalization(skill).name ??
+      assetLocalization({ name: localizedAsset(skill, 'zh-CN').name }).name ??
+      {},
+    description:
+      assetLocalization(skill).description ??
+      assetLocalization({ description: localizedAsset(skill, 'zh-CN').description }).description ??
+      {},
     contentDigest: draft.contentDigest
   });
 }
@@ -95,6 +106,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
         result.skill.latestRevisionId
       );
       const canonical = canonicalSkillManifest({
+        ...assetLocalization(result.skill),
         instructionTemplate: result.draft.content,
         inputSchemaDigest: sha256Digest('{}'),
         outputSchemaDigest: sha256Digest('{}'),
@@ -121,8 +133,8 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       const parsed = contentSchema.parse(content);
       if (
         dependencies.length ||
-        parsed.name !== candidate.draft.name ||
-        parsed.description !== candidate.draft.summary ||
+        localizedAsset(parsed, 'zh-CN').name !== candidate.draft.name ||
+        localizedAsset(parsed, 'zh-CN').description !== candidate.draft.summary ||
         instruction(parsed) !== candidate.snapshot['instruction']
       )
         throw new CreatorError('creator_published_artifact_changed');
@@ -161,16 +173,18 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
         draft.sourceRef !== `session:${input.actor.sessionId}` ||
         draft.sourceDigest !== sourceDigest ||
         draft.content !== instruction(content) ||
-        skill.name !== content.name ||
-        skill.description !== content.description
+        JSON.stringify(assetLocalization(skill).name) !==
+          JSON.stringify(assetLocalization(content).name) ||
+        JSON.stringify(assetLocalization(skill).description) !==
+          JSON.stringify(assetLocalization(content).description)
       )
         return undefined;
       const digest = draftDigest(skill, draft);
       return {
         kind: 'skill',
         entityId: skill.id,
-        name: skill.name,
-        summary: skill.description,
+        name: localizedAsset(skill, 'zh-CN').name,
+        summary: localizedAsset(skill, 'zh-CN').description,
         digest,
         version:
           input.previous?.digest === digest
@@ -197,8 +211,15 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
             tenantId: input.actor.tenantId,
             actor: input.actor.userId,
             key,
-            name: content.name,
-            description: content.description
+            ...assetLocalization(content),
+            name:
+              assetLocalization(content).name ??
+              assetLocalization({ name: content.name }).name ??
+              {},
+            description:
+              assetLocalization(content).description ??
+              assetLocalization({ description: content.description }).description ??
+              {}
           });
         } catch (error) {
           if (
@@ -240,15 +261,20 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
         skill = await options.skills.updateProfile({
           tenantId: input.actor.tenantId,
           skillId: skill.id,
-          name: content.name,
-          description: content.description
+          ...assetLocalization(content),
+          name:
+            assetLocalization(content).name ?? assetLocalization({ name: content.name }).name ?? {},
+          description:
+            assetLocalization(content).description ??
+            assetLocalization({ description: content.description }).description ??
+            {}
         });
       const digest = draftDigest(skill, draft);
       return {
         kind: 'skill',
         entityId: skill.id,
-        name: skill.name,
-        summary: skill.description,
+        name: localizedAsset(skill, 'zh-CN').name,
+        summary: localizedAsset(skill, 'zh-CN').description,
         digest,
         version:
           input.previous?.digest === digest
@@ -260,6 +286,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       const value = await current(actor, draft);
       const snapshot = {
         schema: 'keeco.creator-skill-candidate/v1',
+        ...assetLocalization(value.skill),
         actor: creatorActorIdentity(actor),
         draft,
         instruction: value.draft.content,
@@ -286,6 +313,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       const instruction = candidate.snapshot['instruction'];
       if (typeof instruction !== 'string') throw new CreatorError('creator_candidate_changed');
       const canonical = canonicalSkillManifest({
+        ...assetLocalization(candidate.snapshot),
         instructionTemplate: instruction,
         inputSchemaDigest: sha256Digest('{}'),
         outputSchemaDigest: sha256Digest('{}'),
@@ -314,6 +342,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
     async publish({ actor, candidate }) {
       const { skill, draft } = await validate(actor, candidate);
       const canonical = canonicalSkillManifest({
+        ...assetLocalization(skill),
         instructionTemplate: draft.content,
         inputSchemaDigest: sha256Digest('{}'),
         outputSchemaDigest: sha256Digest('{}'),
@@ -327,6 +356,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
         sourceDigest: draft.sourceDigest,
         expectedLatestRevisionId: skill.latestRevisionId,
         expectedDraft: {
+          localization: assetLocalization(skill),
           ownerUserId: actor.userId,
           contentDigest: draft.contentDigest,
           name: skill.name,

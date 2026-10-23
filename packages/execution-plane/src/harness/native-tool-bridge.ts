@@ -16,6 +16,11 @@ import type { Context } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { taskModeAllowsTool } from './task-mode.js';
 import {
+  capabilityPresentation,
+  capabilityLocalization,
+  capabilityDisplay
+} from '../capability-presentation.js';
+import {
   invocationOf,
   describeToolForModel,
   modelFacingToolSchema,
@@ -204,12 +209,23 @@ export function defineNativeToolDefinitions(
 ): readonly ToolDefinition[] {
   return input.specs.map((spec) => {
     const name = input.namePrefix ? `${input.namePrefix}.${spec.id}` : spec.id;
+    const copy = capabilityPresentation(spec.id, spec.display);
+    const display = capabilityDisplay(spec.id, spec.display, spec.description);
     const definition: ToolDefinition = {
       name,
-      ...(spec.display ? { display: { ...spec.display } } : {}),
+      ...(display ? { display } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
-      description: describeToolForModel(spec.description, spec.display),
+      // Discovery searches this same registry description. Include the owned
+      // product vocabulary so Chinese queries can find English-described tools.
+      description: describeToolForModel(
+        [
+          spec.description,
+          ...Object.values(capabilityLocalization(spec.id, spec.display, spec.description)),
+          ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
+        ].join('\n'),
+        spec.display
+      ),
       parameters: {
         ...spec.schema,
         additionalProperties: false

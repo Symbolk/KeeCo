@@ -1,3 +1,5 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { assetLocalization } from '@keeco/contracts';
 import type {
   SandboxPackageManifest,
   SandboxRuntimePackageImageInspection
@@ -40,7 +42,6 @@ import {
   CGROUP_MODE_OPTIONS,
   FILESYSTEM_FEATURE_OPTIONS,
   HINT_ARCHITECTURE,
-  HINT_CATALOG_COPY,
   HINT_CGROUP_MODE,
   HINT_DATA_SCHEMA_VERSION,
   HINT_ENVIRONMENT_KEY,
@@ -158,34 +159,29 @@ export function SandboxManifestImageTab({
             />
           </Form.Item>
         </Col>
-        <Col xs={24} md={12}>
-          <Form.Item label="显示名称" help={HINT_CATALOG_COPY} data-field="metadata.displayName">
-            <Input
-              aria-label="显示名称"
-              value={manifest.metadata.displayName ?? ''}
-              onChange={(event) =>
-                onChange({
-                  ...manifest,
-                  metadata: { ...manifest.metadata, displayName: event.target.value }
-                })
-              }
-            />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item label="描述" data-field="metadata.description">
-            <Input
-              aria-label="描述"
-              value={manifest.metadata.description ?? ''}
-              onChange={(event) =>
-                onChange({
-                  ...manifest,
-                  metadata: { ...manifest.metadata, description: event.target.value }
-                })
-              }
-            />
-          </Form.Item>
-        </Col>
+        {(['name', 'description'] as const).map((field) => (
+          <Col xs={24} md={12} key={field}>
+            <Form.Item label={field === 'name' ? '名称' : '描述'}>
+              <LocalizedTextInput
+                label={field === 'name' ? '名称' : '描述'}
+                value={assetLocalization(manifest.metadata)[field]}
+                maxLength={field === 'name' ? 200 : 8000}
+                multiline={field === 'description'}
+                onChange={(text) =>
+                  onChange({
+                    ...manifest,
+                    metadata: {
+                      ...manifest.metadata,
+                      ...assetLocalization(manifest.metadata),
+                      [field]: text
+                    }
+                  })
+                }
+              />
+            </Form.Item>
+          </Col>
+        ))}
+
         <Col xs={24} md={12}>
           <Form.Item
             label="镜像仓库"

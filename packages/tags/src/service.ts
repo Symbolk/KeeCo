@@ -1,3 +1,4 @@
+import { localizedText, localizedTextSchema } from '@keeco/contracts';
 import type {
   CreateCommand,
   ListQuery,
@@ -14,7 +15,7 @@ import type {
   UpdateCommand
 } from './ports.js';
 import { PERMISSION_PLATFORM_CATALOG_MANAGE, PERMISSION_WORKSPACE_ACCESS } from './ports.js';
-import { TAG_STATUSES, TAG_TYPES, TagsError, tagLabelKey, type Tag } from './types.js';
+import { TAG_STATUSES, TAG_TYPES, TagsError, type Tag } from './types.js';
 
 /**
  * Global tag use cases, ported from the legacy `tags/service/service.go`,
@@ -174,13 +175,13 @@ export class TagsService {
         return { total: result.total, items: result.items, usageUnavailable: ['models', 'agents'] };
       }
       // One aggregate read for the whole page — never per-tag scans.
-      const snapshot = await this.usage.usageByLabels(result.items.map((tag) => tag.label));
+      const snapshot = await this.usage.usageByIds(result.items.map((tag) => tag.id));
       if (snapshot.unavailable.length === 0) {
         return {
           total: result.total,
           items: result.items.map((tag) => ({
             ...tag,
-            usageCount: snapshot.counts.get(tag.label) ?? 0
+            usageCount: snapshot.counts.get(tag.id) ?? 0
           }))
         };
       }
@@ -188,7 +189,7 @@ export class TagsService {
         total: result.total,
         items: result.items.map((tag) => ({
           ...tag,
-          usageCount: snapshot.counts.get(tag.label) ?? 0
+          usageCount: snapshot.counts.get(tag.id) ?? 0
         })),
         usageUnavailable: snapshot.unavailable
       };
@@ -196,13 +197,13 @@ export class TagsService {
   }
 
   /** Legacy Reader surface: active-only, normalized, deduplicated. */
-  async listByLabels(labels: readonly string[]): Promise<Tag[]> {
+  async listByIds(labels: readonly string[]): Promise<Tag[]> {
     this.assertOpen();
     return this.track(async () => {
       this.requireStore();
-      const keys = normalizeLabelKeys(labels);
+      const keys = normalizeTagIds(labels);
       if (keys.length === 0) return [];
-      return this.store!.listByLabelKeys(keys);
+      return this.store!.listByIds(keys);
     });
   }
 
@@ -220,7 +221,7 @@ export class TagsService {
             actorUserId: actor.userId.trim(),
             action: 'tag.create',
             resourceId: stored.id,
-            payload: { label: stored.label, labelKey: stored.labelKey, type: stored.type },
+            payload: { label: stored.label, type: stored.type },
             at: this.now()
           },
           tx
@@ -248,7 +249,7 @@ export class TagsService {
             actorUserId: actor.userId.trim(),
             action: 'tag.update',
             resourceId: stored.id,
-            payload: { label: stored.label, labelKey: stored.labelKey, status: stored.status },
+            payload: { label: stored.label, status: stored.status },
             at: this.now()
           },
           tx
@@ -332,14 +333,21 @@ export function normalizeListQuery(query: ListQuery): ListQuery {
 const invalidTag = (): TagsError =>
   new TagsError('invalid', 'invalid_tag_input', 'Tag input is invalid.');
 
+function tagText(value: unknown, max = 8000) {
+  try {
+    return localizedTextSchema(max).parse(value);
+  } catch {
+    throw invalidTag();
+  }
+}
 function trimOrDefault(value: string, fallback: string): string {
   const trimmed = value.trim();
   return trimmed !== '' ? trimmed : fallback;
 }
 
 export function normalizeCreate(command: CreateCommand): CreateCommand {
-  const label = command.label.trim();
-  if (label === '') throw invalidTag();
+  const label = tagText(command.label, 200);
+  if (localizedText(label).trim() === '') throw invalidTag();
   const colorHex = command.colorHex.trim();
   if (colorHex !== '' && !HEX_COLOR_PATTERN.test(colorHex)) throw invalidTag();
   const type = trimOrDefault(command.type, 'general');
@@ -354,7 +362,7 @@ export function normalizeCreate(command: CreateCommand): CreateCommand {
     colorTheme: trimOrDefault(command.colorTheme, 'system'),
     colorHex,
     type,
-    description: command.description.trim(),
+    description: tagText(command.description),
     status,
     sortOrder: command.sortOrder
   };
@@ -363,8 +371,8 @@ export function normalizeCreate(command: CreateCommand): CreateCommand {
 export function normalizeUpdate(command: UpdateCommand): UpdateCommand {
   const clean: UpdateCommand = {};
   if (command.label !== undefined) {
-    const label = command.label.trim();
-    if (label === '') throw invalidTag();
+    const label = localizedTextSchema(200).parse(command.label);
+    if (localizedText(label).trim() === '') throw invalidTag();
     clean.label = label;
   }
   if (command.iconKey !== undefined) clean.iconKey = command.iconKey.trim();
@@ -382,7 +390,8 @@ export function normalizeUpdate(command: UpdateCommand): UpdateCommand {
     if (!validType(type)) throw invalidTag();
     clean.type = type;
   }
-  if (command.description !== undefined) clean.description = command.description.trim();
+  if (command.description !== undefined)
+    clean.description = localizedTextSchema().parse(command.description);
   if (command.status !== undefined) {
     const status = trimOrDefault(command.status, 'active');
     if (!validStatus(status)) throw invalidTag();
@@ -392,11 +401,11 @@ export function normalizeUpdate(command: UpdateCommand): UpdateCommand {
   return clean;
 }
 
-export function normalizeLabelKeys(labels: readonly string[]): string[] {
+export function normalizeTagIds(labels: readonly string[]): string[] {
   const seen = new Set<string>();
   const keys: string[] = [];
   for (const label of labels) {
-    const key = tagLabelKey(label);
+    const key = label.trim();
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
     keys.push(key);

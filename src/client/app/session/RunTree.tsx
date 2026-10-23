@@ -1,3 +1,6 @@
+import { localizedText } from '@keeco/contracts';
+import { localizedAsset, assetLocalizationSchema } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
 import { useState, type JSX } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
@@ -35,7 +38,8 @@ export default function RunTree({
   onOpenArtifact
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
-  const view = presentCall(item.payload);
+  const { i18n } = useTranslation();
+  const view = presentCall(item.payload, i18n.language);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const file = callFile(item, descendants);
   const subject = file?.name ?? view.subject ?? officeTargetName(item, descendants);
@@ -48,7 +52,14 @@ export default function RunTree({
     const receipt = record(view.technical);
     const parameters = record(receipt?.parameters);
     const args = record(parameters?.arguments) ?? parameters;
-    const name = view.activity?.name ?? receipt?.skillName ?? receipt?.name;
+    const snapshotText = assetLocalizationSchema.safeParse(view.activity ?? receipt);
+    const name =
+      (snapshotText.success
+        ? localizedAsset(snapshotText.data, i18n.language || 'zh-CN').name
+        : '') ||
+      view.activity?.name ||
+      receipt?.skillName ||
+      receipt?.name;
     const path = args?.path ?? args?.filePath ?? receipt?.skillPath ?? receipt?.entryPath;
     const status =
       view.status === 'succeeded'
@@ -76,7 +87,9 @@ export default function RunTree({
           {expanded ? (
             <div className="sess-tool-content">
               {view.activity?.description ? (
-                <p className="sess-notice-item">相关流程：{view.activity.description}</p>
+                <p className="sess-notice-item">
+                  相关流程：{localizedText(view.activity.description, i18n.language)}
+                </p>
               ) : null}
               {snapshot ? (
                 <dl aria-label="技能生效快照">
@@ -160,8 +173,16 @@ export default function RunTree({
           <span className="sess-tool-outcome"> · {view.resultSummary}</span>
         ) : null}
       </ToolSummaryRow>
+      {exceptional && errorText ? (
+        <p className="sess-tool-error-summary" title={errorText}>
+          {errorText.length > 180 ? `${errorText.slice(0, 180)}…` : errorText}
+        </p>
+      ) : null}
       {expanded ? (
         <div className="sess-tool-content">
+          <p className="sess-notice-item" aria-label="调用工具">
+            工具：{view.identity || '未记录工具名称'}
+          </p>
           {record(payload.externalActivity)?.evidence === 'external-agent-reported' ? (
             <p className="sess-notice-item">{externalActivityName(payload)} 报告的工具活动</p>
           ) : null}
@@ -170,7 +191,10 @@ export default function RunTree({
           ) : null}
           <div className="sess-tool-card">
             <section className="sess-tool-card-input" aria-label="输入">
-              <pre>{inputText ?? view.activity?.description ?? view.label}</pre>
+              <pre>
+                {inputText ??
+                  (localizedText(view.activity?.description, i18n.language) || view.label)}
+              </pre>
             </section>
             <div className="sess-tool-card-output" role="region" aria-label="执行输出" tabIndex={0}>
               {errorText !== undefined ? <ToolResult text={errorText} error /> : null}

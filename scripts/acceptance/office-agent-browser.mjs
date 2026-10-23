@@ -209,7 +209,7 @@ try {
       providerId: provider.id,
       modelId: model,
       upstreamModelId: model,
-      displayName: 'Office 真实 Agent',
+      name: { zh: 'Office 真实 Agent' },
       protocol: 'anthropic.messages',
       contextLength: 200000,
       maxOutputTokens: 8192

@@ -1,3 +1,4 @@
+import { assetSearchText } from '@keeco/contracts';
 import type { CapabilityItem } from './CapabilityDirectory';
 
 // Concise list summaries; full explanations live in capabilityDetails.
@@ -13,7 +14,7 @@ export function capabilityCopy(capability: CapabilityItem) {
 }
 
 export function matchesCapability(capability: CapabilityItem, query: string) {
-  return `${capability.title} ${capability.description} ${capabilityCopy(capability).purpose} ${capability.id} ${capability.domain} ${capability.provider?.name ?? ''} ${capability.provider?.id ?? ''}`
+  return `${assetSearchText(capability)} ${capability.title} ${capability.description} ${capabilityCopy(capability).purpose} ${capability.id} ${capability.domain} ${capability.provider?.name ?? ''} ${capability.provider?.id ?? ''}`
     .toLocaleLowerCase()
     .includes(query.trim().toLocaleLowerCase());
 }

@@ -144,7 +144,7 @@ describe('personal provider native addresses', () => {
       providerId: provider.id,
       modelId: 'shared-budget',
       upstreamModelId: 'synthetic',
-      displayName: 'Budget',
+      name: { zh: 'Budget' },
       protocol: 'anthropic.messages'
     });
     const meter = new UsageMeter(new InMemoryUsageStore());
@@ -373,7 +373,7 @@ describe('personal provider native addresses', () => {
       providerId: f.provider.id,
       modelId: 'catalog-alias',
       upstreamModelId: 'registered-upstream',
-      displayName: 'Registered',
+      name: { zh: 'Registered' },
       protocol: 'anthropic.messages'
     });
     for (const identifier of [model.id, model.modelId]) {
@@ -393,7 +393,7 @@ describe('personal provider native addresses', () => {
       providerId: shared.id,
       modelId: 'zai/glm-5.3',
       upstreamModelId: 'wrong',
-      displayName: 'Collision',
+      name: { zh: 'Collision' },
       protocol: 'anthropic.messages'
     });
     expect((await f.request()).statusCode).toBe(200);
@@ -425,7 +425,7 @@ describe('personal provider native addresses', () => {
       providerId: f.provider.id,
       modelId: 'priced-personal',
       upstreamModelId: 'glm-5.3',
-      displayName: 'Personal',
+      name: { zh: 'Personal' },
       protocol: 'anthropic.messages'
     });
     for (const identifier of ['zai/glm-5.3', `personal/${f.provider.id}/glm-5.3`, model.id]) {
@@ -458,7 +458,7 @@ describe('personal provider native addresses', () => {
       providerId: shared.id,
       modelId: 'company-model',
       upstreamModelId: 'glm-5.3',
-      displayName: 'Company',
+      name: { zh: 'Company' },
       protocol: 'anthropic.messages'
     });
     await expect(

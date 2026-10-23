@@ -189,7 +189,7 @@ const seedModel = async (host) => {
     upstreamModelId: 'local-wire',
     upstreamModelName: null,
     baseModelName: null,
-    displayName: '隔离联调模型',
+    name: { zh: '隔离联调模型' },
     modelVendor: null,
     modelTypes: ['chat'],
     modelFeatures: [],
@@ -245,7 +245,7 @@ const lastTool = (body) => {
     return { text };
   }
 };
-const setting = async (host, id, enabled) => {
+const _setting = async (host, id, enabled) => {
   const catalog = await request(host, '/api/v1/account/capability-authorizations');
   const tool = catalog.capabilities.find((c) => c.id === id);
   assert.ok(tool, id);
@@ -503,7 +503,7 @@ try {
   const outputBounds = await longOutput.evaluate((element) => ({
     clientHeight: element.clientHeight,
     scrollHeight: element.scrollHeight,
-    maximum: parseFloat(getComputedStyle(element).maxBlockSize),
+    maximum: parseFloat(globalThis.getComputedStyle(element).maxBlockSize),
     textLength: element.textContent.length
   }));
   assert.ok(outputBounds.clientHeight > 0 && outputBounds.clientHeight <= outputBounds.maximum);

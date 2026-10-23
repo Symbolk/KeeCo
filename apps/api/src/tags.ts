@@ -1,3 +1,4 @@
+import { localizedTextSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -105,14 +106,14 @@ function tagDto(tag: Tag) {
 }
 
 const createSchema = z.object({
-  label: z.string(),
+  label: localizedTextSchema(200),
   iconKey: z.string().optional(),
   avatarUrl: z.string().optional(),
   badge: z.string().optional(),
   colorTheme: z.string().optional(),
   colorHex: z.string().optional(),
   type: z.string().optional(),
-  description: z.string().optional(),
+  description: localizedTextSchema().optional(),
   status: z.string().optional(),
   sortOrder: z.number().optional()
 });
@@ -159,7 +160,7 @@ export function registerTagsRoutes(app: FastifyInstance, options: TagsRoutesOpti
         colorTheme: body.colorTheme ?? '',
         colorHex: body.colorHex ?? '',
         type: body.type ?? '',
-        description: body.description ?? '',
+        description: body.description ?? {},
         status: body.status ?? '',
         sortOrder: body.sortOrder ?? 0
       });

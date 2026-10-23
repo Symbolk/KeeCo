@@ -276,7 +276,7 @@ try {
       providerId: connection.id,
       modelId: 'document-verifier',
       upstreamModelId: 'fixture',
-      displayName: '隔离文档协议验证',
+      name: { zh: '隔离文档协议验证' },
       protocol: 'openai.chat'
     },
     201

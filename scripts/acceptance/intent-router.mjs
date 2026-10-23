@@ -271,7 +271,7 @@ try {
       providerId: provider.id,
       modelId: 'intent-test',
       upstreamModelId: 'intent-test',
-      displayName: '隔离意图模型',
+      name: { zh: '隔离意图模型' },
       protocol: 'openai.chat'
     })
   ).data.id;

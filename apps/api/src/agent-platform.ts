@@ -1,3 +1,5 @@
+import {} from '@keeco/contracts';
+import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
@@ -59,8 +61,9 @@ function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply)
 function toAgentView(agent: AgentRecord, draft: AgentDraftRecord | null) {
   return {
     id: agent.id,
-    name: draft?.spec.metadata.name.trim() || agent.name,
-    ...(draft?.spec.metadata.description ? { description: draft.spec.metadata.description } : {}),
+    name: agent.name,
+    ...assetLocalization(draft?.spec.metadata),
+
     ...(agent.boundWorkflowId ? { boundWorkflowId: agent.boundWorkflowId } : {}),
     ...(agent.avatarRef ? { avatarRef: agent.avatarRef } : {}),
     // T7 runtime A2A switch — always present (false is meaningful), unlike
@@ -133,7 +136,7 @@ export function registerAgentPlatformRoutes(
   app.post('/api/v1/agents', async (request, reply) => {
     const who = await resolveActor(request);
     const body = (request.body ?? {}) as {
-      name?: string;
+      name?: import('@keeco/contracts').AssetText;
       spec?: unknown;
       idempotencyKey?: string;
       boundWorkflowId?: string | null;

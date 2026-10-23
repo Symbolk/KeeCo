@@ -1,3 +1,4 @@
+import type { AssetLocalization, AssetText } from './asset-localization.js';
 /**
  * Browser-safe wire types for the Skill Hub (community / linkee.ac.cn)
  * integration. These mirror the normalized DTOs the API builds from
@@ -29,17 +30,14 @@ export interface SkillHubSourceInfo {
 }
 
 export interface SkillHubAssetTag {
-  tagName: string;
-  tagEnName?: string;
+  label: import('./asset-localization.js').LocalizedText;
 }
 
-export interface SkillHubAssetItem {
+export interface SkillHubAssetItem extends Omit<AssetLocalization, 'name' | 'description'> {
   remoteAssetId: string;
   publishSource?: SkillHubPublishSource;
-  name: string;
-  assetName?: string;
-  assetNameEn?: string;
-  description: string;
+  name: AssetText;
+  description: AssetText;
   helpUrl?: string;
   contactName?: string;
   version?: string;
@@ -66,17 +64,17 @@ export interface SkillHubSearchPage {
 
 export interface SkillHubVersionEntry {
   version: string;
-  changelog?: string;
+  changelog?: import('./asset-localization.js').LocalizedText;
   publishedAt: string | null;
   packageAvailable: boolean;
 }
 
-export interface SkillHubAssetDetail {
+export interface SkillHubAssetDetail extends Omit<AssetLocalization, 'name' | 'description'> {
   sourceKey: string;
   remoteAssetId: string;
   key?: string;
-  name: string;
-  description: string;
+  name: AssetText;
+  description: AssetText;
   publishSource?: SkillHubPublishSource;
   latestVersion?: string;
   author?: string;
@@ -169,7 +167,7 @@ export interface SkillHubInstalledSkill {
   skill: {
     id: string;
     key: string;
-    name: string;
+    name: AssetText;
     status: string;
   } | null;
   revisionId: string | null;

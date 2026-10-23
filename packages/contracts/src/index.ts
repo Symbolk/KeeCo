@@ -534,3 +534,7 @@ export * from './project-environments.js';
 export * from './host-network.js';
 
 export * from './system-calendar.js';
+
+export * from './asset-localization.js';
+
+export type { ConversationSpec } from './graph-definition.js';

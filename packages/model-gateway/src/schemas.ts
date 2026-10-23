@@ -1,3 +1,4 @@
+import { assetLocalizationShape } from '@keeco/contracts';
 import { z } from 'zod';
 import { KNOWN_PROTOCOLS } from '@keeco/model-adapters';
 
@@ -41,13 +42,14 @@ export const personalModelConnectionCheckSchema = z.object({
 });
 
 export const modelCreateSchema = z.object({
+  ...assetLocalizationShape,
   providerId: z.string().min(1),
   modelId: z.string().min(1).max(256),
   legacyModelIds: z.array(z.string().min(1).max(256)).optional(),
   upstreamModelId: z.string().min(1).max(256),
   upstreamModelName: z.string().max(256).nullable().optional(),
   baseModelName: z.string().max(256).nullable().optional(),
-  displayName: z.string().min(1).max(256),
+  name: assetLocalizationShape.name.unwrap(),
   modelVendor: z.string().max(128).nullable().optional(),
   modelTypes: z.array(z.string().min(1).max(64)).optional(),
   modelFeatures: z.array(z.string().min(1).max(64)).optional(),

@@ -268,7 +268,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        displayName: 'Git fixture',
+        name: { zh: 'Git fixture' },
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },

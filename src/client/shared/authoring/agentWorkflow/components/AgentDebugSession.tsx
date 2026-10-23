@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { useMemo } from 'react';
 import SessionAgentDebugConversation from '../../../../app/session/SessionAgentDebugConversation';
 import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
@@ -39,7 +40,7 @@ export function AgentDebugSession({
     );
   }, [modelDependencyId, models]);
   const previewAgentId = agentId ? `studio-preview:${agentId}` : `studio-preview:draft:${tenantId}`;
-  const agentName = spec.metadata.name.trim() || '未命名智能体';
+  const agentName = localizedText(spec.metadata.name).trim() || '未命名智能体';
   const unavailableReason = !agentId
     ? '请先保存智能体，再开始调试'
     : !defaultModel

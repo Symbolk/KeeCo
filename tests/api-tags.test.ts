@@ -34,15 +34,14 @@ const brokenPort: TagsPermissionPort = {
 
 const tag = (id: string, label: string, over: Partial<Tag> = {}): Tag => ({
   id,
-  label,
-  labelKey: label.trim().toLowerCase(),
+  label: { zh: label },
   iconKey: '',
   avatarUrl: '',
   badge: '',
   colorTheme: 'system',
   colorHex: '',
   type: 'general',
-  description: '',
+  description: { zh: '' },
   status: 'active',
   sortOrder: 1,
   usageCount: 0,
@@ -145,14 +144,14 @@ describe('POST /api/v1/tags/list', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.pagination).toEqual({ current: 1, pageSize: 100, total: 3 });
-    expect(body.data.map((entry: { label: string }) => entry.label)).toEqual([
+    expect(body.data.map((entry: { label: { zh: string } }) => entry.label.zh)).toEqual([
       'Gamma',
       'Beta',
       'Alpha'
     ]);
     expect(body.data[0]).toMatchObject({
       id: 'cccccccccccc',
-      label: 'Gamma',
+      label: { zh: 'Gamma' },
       type: 'feature',
       status: 'active',
       sortOrder: 3,
@@ -166,9 +165,9 @@ describe('POST /api/v1/tags/list', () => {
 
   it('serves computed usage counts without an availability marker', async () => {
     const reader: TagUsageReader = {
-      usageByLabels: async (labels): Promise<TagUsageSnapshot> => {
+      usageByIds: async (labels): Promise<TagUsageSnapshot> => {
         const counts = new Map<string, number>();
-        for (const label of labels) if (label === 'Alpha') counts.set(label, 5);
+        for (const label of labels) if (label === 'aaaaaaaaaaaa') counts.set(label, 5);
         return { counts, sources: ['models'], unavailable: [] };
       }
     };
@@ -182,8 +181,8 @@ describe('POST /api/v1/tags/list', () => {
     const body = response.json();
     expect(body.usageUnavailable).toBeUndefined();
     expect(
-      body.data.map((entry: { label: string; usageCount: number }) => [
-        entry.label,
+      body.data.map((entry: { label: { zh: string }; usageCount: number }) => [
+        entry.label.zh,
         entry.usageCount
       ])
     ).toEqual([
@@ -201,7 +200,9 @@ describe('POST /api/v1/tags/list', () => {
       headers: { 'x-test-principal': PRINCIPAL },
       payload: {}
     });
-    expect(filtered.json().data.map((entry: { label: string }) => entry.label)).toEqual(['Gamma']);
+    expect(filtered.json().data.map((entry: { label: { zh: string } }) => entry.label.zh)).toEqual([
+      'Gamma'
+    ]);
     const disabled = await app.inject({
       method: 'POST',
       url: '/api/v1/tags/list?status=disabled',
@@ -219,12 +220,12 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: '  Vision ', badge: 'HOT', type: 'feature' }
+      payload: { label: { zh: '  Vision ' }, badge: 'HOT', type: 'feature' }
     });
     expect(response.statusCode).toBe(201);
     expect(isEntityId(response.json().id)).toBe(true);
     expect(response.json()).toMatchObject({
-      label: 'Vision',
+      label: { zh: 'Vision' },
       badge: 'HOT',
       type: 'feature',
       status: 'active'
@@ -233,18 +234,18 @@ describe('POST /api/v1/tags (create), update, delete', () => {
     expect(response.json().labelKey).toBeUndefined();
   });
 
-  it('merges a same-label create onto the existing row (legacy upsert)', async () => {
+  it('creates a distinct entity even when display labels match', async () => {
     const { app } = makeHarness();
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/tags',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: 'alpha', badge: 'KEPT?' }
+      payload: { label: { zh: 'alpha' }, badge: 'KEPT?' }
     });
     expect(response.statusCode).toBe(201);
     const body = response.json();
-    expect(body.id).toBe('aaaaaaaaaaaa');
-    expect(body.label).toBe('alpha'); // display case follows the newest create
+    expect(body.id).not.toBe('aaaaaaaaaaaa');
+    expect(body.label).toEqual({ zh: 'alpha' }); // display case follows the newest create
     expect(body.badge).toBe('KEPT?'); // non-empty replaces
   });
 
@@ -262,7 +263,7 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: 'ok', colorHex: 'purple' }
+      payload: { label: { zh: 'ok' }, colorHex: 'purple' }
     });
     expect(badColor.statusCode).toBe(400);
   });
@@ -279,7 +280,7 @@ describe('POST /api/v1/tags (create), update, delete', () => {
     const body = updated.json();
     expect(body.badge).toBe('NEW');
     expect(body.colorTheme).toBe('system'); // explicit blank resets to default
-    expect(body.label).toBe('Alpha'); // untouched field keeps stored value
+    expect(body.label).toEqual({ zh: 'Alpha' }); // untouched field keeps stored value
     const missingId = await app.inject({
       method: 'POST',
       url: '/api/v1/tags/update',
@@ -291,10 +292,10 @@ describe('POST /api/v1/tags (create), update, delete', () => {
       method: 'POST',
       url: '/api/v1/tags/update?id=aaaaaaaaaaaa',
       headers: { 'x-test-principal': PRINCIPAL },
-      payload: { label: 'beta' }
+      payload: { label: { zh: 'beta' } }
     });
-    expect(conflict.statusCode).toBe(409);
-    expect(conflict.json().code).toBe('tag_conflict');
+    expect(conflict.statusCode).toBe(200);
+    expect(conflict.json()).toMatchObject({ id: 'aaaaaaaaaaaa', label: { zh: 'beta' } });
   });
 
   it('deletes with 200 {id, status:"deleted"} and 404 for unknown ids', async () => {

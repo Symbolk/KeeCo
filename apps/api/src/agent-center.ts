@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
@@ -61,11 +62,15 @@ export async function executableAgentConfigs(
 }
 
 interface AgentView {
+  conversation?: {
+    greeting?: import('@keeco/contracts').AssetText | undefined;
+    suggestedQuestions?: import('@keeco/contracts').AssetText[] | undefined;
+  };
   id: string;
   tenantId: string;
-  name: string;
+  name?: import('@keeco/contracts').AssetText | undefined;
   subtitle: string;
-  description: string;
+  description?: import('@keeco/contracts').AssetText | undefined;
   plugin: string;
   department: string;
   tags: string[];
@@ -89,7 +94,7 @@ function toAgentView(
   record: {
     id: string;
     tenantId: string;
-    name: string;
+    name: import('@keeco/contracts').AssetText;
     createdBy: string;
     createdAt: Date;
     updatedAt: Date;
@@ -100,8 +105,20 @@ function toAgentView(
     id: record.id,
     tenantId: record.tenantId,
     name: spec?.metadata.name || record.name,
+    ...assetLocalization(spec?.metadata),
+    ...(spec?.conversation
+      ? {
+          conversation: {
+            greeting: spec.conversation.greeting,
+            suggestedQuestions: spec.conversation.suggestedQuestions
+          }
+        }
+      : {}),
     subtitle: '',
-    description: spec?.metadata.description ?? '',
+    description:
+      assetLocalization(spec?.metadata).description ??
+      assetLocalization({ description: spec?.metadata.description }).description ??
+      {},
     plugin: '',
     department: '',
     tags: spec?.metadata.tags ?? [],

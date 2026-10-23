@@ -1,3 +1,4 @@
+import { mergeAssetLocalization, migrateAssetRecord } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
@@ -72,8 +73,14 @@ const providerOf = (json: ProviderRecord): ProviderRecord => ({
   updatedAt: date(hydrated(json.updatedAt))
 });
 
+const migrateModelRecord = (json: ModelRecord): ModelRecord => {
+  const old = json as ModelRecord & { displayName?: string };
+  const result = migrateAssetRecord({ ...json, name: json.name ?? old.displayName ?? {} });
+  delete (result as Record<string, unknown>).displayName;
+  return result;
+};
 const modelOf = (json: ModelRecord): ModelRecord => ({
-  ...json,
+  ...migrateModelRecord(json),
   createdAt: date(hydrated(json.createdAt)),
   updatedAt: date(hydrated(json.updatedAt))
 });
@@ -139,9 +146,8 @@ const applyModelPatch = (record: ModelRecord, patch: ModelPatch): ModelRecord =>
   ...(patch.baseModelName !== undefined && patch.baseModelName !== null
     ? { baseModelName: patch.baseModelName }
     : {}),
-  ...(patch.displayName !== undefined && patch.displayName !== null
-    ? { displayName: patch.displayName }
-    : {}),
+  ...mergeAssetLocalization(record, patch),
+
   ...(patch.modelVendor !== undefined && patch.modelVendor !== null
     ? { modelVendor: patch.modelVendor }
     : {}),
@@ -255,15 +261,47 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
         )`
       }
     ]);
-    await this.database.migrate('model-security-policy', 1, [{
-      sql: 'CREATE TABLE IF NOT EXISTS gateway_security_policies (tenant_id TEXT PRIMARY KEY, policy TEXT NOT NULL)'
-    }]);
+    await this.database.migrate('model-localized-text', 1, [
+      {
+        sql: 'CREATE TABLE IF NOT EXISTS model_localization_backup (id TEXT PRIMARY KEY, record TEXT NOT NULL)'
+      }
+    ]);
+    await this.database.coordinate('model-localized-text', async () => {
+      const rows = await this.database.query(
+        "SELECT id, record FROM model_catalog_entries WHERE entity='model'"
+      );
+      const statements: CatalogSqlStatement[] = [];
+      for (const row of rows.rows) {
+        const before = String(row.record);
+        const after = encode(migrateModelRecord(JSON.parse(before) as ModelRecord));
+        if (after === before) continue;
+        statements.push(
+          {
+            sql: 'INSERT OR IGNORE INTO model_localization_backup(id,record) VALUES (?,?)',
+            params: [String(row.id), before]
+          },
+          {
+            sql: 'UPDATE model_catalog_entries SET record=? WHERE id=? AND record=?',
+            params: [after, String(row.id), before],
+            expectRows: 1
+          }
+        );
+      }
+      if (statements.length) await this.database.transaction(statements);
+    });
+    await this.database.migrate('model-security-policy', 1, [
+      {
+        sql: 'CREATE TABLE IF NOT EXISTS gateway_security_policies (tenant_id TEXT PRIMARY KEY, policy TEXT NOT NULL)'
+      }
+    ]);
   }
 
   async getSecurityPolicy(tenantId: string) {
-    const row = (await this.database.query(
-      'SELECT policy FROM gateway_security_policies WHERE tenant_id=?', [tenantId]
-    )).rows[0];
+    const row = (
+      await this.database.query('SELECT policy FROM gateway_security_policies WHERE tenant_id=?', [
+        tenantId
+      ])
+    ).rows[0];
     return gatewaySecurityPolicySchema.parse(row ? JSON.parse(String(row.policy)) : {});
   }
 
@@ -506,7 +544,11 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
       )
         return { outcome: 'conflict' as const };
       const now = new Date();
-      const record: ModelRecord = { ...input, createdAt: now, updatedAt: now };
+      const record: ModelRecord = {
+        ...migrateModelRecord(input as ModelRecord),
+        createdAt: now,
+        updatedAt: now
+      };
       await this.writeEntry(
         'model',
         record.id,

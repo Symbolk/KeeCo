@@ -1,3 +1,4 @@
+import { capabilityDisplay } from './capability-presentation.js';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 import { createCoreToolContributions, mountBuiltinToolOwners } from '@keeco/plugins/composition';
 import type { CapabilityPermissions } from './capability-permissions.js';
@@ -257,7 +258,9 @@ export class NativeAgentTools implements ExecutionTarget {
     return tool
       ? {
           id,
-          ...(tool.display ? { display: { ...tool.display } } : {}),
+          ...(capabilityDisplay(tool.id, tool.display, tool.description)
+            ? { display: capabilityDisplay(tool.id, tool.display, tool.description)! }
+            : {}),
           version: '1.0.0',
           sideEffect: tool.sideEffect ?? 'none',
           description: tool.description,
@@ -366,7 +369,9 @@ export class NativeAgentTools implements ExecutionTarget {
   }[] {
     return (this.closed ? [] : this.tools).map((tool) => ({
       id: tool.id,
-      ...(tool.display ? { display: { ...tool.display } } : {}),
+      ...(capabilityDisplay(tool.id, tool.display, tool.description)
+        ? { display: capabilityDisplay(tool.id, tool.display, tool.description)! }
+        : {}),
       description: tool.description,
       schema: z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>,
       sideEffect: tool.sideEffect ?? 'none'

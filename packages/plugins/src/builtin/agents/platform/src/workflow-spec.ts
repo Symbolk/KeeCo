@@ -1,3 +1,4 @@
+import { assetLocalizationShape, compatibleTextSchema, localizedAsset } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -24,9 +25,10 @@ export const legacyWorkflowSpecSchema = z.strictObject({
   apiVersion: z.string(),
   kind: z.string(),
   metadata: z.strictObject({
+    ...assetLocalizationShape,
     key: z.string().default(''),
-    name: z.string().default(''),
-    description: z.string().default(''),
+    name: compatibleTextSchema(200).default(''),
+    description: compatibleTextSchema().default(''),
     tags: z.array(z.string()).default([])
   }),
   interface: z
@@ -239,7 +241,7 @@ export function validateWorkflowSpec(spec: WorkflowSpec): ValidationIssue[] {
   if (spec.kind !== WORKFLOW_KIND) error('spec_kind', 'kind', `kind must be ${WORKFLOW_KIND}`);
   if (spec.metadata.key.trim() === '')
     error('metadata_key_required', 'metadata.key', 'metadata.key is required');
-  if (spec.metadata.name.trim() === '')
+  if (localizedAsset(spec.metadata, 'zh-CN').name.trim() === '')
     error('metadata_name_required', 'metadata.name', 'metadata.name is required');
 
   const seen = (kind: string) => {

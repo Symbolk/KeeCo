@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { InboxOutlined } from '@ant-design/icons';
 import { tenantSkillsApi, type TenantSkillView } from '@keeco/shared/api';
@@ -181,7 +182,10 @@ export default function SkillRevisionEditorModal({
         outputSchema: outputSchema!,
         assets
       });
-      await createRevision.mutateAsync({ skillId: skill.id, manifest });
+      await createRevision.mutateAsync({
+        skillId: skill.id,
+        manifest: { ...manifest, ...assetLocalization(skill) }
+      });
       void message.open({
         key: progressKey,
         type: 'success',

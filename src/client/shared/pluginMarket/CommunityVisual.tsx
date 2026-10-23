@@ -1,7 +1,12 @@
+import { useAssetDisplay } from '../assetLocalization';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Plug } from 'lucide-react';
-import type { ProductCardProps, ProductDetailProps, ProductListProps } from '@linkeedeck/plugin-ui';
+import type {
+  ProductCardProps,
+  ProductDetailProps,
+  ProductListProps
+} from './localizedProductProps';
 import { CatalogItem } from '@keeco/components/advanced/CatalogItem';
 import './plugin-ui.css';
 import { sessionAvailabilityLabel } from './sessionAvailability';
@@ -26,7 +31,8 @@ export function CommunityProductCard({
   variant,
   ariaLabel
 }: ProductCardProps) {
-  const product = document.product;
+  const displayAsset = useAssetDisplay();
+  const product = displayAsset(document.product);
   const open = onOpen ?? (href ? () => window.location.assign(href) : () => undefined);
   return (
     <CatalogItem

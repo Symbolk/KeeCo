@@ -1,19 +1,13 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import zhCNLocale from './locales/zh-CN.json';
-import zhTWLocale from './locales/zh-TW.json';
 import enUSLocale from './locales/en-US.json';
-import jaJPLocale from './locales/ja-JP.json';
-import koKRLocale from './locales/ko-KR.json';
 
-export type LanguageCode = 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR';
+export type LanguageCode = 'zh-CN' | 'en-US';
 
 export const languageOptions: Array<{ label: string; value: LanguageCode }> = [
   { label: '简体中文', value: 'zh-CN' },
-  { label: '繁體中文', value: 'zh-TW' },
-  { label: 'English', value: 'en-US' },
-  { label: '日本語', value: 'ja-JP' },
-  { label: '한국어', value: 'ko-KR' }
+  { label: 'English', value: 'en-US' }
 ];
 
 const LANGUAGE_STORAGE_KEY = 'tlaic.language';
@@ -22,11 +16,17 @@ export function isLanguageCode(value: string | null | undefined): value is Langu
   return languageOptions.some((option) => option.value === value);
 }
 
+export function normalizeLanguage(value: string | null | undefined): LanguageCode {
+  return value?.startsWith('en') || value === 'ja-JP' || value === 'ko-KR' ? 'en-US' : 'zh-CN';
+}
+
 function readStoredLanguage(): LanguageCode {
   if (typeof window === 'undefined') return 'zh-CN';
   try {
     const value = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    return isLanguageCode(value) ? value : 'zh-CN';
+    const language = normalizeLanguage(value);
+    if (value !== language) persistLanguage(language);
+    return language;
   } catch {
     return 'zh-CN';
   }
@@ -1131,18 +1131,12 @@ type TranslationResource = Record<string, unknown>;
 
 const localeOverrides = {
   'zh-CN': zhCNLocale,
-  'zh-TW': zhTWLocale,
-  'en-US': enUSLocale,
-  'ja-JP': jaJPLocale,
-  'ko-KR': koKRLocale
+  'en-US': enUSLocale
 } satisfies Record<LanguageCode, TranslationResource>;
 
 const localeBase: Record<LanguageCode, 'zh-CN' | 'en-US'> = {
   'zh-CN': 'zh-CN',
-  'zh-TW': 'zh-CN',
-  'en-US': 'en-US',
-  'ja-JP': 'en-US',
-  'ko-KR': 'en-US'
+  'en-US': 'en-US'
 };
 
 const resources = Object.fromEntries(
@@ -1185,13 +1179,23 @@ export function setupI18n(initialLanguage: LanguageCode = readStoredLanguage()) 
 
   void i18n.use(initReactI18next).init({
     resources,
-    lng: initialLanguage,
+    lng: normalizeLanguage(initialLanguage),
+    supportedLngs: ['zh-CN', 'en-US'],
+    load: 'currentOnly',
     fallbackLng: 'zh-CN',
     interpolation: {
       escapeValue: false
     }
   });
-  i18n.on('languageChanged', persistLanguage);
+  i18n.on('languageChanged', (language) => {
+    const normalized = normalizeLanguage(language);
+    if (language !== normalized) {
+      void i18n.changeLanguage(normalized);
+      return;
+    }
+    persistLanguage(normalized);
+  });
+  persistLanguage(normalizeLanguage(initialLanguage));
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', (event) => {
       if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;

@@ -1,3 +1,4 @@
+import { SkillProfileEditor } from '@keeco/components/advanced/SkillProfileEditor';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { copyTextToClipboard } from '@keeco/components/basic';
@@ -104,6 +105,7 @@ export default function MarketSkillDetailPage() {
           >
             {(item) => (
               <div className="market-skill-detail">
+                <SkillProfileEditor skill={item} />
                 <MarketDetailBack
                   onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
                   label="返回技能集市"

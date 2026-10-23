@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import type { Pool } from 'pg';
 import type { SessionPluginSelection, PluginDocumentationFile } from '@keeco/contracts';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
@@ -14,7 +15,7 @@ export interface CordisPluginDocument {
   };
   documentationFiles?: PluginDocumentationFile[];
   sessionModule?: BundledPluginDocument['sessionModule'];
-  schemaVersion: 'tlaic.plugin.display/v1';
+  schemaVersion: 'tlaic.plugin.display/v1' | 'keeco.plugin.display/v2' | 'keeco.plugin.display/v3';
   product: Omit<
     BundledPluginDocument['product'],
     'sourceNamespace' | 'publisher' | 'publisherOrigin' | 'distributionSource'
@@ -53,6 +54,17 @@ export interface CordisPluginDocument {
   actions: [];
 }
 
+const coreEnglish: Record<string, readonly [string, string]> = {
+  llm: ['Model runtime', 'Register model providers and routes.'],
+  systemPrompt: ['Context and instructions', 'Compose execution context and instructions.'],
+  tools: ['Tool runtime', 'Register and execute tools within their authorized scopes.'],
+  sessions: ['Session runtime', 'Manage runtime sessions.'],
+  sessionProjections: ['Session projections', 'Maintain projections of session state.'],
+  agents: ['Agent registry', 'Register runtime agents.'],
+  agentLoop: ['Agent execution loop', 'Drive model and tool calls within a session.'],
+  sessionPersistence: ['Session persistence', 'Persist session facts in the configured storage.'],
+  loader: ['Cordis Loader', 'Assemble installed native plugin entries.']
+};
 const coreNames: Readonly<Record<string, [string, string]>> = {
   llm: ['模型运行时', 'Cordis LlmRuntime 插件，负责模型提供方与路由。'],
   systemPrompt: ['上下文与提示词', 'Cordis SystemPrompt 插件，组合运行上下文与提示词。'],
@@ -181,15 +193,26 @@ export async function cordisPluginCatalog(options: {
           desiredState: installation.desiredState,
           entryId: entry.id
         },
-        schemaVersion: 'tlaic.plugin.display/v1',
+        schemaVersion: 'keeco.plugin.display/v3',
         product: {
+          ...assetLocalization(pkg.manifest['product'] ?? pkg.manifest),
           sourceNamespace: pkg.sourceNamespace,
           packageKey,
-          name: entry.name === '@keeco/text-tools' ? '文本规范化' : entry.name,
+          name:
+            assetLocalization(pkg.manifest['product'] ?? pkg.manifest).name ??
+            assetLocalization({
+              name: entry.name === '@keeco/text-tools' ? '文本规范化' : entry.name
+            }).name ??
+            {},
           summary:
-            entry.name === '@keeco/text-tools'
-              ? 'Cordis 插件：规范化 Unicode、空白和大小写。'
-              : '通过原生 Cordis Loader 装载的插件。',
+            assetLocalization(pkg.manifest['product'] ?? pkg.manifest).summary ??
+            assetLocalization({
+              summary:
+                entry.name === '@keeco/text-tools'
+                  ? 'Cordis 插件：规范化 Unicode、空白和大小写。'
+                  : '通过原生 Cordis Loader 装载的插件。'
+            }).summary ??
+            {},
           documentation:
             pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
               ? bundledPluginDocumentation('text-tools')[0]!.content
@@ -255,12 +278,15 @@ export async function cordisPluginCatalog(options: {
     const [name, summary] = coreNames[row.name] ?? [row.name, '实际装载的 Cordis 核心插件。'];
     documents.push({
       documentationFiles: bundledPluginDocumentation(`harness.${id}`),
-      schemaVersion: 'tlaic.plugin.display/v1',
+      schemaVersion: 'keeco.plugin.display/v3',
       product: {
         sourceNamespace: 'bundled',
         packageKey: `harness.${id}`,
-        name,
-        summary,
+        name: { zh: name, ...(coreEnglish[row.name] ? { en: coreEnglish[row.name]![0] } : {}) },
+        summary: {
+          zh: summary,
+          ...(coreEnglish[row.name] ? { en: coreEnglish[row.name]![1] } : {})
+        },
         documentation:
           bundledPluginDocumentation(`harness.${id}`)[0]?.content ??
           `## ${name}\n\n${summary}\n\n当前运行条目尚未提供独立的配置说明，请核对其所属插件的随包文档。`,

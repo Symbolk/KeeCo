@@ -510,6 +510,8 @@ export const tenantSkillsApi = {
     apiQuery<TenantSkillView>('/api/v1/skill/detail', {
       query: { id }
     }),
+  updateSkillProfile: (id: string, body: Partial<CreateTenantSkillRequest>) =>
+    apiCommand<TenantSkillView>('/api/v1/skill/profile', body, { query: { id } }),
   createSkill: (body: CreateTenantSkillRequest) =>
     apiCommand<TenantSkillView>('/api/v1/skill', body),
   deleteSkill: (id: string) =>

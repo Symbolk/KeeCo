@@ -8,7 +8,10 @@ import { SessionGoalContinuation } from '@keeco/session';
 import { configSchema } from '@keeco/config';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { confirmedContextOverflow, reducedContextRecoveryInput } from '../packages/execution-plane/src/harness/context-overflow.js';
+import {
+  confirmedContextOverflow,
+  reducedContextRecoveryInput
+} from '../packages/execution-plane/src/harness/context-overflow.js';
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
@@ -62,15 +65,21 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         summaries++;
         expect(body.tools ?? []).toHaveLength(0);
         res.writeHead(200, { 'content-type': 'text/event-stream' });
-        res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '已读取 large.ts，后续需要回读历史结果；未修改文件。' }, finish_reason: null }] })}\n\n` +
-          `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`);
+        res.end(
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', content: '已读取 large.ts，后续需要回读历史结果；未修改文件。' }, finish_reason: null }] })}\n\n` +
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`
+        );
         return;
       }
       seen.push(body);
       if (compact && overflow && step === 5 && !overflowRejected) {
         overflowRejected = true;
         res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { code: 'context_length_exceeded', message: 'fixture context rejected' } }));
+        res.end(
+          JSON.stringify({
+            error: { code: 'context_length_exceeded', message: 'fixture context rejected' }
+          })
+        );
         return;
       }
       const names = body.tools?.map((tool) => tool.function.name) ?? [];
@@ -78,17 +87,42 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       let call: { name: string; arguments: string } | undefined;
       const readStep = mode === 'execute' ? 1 : 2;
       if (goalCompletion) {
-        if (step === 0) call = { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['project.files.read', 'agent.finish'] }) };
-        else if (step === 1) call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
+        if (step === 0)
+          call = {
+            name: 'agent_capabilities',
+            arguments: JSON.stringify({ names: ['project.files.read', 'agent.finish'] })
+          };
+        else if (step === 1)
+          call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
         else if (step === 2) {
           expect(JSON.stringify(last)).toContain('answer = 42');
-          call = { name: 'agent_finish', arguments: JSON.stringify({ status: 'completed', summary: '已核对文件。',
-            goalCompletion: { objective: completionObjective, summary: '项目文件答案已确认为 42。',
-              criteria: [{ requirement: '读取实际 hello.ts 并确认 answer 为 42', callIds: ['coding-call-2'] }] } }) };
-        } else throw new Error('Goal completion must not start another inference: ' + JSON.stringify(last));
+          call = {
+            name: 'agent_finish',
+            arguments: JSON.stringify({
+              status: 'completed',
+              summary: '已核对文件。',
+              goalCompletion: {
+                objective: completionObjective,
+                summary: '项目文件答案已确认为 42。',
+                criteria: [
+                  {
+                    requirement: '读取实际 hello.ts 并确认 answer 为 42',
+                    callIds: ['coding-call-2']
+                  }
+                ]
+              }
+            })
+          };
+        } else
+          throw new Error(
+            'Goal completion must not start another inference: ' + JSON.stringify(last)
+          );
       } else if (goalBudget) {
         expect(body.max_tokens).toBe(1024);
-        call = { name: 'agent_capabilities', arguments: JSON.stringify({ names: ['project.files.read'] }) };
+        call = {
+          name: 'agent_capabilities',
+          arguments: JSON.stringify({ names: ['project.files.read'] })
+        };
       } else if (compact) {
         if (step === 0) {
           call = {
@@ -112,14 +146,31 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
               (receipt.historicalEvidence as { version?: string } | undefined)?.version ===
               'coding-current-run-v1'
           );
-          const summary = body.messages.filter((message) => message.role === 'user').map((message) => {
-            try { return JSON.parse(String(message.content)); } catch { return null; }
-          }).find((value) => value?.kind === 'historical-run-summary');
-          expect(semantic ? Boolean(summary) : Boolean(offloaded), `governed request must contain the adopted history view (semantic=${semantic}, overflow=${overflow}, summaries=${summaries}, bytes=${JSON.stringify(body).length})`).toBe(true);
-          if (!overflow) expect(receipts.slice(-2).every((receipt) => receipt.text === largeSource)).toBe(true);
-          const read = semantic ? summary.receipts.find((receipt: { tool: string }) => receipt.tool === 'project.files.read').read : (
-            offloaded!.historicalEvidence as { read: { callId: string; expectedDigest: string } }
-          ).read;
+          const summary = body.messages
+            .filter((message) => message.role === 'user')
+            .map((message) => {
+              try {
+                return JSON.parse(String(message.content));
+              } catch {
+                return null;
+              }
+            })
+            .find((value) => value?.kind === 'historical-run-summary');
+          expect(
+            semantic ? Boolean(summary) : Boolean(offloaded),
+            `governed request must contain the adopted history view (semantic=${semantic}, overflow=${overflow}, summaries=${summaries}, bytes=${JSON.stringify(body).length})`
+          ).toBe(true);
+          if (!overflow)
+            expect(receipts.slice(-2).every((receipt) => receipt.text === largeSource)).toBe(true);
+          const read = semantic
+            ? summary.receipts.find(
+                (receipt: { tool: string }) => receipt.tool === 'project.files.read'
+              ).read
+            : (
+                offloaded!.historicalEvidence as {
+                  read: { callId: string; expectedDigest: string };
+                }
+              ).read;
           call = {
             name: 'agent_result',
             arguments: JSON.stringify({
@@ -181,8 +232,15 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         res.write(
           `data: ${JSON.stringify({ id: 'coding-wire', object: 'chat.completion.chunk', choices: [choice] })}\n\n`
         );
-      if (goalBudget) res.write(`data: ${JSON.stringify({ id: 'coding-wire', object: 'chat.completion.chunk', choices: [],
-        usage: { prompt_tokens: 60_000, completion_tokens: 1, total_tokens: 60_001 } })}\n\n`);
+      if (goalBudget)
+        res.write(
+          `data: ${JSON.stringify({
+            id: 'coding-wire',
+            object: 'chat.completion.chunk',
+            choices: [],
+            usage: { prompt_tokens: 60_000, completion_tokens: 1, total_tokens: 60_001 }
+          })}\n\n`
+        );
       res.end('data: [DONE]\n\n');
     } catch (error) {
       wireError = error;
@@ -273,7 +331,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       {
         providerId: provider.data.id,
         modelId: 'fixture',
-        displayName: '编程隔离模型',
+        name: { zh: '编程隔离模型' },
         upstreamModelId: 'fixture',
         protocol: 'openai.chat'
       },
@@ -282,7 +340,13 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     const permissions = (await call('GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
-    const ids = ['agent.capabilities', 'agent.result', 'agent.finish', 'project.files.read', 'project.files.edit'];
+    const ids = [
+      'agent.capabilities',
+      'agent.result',
+      'agent.finish',
+      'project.files.read',
+      'project.files.edit'
+    ];
     const grants = permissions.filter((capability: { id: string }) => ids.includes(capability.id));
     expect(grants).toHaveLength(ids.length);
     await call('POST', '/api/v1/account/capability-settings/batch', {
@@ -395,45 +459,49 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       );
     }
     for (const contextCase of ['output', 'summary', 'overflow']) {
-    semantic = contextCase !== 'output';
-    overflow = contextCase === 'overflow';
-    overflowRejected = false;
-    // The text estimator counts roughly four UTF-8 bytes per token. Keep the
-    // automatic-compaction fixture under actual pressure; a 100K-token window
-    // legitimately fits these repeated reads and must not be forced to compact.
-    if (semantic) await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, { contextLength: overflow ? 1_000_000 : 32_768, maxOutputTokens: 4096 });
-    compact = true;
-    mode = 'ask';
-    step = 0;
-    seen.length = 0;
-    const compactDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
-    const compactInput = await call(
-      'POST',
-      '/api/v1/session-inputs',
-      {
-        submissionToken: compactDraft.submissionToken,
-        projectId: project.id,
-        kind: 'advance',
-        text: 'Inspect large.ts repeatedly and recover an old result without executing the original command again.',
-        executionOptions: { taskMode: 'ask' }
-      },
-      202
-    );
-    await expect
-      .poll(
-        async () => {
-          if (wireError) throw wireError;
-          const session = await call('GET', `/api/v1/sessions/${compactInput.sessionId}`);
-          return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
+      semantic = contextCase !== 'output';
+      overflow = contextCase === 'overflow';
+      overflowRejected = false;
+      // The text estimator counts roughly four UTF-8 bytes per token. Keep the
+      // automatic-compaction fixture under actual pressure; a 100K-token window
+      // legitimately fits these repeated reads and must not be forced to compact.
+      if (semantic)
+        await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, {
+          contextLength: overflow ? 1_000_000 : 32_768,
+          maxOutputTokens: 4096
+        });
+      compact = true;
+      mode = 'ask';
+      step = 0;
+      seen.length = 0;
+      const compactDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
+      const compactInput = await call(
+        'POST',
+        '/api/v1/session-inputs',
+        {
+          submissionToken: compactDraft.submissionToken,
+          projectId: project.id,
+          kind: 'advance',
+          text: 'Inspect large.ts repeatedly and recover an old result without executing the original command again.',
+          executionOptions: { taskMode: 'ask' }
         },
-        { timeout: 20000 }
-      )
-      .toBe('succeeded');
-    expect(wireError).toBeUndefined();
-    expect(seen).toHaveLength(overflow ? 8 : 7);
-    if (overflow) expect(overflowRejected).toBe(true);
-    expect(await readFile(join(repository, 'large.ts'), 'utf8')).toBe(largeSource);
-    if (semantic) expect(summaries).toBeGreaterThan(0);
+        202
+      );
+      await expect
+        .poll(
+          async () => {
+            if (wireError) throw wireError;
+            const session = await call('GET', `/api/v1/sessions/${compactInput.sessionId}`);
+            return (await host!.runs!.store.getRun(session.session.mainRunId))?.status;
+          },
+          { timeout: 20000 }
+        )
+        .toBe('succeeded');
+      expect(wireError).toBeUndefined();
+      expect(seen).toHaveLength(overflow ? 8 : 7);
+      if (overflow) expect(overflowRejected).toBe(true);
+      expect(await readFile(join(repository, 'large.ts'), 'utf8')).toBe(largeSource);
+      if (semantic) expect(summaries).toBeGreaterThan(0);
     }
     overflow = false;
     // A bounded Goal uses the same native harness, real HTTP gateway and
@@ -442,71 +510,144 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     seen.length = 0;
     step = 0;
     await call('POST', `/api/v1/models/update?scope=own&id=${model.data.id}`, {
-      contextLength: 100_000, maxOutputTokens: 1024
+      contextLength: 100_000,
+      maxOutputTokens: 1024
     });
     const sourceDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const source = await call('POST', '/api/v1/session-inputs', {
-      submissionToken: sourceDraft.submissionToken, projectId: project.id, kind: 'context',
+      submissionToken: sourceDraft.submissionToken,
+      projectId: project.id,
+      kind: 'context',
       text: 'Continue inspecting the project within the authorized token budget.'
     });
     plannedSession = source.sessionId;
     expect(seen).toHaveLength(0);
     const wakeSpy = vi.spyOn(SessionGoalContinuation.prototype, 'wakeOne');
     const goalDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
-    const created = await call('POST', `/api/v1/sessions/${plannedSession}/goals`, {
-      creationToken: goalDraft.submissionToken, draftId: goalDraft.draftId,
-      objective: 'Continue inspecting the project within the authorized token budget.',
-      sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
-      execution: { modelId: model.data.id, plugins: [], connectors: [], attachmentVersionIds: [],
-        skills: [{ skillId: development.id, revisionId: development.latestRevisionId }],
-        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } },
-      nextWake: new Date().toISOString(), quota: { maxWakes: 10, maxElapsedMs: 60_000, maxTokens: 161_025 },
-      continuationPolicy: { intervalMs: 1000 }
-    }, 201);
+    const created = await call(
+      'POST',
+      `/api/v1/sessions/${plannedSession}/goals`,
+      {
+        creationToken: goalDraft.submissionToken,
+        draftId: goalDraft.draftId,
+        objective: 'Continue inspecting the project within the authorized token budget.',
+        sourceInput: { inputId: source.inputId, inputSeq: source.inputSeq },
+        execution: {
+          modelId: model.data.id,
+          plugins: [],
+          connectors: [],
+          attachmentVersionIds: [],
+          skills: [{ skillId: development.id, revisionId: development.latestRevisionId }],
+          executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+        },
+        nextWake: new Date().toISOString(),
+        quota: { maxWakes: 10, maxElapsedMs: 60_000, maxTokens: 161_025 },
+        continuationPolicy: { intervalMs: 1000 }
+      },
+      201
+    );
     expect(created.goal.quota.maxTokens).toBe(161_025);
-    expect(created.goal.authorization).toMatchObject({ sourceInputSeq: source.inputSeq,
-      execution: { modelId: model.data.id, executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } } });
-    await expect.poll(async () => {
-      if (wireError) throw wireError;
-      const current = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
-      const wakeResult = wakeSpy.mock.results.at(-1);
-      if (wakeResult?.type === 'return') {
-        const outcome = await wakeResult.value;
-        if (outcome.outcome === 'submit_refused' || outcome.outcome === 'error') throw new Error(JSON.stringify(outcome));
+    expect(created.goal.authorization).toMatchObject({
+      sourceInputSeq: source.inputSeq,
+      execution: {
+        modelId: model.data.id,
+        executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
       }
-      return { status: current.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.status,
-        calls: seen.length, wake: wakeResult?.type === 'return' ? await wakeResult.value : null };
-    }, { timeout: 20_000 }).toMatchObject({ status: 'budget_exhausted' });
+    });
+    await expect
+      .poll(
+        async () => {
+          if (wireError) throw wireError;
+          const current = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
+          const wakeResult = wakeSpy.mock.results.at(-1);
+          if (wakeResult?.type === 'return') {
+            const outcome = await wakeResult.value;
+            if (outcome.outcome === 'submit_refused' || outcome.outcome === 'error')
+              throw new Error(JSON.stringify(outcome));
+          }
+          return {
+            status: current.goals.find((goal: { id: string }) => goal.id === created.goal.id)
+              ?.status,
+            calls: seen.length,
+            wake: wakeResult?.type === 'return' ? await wakeResult.value : null
+          };
+        },
+        { timeout: 20_000 }
+      )
+      .toMatchObject({ status: 'budget_exhausted' });
     expect(seen).toHaveLength(2);
     const budgetView = await call('GET', `/api/v1/sessions/${plannedSession}/goals`);
-    expect(budgetView.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.tokenUsage)
-      .toEqual({ status: 'available', charged: 120_002, reserved: 0, remaining: 41_023 });
+    expect(
+      budgetView.goals.find((goal: { id: string }) => goal.id === created.goal.id)?.tokenUsage
+    ).toEqual({ status: 'available', charged: 120_002, reserved: 0, remaining: 41_023 });
     const goalEvents = await host.runtime.context.personalLocalSessions.store.listEvents(
-      { tenantId: created.goal.tenantId }, plannedSession!, { limit: 1000 }
+      { tenantId: created.goal.tenantId },
+      plannedSession!,
+      { limit: 1000 }
     );
-    expect(goalEvents.events.some(event => event.type === 'goal.stopped' &&
-      (event.payload as { reason?: string }).reason === 'quota_model_tokens')).toBe(true);
-    expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe('export const answer = 42;\n');
+    expect(
+      goalEvents.events.some(
+        (event) =>
+          event.type === 'goal.stopped' &&
+          (event.payload as { reason?: string }).reason === 'quota_model_tokens'
+      )
+    ).toBe(true);
+    expect(await readFile(join(repository, 'hello.ts'), 'utf8')).toBe(
+      'export const answer = 42;\n'
+    );
     // A real committed agent.finish report closes the whole goal through the
     // scheduler; a normal final answer above did not do so.
-    goalBudget = false; compact = false; goalCompletion = true; step = 0; seen.length = 0;
+    goalBudget = false;
+    compact = false;
+    goalCompletion = true;
+    step = 0;
+    seen.length = 0;
     const completionDraft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const completionSource = await call('POST', '/api/v1/session-inputs', {
-      submissionToken: completionDraft.submissionToken, projectId: project.id, kind: 'context', text: completionObjective
+      submissionToken: completionDraft.submissionToken,
+      projectId: project.id,
+      kind: 'context',
+      text: completionObjective
     });
     const completionCredential = await call('POST', '/api/v1/session-drafts', {}, 201);
-    const completionGoal = await call('POST', `/api/v1/sessions/${completionSource.sessionId}/goals`, {
-      creationToken: completionCredential.submissionToken, objective: completionObjective,
-      sourceInput: { inputId: completionSource.inputId, inputSeq: completionSource.inputSeq },
-      execution: { modelId: model.data.id, executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' } },
-      nextWake: new Date().toISOString(), quota: { maxWakes: 3, maxElapsedMs: 60000 }, continuationPolicy: { intervalMs: 1000 }
-    }, 201);
-    await expect.poll(async () => {
-      if (wireError) throw wireError;
-      const { goals } = await call('GET', `/api/v1/sessions/${completionSource.sessionId}/goals`);
-      return goals.find((goal: { id: string }) => goal.id === completionGoal.goal.id);
-    }, { timeout: 20000 }).toMatchObject({ status: 'complete', nextWake: null,
-      completion: { kind: 'agent_reported', report: { objective: completionObjective }, evidence: [{ tool: 'project.files.read' }] } });
+    const completionGoal = await call(
+      'POST',
+      `/api/v1/sessions/${completionSource.sessionId}/goals`,
+      {
+        creationToken: completionCredential.submissionToken,
+        objective: completionObjective,
+        sourceInput: { inputId: completionSource.inputId, inputSeq: completionSource.inputSeq },
+        execution: {
+          modelId: model.data.id,
+          executionOptions: { taskMode: 'execute', approvalMode: 'on_demand' }
+        },
+        nextWake: new Date().toISOString(),
+        quota: { maxWakes: 3, maxElapsedMs: 60000 },
+        continuationPolicy: { intervalMs: 1000 }
+      },
+      201
+    );
+    await expect
+      .poll(
+        async () => {
+          if (wireError) throw wireError;
+          const { goals } = await call(
+            'GET',
+            `/api/v1/sessions/${completionSource.sessionId}/goals`
+          );
+          return goals.find((goal: { id: string }) => goal.id === completionGoal.goal.id);
+        },
+        { timeout: 20000 }
+      )
+      .toMatchObject({
+        status: 'complete',
+        nextWake: null,
+        completion: {
+          kind: 'agent_reported',
+          report: { objective: completionObjective },
+          evidence: [{ tool: 'project.files.read' }]
+        }
+      });
     expect(seen).toHaveLength(3);
 
     // Close the owner before reopening its isolated database. Rebuild the native
@@ -515,7 +656,11 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await host.close();
     const reopened = await SqliteDatabase.open(databaseFile);
     try {
-      const rows = (await reopened.query('SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq')).rows;
+      const rows = (
+        await reopened.query(
+          'SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq'
+        )
+      ).rows;
       const grouped = new Map<string, SessionEvent[]>();
       for (const row of rows) {
         const id = String(row.session_id);
@@ -523,14 +668,32 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         events.push(JSON.parse(String(row.event)) as SessionEvent);
         grouped.set(id, events);
       }
-      const summaries = [...grouped.values()].filter((events) => events.some((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'));
+      const summaries = [...grouped.values()].filter((events) =>
+        events.some(
+          (event) => event.type === 'user/message' && event.data.source.kind === 'run-summary'
+        )
+      );
       expect(summaries).toHaveLength(2);
       const ledger = new SqliteRunLedgerPort(reopened);
       for (const events of summaries) {
-        const summary = events.find((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary' && event.data.source.recovery);
-        if (summary?.type !== 'user/message' || summary.data.source.kind !== 'run-summary' || !summary.data.source.recovery) continue;
+        const summary = events.find(
+          (event) =>
+            event.type === 'user/message' &&
+            event.data.source.kind === 'run-summary' &&
+            event.data.source.recovery
+        );
+        if (
+          summary?.type !== 'user/message' ||
+          summary.data.source.kind !== 'run-summary' ||
+          !summary.data.source.recovery
+        )
+          continue;
         const link = summary.data.source.recovery;
-        const rows = (await reopened.query('SELECT run_id FROM agent_call_correlations WHERE call_id = ?', [link.callId])).rows;
+        const rows = (
+          await reopened.query('SELECT run_id FROM agent_call_correlations WHERE call_id = ?', [
+            link.callId
+          ])
+        ).rows;
         expect(rows).toHaveLength(1);
         const runId = String(rows[0]!.run_id);
         const calls = await ledger.loadCorrelations(runId);
@@ -539,19 +702,54 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         expect(failed.modelInput!.entry!.attempts).toBe(1);
         // Reconstruct the actual persisted crash window before the successor intent.
         const previousSeq = (failed.modelInput!.request.boundary as { seq: number }).seq;
-        const earlierCalls = calls.filter((call) => call.intentRecordedAt && Date.parse(call.intentRecordedAt) <= summary.time && (call.kind !== 'model' || (!!call.modelInput && Number((call.modelInput.request.boundary as { seq: number }).seq) <= previousSeq)));
-        expect(reducedContextRecoveryInput(events.filter((event) => event.seq <= summary.seq), earlierCalls, runId)).toEqual(failed.modelInput);
+        const earlierCalls = calls.filter(
+          (call) =>
+            call.intentRecordedAt &&
+            Date.parse(call.intentRecordedAt) <= summary.time &&
+            (call.kind !== 'model' ||
+              (!!call.modelInput &&
+                Number((call.modelInput.request.boundary as { seq: number }).seq) <= previousSeq))
+        );
+        expect(
+          reducedContextRecoveryInput(
+            events.filter((event) => event.seq <= summary.seq),
+            earlierCalls,
+            runId
+          )
+        ).toEqual(failed.modelInput);
       }
 
-      expect(summaries.flat().some((event) => event.type === 'user/message' && event.data.source.kind === 'run-summary' && event.data.source.recovery?.attempt === 1)).toBe(true);
+      expect(
+        summaries
+          .flat()
+          .some(
+            (event) =>
+              event.type === 'user/message' &&
+              event.data.source.kind === 'run-summary' &&
+              event.data.source.recovery?.attempt === 1
+          )
+      ).toBe(true);
       for (const events of summaries) {
-      expect(events.filter((event) => event.type === 'tool/call' && event.data.name === 'project.files.read')).toHaveLength(4);
-      expect(events.some((event) => event.type === 'tool/result' && JSON.stringify(event.data).includes('source evidence'))).toBe(true);
-      const restored = Session.create(SessionId('persisted-compaction'), events);
-      expect(restored.deriveMessages().some((message) => message.source.kind === 'run-summary')).toBe(true);
-      expect(JSON.stringify(restored.deriveMessages())).toContain('Inspect large.ts repeatedly');
+        expect(
+          events.filter(
+            (event) => event.type === 'tool/call' && event.data.name === 'project.files.read'
+          )
+        ).toHaveLength(4);
+        expect(
+          events.some(
+            (event) =>
+              event.type === 'tool/result' && JSON.stringify(event.data).includes('source evidence')
+          )
+        ).toBe(true);
+        const restored = Session.create(SessionId('persisted-compaction'), events);
+        expect(
+          restored.deriveMessages().some((message) => message.source.kind === 'run-summary')
+        ).toBe(true);
+        expect(JSON.stringify(restored.deriveMessages())).toContain('Inspect large.ts repeatedly');
       }
-    } finally { await reopened.close(); }
+    } finally {
+      await reopened.close();
+    }
   } finally {
     vi.restoreAllMocks();
     await host?.close();

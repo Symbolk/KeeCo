@@ -36,9 +36,14 @@ export interface SessionGoalView {
   status: 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
   nextWake: string | null;
   quota: { maxWakes?: number; maxElapsedMs?: number; maxTokens?: number } | null;
-  tokenUsage?: { status: 'unavailable' } | {
-    status: 'available'; charged: number; reserved: number; remaining: number;
-  };
+  tokenUsage?:
+    | { status: 'unavailable' }
+    | {
+        status: 'available';
+        charged: number;
+        reserved: number;
+        remaining: number;
+      };
   authorization?: { principalId: string } | null;
 }
 
@@ -262,12 +267,12 @@ export type SurfaceComponent =
       component: 'form';
       fields: {
         key: string;
-        label: string;
+        label: import('@keeco/contracts').AssetText;
         input: 'text' | 'textarea' | 'number' | 'select' | 'multiselect';
         required?: boolean;
-        placeholder?: string;
-        help?: string;
-        options?: string[];
+        placeholder?: import('@keeco/contracts').AssetText;
+        help?: import('@keeco/contracts').AssetText;
+        options?: (string | { value: string; label: import('@keeco/contracts').AssetText })[];
         initialValue?: unknown;
       }[];
     }

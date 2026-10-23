@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { modelOriginForActor } from './goal-model-budget.js';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
@@ -306,7 +307,7 @@ export function createPersonalOptimizationServices(options: {
           entityId: id,
           revisionId: revision.id,
           digest: document.manifestDigest,
-          name: skill.name,
+          name: localizedAsset(skill, 'zh-CN').name,
           instruction: document.text,
           snapshot: { manifest, model: await selectedModel(actor) }
         };
@@ -350,7 +351,7 @@ export function createPersonalOptimizationServices(options: {
         entityId: id,
         revisionId: installed.revision.id,
         digest: installed.revision.revisionDigest,
-        name: agent.name,
+        name: localizedAsset(agent, 'zh-CN').name,
         instruction: node.config.agentStep.instructions,
         snapshot: {
           spec,

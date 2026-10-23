@@ -1,3 +1,4 @@
+import { localizedAsset, assetLocalization } from '@keeco/contracts';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Alert, App, Button, Form, Space, Steps, Typography } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
@@ -228,10 +229,12 @@ export default function ModelCatalogCreatePage() {
       return null;
     }
     const { priceTiers, flat } = tiersPayload;
-    const baseModelName = values.baseModelName?.trim() || values.displayName?.trim() || '';
+    const baseModelName =
+      values.baseModelName?.trim() || localizedAsset(values, 'zh-CN').name.trim() || '';
     const modelIdentifier = values.upstreamModelId?.trim() || baseModelName;
     const upstreamModelName = values.upstreamModelName?.trim() || modelIdentifier;
-    const displayName = values.displayName?.trim() || baseModelName || modelIdentifier;
+    const displayName =
+      localizedAsset(values, 'zh-CN').name.trim() || baseModelName || modelIdentifier;
     return {
       webSearchEnabled: values.webSearchEnabled ?? true,
       inferencePricing: normalizeInferencePricing(values.inferencePricing),
@@ -240,7 +243,7 @@ export default function ModelCatalogCreatePage() {
       upstreamModelId: modelIdentifier,
       upstreamModelName,
       baseModelName: baseModelName || modelIdentifier,
-      displayName,
+      ...assetLocalization({ ...values, name: values.name ?? { zh: displayName } }),
       modelVendor: values.modelVendor?.trim() || undefined,
       modelTypes: values.modelTypes ?? [],
       modelFeatures: values.capabilities ?? [],

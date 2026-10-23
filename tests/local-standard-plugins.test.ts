@@ -297,7 +297,7 @@ it('uses shared catalog, install plan, MCP approval and lifecycle on SQLite and 
     {
       providerId: provider.data.id,
       modelId: 'mcp-model',
-      displayName: '隔离模型',
+      name: { zh: '隔离模型' },
       upstreamModelId: 'mcp-model',
       protocol: 'openai.chat'
     },

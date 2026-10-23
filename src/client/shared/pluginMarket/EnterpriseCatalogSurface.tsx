@@ -1,3 +1,5 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
+import { assetSearchText } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -174,8 +176,7 @@ function EnterpriseCatalog({
       return (
         !query ||
         [
-          document.product.name,
-          document.product.summary,
+          assetSearchText(document.product),
           document.product.publisher,
           ...document.product.sceneTags
         ]
@@ -186,7 +187,7 @@ function EnterpriseCatalog({
     })
     .sort((left, right) =>
       catalogSort === 'name'
-        ? left.product.name.localeCompare(right.product.name, 'zh-CN')
+        ? assetDisplayView(left.product).name.localeCompare(assetDisplayView(right.product).name)
         : catalogSort === 'recent'
           ? (right.release?.publishedAt ?? '').localeCompare(left.release?.publishedAt ?? '')
           : 0

@@ -742,7 +742,7 @@ try {
           providerId: provider.id,
           modelId: 'creator-fixture',
           upstreamModelId: 'creator-fixture',
-          displayName: '隔离创建模型',
+          name: { zh: '隔离创建模型' },
           protocol: 'openai.chat',
           ...(optimizers || autoOptimize ? { contextLength: 131072, maxOutputTokens: 4096 } : {})
         })

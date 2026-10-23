@@ -1,3 +1,7 @@
+import { localizedText } from '@keeco/contracts';
+import { localizedAsset } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
+import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { FloatingControlDivider } from '@keeco/components/advanced/FloatingControls';
 import {
@@ -677,6 +681,7 @@ function AgentCreateStudio({
   surface: WorkbenchSurface;
   navigation: AgentWorkflowAuthoringNavigation;
 }) {
+  const { i18n } = useTranslation();
   const navigate = useNavigate();
   const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
@@ -744,7 +749,7 @@ function AgentCreateStudio({
         return;
       }
     }
-    const name = spec.metadata.name.trim() || '未命名智能体';
+    const name = localizedText(spec.metadata.name).trim() || '未命名智能体';
     // Soft save: persist incomplete drafts. Model / channel / AgentSpec gates belong to publish.
     const persisted: AgentSpec = {
       ...spec,
@@ -752,7 +757,7 @@ function AgentCreateStudio({
         ...spec.metadata,
         key: spec.metadata.key?.trim() || buildAgentKey(name),
         name,
-        description: spec.metadata.description?.trim() ?? ''
+        description: localizedText(spec.metadata.description).trim() ?? ''
       },
       experience: {
         ...spec.experience,
@@ -800,7 +805,8 @@ function AgentCreateStudio({
     }
   }
 
-  const displayName = spec.metadata.name.trim() || '未命名智能体';
+  const displayName =
+    localizedAsset(spec.metadata, i18n.language || 'zh-CN').name || '未命名智能体';
 
   return (
     <ProPageContainer
@@ -881,6 +887,7 @@ function AuthoringWorkbench({
   surface?: WorkbenchSurface;
   navigation: AgentWorkflowAuthoringNavigation;
 }) {
+  const { i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { message, modal } = App.useApp();
@@ -1320,7 +1327,7 @@ function AuthoringWorkbench({
                 revisionId: release.revisionId.trim(),
                 revisionDigest: release.revisionDigest.trim(),
                 agentId: agent.id,
-                agentName: agent.name,
+                agentName: localizedAsset(agent, i18n.language).name,
                 releaseChannel: release.channel
               }))
           )
@@ -2826,7 +2833,7 @@ function AuthoringWorkbench({
   };
 
   async function publishCurrentAgent(input: {
-    releaseNotes: string;
+    releaseNotes: import('@keeco/contracts').AssetText;
     onProgress: (progress: AgentPublishProgress) => void;
   }) {
     if (target.kind !== 'agent') throw new Error('工作流不能进入智能体发布链路。');
@@ -3130,13 +3137,13 @@ function AuthoringWorkbench({
   const canOpenSelectedSubcanvas = Boolean(
     selectedNode && supportsSubcanvas(selectedNode) && selectedNode.id !== subcanvasRootId
   );
-  const displayName = forceCanvas
-    ? activeResource.name
-    : activeSpec.metadata.name || activeResource.name;
+  const displayName =
+    localizedAsset(activeSpec.metadata, i18n.language || 'zh-CN').name ||
+    localizedAsset(activeResource, i18n.language).name;
 
   async function commitWorkflowName(rawName: string) {
     const nextName = rawName.trim();
-    const currentName = activeResource.name;
+    const currentName = localizedAsset(activeResource, i18n.language).name;
     setWorkflowNameEditing(false);
     if (!nextName) {
       setWorkflowNameDraft(currentName);
@@ -3151,7 +3158,7 @@ function AuthoringWorkbench({
         expectedVersion: activeResource.version,
         name: nextName
       });
-      setWorkflowNameDraft(updated.name);
+      setWorkflowNameDraft(localizedAsset(updated, i18n.language).name);
       message.success('工作流名称已保存');
     } catch (error) {
       setWorkflowNameDraft(currentName);
@@ -3331,7 +3338,7 @@ function AuthoringWorkbench({
           config={
             <ConversationalConfigPanel
               spec={requireAgentSpec(activeSpec)}
-              agentName={activeResource.name}
+              agentName={localizedAsset(activeResource, i18n.language).name}
               syncKey={`${activeDraft.id}:${activeDraft.version}`}
               tenantId={tenantId}
               currentAgentId={target.agentId}
@@ -3435,42 +3442,63 @@ function AuthoringWorkbench({
                       </Tooltip>
                       <div className="agent-workbench-canvas-meta-copy">
                         <div className="agent-workbench-canvas-meta-title">
-                          <Input
-                            className="agent-workbench-canvas-name"
-                            value={
-                              workflowNameEditing
-                                ? workflowNameDraft
-                                : workflowNameDraft || displayName
-                            }
-                            maxLength={256}
-                            aria-label="画布工作流名称"
-                            title="点击编辑工作流名称"
-                            disabled={renameWorkflow.isPending}
-                            onFocus={() => {
-                              workflowNameEditCancelledRef.current = false;
-                              setWorkflowNameDraft(displayName);
-                              setWorkflowNameEditing(true);
-                            }}
-                            onChange={(event) => setWorkflowNameDraft(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key !== 'Escape') return;
-                              workflowNameEditCancelledRef.current = true;
-                              setWorkflowNameDraft(displayName);
-                              event.currentTarget.blur();
-                            }}
-                            onPressEnter={(event) => {
-                              const nextName = event.currentTarget.value;
-                              workflowNameEditCancelledRef.current = true;
-                              event.currentTarget.blur();
-                              void commitWorkflowName(nextName);
-                            }}
-                            onBlur={(event) => {
-                              if (workflowNameEditCancelledRef.current) {
-                                workflowNameEditCancelledRef.current = false;
-                                setWorkflowNameEditing(false);
-                                return;
-                              }
-                              void commitWorkflowName(event.currentTarget.value);
+                          <>
+                            {typeof activeSpec.metadata.name === 'object' ? (
+                              <Text strong>{displayName}</Text>
+                            ) : (
+                              <Input
+                                className="agent-workbench-canvas-name"
+                                value={
+                                  workflowNameEditing
+                                    ? workflowNameDraft
+                                    : workflowNameDraft || displayName
+                                }
+                                maxLength={256}
+                                aria-label="画布工作流名称"
+                                title="点击编辑工作流名称"
+                                disabled={renameWorkflow.isPending}
+                                onFocus={() => {
+                                  workflowNameEditCancelledRef.current = false;
+                                  setWorkflowNameDraft(displayName);
+                                  setWorkflowNameEditing(true);
+                                }}
+                                onChange={(event) => setWorkflowNameDraft(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key !== 'Escape') return;
+                                  workflowNameEditCancelledRef.current = true;
+                                  setWorkflowNameDraft(displayName);
+                                  event.currentTarget.blur();
+                                }}
+                                onPressEnter={(event) => {
+                                  const nextName = event.currentTarget.value;
+                                  workflowNameEditCancelledRef.current = true;
+                                  event.currentTarget.blur();
+                                  void commitWorkflowName(nextName);
+                                }}
+                                onBlur={(event) => {
+                                  if (workflowNameEditCancelledRef.current) {
+                                    workflowNameEditCancelledRef.current = false;
+                                    setWorkflowNameEditing(false);
+                                    return;
+                                  }
+                                  void commitWorkflowName(event.currentTarget.value);
+                                }}
+                              />
+                            )}
+                          </>
+                          <AssetLocalizationEditor
+                            value={activeSpec.metadata}
+                            onApply={(fields) => {
+                              const current = requireWorkflowSpec(activeSpec);
+                              recordUndoSnapshot(current);
+                              const next = {
+                                ...current,
+                                metadata: { ...current.metadata, ...fields }
+                              };
+                              specRef.current = next;
+                              setSpec(next);
+                              draftChangeSequence.current += 1;
+                              setDraftDirty(true);
                             }}
                           />
                           <Tag color={saveState.color}>{saveState.label}</Tag>

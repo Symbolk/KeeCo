@@ -228,7 +228,7 @@ beforeAll(async () => {
       upstreamModelId: type,
       upstreamModelName: null,
       baseModelName: null,
-      displayName: type,
+      name: { zh: type },
       modelVendor: null,
       modelTypes: [type],
       modelFeatures: [],
@@ -379,7 +379,7 @@ it('uploads files through the real API and ingests with empty arguments, automat
   expect(toolText).toContain('0.30');
   expect(toolText).toContain('rechecked');
   expect(toolText).toContain('model-reviewed');
-  expect(toolText).toContain('replayed\\\":true');
+  expect(toolText).toContain('replayed\\":true');
   expect(toolText).toContain('artifact');
   expect(toolText).toContain('office-inspect-v2');
   expect(

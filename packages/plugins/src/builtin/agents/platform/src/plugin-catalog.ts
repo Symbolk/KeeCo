@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 /**
  * Agent-facing plugin catalog ports (P12c batch 6 b-4a), ported from the
  * legacy Go `agent/service/plugins.go` (PluginCatalog /
@@ -27,13 +28,13 @@ export interface PluginAudience {
 }
 
 /** Legacy service.PluginView — the AgentPluginView wire shape. */
-export interface AgentPluginView {
+export interface AgentPluginView extends Omit<AssetLocalization, 'description'> {
   readonly installationHandle: string;
   readonly packageKey: string;
   readonly packageVersion: string;
   readonly pluginKey: string;
   readonly displayName: string;
-  readonly description: string;
+  readonly description: import('@keeco/contracts').AssetText;
   readonly projectionDigest: string;
   readonly policyReceiptDigest: string;
   readonly componentKey: string;

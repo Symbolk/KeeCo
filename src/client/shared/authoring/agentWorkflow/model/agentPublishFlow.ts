@@ -50,7 +50,7 @@ interface ExecuteAgentPublishFlowOptions {
   agentId: string;
   draftVersion: number;
   digest: string;
-  releaseNotes: string;
+  releaseNotes: import('@keeco/contracts').AssetText;
   channel?: CreateAgentReleaseRequest['channel'];
   rolloutConstraints?: string[];
   source?: StartAgentConstructionRequest['source'];
@@ -117,7 +117,7 @@ export async function executeAgentPublishFlow({
   return client.createRelease(agentId, {
     revisionId: admission.revision!.id,
     channel,
-    releaseNotes: releaseNotes.trim(),
+    releaseNotes,
     rolloutConstraints,
     idempotencyKey: idempotencyKey()
   });

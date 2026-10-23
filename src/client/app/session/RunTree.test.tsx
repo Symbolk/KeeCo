@@ -71,6 +71,30 @@ const pendingPayload = {
   approval: { status: 'pending', requestDigest: 'a'.repeat(64) }
 };
 
+it('shows the actual file tool and failure before expansion, with its callable name in details', () => {
+  render(
+    <RunTree
+      item={callItem({
+        tool: 'project.files.read',
+        status: 'failed',
+        detail: JSON.stringify({
+          parameters: JSON.stringify({ path: 'README.md' }),
+          output: JSON.stringify({
+            isError: true,
+            error: { message: '本地文件不存在。' },
+            content: []
+          })
+        })
+      })}
+    />
+  );
+  const row = screen.getByRole('button', { name: '读取项目文件 · README.md · 执行失败' });
+  expect(screen.getByText('本地文件不存在。')).toBeTruthy();
+  fireEvent.click(row);
+  expect(screen.getByLabelText('调用工具').textContent).toContain('project.files.read');
+  expect(screen.getByRole('region', { name: '执行输出' }).textContent).not.toContain('isError');
+});
+
 describe('RunTree approval affordance', () => {
   it('opens a native Office result with the document identity from its actual receipt', () => {
     const openOfficePreview = vi.fn();
@@ -394,7 +418,7 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    const row = screen.getByRole('button', { name: '使用工具 · 执行失败' });
+    const row = screen.getByRole('button', { name: '使用工具 · custom.failed · 执行失败' });
     expect(row.getAttribute('title')).toContain('Permission denied');
     expect(screen.queryByRole('region', { name: '错误' })).toBeNull();
     fireEvent.keyDown(row, { key: 'Enter' });
@@ -414,7 +438,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     expect(screen.queryByRole('region', { name: '结果' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '使用工具 · 已完成' }));
+    fireEvent.click(screen.getByRole('button', { name: '使用工具 · many.lines · 已完成' }));
     expect(screen.getByRole('region', { name: '结果' }).textContent).toContain(
       'one\ntwo\nthree\nfour\nfive'
     );

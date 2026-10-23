@@ -1,3 +1,6 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { localizedText } from '@keeco/contracts';
+import { i18n as assetI18n } from '@keeco/shared/i18n';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
@@ -27,7 +30,7 @@ const { TextArea } = Input;
 interface ReleaseFormValues {
   revisionId: string;
   channel: AgentReleaseChannel;
-  releaseNotes: string;
+  releaseNotes: import('@keeco/contracts').AssetText;
   rolloutConstraints?: string;
 }
 
@@ -108,7 +111,7 @@ export function ReleaseDrawer({
         body: {
           revisionId: values.revisionId.trim(),
           channel: values.channel,
-          releaseNotes: values.releaseNotes.trim(),
+          releaseNotes: values.releaseNotes,
           rolloutConstraints: (values.rolloutConstraints ?? '')
             .split('\n')
             .map((value) => value.trim())
@@ -224,12 +227,7 @@ export function ReleaseDrawer({
             extra="简要说明本次改了什么，方便后续排查和回顾。"
             rules={[{ required: true, message: '请填写更新说明' }]}
           >
-            <TextArea
-              autoSize={{ minRows: 3, maxRows: 8 }}
-              maxLength={500}
-              showCount
-              placeholder="例如：优化知识检索，并补充未命中时的回答策略"
-            />
+            <LocalizedTextInput label="版本说明" multiline />
           </Form.Item>
           <Disclosure className="agent-workbench-release-advanced">
             <Disclosure.Summary>高级发布设置</Disclosure.Summary>
@@ -279,7 +277,9 @@ export function ReleaseDrawer({
                 <GitCommitHorizontal size={18} />
                 <div>
                   <Space wrap>
-                    <Text strong>{release.releaseNotes || '未填写更新说明'}</Text>
+                    <Text strong>
+                      {localizedText(release.releaseNotes, assetI18n.language) || '未填写更新说明'}
+                    </Text>
                     <Tag color={RELEASE_CHANNELS[release.channel].color}>
                       {RELEASE_CHANNELS[release.channel].label}
                     </Tag>

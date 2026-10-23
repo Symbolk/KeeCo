@@ -1,3 +1,6 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
+import type { AssetLocalization } from '@keeco/contracts';
+import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import {
   Alert,
@@ -44,9 +47,9 @@ import {
 import { parseImageRef } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImage';
 import { OciStudioStepLayout } from './OciStudioStepLayout';
 
-export interface OciImageSelectionValues {
-  name: string;
-  description?: string;
+export interface OciImageSelectionValues extends Omit<AssetLocalization, 'name' | 'description'> {
+  name: import('@keeco/contracts').AssetText;
+  description?: import('@keeco/contracts').AssetText;
   imageRepository: string;
   imageVersion?: string;
   registryUsername?: string;
@@ -483,22 +486,7 @@ export function OciImageSelectionStep({
             </Form.Item>
           ) : null}
 
-          <Form.Item
-            name="name"
-            label="智能体名称"
-            rules={[{ required: true, whitespace: true, message: '请输入智能体名称' }]}
-          >
-            <Input maxLength={100} showCount autoComplete="off" placeholder="请输入名称" />
-          </Form.Item>
-          <Form.Item name="description" label="描述">
-            <Input.TextArea
-              maxLength={200}
-              showCount
-              autoComplete="off"
-              rows={4}
-              placeholder="简要说明智能体用途（选填）"
-            />
-          </Form.Item>
+          <AssetLocalizationFields placeholderName={assetDisplayView(initialValues ?? {}).name} />
         </Form>
       </section>
 

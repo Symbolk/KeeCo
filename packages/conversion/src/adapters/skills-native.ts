@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import type { SkillService } from '@keeco/skills';
 import type { NativeProductBuilder } from '../ports.js';
@@ -97,7 +98,7 @@ export function createSkillNativeBuilder(
       return {
         kind: 'skill',
         id: skill.id,
-        name: skill.name,
+        name: localizedAsset(skill, 'zh-CN').name,
         revision: 'draft:1',
         definitionDigest: draft.contentDigest
       };

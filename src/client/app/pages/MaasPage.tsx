@@ -750,11 +750,7 @@ export default function MaasPage({
       inferencePricing: source?.inferencePricing ?? {},
       webSearchEnabled: source?.webSearchEnabled ?? true,
       sourceModelId: source?.scope === 'personal' ? undefined : source?.id,
-      displayName: source
-        ? source.scope === 'personal'
-          ? source.displayName
-          : `${source.displayName} · 个人`
-        : '',
+      name: { zh: source?.displayName ?? '' },
       upstreamModelName: source?.upstreamModelName ?? source?.displayName ?? '',
       baseModelName: source?.baseModelName ?? reference?.displayName ?? source?.displayName ?? '',
       modelVendor:
@@ -1495,7 +1491,7 @@ function ModelModal({
       modelSpecId: modelSpec?.id,
       upstreamModelName: source.upstreamModelName ?? source.displayName,
       baseModelName: modelSpec?.baseModelName,
-      displayName: modelSpec?.baseModelName,
+      name: { zh: modelSpec?.baseModelName ?? '' },
       upstreamModelId: `my-${(source.upstreamModelId ?? source.modelId)
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')}`,

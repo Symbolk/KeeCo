@@ -1,15 +1,34 @@
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { loadAuthoringSkill } from '@keeco/authoring-guidance';
 import { SkillError, upsertInstructionSkill, type SkillService } from '@keeco/skills';
 import type { Context, Plugin } from '@keeco/cordis';
 
 export const MEETING_SKILL_ACTOR = 'system:meeting-skills';
-export interface MeetingSkillDefinition {
+export interface MeetingSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: string;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   version: string;
   instruction: string;
 }
+const english: Record<string, readonly [string, string]> = {
+  'meeting-review': [
+    'Meeting notes review',
+    'Compare notes with the transcript and check omissions, contradictions, attribution and unsupported conclusions.'
+  ],
+  'meeting-requirements': [
+    'Meeting requirements analysis',
+    'Extract goals, requirements, scope and acceptance criteria while distinguishing requests from suggestions.'
+  ],
+  'meeting-issues': [
+    'Meeting issue analysis',
+    'Organize symptoms, impacts, evidence, risks and hypotheses without presenting guesses as conclusions.'
+  ],
+  'meeting-actions': [
+    'Meeting action review',
+    'Extract supported commitments, owners and deadlines without creating tasks automatically.'
+  ]
+};
 const definitions = [
   [
     'meeting-review',
@@ -41,8 +60,10 @@ export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = defini
     );
     return {
       key: `builtin.meeting.${key}`,
-      name,
-      description,
+      ...assetLocalization({
+        name: { zh: name, en: english[key]![0] },
+        description: { zh: description, en: english[key]![1] }
+      }),
       version: skill.version,
       instruction: skill.instruction
     };
@@ -84,8 +105,15 @@ export function createMeetingSkillsPlugin(
                   tenantId,
                   actor: MEETING_SKILL_ACTOR,
                   key: definition.key,
-                  name: definition.name,
-                  description: definition.description,
+                  ...assetLocalization(definition),
+                  name:
+                    assetLocalization(definition).name ??
+                    assetLocalization({ name: definition.name }).name ??
+                    {},
+                  description:
+                    assetLocalization(definition).description ??
+                    assetLocalization({ description: definition.description }).description ??
+                    {},
                   instruction: definition.instruction
                 });
               } catch (error) {

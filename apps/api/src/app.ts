@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { SessionCommandPlugins } from './session-command-plugins.js';
 import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { PgProjects } from '@keeco/plugins/builtin/sessions';
@@ -43,9 +44,7 @@ import {
   PgGenuiStore,
   type GenuiSurfacePort
 } from '@keeco/plugins/builtin/interactions';
-import {
-  createGenuiActionHandlers
-} from '@keeco/plugins/builtin/interactions';
+import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
 import { registerLoginDevices, deviceError } from './login-devices.js';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
@@ -464,7 +463,7 @@ import {
   DocumentError,
   HostTokenSigner,
   PgDocumentStore,
-  type DocumentActor,
+  type DocumentActor
 } from '@keeco/document';
 import { NotificationService, PgNotificationStore } from '@keeco/notifications';
 import { AsrService, AsrError, PgAsrStore } from '@keeco/asr';
@@ -862,9 +861,13 @@ function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
   return artifacts.directory ?? 'unconfigured';
 }
 
-
 type BuildAppOptions = {
-  repositoryHosting?: Partial<Record<import('@keeco/contracts').RepositoryProvider, import('@keeco/connections').RepositoryHostingOptions>>;
+  repositoryHosting?: Partial<
+    Record<
+      import('@keeco/contracts').RepositoryProvider,
+      import('@keeco/connections').RepositoryHostingOptions
+    >
+  >;
   repositoryPushTransport?: import('@keeco/plugins/builtin/project-files').RepositoryPushTransportFactory;
   repositoryCloneRunner?: import('@keeco/plugins/builtin/project-files').RepositoryCloneRunner;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
@@ -1853,8 +1856,14 @@ async function buildAppCore(
                       config.runtime.context.contributorTimeoutMs,
                       assemblyModelCapacity,
                       async (input) =>
-                        config.runtime.context.strategy === 'auto' && sessionModelCall && assemblyModelCapacity
-                          ? createNativeRunCompaction(runStore, sessionModelCall, assemblyModelCapacity)(input)
+                        config.runtime.context.strategy === 'auto' &&
+                        sessionModelCall &&
+                        assemblyModelCapacity
+                          ? createNativeRunCompaction(
+                              runStore,
+                              sessionModelCall,
+                              assemblyModelCapacity
+                            )(input)
                           : false
                     )
                   }
@@ -1917,7 +1926,9 @@ async function buildAppCore(
               const verdict: BridgeRunSettlement = await apiRunLedger!.settleBridgedRun(runId, {
                 output: null,
                 failureCode: 'bridge_settled_failed',
-                ...(settlement.controlFailure ? { failureMessage: settlement.controlFailure, forceFailure: true } : {}),
+                ...(settlement.controlFailure
+                  ? { failureMessage: settlement.controlFailure, forceFailure: true }
+                  : {}),
                 writerFence: settlement.writerFence
               });
               if (!verdict.settled) {
@@ -2799,7 +2810,12 @@ async function buildAppCore(
     });
   }
   const readCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
-    if (standardPlugins) await commandPlugins.list({ tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' });
+    if (standardPlugins)
+      await commandPlugins.list({
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user'
+      });
     if (!pool) throw new Error('cordis_plugin_catalog_unavailable');
     const unavailable =
       channelCredentialsReader && !options.channelAdapters
@@ -3275,9 +3291,15 @@ async function buildAppCore(
           credentials: catalogCredentials,
           fallbackPrincipal: runtimeModelPrincipal,
           resolveDefaultIdentifier: resolveDefaultModelId,
-          ...(pool ? { goalBudget: createGoalModelBudgetResolver({
-            runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
-          }) } : {}),
+          ...(pool
+            ? {
+                goalBudget: createGoalModelBudgetResolver({
+                  runs: runStore,
+                  admission: new PgSessionAdmission(pool),
+                  goals: new PgSessionStore(pool)
+                })
+              }
+            : {}),
           quotaGuard,
           usageMeter,
           traceSink,
@@ -3291,9 +3313,15 @@ async function buildAppCore(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
-          ...(pool ? { goalBudget: createGoalModelBudgetResolver({
-            runs: runStore, admission: new PgSessionAdmission(pool), goals: new PgSessionStore(pool)
-          }) } : {}),
+          ...(pool
+            ? {
+                goalBudget: createGoalModelBudgetResolver({
+                  runs: runStore,
+                  admission: new PgSessionAdmission(pool),
+                  goals: new PgSessionStore(pool)
+                })
+              }
+            : {}),
           ...(documentAttachments
             ? {
                 readMedia: documentModelMediaReader(documentAttachments),
@@ -4104,48 +4132,62 @@ async function buildAppCore(
         async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
       )
     });
-  const projectWorkspace = config.projects && pool
-    ? new ProjectWorkspaceManager(pool, {
-        directory: config.projects.workspacesDirectory,
-        commandTimeoutMs: config.projects.commandTimeoutMs,
-        sandboxImage: config.projects.sandboxImage,
-        commandOutputBytes: config.projects.commandOutputBytes
-      })
-    : null;
-  const projectRepositories = credentialStore && pool && projectWorkspace && config.projects
-    ? new ProjectRepositories(pool, projectWorkspace, {
-        directory: config.projects.workspacesDirectory,
-        image: config.projects.sandboxImage,
-        ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {})
-      })
-    : null;
-  const projectRepositoryClones = sealedCredentials && pool && config.projects
-    ? new ProjectRepositoryClones(pool, {
-        directory: config.projects.workspacesDirectory,
-        image: config.projects.sandboxImage,
-        authorityReader: (db) => ({
-          resolveAccountId: async (tenantId, userId) =>
-            (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ?? null,
-          readRecord: (tenantId, key) => sealedCredentials.readRecordUsing(db, tenantId, key)
-        }),
-        ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
-      }) : null;
+  const projectWorkspace =
+    config.projects && pool
+      ? new ProjectWorkspaceManager(pool, {
+          directory: config.projects.workspacesDirectory,
+          commandTimeoutMs: config.projects.commandTimeoutMs,
+          sandboxImage: config.projects.sandboxImage,
+          commandOutputBytes: config.projects.commandOutputBytes
+        })
+      : null;
+  const projectRepositories =
+    credentialStore && pool && projectWorkspace && config.projects
+      ? new ProjectRepositories(pool, projectWorkspace, {
+          directory: config.projects.workspacesDirectory,
+          image: config.projects.sandboxImage,
+          ...(options.repositoryPushTransport ? { transport: options.repositoryPushTransport } : {})
+        })
+      : null;
+  const projectRepositoryClones =
+    sealedCredentials && pool && config.projects
+      ? new ProjectRepositoryClones(pool, {
+          directory: config.projects.workspacesDirectory,
+          image: config.projects.sandboxImage,
+          authorityReader: (db) => ({
+            resolveAccountId: async (tenantId, userId) =>
+              (await readResourceIdentity(db, { user: { id: userId, tenantId } }))?.accountId ??
+              null,
+            readRecord: (tenantId, key) => sealedCredentials.readRecordUsing(db, tenantId, key)
+          }),
+          ...(options.repositoryCloneRunner ? { runner: options.repositoryCloneRunner } : {})
+        })
+      : null;
   if (credentialStore) {
     const repositoryOptions: import('@keeco/connections').RepositoryHostingOptions = {
       ...(pool ? { submissions: new RepositorySubmissions(pool, 'postgres') } : {}),
       ...(projectRepositories ? { push: projectRepositories } : {}),
-      ...(projectRepositoryClones ? {
-        cloneJobs: projectRepositoryClones,
-        cloneProject: ({ request, ...input }) => projectRepositoryClones.start({ ...input, ...request })
-      } : {})
+      ...(projectRepositoryClones
+        ? {
+            cloneJobs: projectRepositoryClones,
+            cloneProject: ({ request, ...input }) =>
+              projectRepositoryClones.start({ ...input, ...request })
+          }
+        : {})
     };
     await composition.mount({
       name: '@keeco/plugins/builtin/connections/github',
-      plugin: createGitHubConnectorPlugin({ ...options.repositoryHosting?.github, ...repositoryOptions })
+      plugin: createGitHubConnectorPlugin({
+        ...options.repositoryHosting?.github,
+        ...repositoryOptions
+      })
     });
     await composition.mount({
       name: '@keeco/plugins/builtin/connections/gitee',
-      plugin: createGiteeConnectorPlugin({ ...options.repositoryHosting?.gitee, ...repositoryOptions })
+      plugin: createGiteeConnectorPlugin({
+        ...options.repositoryHosting?.gitee,
+        ...repositoryOptions
+      })
     });
   }
   const connectionService = credentialStore ? runtime.context.connections.service : null;
@@ -6329,7 +6371,7 @@ async function buildAppCore(
       // kinds stay honestly unsteerable instead of guessed at.
       const steerPort = createSessionSteerDelivery({
         getRun: (id) => runStore!.getRun(id),
-        legacy: (run) => run.binding?.graph ? workflowRunsHost?.runs ?? null : service,
+        legacy: (run) => (run.binding?.graph ? (workflowRunsHost?.runs ?? null) : service),
         ...(apiRunOrchestrator ? { bridge: apiRunOrchestrator } : {})
       });
       const sessionDevelopment = creatorServices
@@ -6667,11 +6709,17 @@ async function buildAppCore(
         ),
         ...(skills ? { scenarioSkills: skills } : {}),
         context: sessionContext,
-        ...(sessionModelCall && assemblyModelCapacity ? { compactAutomatically: createRequestedSessionCompaction({
-          store: unifiedSessionStore, admission: unifiedSessionAdmission, context: sessionContext,
-          workspaceId: scope.workspaceId,
-          compact: createSessionAutoCompaction(sessionModelCall, assemblyModelCapacity, pool)
-        }) } : {}),
+        ...(sessionModelCall && assemblyModelCapacity
+          ? {
+              compactAutomatically: createRequestedSessionCompaction({
+                store: unifiedSessionStore,
+                admission: unifiedSessionAdmission,
+                context: sessionContext,
+                workspaceId: scope.workspaceId,
+                compact: createSessionAutoCompaction(sessionModelCall, assemblyModelCapacity, pool)
+              })
+            }
+          : {}),
         titles: sessionTitles,
         service: unifiedSessions,
         store: unifiedSessionStore,
@@ -7037,10 +7085,8 @@ async function buildAppCore(
             optimizationRegistry.list().map((s) => ({
               id: s.command,
               command: `/${s.command}`,
-              name: s.title,
-              nameZh: s.title,
-              nameEn: s.titleEn ?? s.command,
-              description: s.description
+              name: { zh: s.title, en: s.titleEn ?? s.command },
+              description: { zh: s.description }
             })),
           service: creatorServices.service,
           authorizeCommands: creatorServices.authorizeActor,
@@ -7306,7 +7352,7 @@ async function buildAppCore(
                 { tenantId, userId, accountAuthentication, admin: false },
                 'execution'
               )
-            ).map((model) => ({ id: model.id, name: model.displayName }));
+            ).map((model) => ({ id: model.id, name: localizedAsset(model, 'zh-CN').name }));
           }
           if (!catalogStore) return [];
           try {
@@ -7322,7 +7368,7 @@ async function buildAppCore(
             );
             return visible
               .filter((m) => m !== null)
-              .map((m) => ({ id: m!.modelId, name: m!.displayName }));
+              .map((m) => ({ id: m!.modelId, name: localizedAsset(m!, 'zh-CN').name }));
           } catch {
             return [];
           }
@@ -7363,7 +7409,7 @@ async function buildAppCore(
             );
             return visible
               .filter((m) => m !== null)
-              .map((m) => ({ id: m!.modelId, name: m!.displayName }));
+              .map((m) => ({ id: m!.modelId, name: localizedAsset(m!, 'zh-CN').name }));
           } catch {
             return [];
           }
@@ -8378,7 +8424,9 @@ async function buildAppCore(
         ...marketOptions,
         cordis: readCordisCatalog,
         standard: standardPlugins,
-        isOwnedReady: (resourceId) => (installedMcp?.isOwnedReady(resourceId) ?? false) || commandPlugins.isOwnedReady(resourceId),
+        isOwnedReady: (resourceId) =>
+          (installedMcp?.isOwnedReady(resourceId) ?? false) ||
+          commandPlugins.isOwnedReady(resourceId),
         // Cordis-native install/configure/uninstall through the existing
         // installation service — absent without the lifecycle surface and
         // the native routes then answer not-configured instead of faking.
@@ -8419,13 +8467,27 @@ async function buildAppCore(
     // self paths as thin aliases). Personal ownership or directory permission
     // authorizes catalog access; private drafts always remain author-scoped.
     if (pool) {
-      const coding = skills ? await runtime.composition.mount({ name: '@keeco/plugins/builtin/coding', plugin: createCodingSkillsPlugin(skills) }) : null;
-      const meetingSkills = skills ? await runtime.composition.mount({ name: '@keeco/plugins/builtin/meeting-skills', plugin: createMeetingSkillsPlugin(skills) }) : null;
+      const coding = skills
+        ? await runtime.composition.mount({
+            name: '@keeco/plugins/builtin/coding',
+            plugin: createCodingSkillsPlugin(skills)
+          })
+        : null;
+      const meetingSkills = skills
+        ? await runtime.composition.mount({
+            name: '@keeco/plugins/builtin/meeting-skills',
+            plugin: createMeetingSkillsPlugin(skills)
+          })
+        : null;
       registerSkillRoutes(app, {
-        ...(coding && meetingSkills ? { prepareCatalog: async (tenantId: string) => {
-          await coding.ctx.codingSkills.ensure(tenantId);
-          await meetingSkills.ctx.meetingSkills.ensure(tenantId);
-        } } : {}),
+        ...(coding && meetingSkills
+          ? {
+              prepareCatalog: async (tenantId: string) => {
+                await coding.ctx.codingSkills.ensure(tenantId);
+                await meetingSkills.ctx.meetingSkills.ensure(tenantId);
+              }
+            }
+          : {}),
         enterpriseSource,
         service: skills,
         publications: skillPublications,

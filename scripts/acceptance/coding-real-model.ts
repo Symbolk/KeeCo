@@ -303,7 +303,7 @@ export async function runCodingAcceptance(
           providerId: createdProvider.data.id,
           modelId: 'isolated-coding',
           upstreamModelId: 'isolated-coding',
-          displayName: provider.model.name,
+          name: { zh: provider.model.name },
           protocol: 'openai.chat'
         },
         201

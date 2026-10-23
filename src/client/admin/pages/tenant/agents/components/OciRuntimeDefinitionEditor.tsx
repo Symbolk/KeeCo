@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import Ajv, { type ErrorObject } from 'ajv';
@@ -187,7 +188,8 @@ export const OciRuntimeDefinitionEditor = forwardRef<
   const [deployment, setDeployment] = useState<OciDeploymentConfiguration>(baselineDeployment);
   const [errors, setErrors] = useState<ErrorObject[]>([]);
   const [dirty, setDirty] = useState(false);
-  const agentName = draft.manifest.metadata.displayName?.trim() || draft.packageKey;
+  const agentName =
+    localizedAsset(draft.manifest.metadata, 'zh-CN').name.trim() || draft.packageKey;
   const persistent = values.storage.persistence === 'persistent';
 
   const onChangeRef = useRef(onChange);

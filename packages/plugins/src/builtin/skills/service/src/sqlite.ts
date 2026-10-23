@@ -11,6 +11,11 @@ export class SqliteSkillStore implements SkillStore {
         sql: 'CREATE TABLE skill_owner_state(tenant_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,state TEXT NOT NULL)'
       }
     ]);
+    await db.migrate('asset-localization-skills', 1, [
+      {
+        sql: 'CREATE TABLE skill_localization_backup(tenant_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,state TEXT NOT NULL)'
+      }
+    ]);
     return new SqliteSkillStore(db);
   }
   private async access<T>(
@@ -25,9 +30,18 @@ export class SqliteSkillStore implements SkillStore {
         ])
       ).rows[0];
       const state = new SkillState(row ? JSON.parse(String(row.state)) : undefined);
+      const migrated = row && JSON.stringify(state.snapshot()) !== String(row.state);
       const result = await run(state);
-      if (write)
+      if (write || migrated)
         await this.db.transaction([
+          ...(migrated
+            ? [
+                {
+                  sql: 'INSERT OR IGNORE INTO skill_localization_backup VALUES(?,?,?)',
+                  params: [tenantId, Number(row.revision), String(row.state)]
+                }
+              ]
+            : []),
           row
             ? {
                 sql: 'UPDATE skill_owner_state SET state=?,revision=revision+1 WHERE tenant_id=? AND revision=? RETURNING revision',

@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import type { AssetLocalization } from '@keeco/contracts';
 import {
   mcpVariants,
   matchesMcpBinding,
@@ -5,15 +7,15 @@ import {
 } from './harness/mcp-tool-selection.js';
 import type { AccountWorkContext } from '@keeco/identity';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
-import { capabilityPresentation } from './capability-presentation.js';
+import { capabilityPresentation, capabilityLocalization } from './capability-presentation.js';
 import { builtinCapabilityProvider } from './capability-plugins.js';
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
 
-export interface SystemCapability {
+export interface SystemCapability extends Omit<AssetLocalization, 'description'> {
   id: string;
   provider?: CapabilityProvider;
   title: string;
-  description: string;
+  description?: import('@keeco/contracts').AssetText | undefined;
   domain: string;
   capability: string;
   operation?: string;
@@ -63,8 +65,9 @@ export class SystemCapabilityCatalog {
       id: tool.name,
       registered: true,
       ...capabilityPresentation(tool.name, tool.display),
+      ...capabilityLocalization(tool.name, tool.display, tool.description),
       ...(provider ? { provider: { ...provider } } : {}),
-      domain: domainOf(tool.name, tool.display?.provider),
+      domain: domainOf(tool.name, localizedText(tool.display?.provider)),
       capability: tool.executionPin?.capability ?? tool.name,
       ...(tool.executionPin?.operation ? { operation: tool.executionPin.operation } : {}),
       ...(tool.catalogScope ? { tenantId: tool.catalogScope.tenantId } : {}),

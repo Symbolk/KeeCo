@@ -1,10 +1,11 @@
+import { useAssetDisplay } from '../assetLocalization';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import type { ReactNode } from 'react';
 import { Button, type TabsProps } from '@keeco/components/basic';
 import { Plug } from 'lucide-react';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { PluginDocumentation } from './PluginDocumentation';
-import type { ProductDetailProps } from '@linkeedeck/plugin-ui';
+import type { ProductDetailProps } from './localizedProductProps';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { MarketDetailLayout } from '@keeco/components/advanced/market/MarketDetailLayout';
 import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
@@ -55,7 +56,9 @@ export function PluginProductDetail({
   tabs?: TabsProps;
   documentationFiles?: PluginDocumentationFile[];
 }) {
-  const { product, release, context } = document;
+  const displayAsset = useAssetDisplay();
+  const { release, context } = document;
+  const product = displayAsset(document.product);
   const actions = document.actions.filter((action) => action.code !== 'view' && onAction);
   return (
     <MarketDetailLayout

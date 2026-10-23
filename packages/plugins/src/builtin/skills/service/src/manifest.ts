@@ -1,3 +1,4 @@
+import { historicalAssetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { SkillError } from './types.js';
 
@@ -12,6 +13,7 @@ import { SkillError } from './types.js';
 
 export const SKILL_MANIFEST_SCHEMA_V1 = 'skill-manifest.tlaic.io/v1';
 export const SKILL_MANIFEST_SCHEMA_V2 = 'skill-manifest.tlaic.io/v2';
+export const SKILL_MANIFEST_SCHEMA_V3 = 'keeco.skill-manifest/v3';
 export const SKILL_ENTRY_PATH = 'SKILL.md';
 
 export const MAX_SKILL_ASSETS = 64;
@@ -34,7 +36,7 @@ export interface SkillAssetEntry {
   sizeBytes: number;
 }
 
-export interface SkillManifest {
+export interface SkillManifest extends AssetLocalization {
   /** v1 inline entry document; empty for v2. */
   instructionTemplate?: string;
   /** v2 instruction asset path (always SKILL_ENTRY_PATH). */
@@ -127,8 +129,9 @@ export function instructionAsset(manifest: SkillManifest): SkillAssetEntry | nul
 function manifestSchemaVersion(manifest: SkillManifest): string {
   const v1 = (manifest.instructionTemplate?.trim() ?? '') !== '';
   const v2 = (manifest.entry?.trim() ?? '') !== '' || (manifest.assets?.length ?? 0) > 0;
-  if (v1 && !v2) return SKILL_MANIFEST_SCHEMA_V1;
-  if (v2 && !v1) return SKILL_MANIFEST_SCHEMA_V2;
+  const nested = typeof manifest.name === 'object' || typeof manifest.description === 'object';
+  if (v1 && !v2) return nested ? SKILL_MANIFEST_SCHEMA_V3 : SKILL_MANIFEST_SCHEMA_V1;
+  if (v2 && !v1) return nested ? SKILL_MANIFEST_SCHEMA_V3 : SKILL_MANIFEST_SCHEMA_V2;
   throw new SkillError(
     'invalid_manifest',
     'manifest must be exactly one of schema v1 (inline template) or v2 (asset closure)'
@@ -198,6 +201,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
   }
 
   const manifest: SkillManifest = {
+    ...historicalAssetLocalization(input),
     ...(input.instructionTemplate !== undefined
       ? { instructionTemplate: input.instructionTemplate.trim() }
       : {}),
@@ -210,7 +214,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
   };
 
   const schemaVersion = manifestSchemaVersion(manifest);
-  if (schemaVersion === SKILL_MANIFEST_SCHEMA_V1) {
+  if (manifest.instructionTemplate !== undefined) {
     const template = manifest.instructionTemplate ?? '';
     if (
       new TextEncoder().encode(template).byteLength > MAX_SKILL_ENTRY_BYTES ||
@@ -226,7 +230,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
 
   // Canonical wire: fixed field order, schema-versioned shape.
   const wire: Record<string, unknown> = { schemaVersion };
-  if (schemaVersion === SKILL_MANIFEST_SCHEMA_V2) {
+  if (manifest.entry !== undefined) {
     wire['entry'] = manifest.entry;
   } else {
     wire['instructionTemplate'] = manifest.instructionTemplate;
@@ -235,7 +239,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
   wire['outputSchemaDigest'] = outputSchemaDigest;
   wire['pluginKeys'] = pluginKeys;
   wire['operations'] = operations;
-  if (schemaVersion === SKILL_MANIFEST_SCHEMA_V2) {
+  if (manifest.entry !== undefined) {
     wire['assets'] = assets.map((asset) => ({
       path: asset.path,
       kind: asset.kind,
@@ -244,6 +248,7 @@ export function canonicalSkillManifest(input: SkillManifest): CanonicalManifestR
       sizeBytes: asset.sizeBytes
     }));
   }
+  Object.assign(wire, historicalAssetLocalization(manifest));
   const body = JSON.stringify(wire);
   return { manifest, body, digest: sha256Digest(`${schemaVersion}\n${body}`), schemaVersion };
 }

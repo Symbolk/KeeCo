@@ -108,7 +108,7 @@ describe('personal-local delegation billing composition (A04 request 17)', () =>
       upstreamModelId: 'glm-bill',
       upstreamModelName: null,
       baseModelName: null,
-      displayName: 'GLM bill',
+      name: { zh: 'GLM bill' },
       modelVendor: null,
       modelTypes: ['chat'],
       modelFeatures: [],

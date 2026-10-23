@@ -208,7 +208,7 @@ try {
       upstreamModelId: type,
       upstreamModelName: null,
       baseModelName: null,
-      displayName: type === 'chat' ? '数据插件隔离调试（协议替身）' : '隔离 embedding',
+      name: { zh: type === 'chat' ? '数据插件隔离调试（协议替身）' : '隔离 embedding' },
       modelVendor: null,
       modelTypes: [type],
       modelFeatures: [],

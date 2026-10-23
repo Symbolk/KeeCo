@@ -1,3 +1,4 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { App, Button, Drawer, Modal, Space, Tag, Typography } from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@keeco/components/advanced/ProControls';
@@ -80,8 +81,8 @@ export function agentEditPath(tenantId: string, agentId: string, sourceKind: Age
 }
 
 export function AgentIdentityCell({ agent }: { agent: Agent }) {
-  const name = agent.name.trim() || agent.id;
-  const description = agent.description?.trim();
+  const name = assetDisplayView(agent).name.trim() || agent.id;
+  const description = assetDisplayView(agent).description?.trim();
 
   return (
     <div className="agent-table-name-cell">

@@ -1,3 +1,6 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { localizedText } from '@keeco/contracts';
+import { i18n as assetI18n } from '@keeco/shared/i18n';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
@@ -32,7 +35,7 @@ const { TextArea } = Input;
 
 interface WorkflowReleaseFormValues {
   channel: WorkflowReleaseChannel;
-  releaseNotes: string;
+  releaseNotes: import('@keeco/contracts').AssetText;
   rolloutConstraints?: string;
   environmentId: string;
 }
@@ -130,7 +133,7 @@ export function WorkflowReleaseDrawer({
       const publication = await workflowApi.createProductionRelease(workflowId, {
         revisionId: admission.revision.id,
         channel: values.channel,
-        releaseNotes: (values.releaseNotes ?? '').trim(),
+        releaseNotes: values.releaseNotes ?? {},
         rolloutConstraints: (values.rolloutConstraints ?? '')
           .split('\n')
           .map((value) => value.trim())
@@ -204,7 +207,7 @@ export function WorkflowReleaseDrawer({
             </Form.Item>
           </Disclosure>
           <Form.Item name="releaseNotes" label="更新说明">
-            <TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={500} showCount />
+            <LocalizedTextInput label="版本说明" multiline />
           </Form.Item>
           <Disclosure>
             <Disclosure.Summary>发布范围与环境</Disclosure.Summary>
@@ -267,7 +270,7 @@ export function WorkflowReleaseDrawer({
                     {release.revoked ? <Tag>已撤销</Tag> : null}
                   </Space>
                   <Text type="secondary">
-                    {`${release.releaseNotes || '无更新说明'} · ${formatFullDateTime(
+                    {`${localizedText(release.releaseNotes, assetI18n.language) || '无更新说明'} · ${formatFullDateTime(
                       release.createdAt
                     )}${
                       release.revoked

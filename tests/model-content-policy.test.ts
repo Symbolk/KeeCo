@@ -107,14 +107,14 @@ async function fixture() {
   const model = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'isolated',
-    displayName: 'isolated',
+    name: { zh: 'isolated' },
     upstreamModelId: 'isolated',
     protocol: 'openai.chat'
   });
   const embedding = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'embedding',
-    displayName: 'embedding',
+    name: { zh: 'embedding' },
     upstreamModelId: 'embedding',
     protocol: 'openai.embeddings'
   });

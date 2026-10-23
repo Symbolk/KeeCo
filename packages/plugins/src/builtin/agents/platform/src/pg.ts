@@ -1,3 +1,6 @@
+import { fingerprintSpec } from './spec.js';
+import { fingerprintWorkflowSpec } from './workflow-spec.js';
+import { migrateAssetDocument, assetLocalization } from '@keeco/contracts';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { AgentPlatformError } from './types.js';
 import {
@@ -165,7 +168,7 @@ interface RevisionRow extends QueryResultRow {
 const toAgent = (row: AgentRow): AgentRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
-  name: row.name,
+  name: assetLocalization({ name: row.name }).name,
   boundWorkflowId: row.bound_workflow_id,
   avatarRef: row.avatar_ref,
   a2aDisabled: row.a2a_disabled,
@@ -258,7 +261,7 @@ interface ReleaseRow extends QueryResultRow {
   revision_digest: string;
   channel: AgentReleaseRecord['channel'];
   audience: AgentReleaseRecord['audience'];
-  release_notes: string;
+  release_notes: import('@keeco/contracts').AssetText;
   rollout_constraints: string[];
   release_digest: string;
   created_by: string;
@@ -377,7 +380,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         [
           agent.id,
           agent.tenantId,
-          agent.name,
+          JSON.stringify(agent.name),
           agent.boundWorkflowId,
           agent.avatarRef,
           agent.a2aDisabled,
@@ -461,11 +464,54 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return result.rows.map(toAgent);
   }
 
+  private async migrateDraftText(
+    kind: 'agent' | 'workflow',
+    tenantId: string,
+    ownerId: string
+  ): Promise<void> {
+    const table = kind === 'agent' ? 'agent_drafts' : 'workflow_drafts';
+    const ownerColumn = kind === 'agent' ? 'agent_id' : 'workflow_id';
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = (
+        await client.query(
+          'SELECT * FROM ' + table + ' WHERE tenant_id=$1 AND ' + ownerColumn + '=$2 FOR UPDATE',
+          [tenantId, ownerId]
+        )
+      ).rows[0];
+      if (row) {
+        const spec = migrateAssetDocument(row.spec);
+        if (JSON.stringify(spec) !== JSON.stringify(row.spec)) {
+          const digest =
+            kind === 'agent'
+              ? fingerprintSpec(spec as AgentSpec).digest
+              : fingerprintWorkflowSpec(spec as WorkflowSpec).digest;
+          await client.query(
+            'INSERT INTO asset_authoring_localization_backup(kind, id, original) VALUES ($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',
+            [kind, row.id, JSON.stringify(row)]
+          );
+          await client.query(
+            'UPDATE ' + table + ' SET spec=$1::jsonb,digest=$2,version=version+1 WHERE id=$3',
+            [JSON.stringify(spec), digest, row.id]
+          );
+        }
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async getDraft(
     tenantId: string,
     agentId: string,
     options?: { client: PoolClient; lock: 'share' }
   ): Promise<AgentDraftRecord | null> {
+    if (!options) await this.migrateDraftText('agent', tenantId, agentId);
     const result = await (options?.client ?? this.pool).query<DraftRow>(
       `SELECT * FROM agent_drafts WHERE tenant_id = $1 AND agent_id = $2${options ? ' FOR SHARE' : ''}`,
       [tenantId, agentId]
@@ -975,7 +1021,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         release.revisionDigest,
         release.channel,
         release.audience,
-        release.releaseNotes,
+        JSON.stringify(release.releaseNotes),
         JSON.stringify(release.rolloutConstraints),
         release.releaseDigest,
         release.createdBy,
@@ -1128,7 +1174,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
          version = $5, updated_by = $6, updated_at = $7
        WHERE tenant_id = $8 AND id = $9 AND version = $10`,
       [
-        agent.name,
+        JSON.stringify(agent.name),
         agent.boundWorkflowId,
         agent.avatarRef,
         agent.a2aDisabled,
@@ -1165,8 +1211,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         [
           workflow.id,
           workflow.tenantId,
-          workflow.name,
-          workflow.description,
+          JSON.stringify(workflow.name),
+          JSON.stringify(workflow.description),
           JSON.stringify(workflow.tags),
           workflow.version,
           workflow.idempotencyKey,
@@ -1260,8 +1306,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
          updated_by = $5, updated_at = $6
        WHERE tenant_id = $7 AND id = $8 AND version = $9`,
       [
-        workflow.name,
-        workflow.description,
+        JSON.stringify(workflow.name),
+        JSON.stringify(workflow.description),
         JSON.stringify(workflow.tags),
         workflow.version,
         workflow.updatedBy,
@@ -1286,6 +1332,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     workflowId: string,
     options?: { client: PoolClient; lock: 'share' }
   ): Promise<WorkflowDraftRecord | null> {
+    if (!options) await this.migrateDraftText('workflow', tenantId, workflowId);
     const result = await (options?.client ?? this.pool).query<WorkflowDraftRow>(
       `SELECT * FROM workflow_drafts WHERE tenant_id = $1 AND workflow_id = $2${options ? ' FOR SHARE' : ''}`,
       [tenantId, workflowId]
@@ -1642,7 +1689,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
           release.revisionId,
           release.revisionDigest,
           release.channel,
-          release.releaseNotes,
+          JSON.stringify(release.releaseNotes),
           JSON.stringify(release.rolloutConstraints),
           release.environmentId,
           release.executionMode,
@@ -3234,8 +3281,8 @@ interface WorkflowRevisionRow extends QueryResultRow {
 const toWorkflow = (row: WorkflowRow): WorkflowRecord => ({
   id: row.id,
   tenantId: row.tenant_id,
-  name: row.name,
-  description: row.description,
+  name: assetLocalization({ name: row.name }).name,
+  description: assetLocalization({ description: row.description }).description,
   tags: row.tags,
   version: Number(row.version),
   idempotencyKey: row.idempotency_key,
@@ -3366,7 +3413,7 @@ interface WorkflowReleaseRow extends QueryResultRow {
   revision_id: string;
   revision_digest: string;
   channel: WorkflowProductionReleaseRecord['channel'];
-  release_notes: string;
+  release_notes: import('@keeco/contracts').AssetText;
   rollout_constraints: string[];
   environment_id: string;
   execution_mode: WorkflowProductionReleaseRecord['executionMode'];

@@ -482,9 +482,12 @@ it('validates required fields, keeps multiline drafts and submits a deliberate s
               },
               {
                 key: 'audience',
-                label: '面向人群',
+                label: { zh: '面向人群', en: 'Audience' },
                 input: 'select',
-                options: ['自己', '团队'],
+                options: [
+                  { value: 'self', label: { zh: '自己', en: 'Myself' } },
+                  { value: 'team', label: { zh: '团队', en: 'Team' } }
+                ],
                 required: true
               }
             ]
@@ -517,7 +520,7 @@ it('validates required fields, keeps multiline drafts and submits a deliberate s
   await waitFor(() =>
     expect(act).toHaveBeenCalledWith(
       'sf_1',
-      expect.objectContaining({ params: { details: '预算\n时间', audience: '自己' } })
+      expect.objectContaining({ params: { details: '预算\n时间', audience: 'self' } })
     )
   );
   expect((input as HTMLTextAreaElement).disabled).toBe(true);

@@ -371,7 +371,7 @@ try {
       providerId: provider.id,
       modelId: 'companion-test',
       upstreamModelId: 'companion-test',
-      displayName: '隔离交心模型',
+      name: { zh: '隔离交心模型' },
       protocol: 'openai.chat'
     })
   ).data;

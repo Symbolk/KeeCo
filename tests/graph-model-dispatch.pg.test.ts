@@ -138,7 +138,7 @@ for (const backend of ['memory', 'pg'] as const) {
           modelId: 'same-name',
           legacyModelIds: [],
           upstreamModelId: `upstream-${index}`,
-          displayName: 'Identical display name',
+          name: { zh: 'Identical display name' },
           protocol: 'openai.chat'
         });
         ids.push(model.id);

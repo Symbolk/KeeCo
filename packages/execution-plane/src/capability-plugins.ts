@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
 
 /** A plugin contributes existing handlers to the one runtime. It owns no
@@ -22,7 +23,7 @@ export function builtinCapabilityProvider(
   if (/^project\.(files|process)\./.test(id))
     return builtin('@keeco/project-workspace', '项目文件与执行环境');
   if (id.startsWith('project.')) return builtin('@keeco/projects', '项目管理');
-  if (tool.display?.provider === '会话管理')
+  if (localizedText(tool.display?.provider) === '会话管理')
     return builtin('@keeco/session-management', '会话管理');
   if (id.startsWith('browser.')) return builtin('browser-use', '浏览器');
   if (id.startsWith('computer.')) return builtin('computer-use', '电脑');

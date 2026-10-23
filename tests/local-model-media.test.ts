@@ -178,7 +178,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         {
           providerId: p.data.id,
           modelId: name,
-          displayName: name,
+          name: { zh: name },
           upstreamModelId: name,
           protocol
         },

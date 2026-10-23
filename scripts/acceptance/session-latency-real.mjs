@@ -583,7 +583,7 @@ try {
         providerId: provider.id,
         modelId: model.identifier,
         upstreamModelId: model.identifier,
-        displayName: model.identifier,
+        name: { zh: model.identifier },
         protocol: model.protocol,
         contextLength: 200000,
         maxOutputTokens: 8192

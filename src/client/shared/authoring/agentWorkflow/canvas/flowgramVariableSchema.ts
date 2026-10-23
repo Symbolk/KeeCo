@@ -66,6 +66,7 @@ export function flowgramValueSchema(schema: ValueSchema): IJsonSchema {
   const description = schema.description?.trim();
   return {
     type: schema.type,
+    ...(schema.presentation ? { 'x-keeco-presentation': schema.presentation } : {}),
     ...(description ? { description } : {}),
     ...(schema.format ? { format: schema.format } : {}),
     ...(schema.nullable ? { nullable: true } : {}),
@@ -101,6 +102,17 @@ export function canonicalValueSchema(schema: IJsonSchema): ValueSchema {
   }
   return {
     type,
+    ...((schema as IJsonSchema & { 'x-keeco-presentation'?: ValueSchema['presentation'] })[
+      'x-keeco-presentation'
+    ]
+      ? {
+          presentation: (
+            schema as IJsonSchema & {
+              'x-keeco-presentation': NonNullable<ValueSchema['presentation']>;
+            }
+          )['x-keeco-presentation']
+        }
+      : {}),
     ...(description ? { description } : {}),
     ...(nullable ? { nullable: true } : {}),
     ...(format ? { format } : {}),

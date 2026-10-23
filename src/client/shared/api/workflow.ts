@@ -169,7 +169,7 @@ export interface WorkflowProductionRelease {
   revisionId: string;
   revisionDigest: string;
   channel: WorkflowReleaseChannel;
-  releaseNotes: string;
+  releaseNotes: import('@keeco/contracts').AssetText;
   rolloutConstraints: string[];
   createdBy: string;
   createdAt: string;
@@ -324,7 +324,7 @@ export const workflowApi = {
     apiCommand<WorkflowAuthorizationModeStatus>('/api/v1/workflows/authorization-mode', {
       mode
     }),
-  createWorkflow: (body: { name: string; spec: WorkflowSpec }) =>
+  createWorkflow: (body: { name: import('@keeco/contracts').AssetText; spec: WorkflowSpec }) =>
     apiCommand<Workflow>('/api/v1/workflows', body),
   importWorkflow: (body: ImportWorkflowRequest) =>
     apiCommand<ImportWorkflowResult>('/api/v1/workflows/imports', body),
@@ -429,7 +429,7 @@ export const workflowApi = {
     body: {
       revisionId: string;
       channel: WorkflowReleaseChannel;
-      releaseNotes: string;
+      releaseNotes: import('@keeco/contracts').AssetText;
       rolloutConstraints: string[];
       environmentId: string;
       executionMode?: 'auto' | 'sandbox' | 'platform' | 'external';

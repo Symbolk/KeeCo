@@ -249,7 +249,7 @@ describePg('production API and worker execution composition', () => {
             modelId: 'wire-model',
             upstreamModelId: 'fixture',
             protocol: providerCounting ? 'openai.responses' : 'openai.chat',
-            displayName: 'Fixture',
+            name: { zh: 'Fixture' },
             contextLength: 4096,
             maxOutputTokens: 128
           }

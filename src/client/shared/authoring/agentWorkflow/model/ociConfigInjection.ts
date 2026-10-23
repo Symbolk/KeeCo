@@ -1,3 +1,4 @@
+import { assetLocalization, localizedText } from '@keeco/contracts';
 import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import type {
   SandboxPackageEnvironmentVariable,
@@ -289,7 +290,9 @@ export function buildAgentValueDescriptors(
     manifest.spec.services.find((service) => service.primary) ?? manifest.spec.services[0];
   const dataDir = manifest.spec.storage?.find((slot) => slot.class === 'persistent')?.mountPath;
   const workDir = manifest.spec.process.workingDirectory?.trim();
-  const name = spec?.metadata.name?.trim() || manifest.metadata.displayName?.trim();
+  const name =
+    localizedText(spec?.metadata.name).trim() ||
+    localizedText(assetLocalization(manifest.metadata).name).trim();
   const descriptors: OciValueDescriptor[] = [];
   if (primary?.containerPort) {
     descriptors.push({

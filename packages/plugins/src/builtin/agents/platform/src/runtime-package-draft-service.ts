@@ -1,3 +1,4 @@
+import { migrateAssetDocument } from '@keeco/contracts';
 /**
  * Runtime package draft service (P12c batch 6 b-3a), ported from the legacy
  * Go `agent/service/runtime_package_draft.go`.
@@ -152,7 +153,11 @@ export class RuntimePackageDraftService {
     const tenantId = requireTenant(actor);
     const id = command.agentId.trim();
     const packageKey = await this.runtimePackageKey(tenantId, id);
-    const document = this.decodeAuthoring(requireManifest(command.manifest), packageKey);
+    const previousShape = this.decodeAuthoring(requireManifest(command.manifest), packageKey);
+    const document = this.decodeAuthoring(
+      JSON.stringify(migrateAssetDocument(previousShape.manifest)),
+      packageKey
+    );
     const now = this.now();
     const current = await this.store.getRuntimePackageDraft(tenantId, id);
     if (!current) {

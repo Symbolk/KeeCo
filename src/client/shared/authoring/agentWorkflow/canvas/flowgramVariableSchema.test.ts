@@ -162,3 +162,19 @@ describe('FlowGram value schema alignment', () => {
     });
   });
 });
+
+it('round-trips bilingual field copy without changing execution keys or option values', () => {
+  const value: ValueSchema = {
+    type: 'string',
+    enum: [{ kind: 'string', string: 'team' }],
+    properties: [],
+    required: [],
+    presentation: {
+      label: { zh: '范围', en: 'Audience' },
+      help: { zh: '选择范围', en: 'Choose audience' },
+      placeholder: { zh: '请选择', en: 'Select' },
+      options: [{ value: 'team', label: { zh: '团队', en: 'Team' } }]
+    }
+  };
+  expect(canonicalValueSchema(flowgramValueSchema(value))).toEqual(value);
+});

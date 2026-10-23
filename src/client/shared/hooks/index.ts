@@ -1,3 +1,4 @@
+import { useAssetDisplay } from '../assetLocalization';
 /**
  * TanStack Query hooks per resource (H2). Each resource exposes a query hook
  * for reads and a mutation hook for writes; mutations invalidate the matching
@@ -424,9 +425,11 @@ export function useAgentReleaseCatalog(
   options?: QueryOpts<AgentReleaseProjection[]>
 ) {
   const params = { search: search?.trim() || undefined };
+  const displayAsset = useAssetDisplay();
   return useQuery<AgentReleaseProjection[], ApiError>({
     queryKey: queryKeys.agentCenter.releaseCatalog(params),
     queryFn: async () => unwrap(await agentCenterApi.listReleaseCatalog(params)),
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
@@ -568,9 +571,11 @@ export function useUpdateAgentInstallation(
 export function useAgentCatalog(search?: string, options?: QueryOpts<AgentCatalogView[]>) {
   const available = useHostFeature('agentCatalog');
   const params = { search: search?.trim() || undefined };
+  const displayAsset = useAssetDisplay();
   return useQuery<AgentCatalogView[], ApiError>({
     queryKey: queryKeys.agentCenter.selfAgents(params),
     queryFn: async () => unwrap(await agentCenterApi.listSelfAgents(params)),
+    select: (data) => data.map(displayAsset),
     ...options,
     enabled: available ? options?.enabled : false
   });
@@ -1937,25 +1942,31 @@ export function useTenantAgentCenterAgents(
 }
 
 export function useTenantSkills(options?: QueryOpts<TenantSkillView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<TenantSkillView[], ApiError>({
     queryKey: queryKeys.tenantSkills.skills,
     queryFn: async () => unwrap(await tenantSkillsApi.listSkills()),
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
 
 export function useSelfSkills(options?: QueryOpts<TenantSkillView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<TenantSkillView[], ApiError>({
     queryKey: queryKeys.selfSkills.skills,
     queryFn: async () => unwrap(await selfSkillsApi.listSkills()),
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
 
 export function useStandardPackageSkills(options?: QueryOpts<StandardPackageSkillView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<StandardPackageSkillView[], ApiError>({
     queryKey: queryKeys.selfSkills.standardPackages,
     queryFn: async () => unwrap(await selfSkillsApi.listStandardPackageSkills()),
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
@@ -2172,9 +2183,11 @@ export function useDeletePluginConfiguration(
 }
 
 export function useSelfSkill(id: string | undefined, options?: QueryOpts<TenantSkillView>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<TenantSkillView, ApiError>({
     queryKey: queryKeys.selfSkills.skill(id ?? 'none'),
     queryFn: () => selfSkillsApi.getSkill(id ?? ''),
+    select: (data) => displayAsset(data),
     ...options,
     enabled: (options?.enabled ?? true) && Boolean(id)
   });
@@ -2210,6 +2223,19 @@ export function useTenantSkillRevision(
     queryFn: () => tenantSkillsApi.getSkillRevision(revisionId ?? ''),
     enabled: (options?.enabled ?? true) && Boolean(revisionId),
     ...options
+  });
+}
+
+export function useUpdateTenantSkillProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: Partial<CreateTenantSkillRequest> & { id: string }) =>
+      tenantSkillsApi.updateSkillProfile(id, body),
+    onSuccess: (_, input) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
+      void qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
+      void qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skill(input.id) });
+    }
   });
 }
 
@@ -3585,9 +3611,11 @@ export function useCheckProviderModels(
 // ---- Catalog ----
 
 export function useCatalog(options?: QueryOpts<CatalogView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<CatalogView[], ApiError>({
     queryKey: queryKeys.catalog,
     queryFn: async () => unwrap(await catalogApi.list()),
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
@@ -3596,9 +3624,11 @@ export function useCatalogTable(
   params: TableQueryParams & { providerId?: string; status?: string; modelSource?: string },
   options?: QueryOpts<ListResponse<CatalogView>>
 ) {
+  const displayAsset = useAssetDisplay();
   return useQuery<ListResponse<CatalogView>, ApiError>({
     queryKey: queryKeys.tables.catalog(params),
     queryFn: async () => withFallbackPagination(await catalogApi.list(params), params),
+    select: (response) => ({ ...response, data: response.data.map(displayAsset) }),
     placeholderData: (previous) => previous,
     ...options
   });
@@ -3770,7 +3800,9 @@ export function useGlobalTags(
   params?: TableQueryParams & { type?: GlobalTagType; status?: GlobalTagStatus },
   options?: QueryOpts<GlobalTagView[]>
 ) {
+  const displayAsset = useAssetDisplay();
   return useQuery<GlobalTagView[], ApiError>({
+    select: (data) => data.map(displayAsset),
     queryKey: queryKeys.tags.list(params),
     queryFn: async () => unwrap(await tagsApi.list(params)),
     staleTime: 60_000,
@@ -3782,7 +3814,9 @@ export function useGlobalTagsTable(
   params: TableQueryParams & { type?: GlobalTagType; status?: GlobalTagStatus },
   options?: QueryOpts<ListResponse<GlobalTagView>>
 ) {
+  const displayAsset = useAssetDisplay();
   return useQuery<ListResponse<GlobalTagView>, ApiError>({
+    select: (data) => ({ ...data, data: data.data.map(displayAsset) }),
     queryKey: queryKeys.tables.tags(params),
     queryFn: async () => withFallbackPagination(await tagsApi.list(params), params),
     placeholderData: (previous) => previous,
@@ -3916,9 +3950,11 @@ export function useDeleteSelfMaasProvider(
 }
 
 export function useSelfMaasModels(options?: QueryOpts<SelfMaasCatalogView[]>) {
+  const displayAsset = useAssetDisplay();
   return useQuery<SelfMaasCatalogView[], ApiError>({
     queryKey: queryKeys.selfMaas.models,
     queryFn: async () => unwrap(await selfMaasCatalogApi.list()),
+    select: (data) => data.map(displayAsset),
     ...options
   });
 }
@@ -4016,6 +4052,7 @@ export function useDeleteGrant(
 
 export function useSelfModels(options?: SelfModelsQueryOpts & { allOperations?: boolean }) {
   const { scopeKey, allOperations = false, ...queryOptions } = options ?? {};
+  const displayAsset = useAssetDisplay();
   return useQuery<AuthorizedModel[], ApiError>({
     queryKey: [
       ...queryKeys.selfModels,
@@ -4024,6 +4061,7 @@ export function useSelfModels(options?: SelfModelsQueryOpts & { allOperations?: 
     ],
     queryFn: async () =>
       unwrap(await (allOperations ? selfModelsApi.listCatalog() : selfModelsApi.list())),
+    select: (data) => data.map(displayAsset),
     ...queryOptions
   });
 }
@@ -4038,6 +4076,7 @@ export function useSelfExecutionModels(
     selectedModelId,
     ...queryOptions
   } = options ?? {};
+  const displayAsset = useAssetDisplay();
   const directory = useQuery<AuthorizedModel[], ApiError>({
     queryKey: [...queryKeys.selfModels, 'execution', ...(scopeKey ? [scopeKey] : [])],
     queryFn: async () => unwrap(await selfModelsApi.listExecution()),
@@ -4207,7 +4246,7 @@ export function useSelfExecutionModels(
 
   return {
     ...directory,
-    data: directory.data || enabled ? data : undefined,
+    data: directory.data || enabled ? data.map(displayAsset) : undefined,
     providers: personalProviders,
     providersError: enabled && providers.isError ? '个人供应商加载失败' : undefined,
     reloadProviders: () => enabled && void providers.refetch(),
@@ -4222,11 +4261,13 @@ interface SelfModelsAuthoringQueryOpts extends QueryOpts<AuthorizedModelAuthorin
 /** Authoring picker models for Agent/Workflow studio (`view=authoring`). */
 export function useSelfModelsAuthoring(options?: SelfModelsAuthoringQueryOpts) {
   const { scopeKey, ...queryOptions } = options ?? {};
+  const displayAsset = useAssetDisplay();
   return useQuery<AuthorizedModelAuthoringView[], ApiError>({
     queryKey: scopeKey
       ? [...queryKeys.selfModelsAuthoring, scopeKey]
       : queryKeys.selfModelsAuthoring,
     queryFn: async () => unwrap(await selfModelsApi.listAuthoring()),
+    select: (data) => data.map(displayAsset),
     staleTime: 60_000,
     ...queryOptions
   });

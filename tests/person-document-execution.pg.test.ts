@@ -209,7 +209,7 @@ describePg('personal and shared Document execution through production assemblies
             providerId: connection.json().data.id,
             modelId: shared ? 'shared-office-model' : 'office-model',
             upstreamModelId: 'fixture',
-            displayName: 'Office model'
+            name: { zh: 'Office model' }
           }
         });
         expect(created.statusCode, created.body).toBe(201);

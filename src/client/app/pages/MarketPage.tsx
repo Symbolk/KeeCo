@@ -1,3 +1,4 @@
+import { assetSearchText } from '@keeco/contracts';
 import { ExternalAgentManager } from '../permissions/ExternalAgentManager';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
@@ -427,7 +428,7 @@ function WorkflowMarketplacePanel() {
         const tags = workflowCardTags(item);
         const matchesKeyword =
           !keyword ||
-          [item.name, item.description ?? '', ...tags.flatMap((tag) => [tag.value, tag.label])]
+          [assetSearchText(item), ...tags.flatMap((tag) => [tag.value, tag.label])]
             .join('\n')
             .toLocaleLowerCase()
             .includes(keyword);

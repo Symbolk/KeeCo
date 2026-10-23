@@ -242,7 +242,7 @@ async function main() {
         providerId: provider.id,
         modelId: 'browser-model',
         upstreamModelId: 'browser-model-upstream',
-        displayName: 'Browser model fixture',
+        name: { zh: 'Browser model fixture' },
         protocolCapabilities: {
           'openai.chat': {
             parameterProfile: {

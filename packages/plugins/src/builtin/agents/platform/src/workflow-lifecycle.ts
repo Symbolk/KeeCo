@@ -115,7 +115,7 @@ export interface WorkflowProductionReleaseRecord {
   readonly revisionId: string;
   readonly revisionDigest: string;
   readonly channel: ReleaseChannel;
-  readonly releaseNotes: string;
+  readonly releaseNotes: import('@keeco/contracts').AssetText;
   readonly rolloutConstraints: readonly string[];
   readonly environmentId: string;
   readonly executionMode: WorkflowExecutionMode | null;

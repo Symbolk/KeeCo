@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import {
   AGENT_API_VERSION,
   AGENT_GRAPH_SCHEMA_VERSION,
@@ -64,16 +66,16 @@ export function isProtectedWorkflowSchemaName(name: string): boolean {
   return PROTECTED_WORKFLOW_SCHEMA_NAME_SET.has(name.trim());
 }
 
-export interface InitialAgentSpecInput {
+export interface InitialAgentSpecInput extends Omit<AssetLocalization, 'name'> {
   key: string;
-  name: string;
+  name: import('@keeco/contracts').AssetText;
   goal: string;
   sandbox: boolean;
 }
 
-export interface InitialWorkflowSpecInput {
+export interface InitialWorkflowSpecInput extends Omit<AssetLocalization, 'name'> {
   key: string;
-  name: string;
+  name: import('@keeco/contracts').AssetText;
   goal: string;
   tags?: string[];
   sandbox: boolean;
@@ -385,9 +387,10 @@ export function createInitialAgentSpec(input: InitialAgentSpecInput): AgentSpec 
     apiVersion: AGENT_API_VERSION,
     kind: AGENT_KIND,
     metadata: {
+      ...assetLocalization(input),
       key: normalizeAgentKey(input.key),
-      name: input.name.trim(),
-      description: input.goal.trim(),
+      name: assetLocalization(input).name ?? { zh: localizedText(input.name).trim() },
+      description: assetLocalization(input).description ?? { zh: input.goal.trim() },
       tags: []
     },
     interface: {
@@ -462,7 +465,7 @@ export function createInitialAgentSpec(input: InitialAgentSpecInput): AgentSpec 
       sandbox: input.sandbox
     },
     experience: {
-      surfaces: [{ id: 'chat', kind: 'chat', title: input.name.trim() }]
+      surfaces: [{ id: 'chat', kind: 'chat', title: localizedText(input.name).trim() }]
     },
     evaluationPolicy: { requiredSuites: [] },
     observabilityPolicy: {
@@ -504,9 +507,10 @@ export function createInitialWorkflowSpec(input: InitialWorkflowSpecInput): Work
     apiVersion: WORKFLOW_API_VERSION,
     kind: WORKFLOW_KIND,
     metadata: {
+      ...assetLocalization(input),
       key: normalizeAgentKey(input.key),
-      name: input.name.trim(),
-      description: input.goal.trim(),
+      name: assetLocalization(input).name ?? { zh: localizedText(input.name).trim() },
+      description: assetLocalization(input).description ?? { zh: input.goal.trim() },
       tags: [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))]
     },
     interface: {

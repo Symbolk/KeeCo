@@ -172,7 +172,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     providerId: provider.json().data.id,
     modelId: 'meeting-notes',
     upstreamModelId: 'meeting-notes',
-    displayName: '会议模型',
+    name: { zh: '会议模型' },
     modelTypes: ['chat'],
     protocol: 'openai.chat',
     contextLength: 32768,
@@ -338,8 +338,12 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   expect(originalEvidence.items).toEqual(saved.sources);
   expect(originalEvidence.next).toBeNull();
   expect(originalEvidence.audio.savedAttachments).toBe(saved.audioIds.length);
-  await expect(root.meeting.evidence({ ...actor, accountId: stranger.json().accountId }, sessionId, {})).rejects.toMatchObject({ statusCode: 403 });
-  report.checks.push('postgres_meeting_evidence_matches_original_sources_and_rejects_other_account');
+  await expect(
+    root.meeting.evidence({ ...actor, accountId: stranger.json().accountId }, sessionId, {})
+  ).rejects.toMatchObject({ statusCode: 403 });
+  report.checks.push(
+    'postgres_meeting_evidence_matches_original_sources_and_rejects_other_account'
+  );
   await post(path, { action: 'start' });
   await post(path, {
     action: 'append',

@@ -201,7 +201,7 @@ export function GlobalTagSelect({
   const exact = byLabel.has(search.trim().toLowerCase());
 
   const options = tags.map((tag) => ({
-    value: tag.label,
+    value: tag.id,
     label: (
       <span className="global-tag-select-option">
         <GlobalTag tag={tag} />
@@ -215,12 +215,12 @@ export function GlobalTagSelect({
     const label = search.trim();
     if (!label) return;
     const created = await createTag.mutateAsync({
-      label,
+      label: { zh: label },
       type: type ?? 'custom',
       colorTheme: color ? 'custom' : 'system',
       colorHex: color
     });
-    onChange?.([...new Set([...value, created.label])]);
+    onChange?.([...new Set([...value, created.id])]);
     setSearch('');
   }
 
@@ -237,7 +237,7 @@ export function GlobalTagSelect({
       tokenSeparators={[',', '，']}
       onChange={(next) => onChange?.(next)}
       tagRender={(props) => (
-        <SelectedTag props={props} tag={byLabel.get(String(props.value).toLowerCase())} />
+        <SelectedTag props={props} tag={tags.find((tag) => tag.id === String(props.value))} />
       )}
       popupRender={(menu) => (
         <>
@@ -324,7 +324,6 @@ function resolveTag(tag: TagLike): GlobalTagView {
   return {
     id: tag,
     label: tag,
-    labelKey: tag.toLowerCase(),
     iconKey: '',
     avatarUrl: '',
     badge: '',

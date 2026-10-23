@@ -195,7 +195,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           providerId: provider.json().data.id,
           modelId: 'shared-model',
           upstreamModelId: 'shared-model',
-          displayName: 'Shared model'
+          name: { zh: 'Shared model' }
         }
       });
       expect(model.statusCode, model.body).toBe(201);

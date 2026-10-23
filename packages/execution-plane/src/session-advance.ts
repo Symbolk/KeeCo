@@ -1,3 +1,4 @@
+import { localizedText, assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type {
   SessionAdmissionStore,
   SessionService,
@@ -46,9 +47,9 @@ export interface RunFacts {
   readonly skills?: readonly {
     skillId: string;
     revisionId: string;
-    name?: string;
-    description?: string;
-    enterpriseProvided?: boolean;
+    name?: import('@keeco/contracts').AssetText | undefined;
+    description?: import('@keeco/contracts').AssetText | undefined;
+    enterpriseProvided?: boolean | undefined;
   }[];
   readonly failure: { readonly code: string; readonly message: string } | null;
   /** The submitting user, when the run acts for one. */
@@ -243,7 +244,14 @@ export interface SkillMetadataPort {
     tenantId: string,
     skillIds: readonly string[]
   ): Promise<
-    ReadonlyMap<string, { name: string; description: string; enterpriseProvided?: boolean }>
+    ReadonlyMap<
+      string,
+      AssetLocalization & {
+        name: import('@keeco/contracts').AssetText;
+        description: import('@keeco/contracts').AssetText;
+        enterpriseProvided?: boolean;
+      }
+    >
   >;
 }
 
@@ -265,8 +273,8 @@ export function createPgSkillMetadataSource(
       if (!skillIds.length) return new Map();
       const result = await (pool as PgPoolLike).query<{
         id: string;
-        name: string;
-        description: string;
+        name: NonNullable<AssetLocalization['name']>;
+        description: NonNullable<AssetLocalization['description']>;
         enterprise_provided: boolean;
       }>(
         "SELECT s.id, s.name, s.description, EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=s.tenant_id AND t.kind='organization') AS enterprise_provided FROM skills s WHERE s.tenant_id=$1 AND s.id=ANY($2::text[])",
@@ -276,8 +284,12 @@ export function createPgSkillMetadataSource(
         result.rows.map((row) => [
           row.id,
           {
-            name: row.name,
-            description: row.description,
+            ...assetLocalization(row),
+            name: assetLocalization(row).name ?? assetLocalization({ name: row.name }).name ?? {},
+            description:
+              assetLocalization(row).description ??
+              assetLocalization({ description: row.description }).description ??
+              {},
             enterpriseProvided: row.enterprise_provided
           }
         ])
@@ -295,9 +307,9 @@ export async function describeSessionSkills<T extends { skillId: string; revisio
   readonly (T & {
     skillId: string;
     revisionId: string;
-    name?: string;
-    description?: string;
-    enterpriseProvided?: boolean;
+    name?: import('@keeco/contracts').AssetText | undefined;
+    description?: import('@keeco/contracts').AssetText | undefined;
+    enterpriseProvided?: boolean | undefined;
   })[]
 > {
   if (!pins.length) return pins;
@@ -313,9 +325,18 @@ export async function describeSessionSkills<T extends { skillId: string; revisio
     ...pin,
     ...(metadata.has(pin.skillId)
       ? {
-          name: metadata.get(pin.skillId)!.name,
+          ...assetLocalization(metadata.get(pin.skillId)),
+          ...assetLocalization(pin),
+          name:
+            assetLocalization(metadata.get(pin.skillId)).name ??
+            assetLocalization({ name: metadata.get(pin.skillId)!.name }).name ??
+            {},
           enterpriseProvided: metadata.get(pin.skillId)!.enterpriseProvided,
-          description: metadata.get(pin.skillId)!.description
+          description:
+            assetLocalization(metadata.get(pin.skillId)).description ??
+            assetLocalization({ description: metadata.get(pin.skillId)!.description })
+              .description ??
+            {}
         }
       : {})
   }));
@@ -339,14 +360,14 @@ export async function recordSessionSkillAdoption(
     context?: { sessionId: string; sourceInputSeq?: number; answeringInputSeq?: number };
     occurredAt?: Date;
     parentItemId?: string;
-    skills: readonly {
+    skills: readonly (AssetLocalization & {
       skillId: string;
       revisionId: string;
       snapshot?: import('@keeco/contracts').SkillActivationSnapshot;
-      name?: string;
-      description?: string;
-      enterpriseProvided?: boolean;
-    }[];
+      name?: import('@keeco/contracts').AssetText | undefined;
+      description?: import('@keeco/contracts').AssetText | undefined;
+      enterpriseProvided?: boolean | undefined;
+    })[];
   }
 ): Promise<void> {
   const context = input.context;
@@ -363,16 +384,15 @@ export async function recordSessionSkillAdoption(
         payload: {
           ...(input.parentItemId ? { parentItemId: input.parentItemId } : {}),
           runId: input.runId,
-          title: skill.name ? `载入技能 ${skill.name}` : '载入技能',
+          title: skill.name ? `载入技能 ${localizedText(skill.name)}` : '载入技能',
           enterpriseProvided: skill.enterpriseProvided === true,
           status: 'succeeded',
           ...(input.occurredAt ? { timelineAt: input.occurredAt.toISOString() } : {}),
           sourceInputSeq: context.sourceInputSeq ?? null,
           answeringInputSeq: context.answeringInputSeq ?? null,
           detail: JSON.stringify({
+            ...assetLocalization(skill),
             skillId: skill.skillId,
-            ...(skill.name ? { name: skill.name } : {}),
-            ...(skill.description ? { description: skill.description } : {}),
             revisionId: skill.revisionId,
             ...(skill.snapshot ? { snapshot: skill.snapshot } : {}),
             adoption: 'prompt_context'

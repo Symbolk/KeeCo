@@ -31,7 +31,7 @@ const NOW = new Date('2026-09-18T01:00:00.000Z');
 const agent: AgentRecord = {
   id: 'agent-1',
   tenantId: 't1',
-  name: 'OCI Agent',
+  name: { zh: 'OCI Agent' },
   boundWorkflowId: null,
   avatarRef: null,
   a2aDisabled: false,

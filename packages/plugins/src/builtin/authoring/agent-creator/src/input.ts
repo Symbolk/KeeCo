@@ -1,3 +1,5 @@
+import { compatibleTextSchema } from '@keeco/contracts';
+import { assetLocalizationShape } from '@keeco/contracts';
 import { z } from 'zod';
 import { agentResearchSchema } from '@keeco/contracts';
 import { creatorReferenceMaterials } from '@keeco/creator-runtime';
@@ -12,8 +14,9 @@ export const agentCreatorInput = z.strictObject({
     .strictObject({ agentId: z.string().uuid(), expectedDraftVersion: z.number().int().positive() })
     .optional(),
   research: agentResearchSchema.optional(),
-  name: z.string().trim().min(1).max(200),
-  description: z.string().trim().min(1).max(2000),
+  ...assetLocalizationShape,
+  name: compatibleTextSchema(200),
+  description: compatibleTextSchema(2000),
   instruction: z.string().trim().min(1).max(30000),
   modelId: z.string().trim().min(1).optional(),
   existingSkillIds: z.array(z.string().min(1)).max(12).default([]),
@@ -21,8 +24,9 @@ export const agentCreatorInput = z.strictObject({
     .array(
       z.strictObject({
         key: z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/),
-        name: z.string().trim().min(1).max(200),
-        description: z.string().trim().min(1).max(2000),
+        ...assetLocalizationShape,
+        name: compatibleTextSchema(200),
+        description: compatibleTextSchema(2000),
         instruction: z.string().trim().min(1).max(60000),
         references: creatorReferenceMaterials.optional(),
         examples: z.array(example).min(1).max(5)

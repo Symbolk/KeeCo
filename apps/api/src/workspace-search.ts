@@ -3,6 +3,7 @@ import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
 
 const requestSchema = z.object({
+  language: z.enum(['zh', 'en']).default('zh'),
   query: z.string().trim().max(120).default(''),
   category: z
     .enum(['all', 'files', 'knowledge', 'sessions', 'matters', 'memory', 'capabilities', 'other'])
@@ -184,42 +185,42 @@ const sources: SearchSource[] = [
     category: 'capabilities',
     sql: `
       WITH entries AS (
-        SELECT id, 'agent'::text AS kind, name AS title, ''::text AS excerpt,
+        SELECT id, 'agent'::text AS kind, COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en','') AS title, ''::text AS excerpt,
           '智能体中心'::text AS location, updated_at,
           'title'::text AS matched_field, NULL::text AS scope
         FROM agents a WHERE tenant_id=$1
           AND (created_by=$2 OR EXISTS (SELECT 1 FROM agent_installations ai
             WHERE ai.tenant_id=a.tenant_id AND ai.agent_id=a.id AND ai.status='installed'))
-          AND ($3='' OR strpos(lower(name), $3)>0)
+          AND ($3='' OR strpos(lower(name::text), $3)>0)
         UNION ALL
-        SELECT id, 'skill', name, description, '技能', updated_at,
-          CASE WHEN strpos(lower(name), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        SELECT id, 'skill', COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en',''), COALESCE(NULLIF(description->>$6,''),NULLIF(description->>'zh',''),description->>'en',''), '技能', updated_at,
+          CASE WHEN strpos(lower(name::text), $3)>0 THEN 'title' ELSE 'content' END, NULL
         FROM skills WHERE tenant_id=$1 AND status='active'
-          AND ($3='' OR strpos(lower(name || ' ' || description), $3)>0)
+          AND ($3='' OR strpos(lower(name::text || ' ' || description::text), $3)>0)
         UNION ALL
-        SELECT id, 'workflow', name, description, '工作流', updated_at,
-          CASE WHEN strpos(lower(name), $3)>0 THEN 'title' ELSE 'content' END, NULL
+        SELECT id, 'workflow', COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en',''), COALESCE(NULLIF(description->>$6,''),NULLIF(description->>'zh',''),description->>'en',''), '工作流', updated_at,
+          CASE WHEN strpos(lower(name::text), $3)>0 THEN 'title' ELSE 'content' END, NULL
         FROM workflows WHERE tenant_id=$1 AND created_by=$2
-          AND ($3='' OR strpos(lower(name || ' ' || description), $3)>0)
+          AND ($3='' OR strpos(lower(name::text || ' ' || description::text), $3)>0)
         UNION ALL
-        SELECT package_key, 'plugin', COALESCE(NULLIF(display->>'name',''), package_key),
-          COALESCE(display->>'description',''), '插件', updated_at,
+        SELECT package_key, 'plugin', COALESCE(NULLIF(display->'name'->>$6,''),NULLIF(display->'name'->>'zh',''),display->'name'->>'en',NULLIF(display->>'name',''),package_key),
+          COALESCE(display->'description'->>$6,display->'description'->>'zh',display->'description'->>'en',display->>'description',''), '插件', updated_at,
           CASE WHEN strpos(lower(COALESCE(display->>'name', package_key)), $3)>0
             THEN 'title' ELSE 'content' END, source_namespace
         FROM plugin_market_catalog_entries WHERE tenant_id=$1
           AND ($3='' OR strpos(lower(COALESCE(display->>'name','') || ' ' ||
             COALESCE(display->>'description','') || ' ' || package_key), $3)>0)
         UNION ALL
-        SELECT id, 'model', display_name, COALESCE(upstream_model_name, ''),
+        SELECT id, 'model', COALESCE(NULLIF(name->>$6,''),NULLIF(name->>'zh',''),name->>'en',''), COALESCE(upstream_model_name, ''),
           '模型', updated_at,
-          CASE WHEN strpos(lower(display_name), $3)>0 THEN 'title' ELSE 'content' END, NULL
+          CASE WHEN strpos(lower(name::text), $3)>0 THEN 'title' ELSE 'content' END, NULL
         FROM models m WHERE tenant_id=$1 AND NOT deleted AND status='enabled'
           AND (owner_user_id=$2 OR EXISTS (SELECT 1 FROM model_grants g
             WHERE g.tenant_id=m.tenant_id AND g.model_catalog_id=m.id
               AND g.status='active' AND NOT g.deleted
               AND ((g.scope='tenant' AND g.subject_id=$1)
                 OR (g.scope='user' AND g.subject_id=$2))))
-          AND ($3='' OR strpos(lower(display_name || ' ' ||
+          AND ($3='' OR strpos(lower(name::text || ' ' ||
             COALESCE(upstream_model_name,'')), $3)>0)
       )
       SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
@@ -364,16 +365,29 @@ export function registerWorkspaceSearchRoutes(
     const limit = parsed.data.category === 'all' ? 5 : 20;
     const offset = parsed.data.category === 'all' ? 0 : parsed.data.offset;
     const subjects = request.resourceActors ?? [actor];
-    const settled = await Promise.allSettled(selected.map(async (source) => {
-      const pages = await Promise.all(subjects.map((subject) =>
-        options.pool!.query<SearchRow>(source.sql, [
-          subject.tenantId, subject.userId, query, limit + offset + 1, 0
-        ])
-      ));
-      const unique = new Map(pages.flatMap((page) => page.rows).map((row) => [`${row.kind}:${row.id}`, row]));
-      const rows = [...unique.values()].sort((a,b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id));
-      return { rows: rows.slice(offset, offset + limit + 1) };
-    }));
+    const settled = await Promise.allSettled(
+      selected.map(async (source) => {
+        const pages = await Promise.all(
+          subjects.map((subject) =>
+            options.pool!.query<SearchRow>(source.sql, [
+              subject.tenantId,
+              subject.userId,
+              query,
+              limit + offset + 1,
+              0,
+              ...(source.category === 'capabilities' ? [parsed.data.language] : [])
+            ])
+          )
+        );
+        const unique = new Map(
+          pages.flatMap((page) => page.rows).map((row) => [`${row.kind}:${row.id}`, row])
+        );
+        const rows = [...unique.values()].sort(
+          (a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id)
+        );
+        return { rows: rows.slice(offset, offset + limit + 1) };
+      })
+    );
     const results: WorkspaceSearchResult[] = [];
     const unavailable: WorkspaceSearchResult['category'][] = [];
     let hasMore = false;

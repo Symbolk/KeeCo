@@ -186,7 +186,7 @@ describePg('personal model publication revisions', () => {
         providerId: provider.json().data.id,
         modelId: 'team-private',
         upstreamModelId: 'upstream',
-        displayName: 'Private model'
+        name: { zh: 'Private model' }
       }
     });
     expect(model.statusCode, model.body).toBe(201);
@@ -322,7 +322,7 @@ describePg('personal model publication revisions', () => {
           providerId: provider.id,
           modelId: 'personal-model',
           upstreamModelId: 'upstream-v1',
-          displayName: 'Personal model'
+          name: { zh: 'Personal model' }
         }
       });
       expect(modelResponse.statusCode, modelResponse.body).toBe(201);
@@ -348,7 +348,7 @@ describePg('personal model publication revisions', () => {
           providerId: sharedProvider.json().data.id,
           modelId: 'personal-model',
           upstreamModelId: 'shared-upstream',
-          displayName: 'Shared model'
+          name: { zh: 'Shared model' }
         }
       });
       expect(sharedModel.statusCode, sharedModel.body).toBe(201);

@@ -1,16 +1,17 @@
-import { App, Form, Input, Modal, Select } from '@keeco/components/basic';
+import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
+import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import { App, Form, Modal, Select } from '@keeco/components/basic';
 import type { Workflow } from '@keeco/shared/api';
 import { ApiError } from '@keeco/shared/api';
 import { useCreateWorkflow } from '@keeco/shared/hooks';
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 
-const { TextArea } = Input;
 const WORKFLOW_TAG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 
-interface WorkflowCreateFormValues {
-  name: string;
-  description?: string;
+interface WorkflowCreateFormValues extends Omit<AssetLocalization, 'name' | 'description'> {
+  name: import('@keeco/contracts').AssetText;
+  description?: import('@keeco/contracts').AssetText;
   tags?: string[];
 }
 
@@ -39,16 +40,17 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
   }
 
   async function submit(values: WorkflowCreateFormValues) {
-    const name = values.name.trim();
-    const description = values.description?.trim() ?? '';
+    const name = localizedAsset(values, 'zh-CN').name;
+    const description = localizedAsset(values, 'zh-CN').description;
     const tags = normalizeWorkflowTags(values.tags);
 
     try {
       const workflow = await createWorkflow.mutateAsync({
-        name,
+        name: assetLocalization(values).name!,
         spec: createInitialWorkflowSpec({
+          ...assetLocalization(values),
           key: buildWorkflowKey(name),
-          name,
+          name: assetLocalization(values).name!,
           goal: description,
           tags,
           sandbox: false
@@ -90,29 +92,7 @@ export function WorkflowCreateModal({ open, onCancel, onCreated }: WorkflowCreat
         preserve={false}
         onFinish={(values) => void submit(values)}
       >
-        <Form.Item
-          label="名称"
-          name="name"
-          rules={[
-            { required: true, whitespace: true, message: '请输入工作流名称' },
-            { max: 256, message: '名称不能超过 256 个字符' }
-          ]}
-        >
-          <Input aria-label="名称" autoFocus maxLength={256} placeholder="例如：报销审批流" />
-        </Form.Item>
-        <Form.Item
-          label="描述"
-          name="description"
-          rules={[{ max: 2000, message: '描述不能超过 2000 个字符' }]}
-        >
-          <TextArea
-            aria-label="描述"
-            autoSize={{ minRows: 3, maxRows: 6 }}
-            maxLength={2000}
-            showCount
-            placeholder="说明这个工作流要解决的问题和预期结果"
-          />
-        </Form.Item>
+        <AssetLocalizationFields />
         <Form.Item
           label="标签"
           name="tags"

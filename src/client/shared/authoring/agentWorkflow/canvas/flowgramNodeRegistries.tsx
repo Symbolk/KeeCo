@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
 import {
   ASTFactory,
   createEffectFromVariableProvider,
@@ -51,7 +53,7 @@ const provideFlowgramNodeOutputs = createEffectFromVariableProvider({
       : (meta[FLOWGRAM_OUTPUT_SCHEMA_META_KEY] as IJsonSchema | undefined);
     if (!schema) return [];
     const registry = context.node.getNodeRegistry<FlowNodeRegistry>();
-    const displayName = formValues.displayName?.trim();
+    const displayName = localizedText(formValues.displayName, i18n.language).trim();
     return [
       ASTFactory.createVariableDeclaration({
         key: String(context.node.id),

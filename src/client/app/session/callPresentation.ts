@@ -1,4 +1,12 @@
-import { sessionActivitySchema, externalAgentNames, type ExternalAgentProvider, type SessionActivity } from '@keeco/contracts';
+import { migrateToolDisplay, readSessionActivityText } from '@keeco/contracts';
+import { localizedText } from '@keeco/contracts';
+import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
+import {
+  sessionActivitySchema,
+  externalAgentNames,
+  type ExternalAgentProvider,
+  type SessionActivity
+} from '@keeco/contracts';
 import { resourceVersionLabel } from './artifactPayload';
 import type { SessionItemView } from './types';
 /** Derive a user-facing call view from durable facts without changing their identities. */
@@ -24,7 +32,8 @@ export function record(value: unknown): RecordValue | undefined {
 export function externalActivityName(payload: unknown): string {
   const provider = record(record(payload)?.externalActivity)?.provider;
   return typeof provider === 'string' && Object.hasOwn(externalAgentNames, provider)
-    ? externalAgentNames[provider as ExternalAgentProvider] : '外部智能体';
+    ? externalAgentNames[provider as ExternalAgentProvider]
+    : '外部智能体';
 }
 export function decodeCallValue(value: unknown): unknown {
   for (let depth = 0; depth < 3 && typeof value === 'string'; depth++) {
@@ -307,6 +316,28 @@ const names: Record<string, string> = {
   'files.scan': '查找文件',
   'files.read': '读取文件',
   'files.write': '编辑文件',
+  'files.list': '浏览文件与目录',
+  'project.read': '查看项目信息',
+  'project.search': '查找项目',
+  'project.materials.list': '查看项目资料',
+  'project.material.read': '读取项目资料',
+  'project.files.list': '浏览项目文件',
+  'project.files.read': '读取项目文件',
+  'project.files.search': '搜索项目内容',
+  'project.files.write': '写入项目文件',
+  'project.files.edit': '修改项目文件',
+  'project.files.observe': '检查项目目录版本',
+  'project.files.mkdir': '新建项目文件夹',
+  'project.files.move': '移动项目文件',
+  'project.files.copy': '复制项目文件',
+  'project.files.remove': '删除项目文件',
+  'project.files.remove_node': '删除项目文件与目录',
+  'project.process.run': '运行项目命令',
+  'project.process.review': '查看项目执行记录',
+  'session.current': '查看当前会话',
+  'session.search': '查找会话',
+  'session.messages.read': '读取会话消息',
+  'agent.finish': '提交任务结果',
   read_file: '读取文件',
   write_file: '编辑文件',
   apply_patch: '修改文件',
@@ -339,6 +370,15 @@ function readableToolName(name?: string): string | undefined {
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
   return name;
 }
+function fallbackToolLabel(tool?: string): string {
+  const external = /^external\.([\w-]+)\.(run|status)$/.exec(tool ?? '');
+  if (external && Object.hasOwn(externalAgentNames, external[1]!)) {
+    const name = externalAgentNames[external[1] as ExternalAgentProvider];
+    return `${name} · ${external[2] === 'run' ? '执行任务' : '查看连接状态'}`;
+  }
+  // A recorded callable name is useful evidence even without display metadata.
+  return tool?.trim() ? `使用工具 · ${tool.trim()}` : '未识别的工具调用';
+}
 // Localization follows semantic actions from the server, not provider function names.
 const activityLabels: Record<SessionActivity['action'], [string, string]> = {
   generate: ['生成回复', 'model'],
@@ -365,8 +405,23 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
 };
 // Localize known authoring display metadata, including persisted older events.
 // Protocol identities and raw receipts remain unchanged.
-function toolDisplayLabel(display: { provider: string; operation: string }): string {
-  if (Object.values(externalAgentNames).includes(display.provider)) return `${display.provider} · ${display.operation}`;
+function toolDisplayLabel(
+  source: AssetLocalization & {
+    provider: import('@keeco/contracts').AssetText;
+    operation: import('@keeco/contracts').AssetText;
+  },
+  language: string
+): string {
+  const display = {
+    ...source,
+    provider: localizedText(source.provider, language),
+    operation: localizedText(source.operation, language)
+  };
+  const localized = localizedAsset(source, language).name;
+  if (localized) return localized;
+  if (language.startsWith('en')) return `${display.provider} · ${display.operation}`;
+  if (Object.values(externalAgentNames).includes(display.provider))
+    return `${display.provider} · ${display.operation}`;
   const providers: Record<string, string> = {
     'Agent Creator': '创建智能体',
     'Skill Creator': '创建技能',
@@ -394,7 +449,7 @@ function toolDisplayLabel(display: { provider: string; operation: string }): str
   }
   return `${provider} 调用 ${display.operation} 工具`;
 }
-export function presentCall(value: unknown) {
+export function presentCall(value: unknown, language = 'zh-CN') {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
   const receipt = record(receiptValue);
@@ -414,8 +469,12 @@ export function presentCall(value: unknown) {
       : undefined;
   const preparingPlugin = title?.startsWith('载入插件 ');
   const preparingSkill = title?.startsWith('载入技能 ');
-  const parsedActivity = sessionActivitySchema.safeParse(payload.activity);
-  const parsedDisplay = sessionActivitySchema.shape.toolDisplay.safeParse(payload.toolDisplay);
+  const parsedActivity = sessionActivitySchema.safeParse(readSessionActivityText(payload.activity));
+  const parsedDisplay = sessionActivitySchema.shape.toolDisplay.safeParse(
+    record(payload.toolDisplay)
+      ? migrateToolDisplay(record(payload.toolDisplay)!)
+      : payload.toolDisplay
+  );
   const activity = parsedActivity.success ? parsedActivity.data : undefined;
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
@@ -430,16 +489,19 @@ export function presentCall(value: unknown) {
       : activity
         ? activity.action === 'tool'
           ? toolDisplay
-            ? toolDisplayLabel(toolDisplay)
-            : (readableToolName(activity.name) ?? humanTitle ?? '使用工具')
+            ? toolDisplayLabel(toolDisplay, language)
+            : (names[identity] ??
+              readableToolName(localizedText(activity.name, language)) ??
+              humanTitle ??
+              fallbackToolLabel(tool))
           : activityLabels[activity.action][0]
         : preparingPlugin
           ? '准备可用工具'
           : preparingSkill
             ? '准备操作指南'
             : toolDisplay
-              ? toolDisplayLabel(toolDisplay)
-              : (names[identity] ?? humanTitle ?? '使用工具'));
+              ? toolDisplayLabel(toolDisplay, language)
+              : (names[identity] ?? humanTitle ?? fallbackToolLabel(tool)));
   const category =
     identity === 'model.generate'
       ? 'model'
@@ -496,6 +558,16 @@ export function presentCall(value: unknown) {
       ? decode(envelope.arguments)
       : parameters;
   let output = officeReceipt ? officeReceipt.output : decode(receipt?.output);
+  const nativeOutput = record(decode(receipt?.output));
+  const nativeError =
+    nativeOutput?.isError === true ? record(nativeOutput.error)?.message : undefined;
+  if (!office && nativeOutput && typeof nativeOutput.isError === 'boolean') {
+    output = nativeOutput.isError
+      ? undefined
+      : Object.hasOwn(nativeOutput, 'value')
+        ? nativeOutput.value
+        : nativeOutput.content;
+  }
   let documentFacts: Record<string, string | number> | undefined;
   let documentText: string | undefined;
   let surfaceStreams: string[] | undefined;
@@ -713,7 +785,9 @@ export function presentCall(value: unknown) {
       ? (documentFacts?.['文件名'] as string | undefined)
       : activity
         ? [
-            readableToolName(activity.name) === label ? undefined : readableToolName(activity.name),
+            readableToolName(localizedText(activity.name, language)) === label
+              ? undefined
+              : readableToolName(localizedText(activity.name, language)),
             resourceCall ||
             identity === 'skill.read' ||
             skillRevisionRead ||
@@ -724,7 +798,9 @@ export function presentCall(value: unknown) {
           ]
             .filter(Boolean)
             .join(' · ')
-        : undefined,
+        : typeof target === 'string'
+          ? summary
+          : undefined,
     resultSummary: activity?.result,
     summary,
     identity,
@@ -750,7 +826,7 @@ export function presentCall(value: unknown) {
     error:
       office && receipt?.error === 'invalid_request'
         ? '文档调用参数不符合工具要求。'
-        : receipt?.error,
+        : (receipt?.error ?? nativeError ?? receipt?.reason),
     truncated: receipt?.truncated === true,
     technical: receiptValue
   };

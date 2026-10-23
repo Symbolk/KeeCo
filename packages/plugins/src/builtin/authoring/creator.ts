@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
 import { authoringRequirementsSchema } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -392,7 +393,7 @@ export function createCreatorMcpServer(
     server.registerTool(
       tool.name,
       {
-        title: `${tool.display.provider} · ${tool.display.operation}`,
+        title: `${localizedText(tool.display.provider)} · ${localizedText(tool.display.operation)}`,
         description: tool.description,
         inputSchema: tool.schema,
         annotations: { readOnlyHint: !tool.mutates, destructiveHint: false }

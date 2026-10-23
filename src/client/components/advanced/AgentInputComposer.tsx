@@ -150,7 +150,6 @@ interface ComposerTrigger {
   end: number;
 }
 
-
 const collaborationPermissionLabels: Record<AgentInputComposerPermissionMode, string> = {
   always_ask: '请求批准',
   on_demand: '帮我批准',
@@ -327,8 +326,7 @@ export type AgentInputComposerPluginControl = {
 export interface AgentInputComposerCommand {
   id: string;
   command?: string;
-  nameZh?: string;
-  nameEn?: string;
+  searchText?: string;
   name: string;
   description: string;
   disabled?: boolean;
@@ -343,7 +341,7 @@ export interface AgentInputComposerCommand {
 }
 
 function composerHostCommandDescription(command: AgentInputComposerCommand): string {
-  return `${command.command ?? composerCommandToken(command.id)} · ${command.nameEn ? command.nameEn + ' · ' : ''}${command.description}`;
+  return `${command.command ?? composerCommandToken(command.id)} · ${command.description}`;
 }
 
 export interface AgentInputComposerExtensionAction {
@@ -626,13 +624,15 @@ export function AgentInputComposer({
       let execute: () => void = () => {};
       if (action.type === 'task-mode') {
         disabledReason = taskMode
-          ? taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode]
+          ? (taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode])
           : '当前输入不支持切换任务方式';
         selected = !taskMode?.goal?.active && taskMode?.value === action.mode;
         icon = action.mode === 'ask' ? MessageCircle : action.mode === 'plan' ? ListTodo : Play;
         execute = () => taskMode?.onChange(action.mode);
       } else if (action.type === 'goal') {
-        disabledReason = taskMode?.goal ? taskMode.disabledReason ?? taskMode.goal.disabledReason : '当前输入不支持持续目标';
+        disabledReason = taskMode?.goal
+          ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
+          : '当前输入不支持持续目标';
         selected = Boolean(taskMode?.goal?.active);
         icon = Target;
         execute = () => taskMode?.goal?.onSelect();
@@ -642,16 +642,27 @@ export function AgentInputComposer({
         icon = LoaderCircle;
         execute = () => compact?.onExecute();
       } else if (action.type === 'permission') {
-        disabledReason = !enabled.permission ? '当前输入不支持权限设置' : permissionPending ? '正在更新权限' : undefined;
+        disabledReason = !enabled.permission
+          ? '当前输入不支持权限设置'
+          : permissionPending
+            ? '正在更新权限'
+            : undefined;
         icon = ShieldCheck;
         execute = () => {
           if (mobile) setMobileOptionsOpen(true);
           setPermissionOpen(true);
         };
       }
-      return { ...definition, icon, selected, pending, pendingName: '正在压缩…',
+      return {
+        ...definition,
+        icon,
+        selected,
+        pending,
+        pendingName: '正在压缩…',
         disabled: inputDisabled || Boolean(disabledReason),
-        description: disabledReason ?? definition.description, onExecute: execute };
+        description: disabledReason ?? definition.description,
+        onExecute: execute
+      };
     }),
     ...suppliedCommands.filter((command) => !catalog.some((entry) => entry.id === command.id))
   ];
@@ -1137,8 +1148,7 @@ export function AgentInputComposer({
       normalizedTriggerQuery,
       command.id,
       command.command,
-      command.nameZh,
-      command.nameEn,
+      command.searchText,
       command.name,
       command.description,
       '指令'
@@ -1227,7 +1237,9 @@ export function AgentInputComposer({
       return;
     }
     if (composerPaletteKind !== 'slash') return;
-    paletteRef.current?.querySelector<HTMLButtonElement>('button[role="option"]:not(:disabled)')?.click();
+    paletteRef.current
+      ?.querySelector<HTMLButtonElement>('button[role="option"]:not(:disabled)')
+      ?.click();
   }
 
   function rememberComposerCaret() {
@@ -1476,7 +1488,10 @@ export function AgentInputComposer({
       return;
     }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-    if (unavailableCommand) { event.preventDefault(); return; }
+    if (unavailableCommand) {
+      event.preventDefault();
+      return;
+    }
     if (localCommand) {
       event.preventDefault();
       selectComposerCommand(localCommand);
@@ -1792,8 +1807,8 @@ export function AgentInputComposer({
         <button
           type="button"
           className="agent-home-command-selection"
-          aria-label={`移除指令 ${selectedCommand.item.nameZh ?? selectedCommand.item.name}`}
-          title={`${selectedCommand.item.nameEn ?? selectedCommand.item.name}\n${selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)}\n点击取消选择`}
+          aria-label={`移除指令 ${selectedCommand.item.name}`}
+          title={`${selectedCommand.item.name}\n${selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)}\n点击取消选择`}
           disabled={inputDisabled}
           onClick={() => {
             selectedCommand.onRemove();
@@ -1801,7 +1816,7 @@ export function AgentInputComposer({
           }}
         >
           <TerminalSquare size={16} aria-hidden />
-          <span>{selectedCommand.item.nameZh ?? selectedCommand.item.name}</span>
+          <span>{selectedCommand.item.name}</span>
           <X size={12} className="agent-home-command-selection-remove" aria-hidden />
         </button>
       ) : null}
@@ -2471,29 +2486,31 @@ export function AgentInputComposer({
       )}
     </button>
   ) : null;
-  const composerSubmitControls = localCommand || unavailableCommand ? (
-    normalSubmitControl
-  ) : actionLayout === 'single' ? (
-    singleSubmitControl
-  ) : execution?.busy ? (
-    <>
-      {queueControl}
-      {pauseControl}
-      {resumeControl}
-      {stopControl}
-    </>
-  ) : (
-    normalSubmitControl
-  );
-  const mobileSubmitControl = localCommand || unavailableCommand
-    ? normalSubmitControl
-    : actionLayout === 'single'
-      ? singleSubmitControl
-      : execution?.busy
-        ? hasComposerContent && execution.append
-          ? queueControl
-          : stopControl
-        : normalSubmitControl;
+  const composerSubmitControls =
+    localCommand || unavailableCommand ? (
+      normalSubmitControl
+    ) : actionLayout === 'single' ? (
+      singleSubmitControl
+    ) : execution?.busy ? (
+      <>
+        {queueControl}
+        {pauseControl}
+        {resumeControl}
+        {stopControl}
+      </>
+    ) : (
+      normalSubmitControl
+    );
+  const mobileSubmitControl =
+    localCommand || unavailableCommand
+      ? normalSubmitControl
+      : actionLayout === 'single'
+        ? singleSubmitControl
+        : execution?.busy
+          ? hasComposerContent && execution.append
+            ? queueControl
+            : stopControl
+          : normalSubmitControl;
   const mobileExecutionControls =
     actionLayout !== 'single' && execution?.busy ? (
       <>
@@ -2990,7 +3007,10 @@ export function AgentInputComposer({
                   }
                 >
                   {composerPaletteKind === 'mention' ? (
-                    <header><strong>@ 指定智能体</strong><span>将请求交给明确的执行者</span></header>
+                    <header>
+                      <strong>@ 指定智能体</strong>
+                      <span>将请求交给明确的执行者</span>
+                    </header>
                   ) : null}
                   {composerPaletteKind === 'mention' ? (
                     mentionSuggestions.length ? (
@@ -3012,26 +3032,26 @@ export function AgentInputComposer({
                   ) : (
                     <div className="agent-home-palette-groups">
                       {extensionActions
-                            .filter((action) =>
-                              matchesComposerQuery(
-                                normalizedTriggerQuery,
-                                action.label,
-                                action.description
-                              )
-                            )
-                            .map((action) => (
-                              <ComposerPaletteOption
-                                key={action.id}
-                                icon={action.icon}
-                                name={action.label}
-                                description={action.description}
-                                disabled={action.disabled}
-                                onSelect={() => {
-                                  dismissComposerTrigger();
-                                  action.onSelect();
-                                }}
-                              />
-                            ))}
+                        .filter((action) =>
+                          matchesComposerQuery(
+                            normalizedTriggerQuery,
+                            action.label,
+                            action.description
+                          )
+                        )
+                        .map((action) => (
+                          <ComposerPaletteOption
+                            key={action.id}
+                            icon={action.icon}
+                            name={action.label}
+                            description={action.description}
+                            disabled={action.disabled}
+                            onSelect={() => {
+                              dismissComposerTrigger();
+                              action.onSelect();
+                            }}
+                          />
+                        ))}
                       {fileOptionVisible ? (
                         <section aria-label="附件">
                           <div className="agent-home-palette-options compact">
@@ -3056,8 +3076,8 @@ export function AgentInputComposer({
                                 checkable={command.selected !== undefined}
                                 name={
                                   command.pending
-                                    ? command.pendingName || command.nameZh || command.name
-                                    : (command.nameZh ?? command.name)
+                                    ? command.pendingName || command.name
+                                    : command.name
                                 }
                                 description={composerHostCommandDescription(command)}
                                 disabled={command.disabled || command.pending}
@@ -3163,7 +3183,11 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
-            {unavailableCommand && <div className="agent-home-model-error" role="status">此指令已停用或暂不可用，请在插件管理中检查状态。</div>}
+            {unavailableCommand && (
+              <div className="agent-home-model-error" role="status">
+                此指令已停用或暂不可用，请在插件管理中检查状态。
+              </div>
+            )}
             {loadingAgentMention ? (
               <div className="agent-home-model-error" role="status">
                 正在加载智能体，请稍候…
@@ -3487,7 +3511,9 @@ function ComposerPaletteOption({
           <b>{name}</b>
           {badge && <span className="agent-home-palette-option-tag">{badge}</span>}
           {tags?.map((tag) => (
-            <span key={tag} className="agent-home-palette-option-tag">{tag}</span>
+            <span key={tag} className="agent-home-palette-option-tag">
+              {tag}
+            </span>
           ))}
         </span>
         {description ? <small title={description}>{description}</small> : null}
@@ -3648,7 +3674,9 @@ function findComposerTrigger(
       !named ||
       named.index === undefined ||
       !commands.some((command) =>
-        command.nameEn?.toLocaleLowerCase().startsWith(named[2].toLocaleLowerCase())
+        [command.name, command.searchText ?? ''].some((name) =>
+          name.toLocaleLowerCase().includes(named[2].toLocaleLowerCase())
+        )
       )
     )
       return undefined;

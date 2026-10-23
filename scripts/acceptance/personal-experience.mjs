@@ -197,7 +197,7 @@ try {
       deviceId: connection.deviceId,
       modelId: selected[0].modelId,
       providerName: selected[0].providerName,
-      displayName: selected[0].displayName
+      name: { zh: selected[0].displayName }
     };
     report.checks.push('real_test_device_authorization_and_exact_model');
     await persist();
@@ -231,7 +231,7 @@ try {
       upstreamModelId: process.env.ANTHROPIC_MODEL,
       upstreamModelName: null,
       baseModelName: null,
-      displayName: process.env.KEECO_EXPERIENCE_MODEL_NAME ?? process.env.ANTHROPIC_MODEL,
+      name: { zh: process.env.KEECO_EXPERIENCE_MODEL_NAME ?? process.env.ANTHROPIC_MODEL },
       modelVendor: null,
       modelTypes: ['chat'],
       modelFeatures: [],
@@ -571,7 +571,7 @@ try {
     report.checks.push('visual_fixture_inline_enterprise_resources');
     const visualModels = ['SophNet', 'DeepSeek'].map((providerName) => ({
       modelId: `connected/${connectionId}/device/${enterpriseId}/${newEntityId()}`,
-      displayName: providerName === 'SophNet' ? 'DeepSeek-V4-Flash' : 'DeepSeek-Flash',
+      name: { zh: providerName === 'SophNet' ? 'DeepSeek-V4-Flash' : 'DeepSeek-Flash' },
       providerId: connectionId,
       providerName,
       enterpriseProvided: true,

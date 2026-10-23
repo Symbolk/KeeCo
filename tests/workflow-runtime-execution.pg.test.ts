@@ -188,7 +188,7 @@ suite('workflow runtime execution (P14/F06)', () => {
       modelId: 'workflow-main',
       legacyModelIds: [],
       upstreamModelId: 'upstream-main',
-      displayName: 'Workflow main',
+      name: { zh: 'Workflow main' },
       protocol: 'openai.chat'
     });
     const modelAuthority = modelAuthorityOf(catalog, policy, credentials);

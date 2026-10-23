@@ -48,7 +48,20 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     if (bytes.byteLength > 128 * 1024) throw new Error('bundled_plugin_documentation_too_large');
     return {
       path,
-      title,
+      title: {
+        zh: title,
+        en:
+          (
+            {
+              插件说明: 'Overview',
+              技能指令: 'Skill instructions',
+              工作流程与结果解读: 'Workflow and results',
+              '权限、预算与限制': 'Permissions, budgets and limits',
+              插件清单: 'Plugin manifest',
+              配置逻辑与表单: 'Configuration'
+            } as Record<string, string>
+          )[title] ?? title
+      },
       content: bytes.toString('utf8'),
       digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`
     };

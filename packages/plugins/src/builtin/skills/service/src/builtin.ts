@@ -1,3 +1,4 @@
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { canonicalSkillManifest, sha256Digest } from './manifest.js';
 import { SkillError, type SkillRecord } from './types.js';
 import type { SkillService } from './service.js';
@@ -13,12 +14,12 @@ import type { SkillService } from './service.js';
  */
 export async function upsertInstructionSkill(
   service: SkillService,
-  input: {
+  input: AssetLocalization & {
     tenantId: string;
     actor: string;
     key: string;
-    name: string;
-    description: string;
+    name: import('@keeco/contracts').AssetText;
+    description: import('@keeco/contracts').AssetText;
     instruction: string;
   }
 ): Promise<SkillRecord> {
@@ -28,6 +29,7 @@ export async function upsertInstructionSkill(
     if (!(error instanceof SkillError) || error.code !== 'skill_key_conflict') throw error;
   }
   const canonical = canonicalSkillManifest({
+    ...assetLocalization(input),
     instructionTemplate: input.instruction,
     inputSchemaDigest: sha256Digest('{}'),
     outputSchemaDigest: sha256Digest('{}'),
@@ -43,12 +45,16 @@ export async function upsertInstructionSkill(
       skill.latestRevisionRevoked
     )
       throw new SkillError('skill_key_conflict', 'This system skill key is not upgradeable.');
-    if (skill.name !== input.name || skill.description !== input.description)
+    if (JSON.stringify(assetLocalization(skill)) !== JSON.stringify(assetLocalization(input)))
       await service.updateProfile({
         tenantId: input.tenantId,
         skillId: skill.id,
-        name: input.name,
-        description: input.description
+        ...assetLocalization(input),
+        name: assetLocalization(input).name ?? assetLocalization({ name: input.name }).name ?? {},
+        description:
+          assetLocalization(input).description ??
+          assetLocalization({ description: input.description }).description ??
+          {}
       });
     if (skill.latestRevisionDigest === canonical.digest)
       return service.getSkill(input.tenantId, { id: skill.id });

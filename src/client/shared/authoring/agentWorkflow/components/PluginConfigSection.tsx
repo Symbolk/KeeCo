@@ -1,3 +1,5 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
+import { assetLocalization, assetSearchText, type AssetLocalization } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type {
   AgentSpec,
@@ -108,7 +110,7 @@ function selectedPluginIds(spec: AgentSpec, kind: BindingSource) {
     .map((binding) => binding.pluginDependencyId);
 }
 
-interface PluginCatalogResource {
+interface PluginCatalogResource extends Omit<AssetLocalization, 'name' | 'description'> {
   projectId: string;
   dependencyId: string;
   name: string;
@@ -124,8 +126,9 @@ function pluginResource(item: AgentPluginView): PluginCatalogResource {
   return {
     projectId: `${item.installationHandle}:${item.componentKey}`,
     dependencyId: item.pluginKey,
-    name: item.displayName,
-    description: item.description,
+    ...assetLocalization(item),
+    name: assetDisplayView(item).displayName,
+    description: assetDisplayView(item).description,
     operations: item.operations,
     revisionDigest: item.definitionRevisionDigest,
     available:
@@ -138,8 +141,9 @@ function skillResource(item: TenantSkillView): PluginCatalogResource {
   return {
     projectId: item.id,
     dependencyId: item.id,
-    name: item.name,
-    description: item.description,
+    ...assetLocalization(item),
+    name: assetDisplayView(item).name,
+    description: assetDisplayView(item).description,
     operations: item.operations ?? [],
     revisionDigest: item.latestPublicationDigest,
     available:
@@ -395,15 +399,13 @@ export function PluginConfigSection({
           : pluginProjects
         : skillProjects;
     if (!picker || picker.kind === 'plugin')
-      return projects.filter((project) =>
-        (project.name + ' ' + project.description).toLowerCase().includes(search.toLowerCase())
-      );
+      return projects.filter((project) => assetSearchText(project).includes(search.toLowerCase()));
     return projects.filter(
       (project) =>
         (picker.source === 'market'
           ? project.catalogSource === 'platform'
           : project.catalogSource !== 'platform') &&
-        (project.name + ' ' + project.description).toLowerCase().includes(search.toLowerCase())
+        assetSearchText(project).includes(search.toLowerCase())
     );
   }, [picker, pluginProjects, mcpProjects, skillProjects, pluginProtocol, search]);
   const pickerLoading =

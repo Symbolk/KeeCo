@@ -26,18 +26,15 @@ export interface SkillHubInstalledRef {
 }
 
 export interface SkillHubAssetTag {
-  tagName: string;
-  tagEnName?: string;
+  label: import('@keeco/contracts').LocalizedText;
 }
 
 export interface SkillHubSearchItem {
   /** The backend-configured source this item was found through. */
   sourceKey: string;
   remoteAssetId: string;
-  name: string;
-  assetName?: string;
-  assetNameEn?: string;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   publishSource?: string;
   helpUrl?: string;
   contactName?: string;
@@ -63,7 +60,7 @@ export interface SkillHubSearchPage {
 
 export interface SkillHubVersionEntry {
   version: string;
-  changelog?: string;
+  changelog?: import('@keeco/contracts').LocalizedText;
   publishedAt: string | null;
   packageAvailable: boolean;
 }
@@ -72,8 +69,8 @@ export interface SkillHubDetail {
   sourceKey: string;
   remoteAssetId: string;
   key?: string;
-  name: string;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   publishSource?: string;
   latestVersion?: string;
   author?: string;

@@ -1,3 +1,4 @@
+import type { AssetDisplayMetadata } from '../assetLocalization';
 import type { AgentSpec } from '../agentLifecycle';
 import {
   apiRemove,
@@ -37,11 +38,11 @@ export interface WorkflowSecurityMaterial {
 }
 
 /** Conversational agent authoring record. Independent of Workflow. */
-export interface Agent {
+export interface Agent extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
   id: string;
-  name: string;
+  name: import('@keeco/contracts').AssetText;
   /** Draft metadata.description when returned by list/detail projections. */
-  description?: string;
+  description?: import('@keeco/contracts').AssetText;
   /** Bound independent Workflow id; omitted means unbound. */
   boundWorkflowId?: string;
   /**
@@ -414,7 +415,7 @@ export type PluginProviderSelection =
       package: PackageProviderSelection;
     };
 
-export interface AgentPluginView {
+export interface AgentPluginView extends Omit<AssetDisplayMetadata, 'description'> {
   cordisIdentity?: string;
   selectable?: boolean;
   installationHandle: string;
@@ -422,7 +423,7 @@ export interface AgentPluginView {
   packageVersion: string;
   pluginKey: string;
   displayName: string;
-  description: string;
+  description: import('@keeco/contracts').AssetText;
   projectionDigest: string;
   policyReceiptDigest: string;
   componentKey: string;
@@ -546,7 +547,7 @@ export interface AgentRelease {
   /** T7 lifecycle audience; always present in new responses.
    * Optional only for pre-upgrade servers. */
   audience?: AgentReleaseAudience;
-  releaseNotes: string;
+  releaseNotes: import('@keeco/contracts').AssetText;
   rolloutConstraints: string[];
 }
 
@@ -565,7 +566,7 @@ export interface AgentPersonalUseActivation {
 export interface CreateAgentReleaseRequest {
   revisionId: string;
   channel: AgentReleaseChannel;
-  releaseNotes: string;
+  releaseNotes: import('@keeco/contracts').AssetText;
   rolloutConstraints: string[];
   idempotencyKey: string;
 }
@@ -621,7 +622,7 @@ export const agentLifecycleApi = {
   listSelfPlugins: async () =>
     (await apiQuery<{ data: AgentPluginView[] }>('/api/self/v1/plugins')).data,
   createAgent: (body: {
-    name: string;
+    name: import('@keeco/contracts').AssetText;
     spec: AgentSpec;
     /** T1: initial binding/avatar ride inside the create trio — no follow-up bind. */
     boundWorkflowId?: string | null;

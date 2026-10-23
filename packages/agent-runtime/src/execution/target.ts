@@ -1,3 +1,4 @@
+import type { AssetLocalization } from '@keeco/contracts';
 import type { ExecutionCommand, ExecutionReceipt, SideEffect } from '@keeco/contracts';
 import {
   validateModelDispatch,
@@ -17,7 +18,10 @@ import type { InvocationContext, TargetRequirements } from './binding.js';
  */
 export interface ToolCapability {
   /** Declared display facts, independent of the callable identifier. */
-  readonly display?: { readonly provider: string; readonly operation: string };
+  readonly display?: AssetLocalization & {
+    readonly provider: import('@keeco/contracts').AssetText;
+    readonly operation: import('@keeco/contracts').AssetText;
+  };
   readonly id: string;
   readonly version: string;
   /** Conservative bound used when an input cannot be classified. */

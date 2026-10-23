@@ -1,6 +1,54 @@
 import { expect, it } from 'vitest';
 import { describeToolForModel } from '@keeco/agent-runtime';
+import { InMemoryRunStore } from '@keeco/agent-runtime';
+import { NativeAgentTools } from '@keeco/execution-plane';
 import { defineNativeToolDefinitions } from '../packages/execution-plane/dist/harness/native-tool-bridge.js';
+import { projectFileNativeTools } from '@keeco/plugins/builtin/project-files';
+import { searchToolCatalog } from '@keeco/plugins/builtin/sessions';
+
+it('discovers project directory tools from Chinese purpose queries without expanding authority', () => {
+  const native = new NativeAgentTools({ store: new InMemoryRunStore() });
+  const specs = [
+    ...native.capabilities.map((id) => native.describeCapability(id)!),
+    ...projectFileNativeTools(() => null)
+  ].map((tool) => ({
+    id: tool.id,
+    description: tool.description ?? '',
+    schema: { type: 'object' },
+    sideEffect: tool.sideEffect ?? ('none' as const)
+  }));
+  const definitions = defineNativeToolDefinitions({
+    specs,
+    runFor: async () => {
+      throw Error('not dispatched');
+    },
+    invoke: async () => {
+      throw Error('not dispatched');
+    }
+  });
+  const catalog = definitions.map((tool) => ({ id: tool.name, description: tool.description }));
+  for (const query of ['列出项目文件列表 目录结构', '浏览项目目录', 'list project files']) {
+    expect(searchToolCatalog(catalog, { query, limit: 5 }).loadedTools).toContain(
+      'project.files.list'
+    );
+  }
+  expect(
+    searchToolCatalog(catalog, { query: '列出项目文件列表 目录结构', limit: 5 }).loadedTools[0]
+  ).toBe('project.files.list');
+  expect(searchToolCatalog(catalog, { query: '读取项目文件', limit: 5 }).loadedTools).toContain(
+    'project.files.read'
+  );
+  expect(
+    searchToolCatalog(
+      catalog.filter((tool) => tool.id !== 'project.files.list'),
+      {
+        query: '列出项目文件列表 目录结构',
+        limit: 20
+      }
+    ).loadedTools
+  ).not.toContain('project.files.list');
+  expect(definitions.map((tool) => tool.name)).toEqual(specs.map((tool) => tool.id));
+});
 
 it('keeps the execution name and schema while teaching the declared public identity', () => {
   const definition = defineNativeToolDefinitions({
@@ -67,4 +115,23 @@ it('lists host job IDs separately from resource IDs without exposing hidden case
     jobs: [{ id: 'host-job-id', version: 3, targetId: 'resource-id' }]
   });
   expect(JSON.stringify(output)).not.toMatch(/SECRET_CASE|other-kind/);
+});
+
+it('exposes bilingual tool facts to the execution authority and persisted call definitions', () => {
+  const tools = new NativeAgentTools({ store: new InMemoryRunStore() });
+  const capability = tools.describeCapability('agent.finish');
+  expect(capability?.display).toMatchObject({
+    name: { zh: '完成任务并交付结果', en: 'Deliver task results' }
+  });
+  const spec = tools.toolSpecs().find((tool) => tool.id === 'agent.finish')!;
+  const [definition] = defineNativeToolDefinitions({
+    specs: [spec],
+    runFor: async () => {
+      throw new Error('not dispatched');
+    },
+    invoke: async () => {
+      throw new Error('not dispatched');
+    }
+  });
+  expect(definition?.display).toEqual(capability?.display);
 });

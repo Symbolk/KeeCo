@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import type { ZodType } from 'zod';
 import type {
@@ -545,7 +546,7 @@ export function registerModelCatalogRoutes(
         upstreamModelId: body.upstreamModelId,
         upstreamModelName: body.upstreamModelName ?? null,
         baseModelName: body.baseModelName ?? null,
-        displayName: body.displayName,
+        ...assetLocalization(body),
         modelVendor: body.modelVendor ?? null,
         modelTypes: body.modelTypes ?? [],
         modelFeatures: body.modelFeatures ?? [],

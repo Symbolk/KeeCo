@@ -290,7 +290,7 @@ try {
       providerId: provider.id,
       modelId: 'genui-loop',
       upstreamModelId: 'genui-loop',
-      displayName: 'GenUI 隔离模型',
+      name: { zh: 'GenUI 隔离模型' },
       protocol: 'openai.chat'
     })
   ).data;

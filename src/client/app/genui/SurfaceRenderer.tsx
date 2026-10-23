@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { surfaceFormErrors } from '@keeco/contracts';
@@ -139,6 +141,7 @@ function SurfaceContents({
   const [applying, setApplying] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
   const [noticeRole, setNoticeRole] = useState<'status' | 'alert'>('alert');
+  const { i18n } = useTranslation();
   const [view, setView] = useState<SessionSurfaceView>(surface);
   const sendLock = useRef(false);
   const activeSurface = useRef<string | null>(surface.surfaceId);
@@ -211,7 +214,7 @@ function SurfaceContents({
         ),
         ...draftParams
       };
-      const errors = surfaceFormErrors(view.components, submittedParams);
+      const errors = surfaceFormErrors(view.components, submittedParams, i18n.language);
       setFieldErrors(errors);
       if (Object.keys(errors).length) {
         setNotice('请完成标出的内容后再提交。');
@@ -391,7 +394,13 @@ function SurfaceContents({
           case 'form':
             return (
               <div key={index} className="sess-surface-form">
-                {component.fields.map((field) => {
+                {component.fields.map((sourceField) => {
+                  const field = {
+                    ...sourceField,
+                    label: localizedText(sourceField.label, i18n.language),
+                    help: localizedText(sourceField.help, i18n.language),
+                    placeholder: localizedText(sourceField.placeholder, i18n.language)
+                  };
                   const value = draftParams[field.key] ?? field.initialValue;
                   const disabled =
                     Boolean(applying) ||
@@ -438,8 +447,11 @@ function SurfaceContents({
                           }
                           onChange={change}
                           options={(field.options ?? []).map((option) => ({
-                            value: option,
-                            label: option
+                            value: typeof option === 'string' ? option : option.value,
+                            label:
+                              typeof option === 'string'
+                                ? option
+                                : localizedText(option.label, i18n.language)
                           }))}
                         />
                       ) : (

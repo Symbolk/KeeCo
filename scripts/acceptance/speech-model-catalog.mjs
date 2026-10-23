@@ -189,7 +189,7 @@ try {
       providerId: provider.id,
       modelId: 'paraformer',
       upstreamModelId: 'paraformer-realtime-v2',
-      displayName: '实时转写验收模型',
+      name: { zh: '实时转写验收模型' },
       protocol: 'dashscope.asr.realtime'
     })
   ).data;
@@ -206,7 +206,7 @@ try {
       providerId: chatProvider.id,
       modelId: 'notes',
       upstreamModelId: 'notes',
-      displayName: '聊天与笔记',
+      name: { zh: '聊天与笔记' },
       protocol: 'openai.chat'
     })
   ).data;

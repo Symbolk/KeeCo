@@ -127,7 +127,7 @@ describePg('metered model call path (PostgreSQL)', () => {
         providerId,
         modelId: 'metered-model',
         upstreamModelId: 'metered-upstream',
-        displayName: 'Metered',
+        name: { zh: 'Metered' },
         pricing: { currency: 'USD', inputPer1k: '0.002', outputPer1k: '0.01' }
       }
     });

@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { createCallApproval, reconcileCallApproval } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -195,7 +196,9 @@ it('projects concise product copy without modifying model instructions or execut
     capability: 'agent.capabilities'
   });
   expect(
-    rows.every((row) => /[\u4e00-\u9fff]/.test(row.title) && row.description.length < 150)
+    rows.every(
+      (row) => /[\u4e00-\u9fff]/.test(row.title) && localizedText(row.description).length < 150
+    )
   ).toBe(true);
   expect(JSON.stringify(rows)).not.toContain('INTERNAL MODEL INSTRUCTIONS');
   expect(original.description).toContain('INTERNAL MODEL INSTRUCTIONS');

@@ -1,3 +1,5 @@
+import { assetLocalization, localizedText, migrateAssetDocument } from '@keeco/contracts';
+import {} from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -62,18 +64,24 @@ export class WorkflowAuthoringService {
 
   async createWorkflow(input: {
     tenantId: string;
-    name: string;
+    name: import('@keeco/contracts').AssetText;
     actor: string;
     spec?: unknown;
     idempotencyKey?: string;
   }): Promise<{ workflow: WorkflowRecord; replayed: boolean }> {
     requireValues(input.tenantId, input.actor);
-    const name = input.name.trim();
-    if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    let name: import('@keeco/contracts').LocalizedText;
+    try {
+      name = assetLocalization({ name: input.name }).name;
+    } catch {
+      throw new AgentPlatformError('agent_invalid', 'name is invalid');
+    }
+    const displayName = localizedText(name).trim();
+    if (displayName === '') throw new AgentPlatformError('agent_invalid', 'name is required');
     const spec =
       input.spec !== undefined
-        ? parseAuthoringSpec(input.spec, parseWorkflowSpec)
-        : defaultWorkflowSpec(name);
+        ? parseAuthoringSpec(migrateAssetDocument(input.spec), parseWorkflowSpec)
+        : migrateAssetDocument(defaultWorkflowSpec(displayName));
     if (!isWorkflowSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',
@@ -98,7 +106,7 @@ export class WorkflowAuthoringService {
       id: newWorkflowId(),
       tenantId: input.tenantId,
       name,
-      description: spec.metadata.description ?? '',
+      description: assetLocalization(spec.metadata).description ?? {},
       tags: spec.metadata.tags,
       version: 1,
       idempotencyKey: key,
@@ -154,7 +162,7 @@ export class WorkflowAuthoringService {
    */
   async importWorkflow(input: {
     tenantId: string;
-    name: string;
+    name: import('@keeco/contracts').AssetText;
     actor: string;
     source: unknown;
   }): Promise<{
@@ -199,14 +207,20 @@ export class WorkflowAuthoringService {
     tenantId: string;
     workflowId: string;
     expectedVersion: number;
-    name: string;
+    name: import('@keeco/contracts').AssetText;
     actor: string;
   }): Promise<WorkflowRecord> {
     requireValues(input.actor);
     const current = await this.getWorkflow(input.tenantId, input.workflowId);
     assertVersion(input.expectedVersion, current.version);
-    const name = input.name.trim();
-    if (name === '' || runeCount(name) > 256 || CONTROL_CHARS.test(name))
+    let name: import('@keeco/contracts').LocalizedText;
+    try {
+      name = assetLocalization({ name: input.name }).name;
+    } catch {
+      throw new AgentPlatformError('agent_invalid', 'name is invalid');
+    }
+    const displayName = localizedText(name).trim();
+    if (displayName === '' || runeCount(displayName) > 256 || CONTROL_CHARS.test(displayName))
       throw new AgentPlatformError('agent_invalid', 'workflow name malformed');
     const next: WorkflowRecord = {
       ...current,
@@ -236,7 +250,7 @@ export class WorkflowAuthoringService {
     requireValues(input.actor);
     const current = await this.getDraft(input.tenantId, input.workflowId);
     assertVersion(input.expectedVersion, current.version);
-    const spec = parseAuthoringSpec(input.spec, parseWorkflowSpec);
+    const spec = parseAuthoringSpec(migrateAssetDocument(input.spec), parseWorkflowSpec);
     if (!isWorkflowSpecIdentity(spec))
       throw new AgentPlatformError(
         'agent_invalid',

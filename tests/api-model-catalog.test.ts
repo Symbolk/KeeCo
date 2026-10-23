@@ -59,55 +59,104 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
-  it.each(['platform', 'own'])('returns stored pricing to management, user and documentation views (%s)', async (scope) => {
-    const app = await server();
-    try {
-      const headers = scope === 'own' ? userA : admin;
-      const provider = await app.inject({
-        method: 'POST', url: `/api/v1/model-providers?scope=${scope}`, headers,
-        payload: { providerKey: 'pricing', name: 'Pricing', baseUrl: 'https://example.invalid/v1' }
-      });
-      expect(provider.statusCode).toBe(201);
-      const pricing = {
-        currency: 'USD', inputPer1k: '0.002', outputPer1k: '0.006',
-        implicitCacheHitPer1k: '0', explicitCacheReadPer1k: '0.0002', cacheCreationPer1k: '0.0025',
-        timeOfDayPricing: { version: 1, timeZone: 'Asia/Shanghai', bands: [
-          { start: '00:00', end: '08:00', prices: { inputPer1k: '0.001' } }
-        ] }
-      };
-      const created = await app.inject({
-        method: 'POST', url: `/api/v1/models?scope=${scope}`, headers,
-        payload: { providerId: provider.json().data.id, modelId: 'priced-model', upstreamModelId: 'priced-model', displayName: 'Priced model', pricing }
-      });
-      expect(created.statusCode).toBe(201);
-      const id = created.json().data.id;
-      if (scope === 'platform') {
-        const grant = await app.inject({
-          method: 'POST', url: '/api/v1/model-grants', headers: admin,
-          payload: { modelCatalogId: id, scope: 'tenant', subjectId: 't1' }
+  it.each(['platform', 'own'])(
+    'returns stored pricing to management, user and documentation views (%s)',
+    async (scope) => {
+      const app = await server();
+      try {
+        const headers = scope === 'own' ? userA : admin;
+        const provider = await app.inject({
+          method: 'POST',
+          url: `/api/v1/model-providers?scope=${scope}`,
+          headers,
+          payload: {
+            providerKey: 'pricing',
+            name: 'Pricing',
+            baseUrl: 'https://example.invalid/v1'
+          }
         });
-        expect(grant.statusCode).toBe(201);
+        expect(provider.statusCode).toBe(201);
+        const pricing = {
+          currency: 'USD',
+          inputPer1k: '0.002',
+          outputPer1k: '0.006',
+          implicitCacheHitPer1k: '0',
+          explicitCacheReadPer1k: '0.0002',
+          cacheCreationPer1k: '0.0025',
+          timeOfDayPricing: {
+            version: 1,
+            timeZone: 'Asia/Shanghai',
+            bands: [{ start: '00:00', end: '08:00', prices: { inputPer1k: '0.001' } }]
+          }
+        };
+        const created = await app.inject({
+          method: 'POST',
+          url: `/api/v1/models?scope=${scope}`,
+          headers,
+          payload: {
+            providerId: provider.json().data.id,
+            modelId: 'priced-model',
+            upstreamModelId: 'priced-model',
+            name: { zh: 'Priced model' },
+            pricing
+          }
+        });
+        expect(created.statusCode).toBe(201);
+        const id = created.json().data.id;
+        if (scope === 'platform') {
+          const grant = await app.inject({
+            method: 'POST',
+            url: '/api/v1/model-grants',
+            headers: admin,
+            payload: { modelCatalogId: id, scope: 'tenant', subjectId: 't1' }
+          });
+          expect(grant.statusCode).toBe(201);
+        }
+        const expected = {
+          id,
+          pricing,
+          priceCurrency: 'USD',
+          inputPriceCurrency: 'USD',
+          inputPricePer1k: 0.002,
+          inputPriceCentsPer1k: 0.2,
+          outputPricePer1k: 0.006,
+          outputPriceCentsPer1k: 0.6,
+          implicitCacheHitPricePer1k: 0,
+          explicitCacheReadPricePer1k: 0.0002,
+          cacheCreationPricePer1k: 0.0025
+        };
+        for (const url of [
+          `/api/v1/models?scope=${scope}`,
+          '/api/self/v1/models',
+          '/api/v1/models/available'
+        ]) {
+          const result = await app.inject({
+            url,
+            headers: url.includes('?scope=') ? headers : userA
+          });
+          expect(result.statusCode).toBe(200);
+          expect(result.json().data).toEqual([expect.objectContaining(expected)]);
+        }
+        const detail = await app.inject({
+          url: `/api/self/v1/models/detail?modelId=${id}`,
+          headers: userA
+        });
+        expect(detail.statusCode).toBe(200);
+        expect(detail.json().data).toMatchObject(expected);
+        const cleared = await app.inject({
+          method: 'POST',
+          url: `/api/v1/models/update?id=${id}&scope=${scope}`,
+          headers,
+          payload: { pricing: null }
+        });
+        expect(cleared.statusCode).toBe(200);
+        expect(cleared.json().data.pricing).toBeNull();
+        expect(cleared.json().data).not.toHaveProperty('inputPricePer1k');
+      } finally {
+        await app.close();
       }
-      const expected = { id, pricing, priceCurrency: 'USD', inputPriceCurrency: 'USD',
-        inputPricePer1k: 0.002, inputPriceCentsPer1k: 0.2, outputPricePer1k: 0.006,
-        outputPriceCentsPer1k: 0.6, implicitCacheHitPricePer1k: 0, explicitCacheReadPricePer1k: 0.0002,
-        cacheCreationPricePer1k: 0.0025 };
-      for (const url of [`/api/v1/models?scope=${scope}`, '/api/self/v1/models', '/api/v1/models/available']) {
-        const result = await app.inject({ url, headers: url.includes('?scope=') ? headers : userA });
-        expect(result.statusCode).toBe(200);
-        expect(result.json().data).toEqual([expect.objectContaining(expected)]);
-      }
-      const detail = await app.inject({ url: `/api/self/v1/models/detail?modelId=${id}`, headers: userA });
-      expect(detail.statusCode).toBe(200);
-      expect(detail.json().data).toMatchObject(expected);
-      const cleared = await app.inject({ method: 'POST', url: `/api/v1/models/update?id=${id}&scope=${scope}`, headers, payload: { pricing: null } });
-      expect(cleared.statusCode).toBe(200);
-      expect(cleared.json().data.pricing).toBeNull();
-      expect(cleared.json().data).not.toHaveProperty('inputPricePer1k');
-    } finally {
-      await app.close();
     }
-  });
+  );
 
   it('tests the actual personal model without admin access and protects other owners', async () => {
     const requests: { url: string; body: unknown }[] = [];
@@ -244,7 +293,7 @@ describe('model catalog API', () => {
           providerId: provider.id,
           modelId: 'personal-admin',
           upstreamModelId: 'upstream',
-          displayName: 'Personal'
+          name: { zh: 'Personal' }
         }
       });
       expect(model.statusCode).toBe(201);
@@ -261,7 +310,7 @@ describe('model catalog API', () => {
         method: 'POST',
         url: `/api/self/v1/maas/models/update?id=${modelId}`,
         headers: admin,
-        payload: { displayName: 'Renamed' }
+        payload: { name: { zh: 'Renamed' } }
       });
       expect(renamed.statusCode).toBe(200);
       expect(renamed.json().data.ownerUserId).toBe('admin-1');
@@ -270,7 +319,7 @@ describe('model catalog API', () => {
         url: '/api/self/v1/maas/models?scope=platform',
         headers: admin
       });
-      expect(legacy.json().data).toMatchObject([{ id: modelId, displayName: 'Renamed' }]);
+      expect(legacy.json().data).toMatchObject([{ id: modelId, name: { zh: 'Renamed' } }]);
       const removed = await app.inject({
         method: 'POST',
         url: `/api/v1/models/delete?scope=own&id=${modelId}`,
@@ -325,7 +374,7 @@ describe('model catalog API', () => {
           providerId: providers[0],
           modelId: 'mine',
           upstreamModelId: 'before',
-          displayName: 'Mine'
+          name: { zh: 'Mine' }
         }
       });
       expect(model.statusCode).toBe(201);
@@ -334,12 +383,12 @@ describe('model catalog API', () => {
         method: 'POST',
         url: `/api/v1/models/update?scope=own&id=${modelId}`,
         headers: userA,
-        payload: { providerId: providers[1], upstreamModelId: 'stolen', displayName: 'Changed' }
+        payload: { providerId: providers[1], upstreamModelId: 'stolen', name: { zh: 'Changed' } }
       });
       expect(hijack.statusCode).toBe(404);
       const readBack = await app.inject({ url: '/api/v1/models?scope=own', headers: userA });
       expect(readBack.json().data).toMatchObject([
-        { id: modelId, providerId: providers[0], upstreamModelId: 'before', displayName: 'Mine' }
+        { id: modelId, providerId: providers[0], upstreamModelId: 'before', name: { zh: 'Mine' } }
       ]);
       const routes = await app.inject({
         url: `/api/v1/models/routes?scope=own&id=${modelId}`,
@@ -357,7 +406,7 @@ describe('model catalog API', () => {
           providerId: providers[1],
           modelId: 'stolen',
           upstreamModelId: 'upstream',
-          displayName: 'Stolen'
+          name: { zh: 'Stolen' }
         }
       });
       expect(stolen.statusCode).toBe(404);
@@ -451,7 +500,7 @@ describe('model catalog API', () => {
           providerId: provider.id,
           modelId,
           upstreamModelId: `${modelId}-up`,
-          displayName: modelId
+          name: { zh: modelId }
         }
       });
     }
@@ -508,7 +557,7 @@ describe('model catalog API', () => {
         providerId: provider.id,
         modelId: 'gpt-pro',
         upstreamModelId: 'gpt-pro-up',
-        displayName: 'GPT Pro'
+        name: { zh: 'GPT Pro' }
       }
     });
     const own = await app.inject({
@@ -535,7 +584,7 @@ describe('model catalog API', () => {
             providerId: ownProvider.id,
             modelId: 'private-a',
             upstreamModelId: 'private-a-up',
-            displayName: 'Private A'
+            name: { zh: 'Private A' }
           }
         })
       ).json() as { data: { id: string } }
@@ -605,7 +654,7 @@ describe('model catalog API', () => {
             providerId: provider.id,
             modelId: 'private-a',
             upstreamModelId: 'private-a-up',
-            displayName: 'Private A'
+            name: { zh: 'Private A' }
           }
         })
       ).json() as { data: { id: string; ownerUserId: string } }
@@ -629,10 +678,10 @@ describe('model catalog API', () => {
       method: 'POST',
       url: `/api/self/v1/maas/models/update?id=${model.id}`,
       headers: userA,
-      payload: { displayName: 'Private A v2' }
+      payload: { name: { zh: 'Private A v2' } }
     });
     expect(renamed.statusCode).toBe(200);
-    expect((renamed.json() as { data: { displayName: string } }).data.displayName).toBe(
+    expect((renamed.json() as { data: { name: { zh: string } } }).data.name.zh).toBe(
       'Private A v2'
     );
 
@@ -673,10 +722,18 @@ describe('model catalog API', () => {
       ).json() as { data: { id: string } }
     ).data;
     fakeFetch.impl = (async () =>
-      new Response(JSON.stringify({ data: [{ id: 'disc-1', context_length: 1000000, max_output_tokens: 48000 }, { id: 'disc-2' }] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' }
-      })) as typeof fetch;
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: 'disc-1', context_length: 1000000, max_output_tokens: 48000 },
+            { id: 'disc-2' }
+          ]
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        }
+      )) as typeof fetch;
     const discovered = await app.inject({
       method: 'POST',
       url: '/api/v1/model-providers/discover-models',
@@ -690,7 +747,14 @@ describe('model catalog API', () => {
       pagination: { total: number; hasMore: boolean };
     };
     expect(discoveryBody.data).toEqual([
-      { id: 'disc-1', displayName: null, ownedBy: null, contextLength: 1000000, maxOutputTokens: 48000, createdAt: null },
+      {
+        id: 'disc-1',
+        displayName: null,
+        ownedBy: null,
+        contextLength: 1000000,
+        maxOutputTokens: 48000,
+        createdAt: null
+      },
       { id: 'disc-2', displayName: null, ownedBy: null, contextLength: null, createdAt: null }
     ]);
     expect(discoveryBody.models.map((m) => m.id)).toEqual(['disc-1', 'disc-2']);
@@ -758,7 +822,7 @@ describe('model catalog API', () => {
         providerId: provider.id,
         modelId: 'gpt-pro',
         upstreamModelId: 'gpt-pro-up',
-        displayName: 'GPT Pro'
+        name: { zh: 'GPT Pro' }
       }
     });
     const saved = await app.inject({
@@ -794,22 +858,75 @@ describe('account default model API', () => {
   it('uses one effective default for settings and admission, preserves unavailable choices and clears to auto', async () => {
     const app = await server();
     try {
-      const provider = (await app.inject({ method: 'POST', url: '/api/self/v1/maas/providers', headers: userA,
-        payload: { providerKey: 'personal-default', name: 'Personal', baseUrl: 'https://example.invalid/v1', apiKey: 'test-secret' } })).json().data;
+      const provider = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'personal-default',
+            name: 'Personal',
+            baseUrl: 'https://example.invalid/v1',
+            apiKey: 'test-secret'
+          }
+        })
+      ).json().data;
       expect(provider?.id).toBeTruthy();
-      const model = (await app.inject({ method: 'POST', url: '/api/self/v1/maas/models', headers: userA,
-        payload: { providerId: provider.id, modelId: 'preferred', upstreamModelId: 'preferred', displayName: 'Preferred' } })).json().data;
-      const saved = await app.inject({ method: 'POST', url: '/api/self/v1/models/default', headers: userA, payload: { defaultModelId: model.id } });
+      const model = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/models',
+          headers: userA,
+          payload: {
+            providerId: provider.id,
+            modelId: 'preferred',
+            upstreamModelId: 'preferred',
+            name: { en: 'Preferred' }
+          }
+        })
+      ).json().data;
+      const saved = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/models/default',
+        headers: userA,
+        payload: { defaultModelId: model.id }
+      });
       expect(saved.statusCode, saved.body).toBe(200);
-      expect(saved.json()).toMatchObject({ defaultModelId: model.id, effectiveModelId: model.id, available: true, displayName: 'Preferred' });
-      const denied = await app.inject({ method: 'POST', url: '/api/self/v1/models/default', headers: userB, payload: { defaultModelId: model.id } });
+      expect(saved.json()).toMatchObject({
+        defaultModelId: model.id,
+        effectiveModelId: model.id,
+        available: true,
+        displayName: 'Preferred'
+      });
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/models/default',
+        headers: userB,
+        payload: { defaultModelId: model.id }
+      });
       expect(denied.statusCode).toBe(403);
-      await app.inject({ method: 'POST', url: `/api/self/v1/maas/models/update?id=${model.id}`, headers: userA, payload: { status: 'disabled' } });
+      await app.inject({
+        method: 'POST',
+        url: `/api/self/v1/maas/models/update?id=${model.id}`,
+        headers: userA,
+        payload: { status: 'disabled' }
+      });
       const unavailable = await app.inject({ url: '/api/self/v1/models/default', headers: userA });
-      expect(unavailable.json()).toMatchObject({ defaultModelId: model.id, effectiveModelId: model.id, available: false });
-      const cleared = await app.inject({ method: 'POST', url: '/api/self/v1/models/default', headers: userA, payload: { defaultModelId: 'auto' } });
+      expect(unavailable.json()).toMatchObject({
+        defaultModelId: model.id,
+        effectiveModelId: model.id,
+        available: false
+      });
+      const cleared = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/models/default',
+        headers: userA,
+        payload: { defaultModelId: 'auto' }
+      });
       expect(cleared.statusCode).toBe(200);
       expect(cleared.json()).toMatchObject({ defaultModelId: 'auto' });
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 });

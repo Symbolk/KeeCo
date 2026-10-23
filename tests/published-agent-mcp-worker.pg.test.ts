@@ -235,7 +235,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
           providerId: provider.id,
           modelId: 'agent-mcp-model',
           upstreamModelId: 'agent-mcp-upstream',
-          displayName: 'Agent MCP model'
+          name: { zh: 'Agent MCP model' }
         })
       ).data;
       const modelRevision = await call(

@@ -773,7 +773,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByText('调试预览')).toBeNull();
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
-    expect(screen.getByLabelText('智能体名称')).toBeTruthy();
+    expect(screen.getByLabelText('名称 · 简体中文')).toBeTruthy();
     expect(screen.getByRole('region', { name: '插件配置' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '运行配置' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /高级设置|添加能力|高级插件组合/ })).toBeNull();
@@ -826,7 +826,7 @@ describe('AgentWorkbenchPage', () => {
     });
 
     const { router } = renderWorkbench('/tenant/agent/studio?tid=tenant-1');
-    fireEvent.change(screen.getByLabelText('智能体名称'), {
+    fireEvent.change(screen.getByLabelText('名称 · 简体中文'), {
       target: { value: '新建可调试智能体' }
     });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '默认模型' }));
@@ -1003,7 +1003,7 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
-    expect(screen.getByLabelText('智能体名称')).toBeTruthy();
+    expect(screen.getByLabelText('名称 · 简体中文')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '高级编排' })).toBeNull();
     expect(screen.queryByRole('button', { name: '空白画布' })).toBeNull();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();

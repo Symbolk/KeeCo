@@ -1,3 +1,4 @@
+import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { resolveDefaultModelIdentifier } from '../default-model.js';
 import { lookupProtocol } from '@keeco/model-adapters';
 import { newEntityId } from '@keeco/ids';
@@ -45,14 +46,13 @@ export interface ProviderUpdateInput {
   readonly status?: 'active' | 'disabled';
 }
 
-export interface ModelInput {
+export interface ModelInput extends AssetLocalization {
   readonly providerId: string;
   readonly modelId: string;
   readonly legacyModelIds?: readonly string[];
   readonly upstreamModelId: string;
   readonly upstreamModelName?: string | null;
   readonly baseModelName?: string | null;
-  readonly displayName: string;
   readonly modelVendor?: string | null;
   readonly modelTypes?: readonly string[];
   readonly modelFeatures?: readonly string[];
@@ -77,14 +77,13 @@ export interface GrantInput {
  * Model update input: store patch fields plus the default-route protocol,
  * which is not a models column — it lands on the auto-managed route.
  */
-export interface ModelUpdateInput {
+export interface ModelUpdateInput extends AssetLocalization {
   readonly providerId?: string;
   readonly modelId?: string;
   readonly legacyModelIds?: readonly string[];
   readonly upstreamModelId?: string;
   readonly upstreamModelName?: string | null;
   readonly baseModelName?: string | null;
-  readonly displayName?: string;
   readonly modelVendor?: string | null;
   readonly modelTypes?: readonly string[];
   readonly modelFeatures?: readonly string[];
@@ -116,7 +115,7 @@ export interface ProviderView {
   readonly updatedAt: string;
 }
 
-export interface ModelView {
+export interface ModelView extends AssetLocalization {
   readonly tenantId: string;
   readonly enterpriseProvided?: boolean;
   /** Configured gateway protocols; no route or credential details are exposed. */
@@ -129,7 +128,6 @@ export interface ModelView {
   readonly upstreamModelId: string;
   readonly upstreamModelName: string | null;
   readonly baseModelName: string | null;
-  readonly displayName: string;
   readonly modelVendor: string | null;
   readonly modelTypes: readonly string[];
   readonly modelFeatures: readonly string[];
@@ -332,7 +330,7 @@ export class ModelCatalogService {
       upstreamModelId: input.upstreamModelId,
       upstreamModelName: input.upstreamModelName ?? null,
       baseModelName: input.baseModelName ?? null,
-      displayName: input.displayName,
+      ...assetLocalization(input),
       modelVendor: input.modelVendor ?? null,
       modelTypes: input.modelTypes ?? [],
       modelFeatures: input.modelFeatures ?? [],
@@ -742,7 +740,7 @@ export class ModelCatalogService {
       userId,
       modelScope: 'personal',
       defaultModelId: input.defaultModelId,
-      defaultModelName: resolved?.model.displayName ?? null
+      defaultModelName: resolved ? localizedAsset(resolved.model, 'zh-CN').name : null
     });
   }
 
@@ -770,7 +768,7 @@ export class ModelCatalogService {
       return {
         defaultModelId,
         effectiveModelId: identifier,
-        displayName: resolved.model.displayName,
+        displayName: localizedAsset(resolved.model, 'zh-CN').name,
         available: true
       };
     } catch (error) {
@@ -817,7 +815,7 @@ export class ModelCatalogService {
       upstreamModelId: model.upstreamModelId,
       upstreamModelName: model.upstreamModelName,
       baseModelName: model.baseModelName,
-      displayName: model.displayName,
+      ...assetLocalization(model),
       modelVendor: model.modelVendor,
       modelTypes: [...model.modelTypes],
       modelFeatures: [...model.modelFeatures],

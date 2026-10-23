@@ -1,3 +1,4 @@
+import { assetLocalization, localizedAsset } from '@keeco/contracts';
 import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
   App,
@@ -351,7 +352,7 @@ function ModelsCatalogPage() {
     findModelReference({
       modelId: record.modelId,
       upstreamModelId: record.upstreamModelId,
-      displayName: record.displayName,
+      ...assetLocalization(record),
       providerName: providerName(record.providerId)
     });
 
@@ -441,7 +442,7 @@ function ModelsCatalogPage() {
       upstreamModelId: catalogVisibleModelID(record),
       upstreamModelName: record.upstreamModelName,
       baseModelName: record.baseModelName,
-      displayName: record.displayName,
+      ...assetLocalization(record),
       modelVendor: record.modelVendor,
       modelTypes: record.modelTypes ?? [],
       capabilities: record.modelFeatures ?? [],
@@ -529,10 +530,12 @@ function ModelsCatalogPage() {
       return null;
     }
     const { priceTiers, flat } = tiersPayload;
-    const baseModelName = values.baseModelName?.trim() || values.displayName?.trim() || '';
+    const baseModelName =
+      values.baseModelName?.trim() || localizedAsset(values, 'zh-CN').name.trim() || '';
     const modelIdentifier = values.upstreamModelId?.trim() || baseModelName;
     const upstreamModelName = values.upstreamModelName?.trim() || modelIdentifier;
-    const displayName = values.displayName?.trim() || baseModelName || modelIdentifier;
+    const displayName =
+      localizedAsset(values, 'zh-CN').name.trim() || baseModelName || modelIdentifier;
     return {
       webSearchEnabled: values.webSearchEnabled ?? record.webSearchEnabled ?? true,
       inferencePricing: normalizeInferencePricing(

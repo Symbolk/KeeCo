@@ -1,3 +1,10 @@
+import {
+  assetLocalization,
+  localizedAsset,
+  mergeAssetLocalization,
+  type AssetText,
+  type AssetLocalization
+} from '@keeco/contracts';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import {
   canonicalSkillManifest,
@@ -41,22 +48,24 @@ export class SkillService {
     private readonly artifacts?: SkillArtifactAccess
   ) {}
 
-  async createSkill(input: {
-    tenantId: string;
-    key: string;
-    name: string;
-    description?: string;
-    actor: string;
-  }): Promise<SkillRecord> {
+  async createSkill(
+    input: AssetLocalization & {
+      tenantId: string;
+      key: string;
+      name: AssetText;
+      description?: AssetText | undefined;
+      actor: string;
+    }
+  ): Promise<SkillRecord> {
     const key = input.key.trim();
-    const name = input.name.trim();
-    const description = (input.description ?? '').trim();
+    const name = localizedAsset(input, 'zh-CN').name.trim();
+    const description = localizedAsset(input, 'zh-CN').description.trim();
     if (
       input.tenantId.trim() === '' ||
       input.actor.trim() === '' ||
       name === '' ||
       name.length > 200 ||
-      description.length > 2000 ||
+      description.length > 8000 ||
       !identifierPattern.test(key)
     ) {
       throw new SkillError('invalid_skill', 'skill identity fields are invalid');
@@ -66,8 +75,12 @@ export class SkillService {
       id: newId('skl'),
       tenantId: input.tenantId,
       key,
-      name,
-      description,
+      ...assetLocalization(input),
+      name: assetLocalization(input).name ?? assetLocalization({ name: name }).name ?? {},
+      description:
+        assetLocalization(input).description ??
+        assetLocalization({ description: description }).description ??
+        {},
       status: 'active',
       latestRevisionId: null,
       latestRevisionNumber: 0,
@@ -88,15 +101,18 @@ export class SkillService {
   /** Plain instruction authoring uses the same manifest as instruction-only
    * imports. A stable identity lets retries finish an interrupted publication
    * without creating duplicate projects or overwriting a later revision. */
-  async createFromInstruction(input: {
-    tenantId: string;
-    actor: string;
-    key?: string;
-    name: string;
-    description?: string;
-    instruction: string;
-  }): Promise<SkillRecord> {
+  async createFromInstruction(
+    input: AssetLocalization & {
+      tenantId: string;
+      actor: string;
+      key?: string;
+      name: AssetText;
+      description?: AssetText | undefined;
+      instruction: string;
+    }
+  ): Promise<SkillRecord> {
     const canonical = canonicalSkillManifest({
+      ...assetLocalization(input),
       instructionTemplate: input.instruction,
       inputSchemaDigest: sha256Digest('{}'),
       outputSchemaDigest: sha256Digest('{}'),
@@ -107,8 +123,8 @@ export class SkillService {
       `authored.${sha256Digest(
         JSON.stringify([
           input.actor,
-          input.name.trim(),
-          input.description?.trim() ?? '',
+          localizedAsset(input, 'zh-CN').name.trim(),
+          localizedAsset(input, 'zh-CN').description,
           canonical.digest
         ])
       ).slice(7, 39)}`;
@@ -121,8 +137,8 @@ export class SkillService {
       if (
         skill.createdBy !== input.actor ||
         skill.status !== 'active' ||
-        skill.name !== input.name.trim() ||
-        skill.description !== (input.description?.trim() ?? '')
+        localizedAsset(skill, 'zh-CN').name !== localizedAsset(input, 'zh-CN').name.trim() ||
+        localizedAsset(skill, 'zh-CN').description !== localizedAsset(input, 'zh-CN').description
       )
         throw new SkillError('skill_key_conflict', 'This skill key is already in use.');
     }
@@ -163,22 +179,30 @@ export class SkillService {
     return this.getSkill(input.tenantId, { id: skill.id });
   }
 
-  async updateProfile(input: {
-    tenantId: string;
-    skillId: string;
-    name: string;
-    description?: string;
-  }): Promise<SkillRecord> {
+  async updateProfile(
+    input: AssetLocalization & {
+      tenantId: string;
+      skillId: string;
+      name?: AssetText | undefined;
+      description?: AssetText | undefined;
+    }
+  ): Promise<SkillRecord> {
     const skill = await this.mustSkill(input.tenantId, input.skillId);
     if (skill.status !== 'active') {
       throw new SkillError('skill_archived', 'archived skills accept no profile updates');
     }
-    const name = input.name.trim();
-    const description = (input.description ?? '').trim();
-    if (name === '' || name.length > 200 || description.length > 2000) {
+    const merged = mergeAssetLocalization(skill, input);
+    const name = localizedAsset(merged, 'zh-CN').name.trim();
+    const description = localizedAsset(merged, 'zh-CN').description.trim();
+    if (name === '' || name.length > 200 || description.length > 8000) {
       throw new SkillError('invalid_skill', 'skill profile fields are invalid');
     }
-    await this.store.updateSkillProfile(input.tenantId, skill.id, name, description, this.now());
+    await this.store.updateSkillProfile(
+      input.tenantId,
+      skill.id,
+      assetLocalization(input),
+      this.now()
+    );
     return this.mustSkill(input.tenantId, skill.id);
   }
 
@@ -363,8 +387,9 @@ export class SkillService {
     expectedDraft?: {
       ownerUserId: string;
       contentDigest: string;
-      name: string;
-      description: string;
+      localization?: AssetLocalization;
+      name: AssetText;
+      description: AssetText;
     };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');

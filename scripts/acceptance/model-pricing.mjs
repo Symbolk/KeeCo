@@ -79,7 +79,7 @@ try {
       providerId: ownProvider.id,
       modelId: 'personal/priced-model',
       upstreamModelId: 'priced',
-      displayName: '个人定价模型',
+      name: { zh: '个人定价模型' },
       pricing: price
     })
   ).json().data;
@@ -116,7 +116,7 @@ try {
       providerId: provider.id,
       modelId: 'shared/priced-model',
       upstreamModelId: 'priced',
-      displayName: '共享定价模型',
+      name: { zh: '共享定价模型' },
       pricing: price
     })
   ).json().data;

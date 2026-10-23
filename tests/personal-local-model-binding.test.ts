@@ -282,7 +282,7 @@ describe('A2 model-target binding (personal-local)', () => {
       upstreamModelId: 'wire-upstream-1',
       upstreamModelName: null,
       baseModelName: null,
-      displayName: 'Wire Model 1',
+      name: { zh: 'Wire Model 1' },
       modelVendor: null,
       modelTypes: ['chat'],
       modelFeatures: [],

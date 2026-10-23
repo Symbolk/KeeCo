@@ -116,7 +116,7 @@ const model = await call('POST', '/api/v1/models', cookie, {
   providerId,
   modelId: `batch25/${runKey}`,
   upstreamModelId: `batch25-model-${runKey}`,
-  displayName: `Batch25 Model ${runKey}`
+  name: { zh: `Batch25 Model ${runKey}` }
 });
 if (model.status !== 201) {
   fail(`model create: ${model.status}`);

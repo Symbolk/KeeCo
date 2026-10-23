@@ -197,7 +197,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           providerId: connection.json().data.id,
           modelId: 'office-flow',
           upstreamModelId: 'fixture',
-          displayName: 'Office flow fixture'
+          name: { zh: 'Office flow fixture' }
         }
       });
       expect(model.statusCode, model.body).toBe(201);

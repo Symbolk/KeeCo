@@ -30,6 +30,40 @@ it('keeps the running header quiet; the live state belongs at the bottom of the 
   expect(container.querySelector('.sess-spinner')).toBeNull();
   expect(screen.getByText('步骤')).toBeTruthy();
 });
+it('retains failure visibility when a turn finishes successfully and folds', () => {
+  render(
+    <ProcessDisclosure
+      process={{
+        ...process,
+        settled: true,
+        running: false,
+        outcome: 'succeeded',
+        duration: '12 秒',
+        entries: [
+          {
+            kind: 'item',
+            item: {
+              itemId: 'call-failed',
+              sessionId: 'session',
+              kind: 'call',
+              parentItemId: null,
+              revision: 1,
+              throughCursor: '1',
+              audience: 'members',
+              payload: { tool: 'project.files.read', status: 'failed' }
+            }
+          }
+        ]
+      }}
+    >
+      原始失败记录
+    </ProcessDisclosure>
+  );
+  expect(screen.getByRole('button', { name: /用时 12 秒.*1 次调用异常/ })).toBeTruthy();
+  expect(screen.queryByText('原始失败记录')).toBeNull();
+  fireEvent.click(screen.getByRole('button'));
+  expect(screen.getByText('原始失败记录')).toBeTruthy();
+});
 it('reveals approval when it arrives even after a user has folded the process', () => {
   const { rerender } = render(<ProcessDisclosure process={process}>批准操作</ProcessDisclosure>);
   fireEvent.click(screen.getByRole('button'));

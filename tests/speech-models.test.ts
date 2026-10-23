@@ -10,8 +10,8 @@ import {
   ModelCatalogService,
   ProviderCredentialResolver,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
-  , gatewaySecurityPolicySchema
+  TenantScopeModelAccessPolicy,
+  gatewaySecurityPolicySchema
 } from '@keeco/model-gateway';
 import { CatalogSpeechModels, REALTIME_ASR_PROTOCOL } from '../apps/api/src/speech-models.js';
 const closes: (() => Promise<void>)[] = [];
@@ -50,21 +50,21 @@ async function world() {
   const model = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'speech',
-    displayName: 'Paraformer',
+    name: { zh: 'Paraformer' },
     upstreamModelId: 'paraformer-realtime-v2',
     protocol: REALTIME_ASR_PROTOCOL
   });
   const text = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'text',
-    displayName: 'Chat',
+    name: { zh: 'Chat' },
     upstreamModelId: 'chat',
     protocol: 'openai.chat'
   });
   const file = await catalog.createModel(actor, {
     providerId: provider.id,
     modelId: 'file',
-    displayName: 'File transcription',
+    name: { zh: 'File transcription' },
     upstreamModelId: 'file',
     protocol: 'openai.audio.transcriptions'
   });
@@ -126,9 +126,12 @@ async function world() {
 
 it('refuses DLP-protected audio before opening an uninspectable upstream stream', async () => {
   const h = await world();
-  vi.spyOn(h.store, 'getSecurityPolicy').mockResolvedValue(gatewaySecurityPolicySchema.parse({
-    dlpEnabled: true, dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'SECRET' }]
-  }));
+  vi.spyOn(h.store, 'getSecurityPolicy').mockResolvedValue(
+    gatewaySecurityPolicySchema.parse({
+      dlpEnabled: true,
+      dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'SECRET' }]
+    })
+  );
   await expect(h.speech.open(h.actor, h.model.id)).rejects.toMatchObject({ code: 'asr_invalid' });
   expect(h.dial).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import type { AssetLocalization, AssetText } from './asset-localization.js';
 // Definition grammar ported from the frozen first-party client.
 // Shared vocabulary only: no runtime, client, application or I/O dependency.
 // Canonicalization and execution authority remain separate and versioned.
@@ -234,10 +235,10 @@ export interface WorkflowSpec {
   dependencyRequirements: DependencyRequirement[];
 }
 
-export interface WorkflowMetadata {
+export interface WorkflowMetadata extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: string;
-  description?: string;
+  name: AssetText;
+  description?: AssetText | undefined;
   tags: string[];
 }
 
@@ -247,8 +248,8 @@ export interface WorkflowInterface {
 }
 
 export interface ConversationSpec {
-  greeting?: string;
-  suggestedQuestions?: string[];
+  greeting?: AssetText;
+  suggestedQuestions?: AssetText[];
   followUp?: FollowUpSpec;
 }
 
@@ -257,10 +258,10 @@ export interface FollowUpSpec {
   instruction?: string;
 }
 
-export interface AgentMetadata {
+export interface AgentMetadata extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: string;
-  description?: string;
+  name: AssetText;
+  description?: AssetText | undefined;
   tags: string[];
 }
 
@@ -356,7 +357,7 @@ export interface ExperienceSpec {
 export interface ExperienceSurface {
   id: string;
   kind: ExperienceSurfaceKind;
-  title: string;
+  title: AssetText;
   serviceName?: string;
   path?: string;
 }
@@ -410,7 +411,7 @@ export interface WorkflowLimits {
 interface NodeSpecBase {
   id: string;
   /** User-facing business step name. The stable node id remains the execution identity. */
-  displayName?: string;
+  displayName?: AssetText;
   kindVersion: typeof NODE_KIND_VERSION;
   inputs: InputBinding[];
   outputs: OutputPort[];
@@ -949,6 +950,15 @@ export interface NamedSchema {
 }
 
 export interface ValueSchema {
+  presentation?: {
+    label?: import('./asset-localization.js').LocalizedText;
+    help?: import('./asset-localization.js').LocalizedText;
+    placeholder?: import('./asset-localization.js').LocalizedText;
+    options?: {
+      value: string | number | boolean | null;
+      label: import('./asset-localization.js').LocalizedText;
+    }[];
+  };
   type: SchemaType;
   description?: string;
   nullable?: boolean;

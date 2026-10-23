@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
@@ -82,7 +83,7 @@ async function fixture() {
       callId: 'discovery',
       toolCatalog: definitions.map(({ id, description, schema }) => ({
         id,
-        description,
+        description: localizedText(description),
         inputSchema: schema
       }))
     });

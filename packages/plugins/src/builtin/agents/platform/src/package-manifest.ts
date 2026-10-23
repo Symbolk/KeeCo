@@ -1,3 +1,4 @@
+import { historicalAssetLocalization, type AssetLocalization } from '@keeco/contracts';
 /**
  * Agent Runtime Package manifest codec and contract validation
  * (P12c batch 6 b-3a). Ported from the legacy Go implementation:
@@ -585,11 +586,12 @@ export interface PackageEnhancedCapabilities {
   applicationControl?: PackageEnhancedSurface;
 }
 
-export interface PackageManifestMetadata {
+export interface PackageManifestMetadata extends Omit<AssetLocalization, 'description'> {
   key: string;
   version: string;
-  displayName: string;
-  description: string;
+  /** Present only in decoded historical v1 package documents. */
+  displayName?: string;
+  description: import('@keeco/contracts').AssetText;
 }
 
 export interface PackageSpec {
@@ -735,7 +737,19 @@ function decodeManifest(root: NormValue): PackageManifest {
   const top = foldEntries(rootObject, ['apiVersion', 'kind', 'metadata', 'spec']);
 
   const metadataValue = top.has('metadata') ? asObject(top.get('metadata')!, 'metadata') : {};
-  const metadata = foldEntries(metadataValue, ['key', 'version', 'displayName', 'description']);
+  const metadata = foldEntries(metadataValue, [
+    'key',
+    'version',
+    'displayName',
+    'description',
+    'name',
+    'summary',
+    'originalText',
+    'nameZh',
+    'nameEn',
+    'descriptionZh',
+    'descriptionEn'
+  ]);
 
   const specValue = top.has('spec') ? asObject(top.get('spec')!, 'spec') : {};
   const spec = foldEntries(specValue, [
@@ -1106,16 +1120,25 @@ function decodeManifest(root: NormValue): PackageManifest {
     apiVersion: top.has('apiVersion') ? asString(top.get('apiVersion')!, 'apiVersion') : '',
     kind: top.has('kind') ? asString(top.get('kind')!, 'kind') : '',
     metadata: {
+      ...historicalAssetLocalization(Object.fromEntries(metadata)),
       key: metadata.has('key') ? asString(metadata.get('key')!, 'metadata.key') : '',
       version: metadata.has('version')
         ? asString(metadata.get('version')!, 'metadata.version')
         : '',
-      displayName: metadata.has('displayName')
-        ? asString(metadata.get('displayName')!, 'metadata.displayName')
-        : '',
-      description: metadata.has('description')
-        ? asString(metadata.get('description')!, 'metadata.description')
-        : ''
+      ...(metadata.has('name')
+        ? {}
+        : {
+            displayName: metadata.has('displayName')
+              ? asString(metadata.get('displayName')!, 'metadata.displayName')
+              : ''
+          }),
+      description:
+        historicalAssetLocalization(Object.fromEntries(metadata)).description ??
+        (metadata.has('description')
+          ? typeof metadata.get('description') === 'string'
+            ? asString(metadata.get('description')!, 'metadata.description')
+            : ''
+          : '')
     },
     spec: {
       image: { ref: image.has('ref') ? asString(image.get('ref')!, 'image.ref') : '' },

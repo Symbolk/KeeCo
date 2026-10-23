@@ -103,7 +103,7 @@ describePg('authorized model selection through production assemblies', () => {
             providerId: connection.json().data.id,
             modelId: `choice-${name}`,
             upstreamModelId: `upstream-${name}`,
-            displayName: `Choice ${name}`,
+            name: { zh: `Choice ${name}` },
             ...(name === 'b'
               ? { protocolCapabilities: { 'openai.chat': { parameterProfile: reasoningProfile } } }
               : {})
@@ -227,50 +227,118 @@ describePg('authorized model selection through production assemblies', () => {
       ).toBe(400);
       // Ordinary messages use the shared Session admission, with the same
       // parameter choices and catalog binding as direct native admission.
-      const draft = await api.app.inject({ method: 'POST', url: '/api/v1/session-drafts', headers });
+      const draft = await api.app.inject({
+        method: 'POST',
+        url: '/api/v1/session-drafts',
+        headers
+      });
       expect(draft.statusCode, draft.body).toBe(201);
-      const sessionInput = await api.app.inject({ method: 'POST', url: '/api/v1/session-inputs', headers,
-        payload: { submissionToken: draft.json().submissionToken, kind: 'advance', text: 'Shared session selection',
-          modelId: 'choice-b', executionOptions: { modelParameters: { 'reasoning.effort': 'high' } } } });
+      const sessionInput = await api.app.inject({
+        method: 'POST',
+        url: '/api/v1/session-inputs',
+        headers,
+        payload: {
+          submissionToken: draft.json().submissionToken,
+          kind: 'advance',
+          text: 'Shared session selection',
+          modelId: 'choice-b',
+          executionOptions: { modelParameters: { 'reasoning.effort': 'high' } }
+        }
+      });
       expect(sessionInput.statusCode, sessionInput.body).toBe(202);
       const sessionId = sessionInput.json().sessionId;
       let sessionRunId: string | undefined;
       await until(async () => {
-        sessionRunId = (await pool.query('SELECT main_run_id FROM sessions WHERE id=$1', [sessionId])).rows[0]?.main_run_id;
+        sessionRunId = (
+          await pool.query('SELECT main_run_id FROM sessions WHERE id=$1', [sessionId])
+        ).rows[0]?.main_run_id;
         return !!sessionRunId && (await ledger.getRun(sessionRunId))?.status === 'succeeded';
       });
       const sessionRun = await ledger.getRun(sessionRunId!);
-      expect(sessionRun?.binding?.model).toMatchObject({ identifier: 'choice-b', modelCatalogId: catalogIds[1] });
+      expect(sessionRun?.binding?.model).toMatchObject({
+        identifier: 'choice-b',
+        modelCatalogId: catalogIds[1]
+      });
       expect(requests.filter((r) => r.model === 'upstream-a')).toHaveLength(0);
       await api.app.close();
       api = undefined;
       worker = await composeExecutionWorker({ context: new Context(), config });
-      const principal = { tenantId, workspaceId: config.runtime.workspaceId,
-        subject: { kind: 'user' as const, id: actor }, source: 'ws-session' as const, delegatedBy: null };
-      const pending = await worker.service.submit({ idempotencyKey: 'worker-model-restart', prompt: 'Continue with sealed selection',
-        modelPreference: 'choice-b', modelParameters: { 'reasoning.effort': 'high' }, modelParameterProfileRevision: 'profile-1' }, { principal });
+      const principal = {
+        tenantId,
+        workspaceId: config.runtime.workspaceId,
+        subject: { kind: 'user' as const, id: actor },
+        source: 'ws-session' as const,
+        delegatedBy: null
+      };
+      const pending = await worker.service.submit(
+        {
+          idempotencyKey: 'worker-model-restart',
+          prompt: 'Continue with sealed selection',
+          modelPreference: 'choice-b',
+          modelParameters: { 'reasoning.effort': 'high' },
+          modelParameterProfileRevision: 'profile-1'
+        },
+        { principal }
+      );
       expect(pending.outcome, JSON.stringify(pending)).toBe('created');
       if (pending.outcome !== 'created') throw Error('pending run missing');
       await worker.close();
       worker = await composeExecutionWorker({ context: new Context(), config });
-      await until(async () => { await worker!.runOnce();
+      await until(async () => {
+        await worker!.runOnce();
         const run = await ledger.getRun(pending.run.id);
         if (run?.status === 'failed') throw Error(JSON.stringify(run.failure));
-        return run?.status === 'succeeded'; });
-      expect(requests.at(-1)).toMatchObject({ model: 'upstream-b', reasoning_effort: 'high', tier: 'premium' });
-      const drifted = await worker.service.submit({ idempotencyKey: 'worker-model-drift', prompt: 'Refuse changed route', modelPreference: 'choice-b' }, { principal });
+        return run?.status === 'succeeded';
+      });
+      expect(requests.at(-1)).toMatchObject({
+        model: 'upstream-b',
+        reasoning_effort: 'high',
+        tier: 'premium'
+      });
+      const drifted = await worker.service.submit(
+        {
+          idempotencyKey: 'worker-model-drift',
+          prompt: 'Refuse changed route',
+          modelPreference: 'choice-b'
+        },
+        { principal }
+      );
       if (drifted.outcome !== 'created') throw Error('drift test admission missing');
       const beforeDrift = requests.length;
-      await pool.query("UPDATE model_routes SET upstream_model_id='changed' WHERE model_catalog_id=$1", [catalogIds[1]]);
-      await until(async () => { await worker!.runOnce(); return (await ledger.getRun(drifted.run.id))?.status === 'failed'; });
+      await pool.query(
+        "UPDATE model_routes SET upstream_model_id='changed' WHERE model_catalog_id=$1",
+        [catalogIds[1]]
+      );
+      await until(async () => {
+        await worker!.runOnce();
+        return (await ledger.getRun(drifted.run.id))?.status === 'failed';
+      });
       expect(requests).toHaveLength(beforeDrift);
-      await pool.query("UPDATE model_routes SET upstream_model_id='upstream-b' WHERE model_catalog_id=$1", [catalogIds[1]]);
+      await pool.query(
+        "UPDATE model_routes SET upstream_model_id='upstream-b' WHERE model_catalog_id=$1",
+        [catalogIds[1]]
+      );
       // The shared catalog loads resource-owned policy in both API and worker.
-      await pool.query('INSERT INTO gateway_security_policies(tenant_id,policy,updated_by) VALUES($1,$2,$3)',
-        [tenantId, { dlpEnabled: true, dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'DLP_CANARY' }] }, actor]);
-      const denied = await worker.service.submit({ idempotencyKey: 'worker-dlp', prompt: 'DLP_CANARY', modelPreference: 'choice-b' }, { principal });
+      await pool.query(
+        'INSERT INTO gateway_security_policies(tenant_id,policy,updated_by) VALUES($1,$2,$3)',
+        [
+          tenantId,
+          {
+            dlpEnabled: true,
+            dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'DLP_CANARY' }]
+          },
+          actor
+        ]
+      );
+      const denied = await worker.service.submit(
+        { idempotencyKey: 'worker-dlp', prompt: 'DLP_CANARY', modelPreference: 'choice-b' },
+        { principal }
+      );
       if (denied.outcome !== 'created') throw Error('DLP test admission missing');
-      await until(async () => { await worker!.runOnce(); return (await ledger.getRun(denied.run.id))?.status === 'failed'; });
+      await until(async () => {
+        await worker!.runOnce();
+        return (await ledger.getRun(denied.run.id))?.status === 'failed';
+      });
       expect(requests).toHaveLength(beforeDrift);
     } finally {
       vi.restoreAllMocks();

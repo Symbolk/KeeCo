@@ -1,3 +1,5 @@
+import { assetLocalization } from '@keeco/contracts';
+import { readSkillLocalization } from '@keeco/imports';
 import { SkillService } from './service.js';
 import { sha256Digest, MAX_SKILL_ENTRY_BYTES } from './manifest.js';
 import { SkillError } from './types.js';
@@ -40,6 +42,7 @@ export class SkillImportService {
       draft: {
         key,
         name: slug,
+        ...readSkillLocalization(instruction),
         market: 'github',
         owner,
         slug,
@@ -82,7 +85,9 @@ export class SkillImportService {
         skill = await this.skills.createSkill({
           tenantId,
           key: draft.key,
-          name: draft.name,
+          ...assetLocalization(draft),
+          name: assetLocalization(draft).name ??
+            assetLocalization({ name: draft.name }).name ?? { zh: draft.key },
           actor
         });
       } catch (createError) {
@@ -99,6 +104,7 @@ export class SkillImportService {
       sourceDigest: draft.sourceDigest,
       manifest: {
         instructionTemplate: draft.instruction,
+        ...assetLocalization(draft),
         inputSchemaDigest: sha256Digest('{}'),
         outputSchemaDigest: sha256Digest('{}'),
         operations: draft.operations

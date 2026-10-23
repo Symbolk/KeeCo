@@ -1,3 +1,4 @@
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import type { RunSubmit } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
@@ -348,7 +349,7 @@ export interface ModelAuthority {
  * sha256 of the v1 inline instructionTemplate, or the v2 SKILL.md asset's
  * contentDigest — recomputed by the adapter from the stored manifest.
  */
-export interface SkillRevisionView {
+export interface SkillRevisionView extends AssetLocalization {
   readonly sourceTrust?: 'hub';
   /** Identity and content of the owning domain's exact publication reference. */
   readonly publicationDigest?: string | null;
@@ -911,17 +912,35 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
     }
 
-    if (this.deps.directExternalDelegation &&
-        !agent && !input.agentDebug && !selected && !Object.keys(requestedParameters ?? {}).length && !input.plugins?.length &&
-        !input.connectors?.length && !input.skills?.length &&
-        principal.subject.kind === 'user' && sealedTools.length === 1 &&
-        /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(sealedTools[0]!.capability)) {
-      return { ok: true, binding: buildExecutionBinding({
-        principal, agent: null, model: null, tools: sealedTools, skills: [],
-        ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
-        budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
-        targetRequirements, compilerVersion: BINDING_COMPILER_VERSION
-      }) };
+    if (
+      this.deps.directExternalDelegation &&
+      !agent &&
+      !input.agentDebug &&
+      !selected &&
+      !Object.keys(requestedParameters ?? {}).length &&
+      !input.plugins?.length &&
+      !input.connectors?.length &&
+      !input.skills?.length &&
+      principal.subject.kind === 'user' &&
+      sealedTools.length === 1 &&
+      /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent)\.run$/.test(
+        sealedTools[0]!.capability
+      )
+    ) {
+      return {
+        ok: true,
+        binding: buildExecutionBinding({
+          principal,
+          agent: null,
+          model: null,
+          tools: sealedTools,
+          skills: [],
+          ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
+          budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
+          targetRequirements,
+          compilerVersion: BINDING_COMPILER_VERSION
+        })
+      };
     }
 
     if (
@@ -1660,6 +1679,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
       if (!loaded.ok) return loaded;
       pins.push({
+        ...assetLocalization(view),
         skillId: view.skillId,
         revisionId: entry.revisionId,
         revisionSourceDigest: view.sourceDigest,
@@ -1727,6 +1747,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
       if (!loaded.ok) return loaded;
       pins.push({
+        ...assetLocalization(view),
         skillId: view.skillId,
         revisionId: selection.revisionId,
         revisionSourceDigest: view.sourceDigest,

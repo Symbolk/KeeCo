@@ -1,3 +1,4 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
 import {
@@ -205,8 +206,8 @@ export function MarketPanel({
     section === 'plugins'
       ? (plugins.data?.items ?? []).map(({ product }) => ({
           id: `${product.sourceNamespace}:${product.packageKey}`,
-          title: product.name,
-          description: product.summary,
+          title: assetDisplayView(product).name,
+          description: assetDisplayView(product).summary,
           to: marketPluginHref(product.packageKey, product.sourceNamespace)
         }))
       : section === 'agents'

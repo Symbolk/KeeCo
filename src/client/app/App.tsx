@@ -1,4 +1,4 @@
-import { enUS, jaJP, koKR, zhCN, zhTW } from '@keeco/components/basic/locales';
+import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
 import { AuthChallengeProvider } from '@keeco/shared/auth/core';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
@@ -53,10 +53,7 @@ const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
 const antdLocaleMap = {
   'zh-CN': zhCN,
-  'zh-TW': zhTW,
-  'en-US': enUS,
-  'ja-JP': jaJP,
-  'ko-KR': koKR
+  'en-US': enUS
 } satisfies Record<LanguageCode, typeof zhCN>;
 
 function readStoredThemeMode(): ThemeMode {

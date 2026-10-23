@@ -655,6 +655,12 @@ describe('Agent Creator domain integration', () => {
   });
   it('compiles a real graph and publishes tested Skill dependencies only after combined confirmation', async () => {
     const f = setup();
+    const localization = {
+      name: { zh: '销售周报', en: 'Sales report' },
+      description: { zh: '分析销售', en: 'Analyze sales' }
+    };
+    Object.assign(f.input, localization);
+    Object.assign(f.input.newSkills[0]!, localization);
     const job = await prepare(f);
     const agent = job.artifacts.at(-1)!;
     const draft = await f.agents.getDraft(f.actor.tenantId, agent.draft.entityId);
@@ -675,6 +681,12 @@ describe('Agent Creator domain integration', () => {
       allowGraph: true
     });
     expect(installed.release.audience).toBe('personal');
+    expect(installed.canonicalSpec.metadata).toMatchObject(localization);
+    const skillRevision = await f.skills.getRevision(
+      f.actor.tenantId,
+      result.artifacts[0]!.publication!.revisionId
+    );
+    expect(skillRevision.manifest).toMatchObject(localization);
     expect(
       installed.canonicalSpec.dependencyRequirements.find((entry) => entry.kind === 'skill')
         ?.revisionDigest

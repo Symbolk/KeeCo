@@ -1,3 +1,6 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
+import { localizedAsset, assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
@@ -92,9 +95,11 @@ export interface ConversationalConfigPanelProps {
   afterRuntime?: ReactNode;
 }
 
-interface ConfigFormValues {
-  name: string;
-  description: string;
+interface ConfigFormValues extends Omit<AssetLocalization, 'name' | 'description'> {
+  greeting?: import('@keeco/contracts').AssetText;
+  suggestedQuestions?: import('@keeco/contracts').AssetText[];
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   systemPrompt: string;
   modelCatalogId?: string;
   sandbox: boolean;
@@ -113,8 +118,13 @@ function valuesFromSpec(
     : (models.find(({ modelCatalogId }) => modelCatalogId?.toLowerCase() === modelDependencyId) ??
       models.find(({ modelCatalogId }) => modelCatalogId === modelDependencyId));
   return {
-    name: spec.metadata.name || agentName,
-    description: spec.metadata.description ?? '',
+    ...assetLocalization({
+      ...spec.metadata,
+      name: spec.metadata.name || agentName,
+      description: spec.metadata.description ?? ''
+    }),
+    greeting: spec.conversation?.greeting,
+    suggestedQuestions: spec.conversation?.suggestedQuestions ?? [],
     systemPrompt: spec.instructions.system,
     modelCatalogId: selectedModel?.modelCatalogId,
     a2a: spec.protocolPolicy?.a2a === true,
@@ -207,9 +217,15 @@ export function ConversationalConfigPanel({
       ...spec,
       metadata: {
         ...spec.metadata,
-        name: values.name.trim(),
-        description: values.description.trim(),
+        ...assetLocalization(values),
+        name: assetLocalization(values).name ?? spec.metadata.name,
+        description: assetLocalization(values).description ?? spec.metadata.description,
         key: spec.metadata.key
+      },
+      conversation: {
+        ...spec.conversation,
+        greeting: values.greeting,
+        suggestedQuestions: values.suggestedQuestions
       },
       instructions: {
         system: systemPrompt,
@@ -224,7 +240,7 @@ export function ConversationalConfigPanel({
         ...spec.experience,
         surfaces: spec.experience.surfaces.map((surface) =>
           surface.kind === 'chat' || surface.kind === 'workspace'
-            ? { ...surface, title: values.name.trim() || surface.title }
+            ? { ...surface, title: localizedAsset(values, 'zh-CN').name.trim() || surface.title }
             : surface
         )
       }
@@ -373,24 +389,33 @@ export function ConversationalConfigPanel({
               </div>
 
               <div className="agent-studio-identity-copy">
-                <Form.Item
-                  label="名称"
-                  name="name"
-                  rules={[{ required: true, whitespace: true, message: '请输入名称' }]}
-                  className="agent-studio-name-item"
-                >
-                  <Input
-                    className="agent-studio-name-input"
-                    maxLength={256}
-                    placeholder="未命名智能体"
-                    aria-label="智能体名称"
-                  />
-                </Form.Item>
-                <Form.Item label="简介" name="description">
-                  <Input maxLength={2_000} placeholder="一句话说明用途" />
-                </Form.Item>
+                <AssetLocalizationFields
+                  placeholderName={localizedAsset(spec.metadata, 'zh-CN').name || agentName}
+                />
               </div>
             </div>
+            <Form.Item name="greeting" label="欢迎语">
+              <LocalizedTextInput label="欢迎语" maxLength={4000} multiline />
+            </Form.Item>
+            <Form.List name="suggestedQuestions">
+              {(fields, { add, remove }) => (
+                <div>
+                  {fields.map((field) => (
+                    <div key={field.key}>
+                      <Form.Item name={field.name} label="推荐问题">
+                        <LocalizedTextInput label="推荐问题" maxLength={200} />
+                      </Form.Item>
+                      <Button type="text" onClick={() => remove(field.name)}>
+                        移除
+                      </Button>
+                    </div>
+                  ))}
+                  <Button type="text" disabled={fields.length >= 8} onClick={() => add({})}>
+                    添加推荐问题
+                  </Button>
+                </div>
+              )}
+            </Form.List>
             {hideSystemPrompt ? null : (
               <Form.Item
                 label="系统提示词"

@@ -1,8 +1,13 @@
+import { documentAssetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { parseZip, readPartBytes } from '@keeco/office-kernel';
 // The Node adapter rides its own subpath so the kernel barrel stays pure.
 import { createNodeHost } from '@keeco/office-kernel/node-host';
-import { parseAgentSkill, STANDARD_SKILL_NAME_PATTERN } from '@keeco/imports';
+import {
+  parseAgentSkill,
+  readSkillLocalization,
+  STANDARD_SKILL_NAME_PATTERN
+} from '@keeco/imports';
 import { SkillError, type SkillRevisionRecord } from './types.js';
 import {
   MAX_SKILL_ASSETS,
@@ -123,6 +128,9 @@ function assetKind(path: string): Pick<SkillAssetEntry, 'kind' | 'mediaType'> | 
 
 function manifestOf(files: readonly HubPackageFile[]): SkillManifest {
   return {
+    ...readSkillLocalization(
+      new TextDecoder().decode(files.find((file) => file.path === SKILL_ENTRY_PATH)?.bytes)
+    ),
     entry: SKILL_ENTRY_PATH,
     assets: files.map((file) => ({
       path: file.path,
@@ -442,6 +450,7 @@ export class SkillHubAcquisitionService {
         skill = await this.skills.createSkill({
           tenantId: record.tenantId,
           key: skillKey,
+          ...documentAssetLocalization(parsed.metadata),
           name: parsed.name,
           description: String(parsed.metadata['description'] ?? ''),
           actor: input.actorUserId
@@ -568,7 +577,12 @@ export class SkillHubAcquisitionService {
   async listInstalled(tenantId: string): Promise<
     Array<{
       record: HubAcquisitionRecord;
-      skill: { id: string; key: string; name: string; status: string } | null;
+      skill: {
+        id: string;
+        key: string;
+        name: import('@keeco/contracts').AssetText;
+        status: string;
+      } | null;
       revision: Pick<SkillRevisionRecord, 'id' | 'status' | 'revoked'> | null;
     }>
   > {

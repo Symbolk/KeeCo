@@ -1,3 +1,4 @@
+import { SkillProfileEditor } from '@keeco/components/advanced/SkillProfileEditor';
 import {
   App,
   Button,
@@ -136,6 +137,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
           />
 
           <Space>
+            <SkillProfileEditor skill={skill} />
             <Button
               type="primary"
               disabled={skill.status !== 'active'}

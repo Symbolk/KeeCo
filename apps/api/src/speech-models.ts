@@ -1,3 +1,4 @@
+import { localizedAsset } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { QuotaGuard } from '@keeco/quota';
 import type { TraceSink, GatewayTraceRecord } from '@keeco/model-gateway';
@@ -127,7 +128,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
           if (/8k/i.test(binding.route.upstreamModelId)) continue;
           result.push({
             modelId: model.id,
-            name: model.displayName,
+            name: localizedAsset(model, 'zh-CN').name,
             source: (await this.deps.policy.isEnterpriseResource?.(model))
               ? '企业授权'
               : binding.provider.name
@@ -177,7 +178,10 @@ export class CatalogSpeechModels implements SpeechModelResources {
       throw new AsrError('asr_invalid', '当前转写输入为 16kHz，请选择兼容的实时模型。');
     const validate = async () => {
       if ((await readModelContentPolicy(store, binding.model.tenantId)).dlpEnabled)
-        throw new AsrError('asr_invalid', '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。');
+        throw new AsrError(
+          'asr_invalid',
+          '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。'
+        );
       await this.deps.assertUsageAllowed?.(binding.model.tenantId);
       const [model, route, provider] = await Promise.all([
         store.getModel(binding.model.tenantId, binding.model.id),

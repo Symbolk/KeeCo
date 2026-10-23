@@ -45,13 +45,13 @@ try {
     providerId: provider.id,
     modelId: 'synthetic/one',
     upstreamModelId: 'one',
-    displayName: 'one'
+    name: { zh: 'one' }
   });
   const second = await post('/api/v1/models?scope=own', {
     providerId: provider.id,
     modelId: 'synthetic/two',
     upstreamModelId: 'two',
-    displayName: 'two'
+    name: { zh: 'two' }
   });
   const original = JSON.parse(
     JSON.stringify((await pool.query('SELECT * FROM model_routes ORDER BY id')).rows)

@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
 import {
   AGENT_GRAPH_SCHEMA_VERSION,
   NODE_KIND_VERSION,
@@ -72,8 +74,10 @@ export function applyRegisteredPackageBaseline(
   input: DockerAgentHubDraftInput
 ): SandboxPackageManifest {
   const manifest = structuredClone(baseline.manifest);
-  manifest.metadata.displayName = input.name.trim();
-  manifest.metadata.description = input.description.trim();
+  Object.assign(manifest.metadata, assetLocalization(input));
+  manifest.metadata.name = assetLocalization(input).name ?? {};
+  delete manifest.metadata.displayName;
+  manifest.metadata.description = assetLocalization(input).description ?? input.description;
   manifest.spec.image.ref = input.imageReference.trim().toLowerCase();
   return manifest;
 }
@@ -106,10 +110,10 @@ const EMPTY_OBJECT_SCHEMA: ValueSchema = {
   required: []
 };
 
-export interface DockerAgentHubDraftInput {
+export interface DockerAgentHubDraftInput extends Omit<AssetLocalization, 'name' | 'description'> {
   key: string;
-  name: string;
-  description: string;
+  name: import('@keeco/contracts').AssetText;
+  description: import('@keeco/contracts').AssetText;
   imageReference: string;
 }
 
@@ -190,9 +194,10 @@ export function createDockerAgentSpec(input: DockerAgentHubDraftInput): AgentSpe
     apiVersion: 'agent.tlaic.io/v1alpha1',
     kind: 'Agent',
     metadata: {
+      ...assetLocalization(input),
       key: input.key,
-      name: input.name.trim(),
-      description: input.description.trim(),
+      name: assetLocalization(input).name ?? localizedText(input.name).trim(),
+      description: assetLocalization(input).description ?? localizedText(input.description).trim(),
       tags: ['artifact', 'sandbox', 'agenthub', 'oci-studio']
     },
     interface: {
@@ -239,7 +244,7 @@ export function createDockerAgentSpec(input: DockerAgentHubDraftInput): AgentSpe
         {
           id: 'workspace',
           kind: 'workspace',
-          title: input.name.trim(),
+          title: localizedText(input.name).trim(),
           serviceName: PRIMARY_SERVICE_NAME,
           path: '/'
         }
@@ -264,10 +269,11 @@ export function createDockerPackageManifest(
     apiVersion: 'sandbox.tlaic.io/v1alpha1',
     kind: 'AgentRuntimePackage',
     metadata: {
+      ...assetLocalization(input),
       key: input.key,
       version: '0.1.0',
-      displayName: input.name.trim(),
-      description: input.description.trim()
+
+      description: assetLocalization(input).description ?? localizedText(input.description).trim()
     },
     spec: {
       image: { ref: input.imageReference.trim().toLowerCase() },

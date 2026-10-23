@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { registerAsrStreamRoute, type AsrActor } from './asr.js';
 import type { SpeechModelResources } from './speech-models.js';
 import type { AsrService } from '@keeco/asr';
@@ -172,7 +173,8 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         if (!row) continue;
         models.push({
           id: model.id,
-          name: model.displayName,
+          ...assetLocalization(row),
+          name: assetLocalization(row).name ?? {},
           providerId: model.providerId,
           providerName:
             (await deps.catalog.getProvider(member.tenant_id, model.providerId))?.name ?? null,
@@ -206,8 +208,17 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         if (!executable.has(agent.id)) continue;
         agents.push({
           id: agent.id,
-          name: executable.get(agent.id)?.metadata.name || agent.name,
-          description: executable.get(agent.id)?.metadata.description ?? '',
+          ...assetLocalization(executable.get(agent.id)?.metadata),
+          name:
+            assetLocalization(executable.get(agent.id)?.metadata).name ??
+            assetLocalization({ name: executable.get(agent.id)?.metadata.name || agent.name })
+              .name ??
+            {},
+          description:
+            assetLocalization(executable.get(agent.id)?.metadata).description ??
+            assetLocalization({ description: executable.get(agent.id)?.metadata.description })
+              .description ??
+            {},
           source: { id: member.tenant_id, name: member.name, kind: member.kind }
         });
       }

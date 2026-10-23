@@ -1,3 +1,4 @@
+import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { StandardPluginError, type StandardPluginService } from '@keeco/plugin-platform';
 import {
@@ -43,6 +44,7 @@ const ERROR_STATUS: Record<string, number> = {
   skill_revoked: 409,
   revision_not_found: 404,
   skill_conflict: 409,
+  skill_archived: 409,
   skill_key_conflict: 409,
   skill_unavailable: 503
 };
@@ -55,6 +57,8 @@ function fail(reply: FastifyReply, code: string, message: string, status: number
 }
 
 function sendError(error: unknown, reply: FastifyReply): FastifyReply {
+  if (error instanceof Error && error.name === 'ZodError')
+    return fail(reply, 'invalid_skill', 'Invalid bilingual asset metadata.', 400);
   if (error instanceof SkillError) {
     return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
   }
@@ -65,8 +69,7 @@ function skillWire(skill: SkillRecord, latestPublicationDigest?: string): Record
   return {
     id: skill.id,
     tenantId: skill.tenantId,
-    name: skill.name,
-    description: skill.description,
+    ...assetLocalization(skill),
     status: skill.status,
     ...(skill.key !== '' ? { key: skill.key } : {}),
     ...(skill.latestRevisionId ? { latestRevisionId: skill.latestRevisionId } : {}),
@@ -156,7 +159,8 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       await options.prepareCatalog?.(actor.tenantId);
-      if (!(await authorize(actor, READ))) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      if (!(await authorize(actor, READ)))
+        return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const skills = await requireService().listSkills(actor.tenantId);
       const data = await Promise.all(
         skills.map(async (skill) => {
@@ -374,24 +378,27 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         description?: string;
         instruction?: unknown;
       };
+      const localization = assetLocalization(body);
       if (body.instruction !== undefined) {
         if (typeof body.instruction !== 'string')
           throw new SkillError('invalid_skill', 'Skill instruction must be text.');
         const skill = await requireService().createFromInstruction({
+          ...localization,
           tenantId: actor.tenantId,
           actor: actor.userId,
           ...(typeof body.key === 'string' ? { key: body.key } : {}),
-          name: typeof body.name === 'string' ? body.name : '',
-          description: typeof body.description === 'string' ? body.description : '',
+          name: localization.name ?? '',
+          description: localization.description ?? '',
           instruction: body.instruction
         });
         return reply.code(201).send(skillWire(skill));
       }
       const skill = await requireService().createSkill({
+        ...localization,
         tenantId: actor.tenantId,
         key: typeof body.key === 'string' ? body.key : '',
-        name: typeof body.name === 'string' ? body.name : '',
-        description: typeof body.description === 'string' ? body.description : '',
+        name: localization.name ?? '',
+        description: localization.description ?? '',
         actor: actor.userId
       });
       return reply.code(201).send(skillWire(skill));
@@ -544,6 +551,24 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
   app.get('/api/v1/skill/standard-packages', onStandardPackageCatalog);
   app.get('/api/v1/skill/detail', onDetail);
   app.post('/api/v1/skill', onCreate);
+  app.post('/api/v1/skill/profile', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const id = ((request.query as { id?: string }).id ?? '').trim();
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const localization = assetLocalizationSchema.parse(body);
+      const skill = await requireService().updateProfile({
+        tenantId: actor.tenantId,
+        skillId: id,
+        ...localization
+      });
+      return reply.send(skillWire(skill));
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  });
   app.post('/api/v1/skill/delete', onDelete);
   app.post('/api/v1/skill/revisions', onRevisionCreate);
   app.get('/api/v1/skill/revisions/detail', onRevisionDetail);

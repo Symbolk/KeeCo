@@ -4,11 +4,8 @@ import type { AuthoringRequirementsView } from './authoring-requirements.js';
 export interface SessionCreatorCommand {
   id: string;
   command: string;
-  nameZh: string;
-  nameEn: string;
-  /** Compatibility display label; new clients use the explicit locale fields. */
-  name: string;
-  description: string;
+  name: import('./asset-localization.js').LocalizedText;
+  description: import('./asset-localization.js').LocalizedText;
 }
 
 export interface SessionCreationView {

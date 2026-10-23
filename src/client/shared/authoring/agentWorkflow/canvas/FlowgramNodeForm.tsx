@@ -1,3 +1,6 @@
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
+import { localizedText } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AdaptiveFormPanel } from '@keeco/components/advanced/AdaptiveFormPanel';
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
@@ -53,7 +56,7 @@ interface FlowgramNodeFormProps {
 
 export interface FlowgramNodeRenderState {
   id: string;
-  displayName?: string;
+  displayName?: import('@keeco/contracts').AssetText;
   readOnly: boolean;
   selected: boolean;
   expanded: boolean;
@@ -111,7 +114,9 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
     authorizationGroup
   } = nodeRender;
   const isAuthorizationGroup = Boolean(authorizationGroup);
-  const nodeTitle = isAuthorizationGroup ? '授权 SDK' : displayName?.trim() || title;
+  const nodeTitle = isAuthorizationGroup
+    ? '授权 SDK'
+    : localizedText(displayName, i18n.language).trim() || title;
   const EffectiveIcon = isAuthorizationGroup ? ShieldCheck : Icon;
   const bodyId = `flowgram-node-form-${toDomId(id)}`;
   const profile = NODE_FORM_PROFILES[kind];
@@ -218,7 +223,13 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
         </span>
         <div className="agent-flow-node-title">
           <div className="agent-flow-node-title-line">
-            <strong title={displayName?.trim() ? `${nodeTitle} · ${title}` : undefined}>
+            <strong
+              title={
+                localizedText(displayName, i18n.language).trim()
+                  ? `${nodeTitle} · ${title}`
+                  : undefined
+              }
+            >
               {nodeTitle}
             </strong>
             {serialStep ? (
@@ -338,25 +349,21 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
             onPointerDown={(event) => event.stopPropagation()}
             onWheel={(event) => event.stopPropagation()}
           >
-            <Field<string | undefined>
+            <Field<import('@keeco/contracts').AssetText | undefined>
               name="displayName"
-              render={({ field }: FieldRenderProps<string | undefined>) => (
+              render={({
+                field
+              }: FieldRenderProps<import('@keeco/contracts').AssetText | undefined>) => (
                 <label className="agent-flow-node-name-field">
                   <span className="agent-flow-node-field-label">
                     <span>步骤名称</span>
                   </span>
-                  <Input
-                    size="small"
-                    value={field.value ?? ''}
+                  <LocalizedTextInput
+                    label="步骤名称"
+                    value={field.value}
                     maxLength={80}
                     disabled={readOnly}
-                    placeholder={title}
-                    aria-label="步骤名称"
-                    onChange={(event) => field.onChange(event.target.value)}
-                    onBlur={() => {
-                      const normalized = field.value?.trim();
-                      if (normalized !== field.value) field.onChange(normalized || undefined);
-                    }}
+                    onChange={field.onChange}
                   />
                 </label>
               )}

@@ -91,7 +91,7 @@ it('enforces durable provider quota on native and auxiliary SQLite model calls w
     const m = await post('/api/v1/models?scope=own', {
       providerId: p.data.id,
       modelId: 'fixture',
-      displayName: 'fixture',
+      name: { zh: 'fixture' },
       upstreamModelId: 'fixture',
       protocol: 'openai.chat'
     });

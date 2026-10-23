@@ -14,8 +14,7 @@ const commands: AgentInputComposerCommand[] = [
   id: id!,
   command: `/${id}`,
   name: name!,
-  nameZh: name!,
-  nameEn: nameEn!,
+  searchText: `${name} ${nameEn}`,
   description: '在会话内完成',
   placement: 'leading'
 }));
@@ -60,7 +59,7 @@ describe('selected session command toolbar', () => {
       expect(input.value).toBe('需求 ');
       const selected = screen.getByRole('button', { name: `移除指令 ${command.name}` });
       expect(selected.closest('.agent-composer__toolbar')).toBeTruthy();
-      expect(selected.getAttribute('title')).toContain(command.nameEn);
+      expect(selected.getAttribute('title')).toContain(command.name);
       expect(selected.getAttribute('title')).toContain(command.command);
       fireEvent.change(input, { target: { value: '补充需求' } });
       fireEvent.keyDown(input, { key: 'Enter' });

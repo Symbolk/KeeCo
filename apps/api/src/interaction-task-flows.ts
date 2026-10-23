@@ -1,3 +1,4 @@
+import {} from '@keeco/contracts';
 /**
  * WP13 step 1 + step 3 — browser task flows over the EXISTING Skill system.
  * The SkillService stays the sole authority for identity, drafts, immutable

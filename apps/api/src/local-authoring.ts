@@ -246,10 +246,8 @@ export async function openLocalAuthoring(options: {
       optimizers.list().map((s) => ({
         id: s.command,
         command: `/${s.command}`,
-        name: s.title,
-        nameZh: s.title,
-        nameEn: s.titleEn ?? s.command,
-        description: s.description
+        name: { zh: s.title, en: s.titleEn ?? s.command },
+        description: { zh: s.description }
       }))
   });
   registerSessionOptimizationRoutes(app, {

@@ -1,3 +1,4 @@
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { TenantSkillView } from '@keeco/shared/api';
 import type { AgentPluginView } from '../../shared/api/agentLifecycle';
 import type { PluginDisplayDocument } from '../../shared/pluginMarket/display';
@@ -64,8 +65,10 @@ export function resolveAgentPlugin(
   const document = complete && unique.length === 1 ? unique[0] : undefined;
   if (!document && !runtime) return undefined;
   return {
-    name: document?.product.name || runtime!.displayName,
-    description: document?.product.summary || runtime!.description,
+    name: (document ? assetDisplayView(document.product).name : undefined) || runtime!.displayName,
+    description:
+      (document ? assetDisplayView(document.product).summary : undefined) ||
+      assetDisplayView(runtime!).description,
     source: document?.product.publisher,
     status: !document ? '目录详情未匹配' : undefined,
     plugin: document

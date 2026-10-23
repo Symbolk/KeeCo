@@ -1,3 +1,5 @@
+import { localizedText } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
 import type {
   PlatformJsonValue,
   WorkflowControlTokenStatus,
@@ -82,10 +84,11 @@ export interface WorkflowExecutionStatusPresentation {
 }
 
 export function buildWorkflowNodeDisplayLabels(
-  nodes: readonly { id: string; kind: string; displayName?: string }[]
+  nodes: readonly { id: string; kind: string; displayName?: import('@keeco/contracts').AssetText }[]
 ): ReadonlyMap<string, string> {
   const baseLabels = nodes.map(
-    ({ kind, displayName }) => displayName?.trim() || workflowNodeKindLabel(kind)
+    ({ kind, displayName }) =>
+      localizedText(displayName, i18n.language).trim() || workflowNodeKindLabel(kind)
   );
   const totals = new Map<string, number>();
   for (const label of baseLabels) {
@@ -112,7 +115,11 @@ export function buildWorkflowNodeRunDisplayLabels(
   byNodeId: ReadonlyMap<string, string>;
   byRunId: ReadonlyMap<string, string>;
 } {
-  const uniqueNodes: Array<{ id: string; kind: string; displayName?: string }> = [];
+  const uniqueNodes: Array<{
+    id: string;
+    kind: string;
+    displayName?: import('@keeco/contracts').AssetText;
+  }> = [];
   const seenNodeIds = new Set<string>();
   for (const run of nodeRuns) {
     if (seenNodeIds.has(run.nodeId)) continue;

@@ -1,3 +1,4 @@
+import { migrateAssetRecord } from '@keeco/contracts';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,7 +28,14 @@ afterEach(async () => {
 const VALID_SPEC = {
   apiVersion: 'workflow.tlaic.io/v1alpha1',
   kind: 'Workflow',
-  metadata: { key: 'etl-daily', name: 'ETL Daily' },
+  metadata: {
+    key: 'etl-daily',
+    name: 'ETL Daily',
+    nameZh: '每日提取',
+    nameEn: 'Daily extraction',
+    descriptionZh: '定时提取数据',
+    descriptionEn: 'Extract data on schedule'
+  },
   graph: { nodes: [{ id: 'n1', kind: 'tool', name: 'Extract' }], controlEdges: [] },
   triggerContract: {
     triggers: [
@@ -76,7 +84,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       const draft = await h.service.getDraft('t1', workflow.id);
       expect(draft.workflowId).toBe(workflow.id);
       expect(draft.version).toBe(1);
-      expect(draft.spec.metadata.key).toBe('etl-daily');
+      expect(draft.spec.metadata).toMatchObject(migrateAssetRecord(VALID_SPEC.metadata));
       const editor = await h.service.getEditorDocument('t1', workflow.id);
       expect(editor.workflowId).toBe(workflow.id);
       expect(editor.draftId).toBe(draft.id);
@@ -126,7 +134,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
         name: 'ETL Nightly',
         actor: 'author-2'
       });
-      expect(renamed.name).toBe('ETL Nightly');
+      expect(renamed.name).toEqual({ zh: 'ETL Nightly' });
       expect(renamed.version).toBe(2);
       await expectCode(
         h.service.renameWorkflow({
@@ -261,7 +269,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       );
       // The pinned revision snapshot is immutable despite later draft edits.
       const reread = await h.service.getRevision('t1', first.id);
-      expect(reread.canonicalSpec.metadata.key).toBe('etl-daily');
+      expect(reread.canonicalSpec.metadata).toMatchObject(migrateAssetRecord(VALID_SPEC.metadata));
       // Back to a valid draft: a new digest pins a new revision.
       await h.service.saveDraft({
         tenantId: 't1',

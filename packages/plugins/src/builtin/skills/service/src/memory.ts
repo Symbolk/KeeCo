@@ -1,3 +1,9 @@
+import {
+  assetLocalization,
+  mergeAssetLocalization,
+  migrateAssetRecord,
+  type AssetLocalization
+} from '@keeco/contracts';
 import { SkillError } from './types.js';
 import type {
   SkillAssetMetaRecord,
@@ -22,7 +28,10 @@ export class SkillState implements SkillStore {
     if (snapshot)
       for (const field of ['skills', 'drafts', 'revisions', 'revocations', 'assets'] as const) {
         const entries = (snapshot[field] ?? []).map(([key, value]) => {
-          const record = { ...(value as Record<string, unknown>) };
+          const record =
+            field === 'skills'
+              ? migrateAssetRecord(value as Record<string, unknown>)
+              : { ...(value as Record<string, unknown>) };
           for (const date of ['createdAt', 'updatedAt'])
             if (typeof record[date] === 'string') record[date] = new Date(record[date]);
           return [key, record] as const;
@@ -50,14 +59,12 @@ export class SkillState implements SkillStore {
   async updateSkillProfile(
     tenantId: string,
     id: string,
-    name: string,
-    description: string,
+    localization: AssetLocalization,
     now: Date
   ): Promise<boolean> {
     const skill = this.skills.get(id);
     if (!skill || skill.tenantId !== tenantId) return false;
-    skill.name = name;
-    skill.description = description;
+    Object.assign(skill, mergeAssetLocalization(skill, localization));
     skill.updatedAt = now;
     return true;
   }
@@ -139,8 +146,9 @@ export class SkillState implements SkillStore {
     expectedDraft?: {
       ownerUserId: string;
       contentDigest: string;
-      name: string;
-      description: string;
+      localization?: AssetLocalization;
+      name: import('@keeco/contracts').AssetText;
+      description: import('@keeco/contracts').AssetText;
     };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const skill = this.mustSkill(input.tenantId, input.skillId);
@@ -152,8 +160,10 @@ export class SkillState implements SkillStore {
       if (
         draft?.contentDigest !== expected.contentDigest ||
         skill.createdBy !== expected.ownerUserId ||
-        skill.name !== expected.name ||
-        skill.description !== expected.description
+        (expected.localization !== undefined &&
+          JSON.stringify(assetLocalization(skill)) !== JSON.stringify(expected.localization)) ||
+        JSON.stringify(skill.name) !== JSON.stringify(expected.name) ||
+        JSON.stringify(skill.description) !== JSON.stringify(expected.description)
       )
         throw new SkillError('skill_conflict', 'Confirmed Skill draft changed');
     }

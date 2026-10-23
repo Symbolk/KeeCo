@@ -136,7 +136,7 @@ export async function runMeetingQuality(
       {
         providerId: registered.data.id,
         modelId: 'meeting-quality',
-        displayName: '会议质量验收模型',
+        name: { zh: '会议质量验收模型' },
         upstreamModelId: provider.model,
         protocol: 'openai.chat'
       },

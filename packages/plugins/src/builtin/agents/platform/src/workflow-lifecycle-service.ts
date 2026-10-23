@@ -1,3 +1,4 @@
+import { compatibleTextSchema } from '@keeco/contracts';
 import {
   admissionOutcomeFromEvidence,
   mintRuntimeRevision,
@@ -423,7 +424,7 @@ export class WorkflowLifecycleService {
     workflowId: string;
     revisionId: string;
     channel: ReleaseChannel;
-    releaseNotes?: string;
+    releaseNotes?: import('@keeco/contracts').AssetText;
     rolloutConstraints?: readonly string[];
     environmentId: string;
     executionMode?: 'auto' | 'sandbox' | 'platform' | 'external';
@@ -468,7 +469,7 @@ export class WorkflowLifecycleService {
       revisionId: revision.id,
       revisionDigest: revision.revisionDigest,
       channel: input.channel,
-      releaseNotes: (input.releaseNotes ?? '').trim(),
+      releaseNotes: compatibleTextSchema(8000).parse(input.releaseNotes ?? ''),
       rolloutConstraints: (input.rolloutConstraints ?? []).map((c) => c.trim()),
       environmentId,
       executionMode: input.executionMode ?? null,

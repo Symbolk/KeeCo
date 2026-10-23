@@ -1,3 +1,6 @@
+import { assetLocalization, localizedText } from '@keeco/contracts';
+import { i18n } from '@keeco/shared/i18n';
+import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
 import {
   App,
   Button,
@@ -135,7 +138,7 @@ export default function TagsPage() {
     setEditing(null);
     setTemplateTag(null);
     form.setFieldsValue({
-      label: '',
+      label: {},
       type: 'custom',
       status: 'active',
       colorTheme: 'system',
@@ -143,7 +146,7 @@ export default function TagsPage() {
       sortOrder: 100,
       badge: '',
       badgeEnabled: false,
-      description: '',
+      description: {},
       statusEnabled: true
     });
     setModalOpen(true);
@@ -154,6 +157,8 @@ export default function TagsPage() {
     setTemplateTag(null);
     form.setFieldsValue({
       ...record,
+      label: assetLocalization(record).label ?? {},
+      description: assetLocalization(record).description ?? {},
       colorTheme: record.colorHex ? 'custom' : record.colorTheme || 'system',
       colorHex: record.colorHex || '',
       badgeEnabled: Boolean(record.badge),
@@ -166,10 +171,12 @@ export default function TagsPage() {
     setEditing(null);
     setTemplateTag(record);
     form.setFieldsValue({
-      label: nextSimilarLabel(
-        record.label,
-        rows.map((tag) => tag.label)
-      ),
+      label: {
+        zh: nextSimilarLabel(
+          record.label,
+          rows.map((tag) => tag.label)
+        )
+      },
       type: record.type || 'custom',
       status: record.status || 'active',
       colorTheme: record.colorHex ? 'custom' : record.colorTheme || 'system',
@@ -177,7 +184,7 @@ export default function TagsPage() {
       sortOrder: record.sortOrder || 100,
       badge: record.badge || '',
       badgeEnabled: Boolean(record.badge),
-      description: record.description || '',
+      description: assetLocalization(record).description ?? {},
       statusEnabled: record.status !== 'disabled'
     });
     setModalOpen(true);
@@ -195,7 +202,7 @@ export default function TagsPage() {
       colorTheme: colorHex ? 'custom' : values.colorTheme || 'system',
       colorHex: colorHex,
       type: values.type || 'custom',
-      description: values.description?.trim() || '',
+      description: values.description ?? {},
       status: values.statusEnabled === false ? 'disabled' : 'active',
       sortOrder: visualSource?.sortOrder ?? values.sortOrder ?? 100
     };
@@ -382,8 +389,7 @@ export default function TagsPage() {
   const visualSource = editing ?? templateTag;
   const previewTag: GlobalTagView = {
     id: editing?.id ?? 'preview',
-    label: watchedLabel.trim() || '标签文本',
-    labelKey: editing?.labelKey ?? 'auto',
+    label: localizedText(watchedLabel, i18n.language) || '标签文本',
     iconKey: visualSource?.iconKey ?? '',
     avatarUrl: visualSource?.avatarUrl ?? '',
     badge: badgeEnabled ? watchedBadge.trim() : '',
@@ -533,12 +539,7 @@ export default function TagsPage() {
                   noStyle
                   rules={[{ required: true, message: '请输入标签文本' }]}
                 >
-                  <Input
-                    aria-label="标签文本"
-                    className="tag-editor-composer-input"
-                    variant="borderless"
-                    placeholder="例如：官方 / 多模态 / 1M 上下文"
-                  />
+                  <LocalizedTextInput label="标签文本" maxLength={200} />
                 </Form.Item>
                 <div className="tag-editor-composer-preview">
                   <GlobalTag tag={previewTag} size="small" />
@@ -564,7 +565,7 @@ export default function TagsPage() {
             </div>
 
             <Form.Item label="描述" name="description">
-              <Input.TextArea rows={3} placeholder="可选，说明这个标签的用途" />
+              <LocalizedTextInput label="描述" multiline />
             </Form.Item>
 
             <Form.Item label="启用状态" name="statusEnabled" valuePropName="checked">

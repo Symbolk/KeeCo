@@ -1,3 +1,10 @@
+import { builtinCapabilityProvider } from './capability-plugins.js';
+import {
+  localizedText,
+  assetLocalization,
+  mergeAssetLocalization,
+  type AssetLocalization
+} from '@keeco/contracts';
 import { workManagementIds } from '@keeco/plugins/builtin/work-management';
 
 /** User-facing copy only. Tool prompts, schemas and execution identity stay with
@@ -42,7 +49,10 @@ const copy: Record<string, readonly [string, string]> = {
     '整理文件与目录',
     '创建、复制、移动、重命名或删除个人资料中的文件和目录。删除目录会同时移除其中的内容。'
   ],
-  'project.files.list': ['浏览项目文件', '查看项目中的文件与目录，找到需要处理的资料。'],
+  'project.files.list': [
+    '浏览项目文件',
+    '列出当前项目的文件列表与目录结构，逐层浏览目录，找到需要读取的文件。'
+  ],
   'project.files.read': ['读取项目文件', '读取当前项目内有权访问的文件内容。'],
   'project.files.search': ['搜索项目内容', '按关键词查找项目中的文件和内容。'],
   'project.files.observe': [
@@ -55,7 +65,10 @@ const copy: Record<string, readonly [string, string]> = {
     '移动或重命名当前项目文件和目录，遵守源版本和目标冲突检查。'
   ],
   'project.files.copy': ['复制项目文件与目录', '复制已保存内容及空目录，保留原文件，不覆盖目标。'],
-  'project.process.review': ['查看项目执行记录', '读取命令结果、源码依据和同步状态，不启动或重放命令。'],
+  'project.process.review': [
+    '查看项目执行记录',
+    '读取命令结果、源码依据和同步状态，不启动或重放命令。'
+  ],
   'project.files.remove_node': [
     '删除项目文件与目录',
     '删除指定文件或整个目录及其中内容，遵守源版本与任务确认约束。'
@@ -65,12 +78,24 @@ const copy: Record<string, readonly [string, string]> = {
     '移除指定项目文件；实际执行仍受文件权限和任务确认约束。'
   ],
   'project.git.commit': ['提交项目代码', '将选定的代码变更保存为一次版本提交。'],
-  'project.git.review': ['检查 Git 操作', '读取暂存区、提交范围、分支、冲突或进行中操作的最新状态。'],
+  'project.git.review': [
+    '检查 Git 操作',
+    '读取暂存区、提交范围、分支、冲突或进行中操作的最新状态。'
+  ],
   'project.git.index_update': ['调整暂存区', '按已核对的版本暂存或取消暂存指定文件。'],
-  'project.git.commit_staged': ['提交已暂存内容', '按已核对的暂存范围和身份创建提交，不自动暂存或推送。'],
-  'project.git.branch_change': ['创建与切换分支', '按已核对的状态创建或切换本地分支，保留未提交修改。'],
+  'project.git.commit_staged': [
+    '提交已暂存内容',
+    '按已核对的暂存范围和身份创建提交，不自动暂存或推送。'
+  ],
+  'project.git.branch_change': [
+    '创建与切换分支',
+    '按已核对的状态创建或切换本地分支，保留未提交修改。'
+  ],
   'project.git.conflict_resolve': ['确认冲突处理', '核对已保存文件并将指定冲突标记为解决。'],
-  'project.git.operation': ['继续或取消 Git 操作', '按最新状态继续或明确取消合并、变基等进行中的操作。'],
+  'project.git.operation': [
+    '继续或取消 Git 操作',
+    '按最新状态继续或明确取消合并、变基等进行中的操作。'
+  ],
   'project.git.diff': ['查看代码变更', '比较文件修改前后的差异。'],
   'project.git.log': ['查看提交历史', '查阅项目的版本提交记录。'],
   'project.git.status': ['查看代码状态', '了解项目中已修改、已暂存和未跟踪的文件。'],
@@ -91,6 +116,424 @@ const copy: Record<string, readonly [string, string]> = {
   'computer.act': ['操作计算机', '通过点击、键盘输入等动作操作获准的计算机。'],
   'computer.close': ['结束计算机连接', '结束当前计算机操作并释放相关资源。']
 };
+const english: Record<string, readonly [string, string]> = {
+  'agent.capabilities': ['Discover tools', 'Find authorized tools by purpose or exact name.'],
+  'agent.finish': [
+    'Deliver task results',
+    'Check task completion and deliver the final answer and artifacts.'
+  ],
+  'agent.plan': ['Update task plan', 'Organize task steps and update progress during execution.'],
+  'agent.result': ['Read task results', 'Read results already returned by tools.'],
+  'genui.catalog': [
+    'Find interface components',
+    'Find components for presenting results and collecting input.'
+  ],
+  'genui.publish': [
+    'Display an interactive interface',
+    'Present forms, cards and interactive content in the conversation.'
+  ],
+  'session.question': ['Ask a question', 'Ask the user a question and wait for their answer.'],
+  'session.delegate': [
+    'Delegate a task',
+    'Assign a defined subtask to an agent within the current authorization scope.'
+  ],
+  'session.delegations': [
+    'Read delegated task status',
+    'Read the progress and results of delegated tasks.'
+  ],
+  'session.attachment.read': [
+    'Read a conversation attachment',
+    'Read attached documents and PDF pages.'
+  ],
+  'session.resource.read': [
+    'Read conversation resources',
+    'Read the pinned versions of resources attached to this conversation.'
+  ],
+  'session.resource.link': [
+    'Attach a resource',
+    'Attach an authorized existing resource version to this conversation.'
+  ],
+  'session.office': [
+    'Work with documents',
+    'Read and edit authorized documents and selections in this conversation.'
+  ],
+  'files.list': ['Browse files', 'List files and folders in personal resources.'],
+  'files.read': ['Inspect a file', 'Read file metadata and text previews.'],
+  'files.manage': [
+    'Organize files',
+    'Create, copy, move, rename or delete personal files and folders.'
+  ],
+  'project.files.list': [
+    'Browse project files',
+    'List the current project files and directory structure before selecting files to read.'
+  ],
+  'project.files.read': ['Read a project file', 'Read an authorized file in the current project.'],
+  'project.files.search': ['Search project content', 'Find project files and content by keyword.'],
+  'project.files.observe': [
+    'Inspect project path version',
+    'Read the current path version for conditional file operations.'
+  ],
+  'project.files.mkdir': [
+    'Create a project folder',
+    'Create an empty project folder without overwriting existing paths.'
+  ],
+  'project.files.move': [
+    'Move project files',
+    'Move or rename authorized project files and folders.'
+  ],
+  'project.files.copy': ['Copy project files', 'Copy authorized project files and folders.'],
+  'project.files.delete': [
+    'Delete project files',
+    'Delete authorized project files or folders subject to execution checks.'
+  ],
+  'project.material.read': [
+    'Read project materials',
+    'Read reference materials authorized for the current task.'
+  ],
+  'project.sessions.search': [
+    'Find project conversations',
+    'Search conversations in authorized projects.'
+  ],
+  'memory.read': ['Read saved memories', 'Retrieve memories available to the current task.'],
+  'memory.write': ['Save memories', 'Store useful information for future authorized tasks.'],
+  'web.search': ['Search the web', 'Find public web pages and information by keyword.'],
+  'web.fetch': ['Read a web page', 'Read the accessible content of a specified web page.'],
+  'research.fetch': ['Collect research sources', 'Read web sources for research and analysis.'],
+  'report.html': ['Create an HTML report', 'Present research findings as a readable web report.'],
+  'automation.catalog': ['Find automation agents', 'Find agents available for scheduled tasks.'],
+  'automation.create': [
+    'Create a scheduled task',
+    'Create an automation with confirmed timing and instructions.'
+  ],
+  'automation.list': ['List scheduled tasks', 'Read authorized scheduled tasks.'],
+  'skill.read': ['Read skill instructions', 'Read how and when to use a skill.'],
+  'computer.open': ['Connect to a computer', 'Connect to a configured and authorized computer.'],
+  'computer.observe': [
+    'Observe the screen',
+    'Inspect the current computer screen and available controls.'
+  ],
+  'computer.act': [
+    'Operate the computer',
+    'Use clicks and keyboard input on an authorized computer.'
+  ],
+  'computer.close': [
+    'Disconnect from a computer',
+    'End the computer interaction and release its resources.'
+  ]
+};
+
+Object.assign(english, {
+  'intent.suggest': [
+    'Suggest conversations and projects',
+    'Find relevant conversations or projects and offer explicit navigation choices.'
+  ],
+  'session.continuation': [
+    'Suggest a follow-up conversation',
+    'Find authorized conversations where work can continue.'
+  ],
+  'session.evidence.read': [
+    'Read execution evidence',
+    'Read authorized historical operation records and original results.'
+  ],
+  'session.model.embed': [
+    'Create embeddings',
+    'Use an authorized model to embed content for retrieval and comparison.'
+  ],
+  'session.model.media': [
+    'Generate and process media',
+    'Use authorized models for images, speech and other media tasks.'
+  ],
+  'session.prompt': [
+    'Ask about preferences and goals',
+    'Ask questions to understand the user’s preferences and goals.'
+  ],
+  'session.surface.publish': [
+    'Display conversation content',
+    'Present interactive forms, charts and other content.'
+  ],
+  'session.title': [
+    'Organize the conversation title',
+    'Generate a concise title without replacing an explicitly chosen title.'
+  ],
+  'project.process.review': [
+    'Read project execution records',
+    'Read command results, source evidence and synchronization state without replaying commands.'
+  ],
+  'project.files.remove_node': [
+    'Delete project files and folders',
+    'Delete a file or folder tree under version and confirmation checks.'
+  ],
+  'project.files.remove': [
+    'Delete a project file',
+    'Remove an authorized file subject to task confirmation requirements.'
+  ],
+  'project.git.commit': [
+    'Commit project changes',
+    'Save selected code changes in a version control commit.'
+  ],
+  'project.git.review': [
+    'Inspect Git operations',
+    'Read staging, branches, conflicts and operations in progress.'
+  ],
+  'project.git.index_update': [
+    'Update the staging area',
+    'Stage or unstage specified files using verified versions.'
+  ],
+  'project.git.commit_staged': [
+    'Commit staged changes',
+    'Commit the verified staging area without automatically staging or pushing.'
+  ],
+  'project.git.branch_change': [
+    'Create or switch branches',
+    'Create or switch a local branch while preserving uncommitted changes.'
+  ],
+  'project.git.conflict_resolve': [
+    'Confirm conflict resolution',
+    'Verify saved files and mark specified conflicts as resolved.'
+  ],
+  'project.git.operation': [
+    'Continue or abort a Git operation',
+    'Continue or explicitly abort a merge or rebase using current state.'
+  ],
+  'project.git.diff': ['Read code changes', 'Compare files before and after edits.'],
+  'project.git.log': ['Read commit history', 'Read the project’s version control history.'],
+  'project.git.status': ['Read Git status', 'Inspect modified, staged and untracked files.'],
+  'office.capabilities': [
+    'Inspect document capabilities',
+    'Read supported formats and editing operations.'
+  ],
+  'office.compose': [
+    'Compose document content',
+    'Organize text, images and other document content.'
+  ],
+  'office.confirm': [
+    'Confirm a document proposal',
+    'Confirm a pending proposal under existing authorization checks.'
+  ],
+  'office.create': ['Create an Office document', 'Create a document, spreadsheet or presentation.'],
+  'office.export': ['Export a document', 'Export a document in a supported format.'],
+  'office.generatepage': [
+    'Generate a document page',
+    'Generate page content according to confirmed requirements.'
+  ],
+  'office.inspect': [
+    'Inspect document content and structure',
+    'Read document text, tables, pages and selections.'
+  ],
+  'office.listproposals': ['List document proposals', 'Read pending document change proposals.'],
+  'office.open': ['Open a document', 'Open an authorized document for reading or editing.'],
+  'office.propose': [
+    'Propose document changes',
+    'Prepare a document change proposal for confirmation.'
+  ],
+  'office.reject': ['Reject document changes', 'Reject a proposal that has not been applied.'],
+  'office.render': [
+    'Preview document pages',
+    'Render page previews to inspect layout and content.'
+  ],
+  'office.startgeneration': [
+    'Start document generation',
+    'Start generating a document from confirmed requirements.'
+  ],
+  'office.transact': [
+    'Edit a document',
+    'Edit the specified scope with version and conflict checks.'
+  ],
+  'office.undo': ['Undo document changes', 'Undo eligible document changes.'],
+  'office.updateoutline': [
+    'Update document outline',
+    'Edit the structure and ordering of document sections.'
+  ],
+  'skills-admin.create_candidate': [
+    'Create a skill candidate',
+    'Prepare a skill candidate for evaluation.'
+  ],
+  'skills-admin.create_evaluation_suite': [
+    'Create a skill evaluation suite',
+    'Prepare tasks for evaluating skill quality.'
+  ],
+  'skills-admin.create_skill': ['Create a skill', 'Create a skill record and begin authoring.'],
+  'skills-admin.evaluate_candidate': [
+    'Evaluate a skill candidate',
+    'Run evaluation tasks against a candidate skill.'
+  ],
+  'skills-admin.get_candidate': ['Read a skill candidate', 'Read candidate content and status.'],
+  'skills-admin.get_evaluation_suite': [
+    'Read a skill evaluation suite',
+    'Read evaluation tasks and assessment requirements.'
+  ],
+  'skills-admin.get_optimization_report': [
+    'Read a skill optimization report',
+    'Read optimization progress and results.'
+  ],
+  'skills-admin.get_skill': [
+    'Read skill information',
+    'Read a skill’s names, descriptions and profile.'
+  ],
+  'skills-admin.get_skill_draft': ['Read a skill draft', 'Read unpublished skill content.'],
+  'skills-admin.get_skill_revision': [
+    'Read a skill revision',
+    'Read a specified historical skill version.'
+  ],
+  'skills-admin.list_evaluation_reports': [
+    'List skill evaluation reports',
+    'Read existing evaluation records and results.'
+  ],
+  'skills-admin.list_skills': ['Find skills', 'Find skills available in the authorized scope.'],
+  'skills-admin.optimize_skill': [
+    'Optimize a skill',
+    'Run skill optimization under confirmed requirements.'
+  ],
+  'skills-admin.request_skill_upgrade': [
+    'Request a skill upgrade',
+    'Request a version upgrade using the existing confirmation process.'
+  ],
+  'skills-admin.save_skill_draft': ['Save a skill draft', 'Save unpublished changes to a skill.'],
+  'skills-admin.update_skill': [
+    'Update skill information',
+    'Update the names and descriptions of a skill.'
+  ],
+  agent_creator_catalog: [
+    'Agent · Find creation resources',
+    'Find available tools and resources for authoring.'
+  ],
+  agent_creator_create: [
+    'Agent · Save a creation draft',
+    'Save creation requirements as an unpublished draft.'
+  ],
+  agent_creator_prepare_publication: [
+    'Agent · Prepare publication confirmation',
+    'Prepare publication details for user confirmation.'
+  ],
+  agent_creator_read: [
+    'Agent · Read creation progress',
+    'Read draft, test and publication preparation status.'
+  ],
+  agent_creator_record_requirements: [
+    'Agent · Record creation requirements',
+    'Record requested behavior, features and scope.'
+  ],
+  agent_creator_revise: [
+    'Agent · Revise a creation draft',
+    'Revise the draft according to feedback.'
+  ],
+  agent_creator_test: [
+    'Agent · Test a creation draft',
+    'Test a draft and report results without publishing.'
+  ],
+  agent_optimize_catalog: [
+    'Agent · Find optimization resources',
+    'Find resources available for optimization.'
+  ],
+  agent_optimize_configure: [
+    'Agent · Configure optimization',
+    'Set optimization goals and execution requirements.'
+  ],
+  agent_optimize_read: [
+    'Agent · Read optimization progress',
+    'Read optimization status and completed results.'
+  ],
+  agent_optimize_record_requirements: [
+    'Agent · Record optimization requirements',
+    'Record the behavior and capabilities to improve.'
+  ],
+  skill_creator_catalog: [
+    'Skill · Find creation resources',
+    'Find available tools and resources for authoring.'
+  ],
+  skill_creator_create: [
+    'Skill · Save a creation draft',
+    'Save creation requirements as an unpublished draft.'
+  ],
+  skill_creator_prepare_publication: [
+    'Skill · Prepare publication confirmation',
+    'Prepare publication details for user confirmation.'
+  ],
+  skill_creator_read: [
+    'Skill · Read creation progress',
+    'Read draft, test and publication preparation status.'
+  ],
+  skill_creator_record_requirements: [
+    'Skill · Record creation requirements',
+    'Record requested behavior, features and scope.'
+  ],
+  skill_creator_revise: [
+    'Skill · Revise a creation draft',
+    'Revise the draft according to feedback.'
+  ],
+  skill_creator_test: [
+    'Skill · Test a creation draft',
+    'Test a draft and report results without publishing.'
+  ],
+  skill_optimize_catalog: [
+    'Skill · Find optimization resources',
+    'Find resources available for optimization.'
+  ],
+  skill_optimize_configure: [
+    'Skill · Configure optimization',
+    'Set optimization goals and execution requirements.'
+  ],
+  skill_optimize_read: [
+    'Skill · Read optimization progress',
+    'Read optimization status and completed results.'
+  ],
+  skill_optimize_record_requirements: [
+    'Skill · Record optimization requirements',
+    'Record the behavior and capabilities to improve.'
+  ],
+  'agent-authoring.list': ['Agent · Find drafts', 'Find authorized drafts.'],
+  'agent-authoring.read': ['Agent · Read a draft', 'Read configuration and draft version.'],
+  'agent-authoring.create': [
+    'Agent · Create a draft',
+    'Create a draft without automatically publishing or running it.'
+  ],
+  'agent-authoring.update_draft': [
+    'Agent · Edit a draft',
+    'Update draft content with version conflict checks.'
+  ],
+  'agent-authoring.validate': [
+    'Agent · Validate a draft',
+    'Check the draft specification and report problems.'
+  ],
+  'workflow-authoring.list': ['Workflow · Find drafts', 'Find authorized drafts.'],
+  'workflow-authoring.read': ['Workflow · Read a draft', 'Read configuration and draft version.'],
+  'workflow-authoring.create': [
+    'Workflow · Create a draft',
+    'Create a draft without automatically publishing or running it.'
+  ],
+  'workflow-authoring.update_draft': [
+    'Workflow · Edit a draft',
+    'Update draft content with version conflict checks.'
+  ],
+  'workflow-authoring.validate': [
+    'Workflow · Validate a draft',
+    'Check the draft specification and report problems.'
+  ]
+});
+
+/** Persist both languages with the call; never re-resolve a historical call against today's catalog. */
+export function capabilityLocalization(
+  id: string,
+  display?: Omit<AssetLocalization, 'summary'> & {
+    provider: import('@keeco/contracts').AssetText;
+    operation: import('@keeco/contracts').AssetText;
+    summary?: import('@keeco/contracts').AssetText | undefined;
+  },
+  description?: string
+): AssetLocalization {
+  const zh = copy[id];
+  const en = english[id];
+  return mergeAssetLocalization(
+    {
+      name: { ...(zh ? { zh: zh[0] } : {}), ...(en ? { en: en[0] } : {}) },
+      description: {
+        ...(zh ? { zh: zh[1] } : description ? { zh: description } : {}),
+        ...(en ? { en: en[1] } : {})
+      }
+    },
+    display
+  );
+}
 const office: Record<string, readonly [string, string]> = {
   capabilities: ['查看文档处理能力', '了解当前可用的文档格式和编辑操作。'],
   compose: ['编排文档内容', '组织文档的文字、图片及其他内容。'],
@@ -166,16 +609,70 @@ for (const [kind, label] of [
 }
 export function capabilityPresentation(
   id: string,
-  display?: { provider: string; operation: string; summary?: string }
+  display?: Omit<AssetLocalization, 'summary'> & {
+    provider: import('@keeco/contracts').AssetText;
+    operation: import('@keeco/contracts').AssetText;
+    summary?: import('@keeco/contracts').AssetText | undefined;
+  }
 ) {
   if (copy[id]) return { title: copy[id][0], description: copy[id][1] };
   if (display?.summary && workManagementIds.has(id))
-    return { title: display.operation, description: display.summary };
+    return { title: localizedText(display.operation), description: display.summary };
   // Browser and future owners can supply product copy without duplicating it.
   if (display?.summary)
-    return { title: `${display.provider} · ${display.operation}`, description: display.summary };
+    return {
+      title: `${localizedText(display.provider)} · ${localizedText(display.operation)}`,
+      description: display.summary
+    };
   return {
-    title: display ? `${display.provider} · ${display.operation}` : '扩展工具',
+    title: display
+      ? `${localizedText(display.provider)} · ${localizedText(display.operation)}`
+      : '扩展工具',
     description: '使用已安装工具提供的能力；调用时仍需满足资源权限和当前会话规则。'
   };
+}
+
+/** Fill only owned tools with declared catalog copy; unknown external tools retain their own identity. */
+export function capabilityDisplay(
+  id: string,
+  display?: Omit<AssetLocalization, 'summary'> & {
+    provider: import('@keeco/contracts').AssetText;
+    operation: import('@keeco/contracts').AssetText;
+  },
+  description?: string
+) {
+  const provider = builtinCapabilityProvider({ name: id, ...(display ? { display } : {}) });
+  const base =
+    display ??
+    (copy[id] && provider
+      ? { provider: provider.name, operation: english[id]?.[0] ?? copy[id][0] }
+      : undefined);
+  const providerEnglish: Record<string, string> = {
+    会话与任务协作: 'Sessions and tasks',
+    会话管理: 'Sessions',
+    项目文件: 'Project files',
+    项目管理: 'Projects',
+    计算机: 'Computer',
+    浏览器: 'Browser',
+    办公文档: 'Office documents',
+    记忆: 'Memory',
+    网页检索: 'Web search'
+  };
+  return base
+    ? {
+        ...base,
+        provider: assetLocalization({ name: base.provider }).name,
+        operation: assetLocalization({ name: base.operation }).name,
+        ...(providerEnglish[localizedText(base.provider)]
+          ? {
+              provider: {
+                zh: localizedText(base.provider),
+                en: providerEnglish[localizedText(base.provider)]
+              }
+            }
+          : {}),
+        ...(copy[id] && english[id] ? { operation: { zh: copy[id][0], en: english[id][0] } } : {}),
+        ...capabilityLocalization(id, display, description)
+      }
+    : undefined;
 }

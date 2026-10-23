@@ -1,3 +1,5 @@
+import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Input, Button } from '@keeco/components/basic';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
@@ -25,10 +27,10 @@ import './capabilities.css';
 import { capabilityCopy, matchesCapability } from './capabilityCopy';
 import { capabilityDetails } from './capabilityDetails';
 
-export interface CapabilityItem {
+export interface CapabilityItem extends Omit<AssetLocalization, 'description'> {
   id: string;
   title: string;
-  description: string;
+  description: import('@keeco/contracts').AssetText;
   domain: string;
   enterpriseProvided?: boolean;
   registered?: boolean;
@@ -87,6 +89,8 @@ export function CapabilityDetails({
   capability: CapabilityItem;
   securityConfigured?: boolean;
 }) {
+  const { i18n } = useTranslation();
+  const text = localizedAsset(capability, i18n.language || 'zh-CN');
   const detail = capabilityDetails(capability);
   return (
     <>
@@ -95,7 +99,7 @@ export function CapabilityDetails({
           <span className="cap-domain-icon">
             <CapabilityIcon domain={capability.domain} size={24} />
           </span>
-          <h2>{capability.title}</h2>
+          <h2>{text.name}</h2>
           <EnterpriseResourceMark
             enterprise={capability.enterpriseProvided === true}
             securityConfigured={securityConfigured}
@@ -122,7 +126,7 @@ export function CapabilityDetails({
       )}
       <section className="cap-detail-section">
         <h3>KeeCo 能力说明</h3>
-        <p>{detail.description}</p>
+        <p>{i18n.language?.startsWith('en') ? text.description : detail.description}</p>
       </section>
       <section className="cap-detail-section cap-detail-impact">
         <h3>可能产生的影响</h3>
@@ -316,6 +320,8 @@ export function CapabilityRowInfo({
   securityConfigured?: boolean;
   onClick: () => void;
 }) {
+  const { i18n } = useTranslation();
+  const text = localizedAsset(capability, i18n.language || 'zh-CN');
   return (
     <div className="cap-row-info">
       <div className="cap-row-heading">
@@ -323,16 +329,18 @@ export function CapabilityRowInfo({
           type="button"
           className="cap-row-name"
           onClick={onClick}
-          aria-label={`查看${capability.title}详情`}
+          aria-label={`查看${text.name}详情`}
         >
-          {capability.title}
+          {text.name}
         </button>
         <EnterpriseResourceMark
           enterprise={capability.enterpriseProvided === true}
           securityConfigured={securityConfigured}
         />
       </div>
-      <span className="cap-row-description">{capabilityCopy(capability).purpose}</span>
+      <span className="cap-row-description">
+        {i18n.language?.startsWith('en') ? text.description : capabilityCopy(capability).purpose}
+      </span>
     </div>
   );
 }

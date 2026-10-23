@@ -1,0 +1,54 @@
+import { i18n } from './i18n';
+import {
+  ASSET_SOURCE_TEXT,
+  assetLocalization,
+  localizedText,
+  localizedAsset,
+  type AssetLocalization
+} from '@keeco/contracts';
+import { useTranslation } from 'react-i18next';
+
+export type AssetDisplayMetadata = Omit<
+  AssetLocalization,
+  'name' | 'label' | 'description' | 'summary'
+> & {
+  label?: string | undefined;
+  name?: string | undefined;
+  description?: string | undefined;
+  summary?: string | undefined;
+};
+type DisplayAsset = {
+  label?: import('@keeco/contracts').AssetText | undefined;
+  name?: import('@keeco/contracts').AssetText | undefined;
+  displayName?: import('@keeco/contracts').AssetText | undefined;
+  description?: import('@keeco/contracts').AssetText | undefined;
+  summary?: import('@keeco/contracts').AssetText | undefined;
+};
+
+/** Query selectors return display copies. Cached API documents and editable revisions stay raw. */
+export type AssetDisplayView<T> = {
+  [K in keyof T]: K extends 'name' | 'label' | 'description' | 'displayName' | 'summary'
+    ? string
+    : T[K];
+};
+export function assetDisplayView<T extends DisplayAsset>(
+  asset: T,
+  language = i18n.language
+): AssetDisplayView<T> {
+  const text = localizedAsset(asset, language);
+  return {
+    ...asset,
+    ...('label' in asset ? { label: localizedText(assetLocalization(asset).label, language) } : {}),
+    [ASSET_SOURCE_TEXT]: assetLocalization(asset),
+    ...('name' in asset ? { name: text.name } : {}),
+    ...('displayName' in asset || 'modelId' in asset ? { displayName: text.name } : {}),
+    ...('description' in asset ? { description: text.description } : {}),
+    ...('summary' in asset ? { summary: text.summary || text.description } : {})
+  } as AssetDisplayView<T>;
+}
+
+export function useAssetDisplay() {
+  const { i18n } = useTranslation();
+  return <T extends DisplayAsset>(asset: T): AssetDisplayView<T> =>
+    assetDisplayView(asset, i18n.language);
+}

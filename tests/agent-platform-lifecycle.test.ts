@@ -108,7 +108,7 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       });
       expect(resolved.release.id).toBe(release.id);
       expect(resolved.revision.id).toBe(revision.id);
-      expect(resolved.canonicalSpec.metadata.name).toBe('Support Bot');
+      expect(resolved.canonicalSpec.metadata.name).toEqual({ zh: 'Support Bot' });
     });
 
     it('replays candidate creation by digest and reuses the revision on double approval', async () => {

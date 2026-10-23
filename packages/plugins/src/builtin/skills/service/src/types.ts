@@ -1,3 +1,4 @@
+import type { AssetLocalization, AssetText } from '@keeco/contracts';
 /**
  * Skills domain records (P11 batch 2): mirrors the legacy skills domain
  * essentials — skill catalog rows with latest-revision pointers, immutable
@@ -53,12 +54,12 @@ export class SkillError extends Error {
   }
 }
 
-export interface SkillRecord {
+export interface SkillRecord extends Omit<AssetLocalization, 'name' | 'description'> {
   id: string;
   tenantId: string;
   key: string;
-  name: string;
-  description: string;
+  name: AssetText;
+  description: AssetText;
   status: SkillStatus;
   latestRevisionId: string | null;
   latestRevisionNumber: number;

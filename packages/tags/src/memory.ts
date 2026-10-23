@@ -1,3 +1,4 @@
+import { localizedText } from '@keeco/contracts';
 import { randomBytes } from 'node:crypto';
 import type {
   CreateCommand,
@@ -10,7 +11,7 @@ import type {
   TagsTx,
   UpdateCommand
 } from './ports.js';
-import { TagsError, newTagId, tagLabelKey, type Tag } from './types.js';
+import { TagsError, newTagId, type Tag } from './types.js';
 
 /**
  * In-memory global tag persistence for tests and the no-database profile.
@@ -21,12 +22,10 @@ import { TagsError, newTagId, tagLabelKey, type Tag } from './types.js';
  * rolls the mutation back, same boundary as PostgreSQL.
  */
 
-const clone = (tag: Tag): Tag => ({ ...tag });
+const clone = (tag: Tag): Tag => structuredClone(tag);
 
 const tagNotFound = (): TagsError =>
   new TagsError('not_found', 'tag_not_found', 'Tag does not exist.');
-const tagConflict = (): TagsError =>
-  new TagsError('conflict', 'tag_conflict', 'Tag already exists.');
 
 /** Staged transaction mirroring BEGIN/COMMIT/ROLLBACK for the tag maps. */
 export class MemoryTagsTx implements TagsTx {
@@ -59,28 +58,8 @@ function requireMemoryTx(tx: TagsTx): MemoryTagsTx {
   return tx;
 }
 
-function mergeStored(existing: Tag, command: CreateCommand, now: Date): Tag {
-  // Legacy createSQL upsert guards: empty/default fields keep existing detail.
-  return {
-    ...existing,
-    label: command.label,
-    labelKey: tagLabelKey(command.label),
-    iconKey: command.iconKey === '' ? existing.iconKey : command.iconKey,
-    avatarUrl: command.avatarUrl === '' ? existing.avatarUrl : command.avatarUrl,
-    badge: command.badge === '' ? existing.badge : command.badge,
-    colorTheme: command.colorTheme === 'system' ? existing.colorTheme : command.colorTheme,
-    colorHex: command.colorHex === '' ? existing.colorHex : command.colorHex,
-    type: command.type === 'general' ? existing.type : command.type,
-    description: command.description === '' ? existing.description : command.description,
-    status: command.status as Tag['status'],
-    sortOrder: command.sortOrder === 0 ? existing.sortOrder : command.sortOrder,
-    updatedAt: now
-  };
-}
-
 export class InMemoryTagStore implements TagStore {
   private readonly tags = new Map<string, Tag>();
-  private readonly byLabelKey = new Map<string, string>();
   private readonly now: () => Date;
   private readonly randomBytes: (length: number) => Uint8Array;
 
@@ -93,7 +72,6 @@ export class InMemoryTagStore implements TagStore {
     this.randomBytes = randomBytesFn;
     for (const tag of seed) {
       this.tags.set(tag.id, clone(tag));
-      this.byLabelKey.set(tag.labelKey, tag.id);
     }
   }
 
@@ -104,10 +82,10 @@ export class InMemoryTagStore implements TagStore {
       if (query.status !== '' && tag.status !== query.status) return false;
       if (needle === '') return true;
       return (
-        tag.label.toLowerCase().includes(needle) ||
+        Object.values(tag.label).join(' ').toLowerCase().includes(needle) ||
         tag.badge.toLowerCase().includes(needle) ||
         tag.type.toLowerCase().includes(needle) ||
-        tag.description.toLowerCase().includes(needle)
+        Object.values(tag.description).join(' ').toLowerCase().includes(needle)
       );
     });
     filtered.sort((a, b) => compareTags(a, b, query));
@@ -116,35 +94,22 @@ export class InMemoryTagStore implements TagStore {
     return { items, total };
   }
 
-  async listByLabelKeys(keys: readonly string[]): Promise<Tag[]> {
+  async listByIds(keys: readonly string[]): Promise<Tag[]> {
     const wanted = new Set(keys);
     return [...this.tags.values()]
-      .filter((tag) => tag.status === 'active' && wanted.has(tag.labelKey))
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
+      .filter((tag) => tag.status === 'active' && wanted.has(tag.id))
+      .sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder || localizedText(a.label).localeCompare(localizedText(b.label))
+      )
       .map(clone);
   }
 
   async create(command: CreateCommand, tx?: TagsTx): Promise<Tag> {
-    const key = tagLabelKey(command.label);
-    const existingId = this.byLabelKey.get(key);
-    if (existingId !== undefined) {
-      const existing = this.tags.get(existingId)!;
-      const merged = mergeStored(existing, command, this.now());
-      const apply = () => {
-        this.tags.set(existingId, merged);
-      };
-      if (tx === undefined) {
-        apply();
-      } else {
-        requireMemoryTx(tx).stage(apply);
-      }
-      return clone(merged);
-    }
     const now = this.now();
     const tag: Tag = {
       id: newTagId(this.randomBytes),
       label: command.label,
-      labelKey: key,
       iconKey: command.iconKey,
       avatarUrl: command.avatarUrl,
       badge: command.badge,
@@ -160,7 +125,6 @@ export class InMemoryTagStore implements TagStore {
     };
     const apply = () => {
       this.tags.set(tag.id, tag);
-      this.byLabelKey.set(key, tag.id);
     };
     if (tx === undefined) {
       apply();
@@ -173,33 +137,25 @@ export class InMemoryTagStore implements TagStore {
   async update(id: string, command: UpdateCommand, tx?: TagsTx): Promise<Tag> {
     const existing = this.tags.get(id);
     if (!existing) throw tagNotFound();
-    if (command.label !== undefined) {
-      const key = tagLabelKey(command.label);
-      const ownerId = this.byLabelKey.get(key);
-      if (ownerId !== undefined && ownerId !== id) throw tagConflict();
-    }
+
     const updated: Tag = {
       ...existing,
-      ...(command.label !== undefined
-        ? { label: command.label, labelKey: tagLabelKey(command.label) }
-        : {}),
+      ...(command.label !== undefined ? { label: { ...existing.label, ...command.label } } : {}),
       ...(command.iconKey !== undefined ? { iconKey: command.iconKey } : {}),
       ...(command.avatarUrl !== undefined ? { avatarUrl: command.avatarUrl } : {}),
       ...(command.badge !== undefined ? { badge: command.badge } : {}),
       ...(command.colorTheme !== undefined ? { colorTheme: command.colorTheme } : {}),
       ...(command.colorHex !== undefined ? { colorHex: command.colorHex } : {}),
       ...(command.type !== undefined ? { type: command.type } : {}),
-      ...(command.description !== undefined ? { description: command.description } : {}),
+      ...(command.description !== undefined
+        ? { description: { ...existing.description, ...command.description } }
+        : {}),
       ...(command.status !== undefined ? { status: command.status as Tag['status'] } : {}),
       ...(command.sortOrder !== undefined ? { sortOrder: command.sortOrder } : {}),
       updatedAt: this.now()
     };
     const apply = () => {
       this.tags.set(id, updated);
-      if (command.label !== undefined) {
-        this.byLabelKey.delete(existing.labelKey);
-        this.byLabelKey.set(updated.labelKey, id);
-      }
     };
     if (tx === undefined) {
       apply();
@@ -214,7 +170,6 @@ export class InMemoryTagStore implements TagStore {
     if (!existing) throw tagNotFound();
     const apply = () => {
       this.tags.delete(id);
-      this.byLabelKey.delete(existing.labelKey);
     };
     if (tx === undefined) {
       apply();
@@ -231,7 +186,7 @@ function compareTags(a: Tag, b: Tag, query: ListQuery): number {
   let primary: number;
   switch (query.sort) {
     case 'label':
-      primary = a.label.localeCompare(b.label);
+      primary = localizedText(a.label).localeCompare(localizedText(b.label));
       break;
     case 'type':
       primary = a.type.localeCompare(b.type);
@@ -249,7 +204,7 @@ function compareTags(a: Tag, b: Tag, query: ListQuery): number {
       primary = a.sortOrder - b.sortOrder;
   }
   if (primary !== 0) return primary * direction;
-  return a.label.localeCompare(b.label);
+  return localizedText(a.label).localeCompare(localizedText(b.label));
 }
 
 /**

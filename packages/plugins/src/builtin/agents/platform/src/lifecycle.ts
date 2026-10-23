@@ -81,7 +81,7 @@ export interface AgentReleaseRecord {
   readonly channel: ReleaseChannel;
   /** T7: lifecycle audience — see RELEASE_AUDIENCES. */
   readonly audience: ReleaseAudience;
-  readonly releaseNotes: string;
+  readonly releaseNotes: import('@keeco/contracts').AssetText;
   readonly rolloutConstraints: readonly string[];
   readonly releaseDigest: string;
   readonly createdBy: string;

@@ -1,3 +1,4 @@
+import type { AssetDisplayMetadata } from '../assetLocalization';
 import { apiCommand, apiGet } from './client';
 import { ApiError, apiProblemCode } from './errors';
 
@@ -55,7 +56,7 @@ export interface PluginSubjectRef {
   id: string;
 }
 
-export interface PluginOfferDisplay {
+export interface PluginOfferDisplay extends Omit<AssetDisplayMetadata, 'name' | 'summary'> {
   name: string;
   summary: string;
   providerName: string;
@@ -474,7 +475,7 @@ export interface PluginActivationView {
   plugins: PluginActivationPlugin[];
 }
 
-export interface InstalledPluginPackage {
+export interface InstalledPluginPackage extends Omit<AssetDisplayMetadata, 'name' | 'description'> {
   onlineConfigurationKey?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   managedBy?: 'composition' | 'cordis-native';

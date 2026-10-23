@@ -39,9 +39,17 @@ describe('WorkflowCreateModal', () => {
       </AntApp>
     );
 
-    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '  报销审批流  ' } });
-    fireEvent.change(screen.getByLabelText('描述'), {
+    fireEvent.change(screen.getByLabelText('名称 · 简体中文'), {
+      target: { value: '  报销审批流  ' }
+    });
+    fireEvent.change(screen.getByLabelText('描述 · 简体中文'), {
       target: { value: '  校验单据并完成分级审批  ' }
+    });
+    fireEvent.change(screen.getByLabelText('名称 · English'), {
+      target: { value: 'Expense approval' }
+    });
+    fireEvent.change(screen.getByLabelText('描述 · English'), {
+      target: { value: 'Review expense claims' }
     });
     const tagInput = screen.getByLabelText('标签');
     fireEvent.change(tagInput, { target: { value: 'Finance' } });
@@ -53,11 +61,11 @@ describe('WorkflowCreateModal', () => {
     await waitFor(() => expect(createWorkflow.mutateAsync).toHaveBeenCalledTimes(1));
     const request = createWorkflow.mutateAsync.mock.calls[0]?.[0];
     expect(request).toMatchObject({
-      name: '报销审批流',
+      name: { zh: '报销审批流', en: 'Expense approval' },
       spec: {
         metadata: {
-          name: '报销审批流',
-          description: '校验单据并完成分级审批',
+          name: { zh: '报销审批流', en: 'Expense approval' },
+          description: { zh: '校验单据并完成分级审批', en: 'Review expense claims' },
           tags: ['finance', 'approval']
         }
       }

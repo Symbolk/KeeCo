@@ -168,7 +168,7 @@ beforeAll(async () => {
       providerId: created.json().data.id,
       modelId: `isolated-${modelIds.length}`,
       upstreamModelId: 'isolated',
-      displayName: name,
+      name: { zh: name },
       protocol: 'openai.chat',
       pricing: { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' }
     });
@@ -301,7 +301,7 @@ it('keeps personal models usable and does not treat old client consent as an adm
     providerId: personalProvider.json().data.id,
     modelId: 'personal-model',
     upstreamModelId: 'personal-model',
-    displayName: '个人模型',
+    name: { zh: '个人模型' },
     protocol: 'openai.chat'
   });
   expect(personal.statusCode, personal.body).toBe(201);

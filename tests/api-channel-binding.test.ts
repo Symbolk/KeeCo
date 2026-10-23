@@ -183,7 +183,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
         providerId: seedProvider.json().data.id,
         modelId: 'binding-default',
         upstreamModelId: 'binding-upstream',
-        displayName: 'Binding Default'
+        name: { zh: 'Binding Default' }
       }
     });
     expect(seedModel.statusCode, seedModel.body).toBe(201);

@@ -273,7 +273,7 @@ export function registerAgentLifecycleRoutes(
     const body = (request.body ?? {}) as {
       revisionId?: string;
       channel?: ReleaseChannel;
-      releaseNotes?: string;
+      releaseNotes?: import('@keeco/contracts').AssetText;
       rolloutConstraints?: string[];
     };
     try {

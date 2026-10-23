@@ -1,3 +1,4 @@
+import { assetLocalization } from '@keeco/contracts';
 import { SqliteHighlights } from '@keeco/highlights';
 import { registerHighlightsRoutes } from './highlights.js';
 import { SessionCommandPlugins } from './session-command-plugins.js';
@@ -3000,7 +3001,7 @@ export async function startPersonalLocal(
               .filter((s) => ids.includes(s.id))
               .map((s) => [
                 s.id,
-                { name: s.name, description: s.description, enterpriseProvided: false }
+                { ...assetLocalization(s), name: assetLocalization(s).name ?? (assetLocalization({ name: (s.name) }).name ?? {}), description: assetLocalization(s).description ?? (assetLocalization({ description: (s.description) }).description ?? {}), enterpriseProvided: false }
               ])
           )
       },
@@ -3557,7 +3558,7 @@ export async function startPersonalLocal(
                 .filter((s) => ids.includes(s.id))
                 .map((s) => [
                   s.id,
-                  { name: s.name, description: s.description, enterpriseProvided: false }
+                  { ...assetLocalization(s), name: assetLocalization(s).name ?? (assetLocalization({ name: (s.name) }).name ?? {}), description: assetLocalization(s).description ?? (assetLocalization({ description: (s.description) }).description ?? {}), enterpriseProvided: false }
                 ])
             )
         }

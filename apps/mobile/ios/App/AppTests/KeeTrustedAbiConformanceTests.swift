@@ -1002,7 +1002,10 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     var path: String { underlying.path }
     var exclusive: Bool { underlying.exclusive }
     var isClosed: Bool { underlying.isClosed }
-    private func recordStatement() {
+    private func recordStatement(_ sql: String) {
+      // The shared execution pump can issue unrelated SQL between callbacks.
+      // Count the real session-list query, and prove the control dispatch reads it.
+      guard sql.contains("SELECT s.* FROM sessions s") else { return }
       lock.lock()
       statementCount += 1
       lock.unlock()
@@ -1010,11 +1013,11 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     func execute(
       _ sql: String, params: [KeeSqliteDatabase.Value]
     ) throws -> KeeSqliteDatabase.Outcome {
-      recordStatement()
+      recordStatement(sql)
       return try underlying.execute(sql, params: params)
     }
     func executeScript(_ sql: String) throws {
-      recordStatement()
+      recordStatement(sql)
       try underlying.executeScript(sql)
     }
     func close() throws { try underlying.close() }
@@ -1085,7 +1088,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       "a consumed deadline must refuse through the dispatcher's fixed failure")
     XCTAssertEqual(
       edge.statementCount, baselineStatements,
-      "a consumed deadline must execute no SQL — the refusal happens before "
+      "a consumed deadline must execute no session-list SQL — the refusal happens before "
         + "any shared domain invoke")
 
     // CONTROL (same fixture, clock advance disabled): the SAME operation

@@ -287,14 +287,15 @@ AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保�
 
 ### 当前公共测试云运行位置
 
-2026-10-25 部署使用 Compose 项目 `keeco-companion-test`，不可变源码位于服务器
-`/mnt/user/zhoupeng/keeco-test/releases/companion-cloud-ae01a3e1f1e5`。
-配置、环境文件与备份在私有目录
-`/mnt/user/zhoupeng/keeco-test/shared/deployments/companion-cloud-20261025`。
+2026-10-26 的 `0.0.11-beta` 部署使用 Compose 项目 `keeco-companion-test`，不可变源码位于服务器
+`/mnt/user/zhoupeng/keeco-test/releases/unified-0-0-11-beta`，镜像为 `keeco:unified-0-0-11-beta`。
+本轮环境文件和切换备份位于私有目录
+`/mnt/user/zhoupeng/keeco-test/shared/deployments/unified-0-0-11-beta`。
+`runtime.compose.yaml` 继续挂载 `shared/deployments/companion-cloud-20261025` 中既有 API/Worker 配置与密文推送密钥；不要删除该目录或重新生成主密钥。
 在该发布目录的 `deploy/test` 内运行：
 
 ```sh
-docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/companion-cloud-20261025/compose.env \
+docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/unified-0-0-11-beta/compose.env \
   -p keeco-companion-test -f compose.yaml -f worker.compose.yaml -f runtime.compose.yaml ps
 ```
 
@@ -306,3 +307,4 @@ Worker `runtime.leaseTtlMs` 为 10000，当前 CLI 按其一半（五秒）扫�
 旧 API/edge 已停止但保留，回退时还必须停止新 Worker，防止两个版本同时写执行账本。
 完整部署、业务验收与剩余边界见
 [`2026-10-25-companion-cloud-handover.md`](../../docs/reviews/2026-10-25-companion-cloud-handover.md)。
+本轮发布与平台验收见 [`unified-0.0.11-beta.md`](../../docs/releases/unified-0.0.11-beta.md)。

@@ -287,19 +287,20 @@ AES-256-GCM 加密，AAD 使用 `notificationPushKeyAad(publicKey)`。密文保�
 
 ### 当前公共测试云运行位置
 
-2026-10-26 的 `0.0.11-beta` 部署使用 Compose 项目 `keeco-companion-test`，不可变源码位于服务器
-`/mnt/user/zhoupeng/keeco-test/releases/unified-0-0-11-beta`，镜像为 `keeco:unified-0-0-11-beta`。
+2026-10-26 的 `0.0.12-beta` 部署使用 Compose 项目 `keeco-companion-test`，不可变源码位于服务器
+`/mnt/user/zhoupeng/keeco-test/releases/unified-0-0-12-beta`，镜像为 `keeco:unified-0-0-12-beta`。
 本轮环境文件和切换备份位于私有目录
-`/mnt/user/zhoupeng/keeco-test/shared/deployments/unified-0-0-11-beta`。
+`/mnt/user/zhoupeng/keeco-test/shared/deployments/unified-0-0-12-beta`。
 `runtime.compose.yaml` 继续挂载 `shared/deployments/companion-cloud-20261025` 中既有 API/Worker 配置与密文推送密钥；不要删除该目录或重新生成主密钥。
 在该发布目录的 `deploy/test` 内运行：
 
 ```sh
-docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/unified-0-0-11-beta/compose.env \
+docker compose --env-file /mnt/user/zhoupeng/keeco-test/shared/deployments/unified-0-0-12-beta/compose.env \
   -p keeco-companion-test -f compose.yaml -f worker.compose.yaml -f runtime.compose.yaml ps
 ```
 
 修改已有配置后用相同参数加 `up -d` 应用；不得漏掉 `runtime.compose.yaml`，否则会挂载旧配置。
+`edge` 重建命令返回时 HTTPS 监听可能尚未就绪；切换检查须等待 `/health/ready` 返回目标发布标识，并对启动期连接拒绝作有界重试，再判断是否回退。
 Worker `runtime.leaseTtlMs` 为 10000，当前 CLI 按其一半（五秒）扫描；它是运行轮询节奏，
 不替代用户设置的目标检测频率，也不代表模型一直调用。不要通过复制 API 的 authority 配置 Worker。
 配置密文依赖现有系统凭据服务；不要直接打印 `compose config`、YAML 或凭据内容。
@@ -307,4 +308,4 @@ Worker `runtime.leaseTtlMs` 为 10000，当前 CLI 按其一半（五秒）扫�
 旧 API/edge 已停止但保留，回退时还必须停止新 Worker，防止两个版本同时写执行账本。
 完整部署、业务验收与剩余边界见
 [`2026-10-25-companion-cloud-handover.md`](../../docs/reviews/2026-10-25-companion-cloud-handover.md)。
-本轮发布与平台验收见 [`unified-0.0.11-beta.md`](../../docs/releases/unified-0.0.11-beta.md)。
+本轮发布与平台验收见 [`unified-0.0.12-beta.md`](../../docs/releases/unified-0.0.12-beta.md)。

@@ -287,7 +287,7 @@ it('continues without a page, recovers after restart and requires explicit polic
           expect(response.statusCode, response.body).toBe(200);
           return response
             .json()
-            .data.some((item: { title: string }) => item.title === '知伴执行失败');
+            .data.some((item: { title: string }) => item.title === '扣嗒执行失败');
         },
         { timeout: 15000, interval: 250 }
       )

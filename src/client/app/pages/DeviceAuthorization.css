@@ -24,13 +24,6 @@
   font-size: 20px;
   letter-spacing: -0.5px;
 }
-.device-authorization-brand span {
-  margin-left: 8px;
-  padding-left: 18px;
-  border-left: 1px solid var(--app-border, #e1e5eb);
-  font-size: 13px;
-  color: var(--app-muted, #64748b);
-}
 .device-authorization-panel {
   box-sizing: border-box;
   width: min(100%, 640px);
@@ -65,13 +58,6 @@
   letter-spacing: -0.6px;
   font-weight: 600;
   margin: 0 0 12px;
-}
-.device-authorization-description {
-  color: var(--app-muted, #64748b);
-  font-size: 14px;
-  line-height: 1.9;
-  margin: 0 auto 28px;
-  max-width: 34em;
 }
 .device-code-input {
   display: grid;
@@ -111,13 +97,6 @@
   gap: 12px;
   flex-wrap: wrap;
   margin: 24px 0;
-}
-.device-authorization-action > p {
-  width: 100%;
-  margin: 0;
-  font-size: 12px;
-  color: var(--app-muted, #64748b);
-  text-align: center;
 }
 .device-authorization-note {
   display: flex;
@@ -177,34 +156,9 @@
   line-height: 1.8;
   font-size: 14px;
 }
-.device-authorization-privacy {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 18px 0 28px;
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-}
-.device-authorization-privacy svg {
-  flex: none;
-  margin-top: 3px;
-  color: var(--device-success);
-}
 .device-authorization-completion {
   border-top: 1px solid var(--app-border, #e1e5eb);
   padding-top: 20px;
-  text-align: center;
-}
-.device-authorization-completion p {
-  margin: 12px 0 0;
-  font-size: 12px;
-  color: var(--app-muted, #64748b);
-}
-.device-authorization-footer {
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-  padding: 10px 0 30px;
   text-align: center;
 }
 .local-device-authorization {

@@ -78,10 +78,10 @@ export const plugin = createConnectorPlugin({
 
 ## 飞书个人日历连接
 
-`connections/feishu` 独立 Cordis 插件负责 KeeCo 应用配置、用户 OAuth、PKCE 回调、账号身份校验、令牌续期、断开及日历读取。它注入共享 `connections` 和 `credentials`；日程插件只接收 `FeishuCalendarPort`，卸载日程不会注销飞书连接器或清空凭据。
+`connections/feishu` 独立 Cordis 插件负责 网页应用配置、用户设备授权、既有 PKCE 回调兼容、账号身份校验、令牌续期、断开及日历读取。它注入共享 `connections` 和 `credentials`；日程插件只接收 `FeishuCalendarPort`，卸载日程不会注销飞书连接器或清空凭据。
 
-入口为 `/api/v1/connectors/feishu` 和 `/calendars`，请求范围是读取日历、读取日程及离线续期。应用 App Secret、OAuth 尝试、access/refresh token 统一写入加密凭据服务，由桌面宿主密钥库保护主密钥；不读取或搬运官方 CLI 缓存。初次配置或主动打开“应用配置”时显示安全表单，不回传已保存密钥；日常用户直接授权和选择日历。
+入口为 `/api/v1/connectors/feishu` 和 `/calendars`，请求范围是读取日历、读取日程及离线续期。应用 App Secret、OAuth 尝试、access/refresh token 统一写入加密凭据服务，由桌面宿主密钥库保护主密钥；不读取或搬运官方 CLI 缓存。默认通过飞书网页完成首次应用配置，随后以设备授权读取日历；已有应用配置直接进入设备授权，不依赖桌面随机端口回调。仅主动打开“手动应用配置”时显示安全表单，不回传已保存密钥。设备码、轮询间隔与期限写入同一账号的加密记录；状态读取按提供方间隔推进，取消后不再交换或发布连接，已换取的凭据可在存储失败后恢复落库。v3 设备授权令牌沿用 v3 续期，旧授权保持原路径。
 
 为保留既有引用，回调路径仍为 `/integrations/meeting-agenda/feishu/callback`，应用配置的密封记录地址仍为 `meeting-agenda-feishu/<accountId>`。这些是显式兼容地址，处理实现和生命周期均归连接器。卡片只保存连接／日历引用和标准事件数据。断开只撤销 KeeCo 本地连接，不冒充飞书服务器端撤销。
 
-个人本机真实授权和页面同步已验收；在线 Web、Windows 及安装包不在本次范围。详细证据见 `docs/reviews/2026-10-25-feishu-connector.md`。
+旧回调流程的个人本机真实授权记录见 `docs/reviews/2026-10-25-feishu-connector.md`。2026-10-26 新网页流程已完成协议夹具下的隔离后端和浏览器验收，以及真实服务授权发起接口连通检查；真实账号网页确认、完整同步、在线 Web、Windows 及安装包未在本轮验收，见 `docs/reviews/2026-10-26-feishu-web-authorization.md`。

@@ -95,7 +95,7 @@ export class CompanionWindow {
         maximizable: false,
         fullscreenable: false,
         hasShadow: false,
-        title: '知伴',
+        title: '扣嗒',
         webPreferences: {
           preload: this.options.preload,
           contextIsolation: true,

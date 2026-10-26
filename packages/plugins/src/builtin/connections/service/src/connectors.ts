@@ -432,6 +432,11 @@ export class ConnectionsService {
     return parseRecord(payload, connectionId);
   }
 
+  /** Trusted authorization flows bind consent to the account before leaving the app. */
+  authorizationAccount(tenantId: string, userId: string): Promise<string> {
+    return this.accountId(tenantId, userId);
+  }
+
   async connect(input: {
     readonly tenantId: string;
     readonly userId: string;
@@ -440,10 +445,14 @@ export class ConnectionsService {
     readonly account: Record<string, unknown>;
     /** Trusted host reservation persisted before an OAuth exchange. Never accept from renderer input. */
     readonly reservedConnectionId?: string;
+    /** Trusted consent binding; never accepted from renderer account input. */
+    readonly expectedAccountId?: string;
   }): Promise<ConnectionView> {
     const adapter = this.requireAdapter(input.connectorId);
     const registration = this.registrations.get(input.connectorId)!;
     const ownerAccountId = await this.accountId(input.tenantId, input.userId);
+    if (input.expectedAccountId && input.expectedAccountId !== ownerAccountId)
+      throw new ConnectionError('connector_unauthorized', '授权账号已变化，请重新授权。');
     const granted = Array.isArray(input.account['operations'])
       ? (input.account['operations'] as unknown[])
       : adapter.operations.map((operation) => operation.id);

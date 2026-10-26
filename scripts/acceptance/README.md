@@ -1,5 +1,13 @@
 # 验收数据隔离
 
+## 日程打开会议与会议记录（2026-10-26）
+
+Node 24 执行 `node scripts/acceptance/agenda-recording.mjs`。入口自行启动当前工作区 Vite、独立 SQLite、附件目录、cookie 和浏览器上下文；验证 1440px／390px 弹窗、键盘关闭恢复焦点、仅打开不创建会话、开启记录关联权威会话并实际采集音频、暂停保存及刷新不重启录音。使用合成麦克风、本机 ASR 对端与显式会议启动替身，不打开真实会议或访问日常数据库。退出关闭自有服务并清理临时目录，报告 `.local/agenda-recording/report.json` 须 `passed=true`、`cleaned=true`、`pageErrors=[]`。真实系统音频权限和外部客户端入会不在本轮范围，见 [验收记录](../../docs/reviews/2026-10-26-agenda-recording-dialog.md)。
+
+## 模型失败与插件补充输入恢复（2026-10-26）
+
+保持当前工作区 Vite 5173 运行，Node 24 执行 `node scripts/acceptance/model-failure-ui.mjs`。全部业务 API 由独立浏览器上下文拦截，不连接数据库或真实模型。验证 1280px／390px 下插件读取失败停止轮询、错误在手动重试中保持可见、键盘重试成功后恢复读取，以及结束记录先于运行状态到达时核对后端、撤掉停止按钮并保留草稿。有限 SSE 夹具会显示连接恢复提示。报告 `.local/model-failure-ui/report.json` 须 `passed=true`、`cleaned=true`、`errors=[]`；不代表在线测试服务器或真实提供方凭据已修复。
+
 ## 跨设备会话与原资源权威移交（2026-10-25）
 
 Node 24 下先执行 `node_modules/.bin/tsc -b apps/api apps/mobile`，再运行以下隔离用例；根 Vitest 会解析包的编译输出，不能依靠仍在运行的监听编译器判断输出已更新。
@@ -783,3 +791,15 @@ Node 24 构建当前后端后，`tests/companion-resident-worker.pg.test.ts` 在
 ## 首页七天日程与待办
 
 使用 Node 24 运行 `node scripts/acceptance/home-week-preview.mjs`，在输出的独立本机地址通过浏览器验证七天切换、日期/分类筛选、待办保存与完成恢复、详情返回、文本生成弹窗及窄屏。复用当前工作区 Vite；SQLite、附件、cookie、宿主内存密钥隔离，不调用真实提供方或客户端。结束对输出的 PID 发送 SIGTERM，确认 `.local/home-week-acceptance/cleanup.json` 为 `cleaned=true`。预览就绪不代表验收通过，实际记录见 `docs/reviews/2026-10-25-home-week-agenda.md`。
+
+## 左侧能力入口（2026-10-26）
+
+Node 24 下构建 API、保持当前工作区 Vite 5173 运行后，执行 `node scripts/acceptance/sidebar-capabilities.mjs`。脚本使用完整 personal-local 能力模块与临时 SQLite、附件、cookie、宿主密钥、浏览器上下文，检查插件／技能／连接器／授权从主导航直接打开、设置重复入口移除、授权筛选往返保留、1440px 与 390px 键盘路径。不调用模型或真实第三方授权，不写日常数据；结束清理。报告 `.local/sidebar-capabilities/report.json` 要求 `passed=true`、`cleaned=true` 且 `errors=[]`。边界及记录见 [入口迁移验证](../../docs/reviews/2026-10-26-sidebar-capabilities.md)。
+
+## 授权入口精简（2026-10-26）
+
+使用 Node 24 运行 `node scripts/acceptance/authorization-entry-ui.mjs`。脚本启动独立 Vite 并加载真实组件，以浏览器拦截全部 API 和外部授权页，验证腾讯会议、日历、共享服务账号、本地设备与 Web 设备确认的 1280px / 390px、键盘和失败恢复路径。不接触业务数据库、附件、真实凭据、日常 cookie 或真实提供方授权。报告 `.local/authorization-entry-ui/report.json` 应满足 `passed=true`、`cleaned=true`、`errors=[]`；截图保留，临时服务与夹具自动清理。范围及结果见 [授权入口清理记录](../../docs/reviews/2026-10-26-authorization-entry-cleanup.md)。
+
+## GitHub / Gitee 网页授权（2026-10-26）
+
+使用 Node 24 构建 API 后执行 `node scripts/acceptance/repository-web-authorization.mjs`。独立 Fastify、Vite、内存凭据存储和浏览器上下文走真实授权路由、连接服务及 UI；平台同意页、令牌交换和仓库 API 为受控夹具。覆盖两平台的桌面/390px、键盘、取消、回放拒绝、不同账号重授拒绝及原连接恢复，不使用日常库、附件、真实平台账号或 cookie。检查 `.local/repository-web-authorization/report.json` 的 `passed`、`cleaned` 与 `errors`。真实 OAuth 应用与回调部署前置条件见 [GitHub/Gitee 网页授权记录](../../docs/reviews/2026-10-26-repository-web-authorization.md)。

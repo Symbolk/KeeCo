@@ -55,12 +55,25 @@ it('disables opening ended meetings but preserves access to an existing meeting 
 });
 it('opens the plugin meeting card from a notification reference without creating or joining anything automatically', async () => {
   const open = vi.fn();
-  state.command.mockResolvedValue({ sessionId: 'native-session' });
-  render(<Page embedded assertActive={() => {}} onOpenSession={open} focusEventId="event" />);
+  state.command.mockResolvedValue({ sessionId: 'native-session', event });
+  render(
+    <Page
+      embedded
+      assertActive={() => {}}
+      onOpenSession={open}
+      onRecord={open}
+      focusEventId="event"
+    />
+  );
   expect(await screen.findByRole('dialog', { name: '产品例会' })).toBeTruthy();
   expect(state.command).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '进入会议会话' }));
-  await waitFor(() => expect(open).toHaveBeenCalledWith('native-session'));
+  fireEvent.click(screen.getByRole('button', { name: '打开会议并开启会议记录' }));
+  await waitFor(() =>
+    expect(open).toHaveBeenCalledWith(
+      'native-session',
+      expect.objectContaining({ eventId: 'event' })
+    )
+  );
   expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
     action: 'prepare-meeting',
     eventId: 'event'
@@ -72,7 +85,9 @@ it('uses fresh plugin data to disable a cancelled notification target and reject
     <Page embedded assertActive={() => {}} onOpenSession={() => {}} focusEventId="event" />
   );
   await screen.findByRole('dialog', { name: '产品例会' });
-  expect(screen.getByRole('button', { name: '进入会议会话' }).hasAttribute('disabled')).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '打开会议并开启会议记录' }).hasAttribute('disabled')
+  ).toBe(true);
   expect(screen.queryByRole('link', { name: '打开会议' })).toBeNull();
   view.unmount();
   render(
@@ -98,12 +113,19 @@ it('shows one cross-source card and opens its existing shared session from eithe
     { ...occurrence, id: 'second-event', sourceId: 'second-source' }
   ];
   render(
-    <Page embedded assertActive={() => {}} onOpenSession={open} focusEventId="second-event" />
+    <Page
+      embedded
+      assertActive={() => {}}
+      onOpenSession={open}
+      onRecord={open}
+      focusEventId="second-event"
+    />
   );
   await screen.findByRole('dialog', { name: '产品例会' });
   expect(document.querySelectorAll('.meeting-agenda-card')).toHaveLength(1);
   expect(screen.getByText(/飞书会议 · 腾讯会议/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '进入会议会话' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: '会议会话' }));
   await waitFor(() => expect(open).toHaveBeenCalledWith('existing-session'));
   expect(state.command).not.toHaveBeenCalled();
 });
@@ -132,7 +154,10 @@ it('separates an updated source without hiding the original meeting history', as
 
 it('keeps an open notification tied to its requested source when that source moves', async () => {
   const open = vi.fn();
-  state.command.mockResolvedValue({ sessionId: 'rescheduled-session' });
+  state.command.mockResolvedValue({
+    sessionId: 'rescheduled-session',
+    event: { ...event, id: 'second-event' }
+  });
   state.snapshot.sources.push({
     id: 'second-source',
     provider: 'tencent-meeting',
@@ -146,7 +171,13 @@ it('keeps an open notification tied to its requested source when that source mov
     { ...occurrence, id: 'second-event', sourceId: 'second-source' }
   ];
   render(
-    <Page embedded assertActive={() => {}} onOpenSession={open} focusEventId="second-event" />
+    <Page
+      embedded
+      assertActive={() => {}}
+      onOpenSession={open}
+      onRecord={open}
+      focusEventId="second-event"
+    />
   );
   await screen.findByRole('dialog', { name: '产品例会' });
   state.snapshot = {
@@ -163,8 +194,13 @@ it('keeps an open notification tied to its requested source when that source mov
   };
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   await waitFor(() => expect(document.querySelectorAll('.meeting-agenda-card')).toHaveLength(2));
-  fireEvent.click(screen.getByRole('button', { name: '进入会议会话' }));
-  await waitFor(() => expect(open).toHaveBeenCalledWith('rescheduled-session'));
+  fireEvent.click(screen.getByRole('button', { name: '打开会议并开启会议记录' }));
+  await waitFor(() =>
+    expect(open).toHaveBeenCalledWith(
+      'rescheduled-session',
+      expect.objectContaining({ eventId: 'second-event' })
+    )
+  );
   expect(state.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
     action: 'prepare-meeting',
     eventId: 'second-event'
@@ -185,6 +221,6 @@ it('retains cards after disconnect while blocking new meeting handoff', async ()
   render(<Page embedded assertActive={() => {}} onOpenSession={() => {}} />);
   await screen.findByRole('heading', { name: '产品例会' });
   expect(screen.getByText('连接已断开')).toBeTruthy();
-  expect(screen.getByRole('button', { name: '会议会话' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: '打开会议' }).hasAttribute('disabled')).toBe(true);
   expect(state.command).not.toHaveBeenCalled();
 });

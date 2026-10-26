@@ -1,3 +1,4 @@
+import { registerRepositoryAuthorization, type RepositoryOAuthOptions } from './repository-authorization.js';
 import { ProjectError, type ProjectRepository } from '@keeco/plugins/builtin/sessions';
 import { repositoryIntegrateReviewSchema, repositoryIntegrateSchema, repositoryCompareRequestSchema, repositoryCompareFileSchema, repositoryFetchRequestSchema, projectIdSchema, projectRepositorySetSchema, type RemoteRepositoryView } from '@keeco/contracts';
 import { repositoryConnectionSchema, repositoryPageSchema, repositoryRefSchema, repositoryBranchesQuerySchema, repositoryPullListSchema, repositoryPullRefSchema, repositoryPullFilesSchema, repositoryPullCreateSchema, repositoryPushListSchema, repositoryPushLookupSchema, repositoryPushReviewSchema, repositoryPushRequestSchema } from '@keeco/contracts';
@@ -56,6 +57,7 @@ const STATUS_OF_CODE: Record<string, number> = {
 
 export interface ConnectorRouteOptions {
   connections: ConnectionsService;
+  repositoryOAuth?: RepositoryOAuthOptions;
   projects?: ProjectRepository;
   readToken?: (request: FastifyRequest) => string | null;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -65,6 +67,7 @@ export function registerConnectorRoutes(
   app: FastifyInstance,
   options: ConnectorRouteOptions
 ): void {
+  registerRepositoryAuthorization(app, options.connections, options.resolveActor, options.repositoryOAuth);
   const sendError = (
     request: FastifyRequest,
     reply: FastifyReply,

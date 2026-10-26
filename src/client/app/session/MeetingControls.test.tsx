@@ -122,13 +122,13 @@ it('keeps follow-up opt-in tied to saved state and exposes an actionable submiss
   const m = meeting({ record, setResearch, researchBusy: false });
   const view = render(<MeetingControls meeting={m} />);
   fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
-  const toggle = await screen.findByRole('switch', { name: '知伴跟进' });
+  const toggle = await screen.findByRole('switch', { name: '扣嗒跟进' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(toggle);
   expect(setResearch).toHaveBeenCalledWith(true);
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   view.rerender(<MeetingControls meeting={{ ...m, researchBusy: true }} />);
-  expect((screen.getByRole('switch', { name: '知伴跟进' }) as HTMLButtonElement).disabled).toBe(
+  expect((screen.getByRole('switch', { name: '扣嗒跟进' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   view.rerender(

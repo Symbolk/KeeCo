@@ -17,7 +17,7 @@ import {
   Steps,
   Typography
 } from '@keeco/components/basic';
-import { Check, Globe, Plus, Sparkles } from 'lucide-react';
+import { Check, Globe, Plus } from 'lucide-react';
 import { resolveModelProviderLogo } from '../../shared/brandLogos';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
@@ -159,18 +159,9 @@ export function ModelSetupWizard({
     <>
       {!embedded && (
         <div className="model-setup-heading">
-          <span className="model-setup-icon">
-            <Sparkles size={24} />
-          </span>
-          <Typography.Text type="secondary">{interfaceCopy('开始使用 KeeCo')}</Typography.Text>
           <Typography.Title level={2}>
             {complete ? interfaceCopy('模型已准备好') : interfaceCopy('连接你的第一个模型')}
           </Typography.Title>
-          <Typography.Paragraph type="secondary">
-            {complete
-              ? interfaceCopy('已保存为你的默认模型，可以开始对话和任务了。')
-              : interfaceCopy('接入自己的模型服务，让 KeeCo 开始帮你处理工作。')}
-          </Typography.Paragraph>
         </div>
       )}
       {!embedded && (
@@ -186,12 +177,7 @@ export function ModelSetupWizard({
       )}
       {complete ? (
         <div className="model-setup-done">
-          <Alert
-            type="success"
-            showIcon
-            title={interfaceCopy('连接测试通过，默认模型已设置')}
-            description={interfaceCopy('以后可以在「个人中心 → 模型接入」更换模型或添加连接。')}
-          />
+          <Alert type="success" showIcon title={interfaceCopy('连接测试通过，默认模型已设置')} />
           <PrimaryActionButton size="large" block onClick={onClose}>
             {interfaceCopy('开始使用')}
           </PrimaryActionButton>
@@ -306,9 +292,7 @@ export function ModelSetupWizard({
           <Form.Item
             name="apiKey"
             label="API Key"
-            extra={
-              selectedProvider ? '留空保留已有密钥。' : '密钥将加密保存。'
-            }
+            extra={selectedProvider ? '留空保留已有密钥。' : '密钥将加密保存。'}
             rules={[
               { required: !selectedProvider, whitespace: true, message: '请填写模型服务的 API Key' }
             ]}

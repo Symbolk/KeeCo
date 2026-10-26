@@ -150,10 +150,6 @@
   padding-top: 14px;
   border-top: 1px solid #ebdfce;
 }
-.agent-approval-card-wait-note {
-  font-size: 12px;
-  color: var(--coll-muted, #667085);
-}
 .agent-approval-card-actions {
   display: flex;
   align-items: center;

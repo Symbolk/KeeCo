@@ -15,9 +15,9 @@ export function CompanionWindowSettings() {
           onChange={(enabled) => void command({ action: enabled ? 'show' : 'hide' })}
         />
       </AppearanceRow>
-      <AppearanceRow title="本机知伴免打扰" description="暂停本机知伴弹出提醒，任务继续运行。">
+      <AppearanceRow title="本机扣嗒免打扰" description="暂停本机扣嗒弹出提醒，任务继续运行。">
         <Switch
-          aria-label="本机知伴免打扰"
+          aria-label="本机扣嗒免打扰"
           checked={state?.quiet ?? false}
           disabled={!state || busy}
           onChange={(value) => void command({ action: 'quiet', value })}

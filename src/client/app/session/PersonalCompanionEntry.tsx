@@ -23,7 +23,7 @@ function PersonalCompanionEntry() {
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : '暂时无法打开知伴，请重试。');
+        setError(cause instanceof Error ? cause.message : '暂时无法打开扣嗒，请重试。');
       });
     return () => {
       active = false;
@@ -31,7 +31,7 @@ function PersonalCompanionEntry() {
   }, [user?.id, user?.tenantId, status, navigate, retry]);
   return (
     <div className="sess-load-state">
-      <h1>知伴</h1>
+      <h1>扣嗒</h1>
       {status === 'unauthenticated' ? (
         <ControlButton className="sess-text-button" onClick={() => requestLogin('manual')}>
           登录

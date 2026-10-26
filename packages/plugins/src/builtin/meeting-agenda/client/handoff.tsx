@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { takeAgendaRecording, type AgendaRecordingRequest } from './recording-request';
 import type { AgendaEvent } from '@keeco/contracts';
 import type { UnifiedMeeting } from '@keeco/plugins/builtin/meeting/client';
 import { Button } from '@keeco/components/basic';
@@ -10,7 +11,7 @@ export interface AgendaHandoffProps {
   meeting: Pick<
     UnifiedMeeting,
     'start' | 'recording' | 'busy' | 'startError' | 'setOpen' | 'audioSource'
-  >;
+  > & { record?: UnifiedMeeting['record'] };
   assertActive: () => void;
 }
 
@@ -59,6 +60,17 @@ export default function AgendaHandoff({
       if (current()) active.current = null;
     };
   }, [scope, attempt]);
+  useEffect(() => {
+    if (!handoff || meeting.busy || meeting.recording || pending.current) return;
+    const request = takeAgendaRecording(accountId, sessionId);
+    if (!request) return;
+    if (request.eventId !== handoff.event.id) {
+      request.audio?.dispose();
+      setError('会议关联已变化，请重新打开日程。');
+      return;
+    }
+    void join(request);
+  }, [handoff, meeting.busy, meeting.recording, accountId, sessionId]);
   if (loadError)
     return (
       <section className="meeting-agenda-handoff" role="alert">
@@ -67,7 +79,7 @@ export default function AgendaHandoff({
       </section>
     );
   if (!handoff) return null;
-  async function join() {
+  async function join(request?: AgendaRecordingRequest) {
     if (!handoff || pending.current || meeting.recording || meeting.busy) return;
     pending.current = true;
     setBusy(true);
@@ -76,20 +88,24 @@ export default function AgendaHandoff({
       assertActive();
       meeting.setOpen(true);
       await meeting.start({
+        preparedAudio: request?.audio,
+        audioSource: request?.audioSource,
         beforeCapture: async () => {
           if (!current()) throw new Error('会议页面已关闭');
           assertActive();
-          await apiCommand('/api/v1/meeting-agenda', {
-            action: 'launch-meeting',
-            eventId: handoff.event.id,
-            sessionId
-          });
+          await apiCommand(
+            '/api/v1/meeting-agenda',
+            request?.externalOpened || !handoff.nativeLaunch
+              ? { action: 'join', eventId: handoff.event.id }
+              : { action: 'launch-meeting', eventId: handoff.event.id, sessionId }
+          );
           if (!current()) throw new Error('会议页面已关闭');
           assertActive();
           setLaunchRequested(true);
         }
       });
     } catch (cause) {
+      request?.audio?.dispose();
       if (current()) setError(cause instanceof Error ? cause.message : '无法加入会议，请重试。');
     } finally {
       if (current()) {
@@ -98,6 +114,7 @@ export default function AgendaHandoff({
       }
     }
   }
+  if (meeting.recording || (meeting.record && !meeting.startError && !error && !busy)) return null;
   return (
     <section className="meeting-agenda-handoff" aria-label="日程会议卡片">
       <div>
@@ -115,7 +132,7 @@ export default function AgendaHandoff({
       )}
       {error && <p role="alert">{error}</p>}
       {meeting.startError && <p role="alert">会议录制未启动：{meeting.startError}</p>}
-      {handoff.event.joinUrl && handoff.nativeLaunch ? (
+      {handoff.event.joinUrl ? (
         <Button
           disabled={
             busy ||
@@ -126,10 +143,14 @@ export default function AgendaHandoff({
           }
           onClick={() => void join()}
         >
-          {meeting.recording ? '正在录制' : busy ? '正在加入…' : '加入并开始录制'}
+          {meeting.recording
+            ? '正在录制'
+            : busy
+              ? '正在开启…'
+              : handoff.nativeLaunch
+                ? '加入并开始录制'
+                : '开始会议记录'}
         </Button>
-      ) : handoff.event.joinUrl ? (
-        <p>当前客户端不支持联动入会</p>
       ) : null}
     </section>
   );

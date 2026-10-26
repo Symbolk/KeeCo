@@ -24,6 +24,7 @@ export function CaldavConnectionDialog({
   const [connections, setConnections] = useState<Connection[]>();
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  const [retryLoad, setRetryLoad] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [calendars, setCalendars] = useState<{ id: string; title: string }[]>([]);
   const generation = useRef(0),
@@ -31,6 +32,7 @@ export function CaldavConnectionDialog({
   useEffect(() => {
     const current = ++generation.current;
     setError('');
+    setRetryLoad(false);
     setSelected(undefined);
     setCalendars([]);
     setConnections(undefined);
@@ -41,7 +43,10 @@ export function CaldavConnectionDialog({
           const result = await apiGet<{ connections: Connection[] }>(`${path}/calendar`);
           if (generation.current === current) setConnections(result.connections);
         } catch {
-          if (generation.current === current) setError('无法读取日历连接，请重试');
+          if (generation.current === current) {
+            setError('无法读取日历连接');
+            setRetryLoad(true);
+          }
         }
       })();
     }
@@ -49,13 +54,14 @@ export function CaldavConnectionDialog({
       generation.current++;
     };
   }, [open, assertActive]);
-  async function run(action: (valid: () => boolean) => Promise<void>) {
+  async function run(action: (valid: () => boolean) => Promise<void>, reloadOnly = false) {
     if (pending.current) return;
     const current = generation.current;
     const valid = () => generation.current === current;
     pending.current = true;
     setBusy(true);
     setError('');
+    setRetryLoad(false);
     try {
       assertActive();
       await action(valid);
@@ -64,7 +70,10 @@ export function CaldavConnectionDialog({
         if (valid()) setConnections(result.connections);
       }
     } catch (cause) {
-      if (valid()) setError(cause instanceof Error ? cause.message : '操作失败，请重试');
+      if (valid()) {
+        setError(cause instanceof Error ? cause.message : '操作失败，请重试');
+        setRetryLoad(reloadOnly);
+      }
     } finally {
       pending.current = false;
       setBusy(false);
@@ -92,7 +101,16 @@ export function CaldavConnectionDialog({
       mask={{ closable: !busy }}
       footer={null}
     >
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div role="alert">
+          <p>{error}</p>
+          {retryLoad && (
+            <Button type="text" disabled={busy} onClick={() => void run(async () => {}, true)}>
+              重试
+            </Button>
+          )}
+        </div>
+      )}
       {!connections && !error ? (
         <p role="status">正在读取…</p>
       ) : (
@@ -136,10 +154,7 @@ export function CaldavConnectionDialog({
                 onChange={(event) => setPassword(event.target.value)}
               />
             </label>
-            <p>
-              使用腾讯会议「设置 → 同步日历 →
-              通过账号同步至其他日历」中的专用账号和密码，仅同步会议日程。
-            </p>
+            <p>专用凭据：腾讯会议 → 设置 → 同步日历 → 通过账号同步至其他日历</p>
             <Button type="text" htmlType="submit" loading={busy}>
               连接并读取日历
             </Button>
@@ -153,8 +168,9 @@ export function CaldavConnectionDialog({
                     {connection.status === 'active' ? '' : ' · 授权已失效'}
                   </span>
                   <div className="tencent-connection-actions">
-                    {connection.status === 'active' && (
+                    {connection.status === 'active' && selected !== connection.id && (
                       <Button
+                        type="text"
                         disabled={busy}
                         onClick={() => void run((valid) => select(connection.id, valid))}
                       >
@@ -162,6 +178,7 @@ export function CaldavConnectionDialog({
                       </Button>
                     )}
                     <Button
+                      type="text"
                       disabled={busy}
                       onClick={() =>
                         void run(async (valid) => {
@@ -184,12 +201,13 @@ export function CaldavConnectionDialog({
               ))}
               {selected && (
                 <section aria-label="选择日历">
-                  <p>最近一天及未来 30 天</p>
+                  <p>同步范围：过去 1 天至未来 30 天</p>
                   {!calendars.length && <p>暂无可读取的日历</p>}
                   {calendars.map((calendar) => (
                     <div key={calendar.id} className="tencent-connection-row">
                       <span>{calendar.title}</span>
                       <Button
+                        type="text"
                         disabled={busy}
                         onClick={() =>
                           void run(async (valid) => {

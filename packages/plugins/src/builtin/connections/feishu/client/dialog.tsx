@@ -2,14 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 
+import { reserveAuthorizationWindow } from '../../client/authorization-window';
+import { feishuAuthorizationUrl } from '../authorization-url';
 import './connection.css';
 
 const path = '/api/v1/connectors/feishu';
 interface Status {
   configured: boolean;
   application?: { clientId: string; managed: boolean };
-  redirectUri: string;
   phase: string;
+  authorizeUrl?: string;
+  authorizationStage?: 'application' | 'consent';
+  userCode?: string;
+  completedConnectionId?: string;
   connections: { id: string; label: string; status: string }[];
 }
 export function FeishuConnectionDialog({
@@ -28,6 +33,8 @@ export function FeishuConnectionDialog({
   assertActive: () => void;
 }) {
   const label = '飞书';
+  const callbacks = useRef({ assertActive, onConnected, onClose, returnAfterAuthorization });
+  callbacks.current = { assertActive, onConnected, onClose, returnAfterAuthorization };
   const [status, setStatus] = useState<Status>();
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
@@ -37,23 +44,44 @@ export function FeishuConnectionDialog({
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [calendars, setCalendars] = useState<{ id: string; title: string }[]>([]);
+  const authorizationWindow = useRef<ReturnType<typeof reserveAuthorizationWindow> | null>(null);
   const live = useRef(false);
   const pending = useRef(false);
   const generation = useRef(0);
   const authorizationRequested = useRef(false);
   const load = useCallback(async () => {
+    const { assertActive, onConnected, onClose, returnAfterAuthorization } = callbacks.current;
     assertActive();
     const expected = generation.current;
     const next = await apiGet<Status>(path);
     if (live.current && generation.current === expected) {
       setStatus(next);
-      if (next.phase === 'complete' || next.phase === 'failed') setUrl('');
-      if (next.phase === 'complete' && authorizationRequested.current && returnAfterAuthorization) {
+      if (next.phase === 'pending') authorizationRequested.current = true;
+      if (next.authorizeUrl) setUrl(feishuAuthorizationUrl(next.authorizeUrl));
+      if (!['pending', 'exchanging', 'exchanged'].includes(next.phase)) setUrl('');
+      if (next.phase === 'complete' && authorizationRequested.current) {
         authorizationRequested.current = false;
-        onClose();
+        await onConnected();
+        if (!live.current || generation.current !== expected) return;
+        if (returnAfterAuthorization) onClose();
+        else {
+          const connection = next.connections.find(
+            (entry) => entry.id === next.completedConnectionId && entry.status === 'active'
+          );
+          if (connection) {
+            const result = await apiGet<{ calendars: { id: string; title: string }[] }>(
+              path + '/calendars',
+              { query: { connectionId: connection.id } }
+            );
+            if (live.current && generation.current === expected) {
+              setSelected(connection.id);
+              setCalendars(result.calendars);
+            }
+          }
+        }
       }
     }
-  }, [assertActive, returnAfterAuthorization, onClose]);
+  }, []);
   useEffect(() => {
     live.current = open;
     generation.current += 1;
@@ -64,6 +92,9 @@ export function FeishuConnectionDialog({
       setCalendars([]);
       setClientSecret('');
       setEditingApp(false);
+      setStatus(undefined);
+      authorizationWindow.current?.cancel();
+      authorizationWindow.current = null;
       return;
     }
     setBusy(pending.current);
@@ -88,6 +119,8 @@ export function FeishuConnectionDialog({
       live.current = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', visible);
+      authorizationWindow.current?.cancel();
+      authorizationWindow.current = null;
     };
   }, [open, load]);
   async function run(action: () => Promise<void>) {
@@ -112,34 +145,51 @@ export function FeishuConnectionDialog({
       action: 'authorize',
       ...(connectionId ? { connectionId } : {})
     });
-    const parsed = new URL(result.authorizeUrl);
-    if (
-      parsed.origin + parsed.pathname !==
-        'https://accounts.feishu.cn/open-apis/authen/v1/authorize' ||
-      parsed.username ||
-      parsed.password ||
-      parsed.hash
-    )
-      throw new Error('授权地址无效');
+    const safeUrl = feishuAuthorizationUrl(result.authorizeUrl);
     if (live.current) {
       authorizationRequested.current = true;
-      setUrl(parsed.toString());
+      setSelected(undefined);
+      setCalendars([]);
+      setUrl(safeUrl);
+      authorizationWindow.current?.navigate(safeUrl);
+      authorizationWindow.current = null;
     }
   }
+  function startAuthorization(connectionId?: string) {
+    void run(async () => {
+      authorizationWindow.current = reserveAuthorizationWindow();
+      try {
+        await authorize(connectionId);
+      } finally {
+        authorizationWindow.current?.cancel();
+        authorizationWindow.current = null;
+      }
+    });
+  }
+  const awaiting = !!status && ['pending', 'exchanging', 'exchanged'].includes(status.phase);
+  const close = () =>
+    void run(async () => {
+      if (awaiting) await apiCommand(path, { action: 'cancel' });
+      authorizationRequested.current = false;
+      onClose();
+    });
+
   return (
     <Modal
       title={`${label}日历`}
       open={open}
       overlaySize="compact"
-      onCancel={onClose}
+      onCancel={close}
+      closable={!busy}
+      mask={{ closable: !busy }}
       footer={null}
     >
       {error && <p role="alert">{error}</p>}
       {!status ? (
-        <p role="status">正在读取…</p>
+        !error && <p role="status">正在读取…</p>
       ) : (
         <>
-          {!status.configured || editingApp ? (
+          {editingApp ? (
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -149,8 +199,10 @@ export function FeishuConnectionDialog({
                     clientId: clientId.trim(),
                     clientSecret
                   });
-                  setClientSecret('');
-                  setEditingApp(false);
+                  if (live.current) {
+                    setClientSecret('');
+                    setEditingApp(false);
+                  }
                 });
               }}
             >
@@ -173,9 +225,6 @@ export function FeishuConnectionDialog({
                   visibilityToggle={false}
                 />
               </label>
-              <p>
-                回调地址：<code>{status.redirectUri}</code>
-              </p>
               {status.configured && <p>保存后请重新授权已有连接。</p>}
               <Button
                 type="text"
@@ -199,19 +248,6 @@ export function FeishuConnectionDialog({
             </form>
           ) : (
             <>
-              {!status.application?.managed && (
-                <Button
-                  type="text"
-                  disabled={busy}
-                  onClick={() => {
-                    setClientId(status.application?.clientId ?? '');
-                    setClientSecret('');
-                    setEditingApp(true);
-                  }}
-                >
-                  应用配置
-                </Button>
-              )}
               {url ? (
                 <p>
                   <a href={url} target="_blank" rel="noopener noreferrer">
@@ -219,19 +255,36 @@ export function FeishuConnectionDialog({
                   </a>
                 </p>
               ) : (
-                <Button type="text" disabled={busy} onClick={() => void run(() => authorize())}>
-                  连接{label}
+                <Button
+                  type="text"
+                  disabled={busy || awaiting}
+                  onClick={() => startAuthorization()}
+                >
+                  {status.phase === 'configured' ? '继续授权' : '连接' + label}
                 </Button>
               )}
-              {['pending', 'exchanging', 'exchanged'].includes(status.phase) && (
+              {awaiting && (
                 <div className="feishu-connection-actions">
-                  <span role="status">等待授权</span>
+                  <span role="status">
+                    {status.authorizationStage === 'application'
+                      ? '等待飞书应用配置'
+                      : '等待飞书授权'}
+                  </span>
+                  {status.authorizationStage === 'consent' && (
+                    <span>权限：日历与日程读取、离线续期</span>
+                  )}
+                  {status.userCode && (
+                    <span>
+                      确认码：<code>{status.userCode}</code>
+                    </span>
+                  )}
                   <Button
                     type="text"
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
                         await apiCommand(path, { action: 'cancel' });
+                        authorizationRequested.current = false;
                         if (live.current) setUrl('');
                       })
                     }
@@ -248,7 +301,7 @@ export function FeishuConnectionDialog({
                     {connection.status !== 'active' ? ' · 授权已失效' : ''}
                   </span>
                   <div className="feishu-connection-actions">
-                    {connection.status === 'active' && (
+                    {connection.status === 'active' && selected !== connection.id && (
                       <Button
                         type="text"
                         disabled={busy}
@@ -271,8 +324,8 @@ export function FeishuConnectionDialog({
                     )}
                     <Button
                       type="text"
-                      disabled={busy}
-                      onClick={() => void run(() => authorize(connection.id))}
+                      disabled={busy || awaiting}
+                      onClick={() => startAuthorization(connection.id)}
                     >
                       重新授权
                     </Button>
@@ -298,9 +351,22 @@ export function FeishuConnectionDialog({
                   </div>
                 </div>
               ))}
+              {!awaiting && !status.application?.managed && (
+                <Button
+                  type="text"
+                  disabled={busy}
+                  onClick={() => {
+                    setClientId(status.application?.clientId ?? '');
+                    setClientSecret('');
+                    setEditingApp(true);
+                  }}
+                >
+                  手动应用配置
+                </Button>
+              )}
               {selected && (
                 <section aria-label={`${label}日历列表`}>
-                  <p>同步最近一天及未来 30 天的日程。</p>
+                  <p>同步范围：过去 1 天至未来 30 天</p>
                   {calendars.length ? (
                     calendars.map((calendar) => (
                       <div className="feishu-connection-row" key={calendar.id}>
@@ -328,6 +394,11 @@ export function FeishuConnectionDialog({
             </>
           )}
         </>
+      )}
+      {error && (
+        <Button type="text" disabled={busy} onClick={() => void run(load)}>
+          重试
+        </Button>
       )}
       {busy && <p role="status">正在处理…</p>}
     </Modal>

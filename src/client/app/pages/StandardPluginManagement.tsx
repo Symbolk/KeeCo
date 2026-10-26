@@ -195,11 +195,6 @@ export function StandardPluginManagement({
           );
         })}
       <p>
-        {state.data.installations.some((row) =>
-          row.revision.components.some((c) => c.kind === 'session-command')
-        )
-          ? interfaceCopy('启停后，输入框的 / 和 + 菜单会同步更新。')
-          : interfaceCopy('授权后可在会话中选择此插件。')}
         <Link to="/authorizations">{interfaceCopy('查看能力与授权')}</Link>
       </p>
     </section>

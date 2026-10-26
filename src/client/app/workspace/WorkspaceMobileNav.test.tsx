@@ -29,6 +29,16 @@ function show() {
       <WorkspaceMobileNav
         surfaces={[
           {
+            id: 'market',
+            location: {
+              pathname: '/market/plugins',
+              search: '?keyword=retained',
+              hash: '',
+              state: null,
+              key: 'market'
+            }
+          },
+          {
             id: 'session',
             location: {
               pathname: '/session/retained',
@@ -57,7 +67,7 @@ it('keeps native navigation limited to usable mobile destinations', () => {
   show();
   expect(screen.getByRole('link', { name: '会话' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '记忆', '自动化', '应用商店', '知伴']) {
+  for (const name of ['资料', '记忆', '自动化', '应用商店', '扣嗒']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });
@@ -81,6 +91,18 @@ it('honors a refused draft guard', () => {
   fireEvent.click(screen.getByRole('link', { name: '会话' }));
   expect(state.activate).not.toHaveBeenCalled();
   expect(screen.getByLabelText('地址').textContent).toBe('/files');
+});
+it('opens skills directly when the retained market surface belongs to plugins', () => {
+  show();
+  fireEvent.click(screen.getByRole('link', { name: '技能' }));
+  expect(state.activate).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('地址').textContent).toBe('/market/skills');
+});
+
+it('restores the matching plugin surface through the host', () => {
+  show();
+  fireEvent.click(screen.getByRole('link', { name: '插件' }));
+  expect(state.activate).toHaveBeenCalledWith('market', '/market/plugins');
 });
 it('opens settings directly and gives guests the real login action', () => {
   show();

@@ -5109,6 +5109,7 @@ export async function startPersonalLocal(
     });
   }
   registerConnectorRoutes(app, {
+    repositoryOAuth: { configs: loadRepositoryOAuthFile(config.repositoryOAuthFile) },
     connections,
     projects,
     resolveActor: (request) => request.localActor,
@@ -5900,3 +5901,4 @@ import { createPeerFilesPlugin } from '@keeco/plugins/builtin/project-files';
 import { registerPeerConnectionRoutes } from './peer-connections.js';
 import { SqlitePeerTrustStore } from '@keeco/identity';
 import { SqliteAccountConnections } from '@keeco/identity';
+import { loadRepositoryOAuthFile } from './repository-authorization.js';

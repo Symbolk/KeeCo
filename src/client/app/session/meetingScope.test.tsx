@@ -292,7 +292,7 @@ function desktopAudio() {
 
 it('requests system audio within the click before server work and launches before recording', async () => {
   desktopAudio();
-  const prepared = { dispose: vi.fn() };
+  const prepared = { dispose: vi.fn(), tracks: [] };
   mocks.acquire.mockResolvedValue(prepared);
   const { result, unmount } = hook();
   await waitFor(() => expect(result.current.audioSource).toBe('system-and-microphone'));
@@ -316,7 +316,7 @@ it('requests system audio within the click before server work and launches befor
 it('releases prepared audio and interrupts the server capture if meeting launch fails', async () => {
   desktopAudio();
   const dispose = vi.fn();
-  mocks.acquire.mockResolvedValue({ dispose });
+  mocks.acquire.mockResolvedValue({ dispose, tracks: [] });
   const { result, unmount } = hook();
   await waitFor(() => expect(result.current.audioSource).toBe('system-and-microphone'));
   await act(() =>
@@ -362,4 +362,39 @@ it('cancels pending system audio acquisition when the session leaves', async () 
   });
   expect(dispose).toHaveBeenCalledOnce();
   expect(mocks.start).not.toHaveBeenCalled();
+});
+
+it('adopts audio from the explicit agenda click without requesting display capture again', async () => {
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  const preparedAudio = { dispose: vi.fn(), tracks: [{ readyState: 'live' }] };
+  await act(() =>
+    result.current.start({
+      preparedAudio: preparedAudio as never,
+      audioSource: 'system-and-microphone'
+    })
+  );
+  expect(mocks.acquire).not.toHaveBeenCalled();
+  expect(result.current.recording).toBe(true);
+  expect(result.current.audioSource).toBe('system-and-microphone');
+  expect(preparedAudio.dispose).not.toHaveBeenCalled();
+});
+
+it('disposes transferred audio when the pre-capture authorization check fails', async () => {
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  const preparedAudio = { dispose: vi.fn(), tracks: [{ readyState: 'live' }] };
+  await act(() =>
+    result.current.start({
+      preparedAudio: preparedAudio as never,
+      audioSource: 'system-and-microphone',
+      beforeCapture: async () => {
+        throw new Error('来源已停用');
+      }
+    })
+  );
+  expect(preparedAudio.dispose).toHaveBeenCalledOnce();
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(result.current.recording).toBe(false);
+  expect(result.current.startError).toBe('来源已停用');
 });

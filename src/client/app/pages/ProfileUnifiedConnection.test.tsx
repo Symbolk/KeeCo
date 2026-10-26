@@ -39,7 +39,7 @@ it('opens a host-generated authorization flow and directs the person to KeeCo We
   expect(screen.getByRole('link', { name: '打开 KeeCo Web 授权' }).getAttribute('href')).toBe(
     'https://enterprise.example.test/device/authorize'
   );
-  expect(screen.getByText('等待你在 Web 确认授权…')).toBeTruthy();
+  expect(screen.getByText('等待授权确认…')).toBeTruthy();
   expect(request).toHaveBeenCalledWith('/api/v1/account/connection/authorization/start', {
     method: 'POST',
     body: { origin: 'https://enterprise.example.test' }

@@ -129,6 +129,13 @@ it('refuses generic URLs, traversal, extra properties and invalid commands', asy
   ).toBe(false);
   expect(open).not.toHaveBeenCalled();
   await controller.command({ action: 'open', route: '/session/companion' });
+  for (const route of [
+    '/session/agenda?event=019a1440-0000-7000-8000-000000000001',
+    '/?homeTab=todos'
+  ]) {
+    await controller.command({ action: 'open', route });
+    expect(open).toHaveBeenLastCalledWith(route);
+  }
   expect(open).toHaveBeenCalledWith('/session/companion');
 });
 it('hides on native close and disposes display listeners on application quit', async () => {

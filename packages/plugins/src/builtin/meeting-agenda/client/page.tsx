@@ -1,4 +1,5 @@
 import { time } from './time';
+import type { AgendaRecordingRequest } from './recording-request';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   agendaProviderLabels,
@@ -9,7 +10,7 @@ import {
   type AgendaSource
 } from '@keeco/contracts';
 import type { AgendaCapabilities } from '@keeco/contracts';
-import { Button, Modal, Tabs } from '@keeco/components/basic';
+import { Button, Tabs } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { CalendarConnectionDialog } from './calendar-connection';
 import { CaldavConnectionDialog } from './caldav-connection';
@@ -36,6 +37,7 @@ const connectionLabel = (source: AgendaSource) =>
 export default function AgendaPage({
   assertActive,
   onOpenSession,
+  onRecord,
   embedded = false,
   focusEventId
 }: {
@@ -43,6 +45,7 @@ export default function AgendaPage({
   focusEventId?: string;
   assertActive: () => void;
   onOpenSession?: (sessionId: string) => void;
+  onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
 }) {
   const [snapshot, setSnapshot] = useState<AgendaSnapshot>();
   const occurrences = useMemo(
@@ -147,40 +150,43 @@ export default function AgendaPage({
         providers={providers}
         busy={busy}
         nativeLaunch={capabilities?.nativeLaunch}
+        onRecord={capabilities?.meetingSession ? onRecord : undefined}
         assertActive={assertActive}
       >
-        {capabilities?.meetingSession && onOpenSession && (
-          <Button
-            type="text"
-            disabled={
-              busy ||
-              (!event.meetingBinding &&
-                (event.calendarMissing ||
-                  event.status === 'cancelled' ||
-                  ended ||
-                  !source?.enabled ||
-                  (source.providerCalendar && source.connection !== 'connected') ||
-                  (!event.joinUrl && !capabilities?.meetingSession)))
-            }
-            onClick={() =>
-              void run(async () => {
-                const result =
-                  event.meetingBinding?.state === 'ready'
-                    ? { sessionId: event.meetingBinding.sessionId }
-                    : await apiCommand<{ sessionId: string }>(path, {
-                        action: 'prepare-meeting',
-                        eventId: event.id
-                      });
-                if (mounted.current) {
-                  window.dispatchEvent(new Event('keeco-projects-changed'));
-                  onOpenSession(result.sessionId);
-                }
-              })
-            }
-          >
-            会议会话
-          </Button>
-        )}
+        {(event.meetingBinding || !event.joinUrl) &&
+          capabilities?.meetingSession &&
+          onOpenSession && (
+            <Button
+              type="text"
+              disabled={
+                busy ||
+                (!event.meetingBinding &&
+                  (event.calendarMissing ||
+                    event.status === 'cancelled' ||
+                    ended ||
+                    !source?.enabled ||
+                    (source.providerCalendar && source.connection !== 'connected') ||
+                    (!event.joinUrl && !capabilities?.meetingSession)))
+              }
+              onClick={() =>
+                void run(async () => {
+                  const result =
+                    event.meetingBinding?.state === 'ready'
+                      ? { sessionId: event.meetingBinding.sessionId }
+                      : await apiCommand<{ sessionId: string }>(path, {
+                          action: 'prepare-meeting',
+                          eventId: event.id
+                        });
+                  if (mounted.current) {
+                    window.dispatchEvent(new Event('keeco-projects-changed'));
+                    onOpenSession(result.sessionId);
+                  }
+                })
+              }
+            >
+              会议会话
+            </Button>
+          )}
         {reminder && (
           <Button
             type="text"
@@ -358,88 +364,33 @@ export default function AgendaPage({
         }}
         assertActive={assertActive}
       />
-      <Modal
-        title={joining?.title ?? '加入会议'}
-        open={!!joining}
-        overlaySize="compact"
-        onCancel={() => setJoiningEventId(undefined)}
-        footer={null}
-      >
-        <p>{time(joining?.startsAt ?? null)}</p>
-        {joining?.calendarMissing ? (
-          <p role="status">日程暂不可用</p>
-        ) : joining?.status === 'cancelled' ? (
-          <p role="status">已取消</p>
-        ) : joining && hasEnded(joining) ? (
-          <p role="status">已结束</p>
-        ) : joining &&
-          !snapshot?.sources.find((source) => source.id === joining.sourceId)?.enabled ? (
-          <p role="status">来源已停用</p>
-        ) : null}
-        {capabilities?.meetingSession && onOpenSession ? (
-          <>
-            <Button
-              disabled={
-                busy ||
-                (!joining?.meetingBinding &&
-                  (joining?.calendarMissing ||
-                    joining?.status === 'cancelled' ||
-                    (joining && hasEnded(joining)) ||
-                    !snapshot?.sources.find((source) => source.id === joining?.sourceId)?.enabled))
-              }
-              onClick={() =>
-                void run(async () => {
-                  const result =
-                    joining?.meetingBinding?.state === 'ready'
-                      ? { sessionId: joining.meetingBinding.sessionId }
-                      : await apiCommand<{ sessionId: string }>(path, {
-                          action: 'prepare-meeting',
-                          eventId: joining!.id
-                        });
-                  if (mounted.current) onOpenSession(result.sessionId);
-                })
-              }
-            >
-              进入会议会话
-            </Button>
-          </>
-        ) : (
-          <p>会议会话暂不可用</p>
-        )}
-        {joining && (
-          <OpenMeetingButton
-            key={joining.id}
-            eventId={joining.id}
-            nativeLaunch={capabilities?.nativeLaunch}
-            directJoin={
-              !!(
-                capabilities?.nativeLaunch &&
-                joining.meetingCode &&
-                snapshot?.sources.some(
-                  (source) =>
-                    source.id === joining.sourceId && source.provider === 'tencent-meeting'
-                )
+      {joining && (
+        <OpenMeetingButton
+          key={joining.id}
+          dialogOnly
+          onClose={() => setJoiningEventId(undefined)}
+          eventId={joining.id}
+          nativeLaunch={capabilities?.nativeLaunch}
+          title={joining.title}
+          onRecord={capabilities?.meetingSession ? onRecord : undefined}
+          disabled={
+            !!(
+              busy ||
+              joining.calendarMissing ||
+              hasEnded(joining) ||
+              !joining.joinUrl ||
+              joining.status === 'cancelled' ||
+              !snapshot?.sources.some(
+                (source) =>
+                  source.id === joining.sourceId &&
+                  source.enabled &&
+                  (!source.providerCalendar || source.connection === 'connected')
               )
-            }
-            disabled={
-              !!(
-                busy ||
-                joining.calendarMissing ||
-                hasEnded(joining) ||
-                !joining.joinUrl ||
-                joining.status === 'cancelled' ||
-                !snapshot?.sources.some(
-                  (source) =>
-                    source.id === joining.sourceId &&
-                    source.enabled &&
-                    (!source.providerCalendar || source.connection === 'connected')
-                )
-              )
-            }
-            assertActive={assertActive}
-          />
-        )}
-      </Modal>
+            )
+          }
+          assertActive={assertActive}
+        />
+      )}
     </section>
   );
 }

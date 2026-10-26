@@ -1,3 +1,4 @@
+import { ConfigProvider } from 'antd';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -33,18 +34,24 @@ function setup(entry = '/') {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
   });
   return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[entry]}>
-        <HomeOverview composer={<textarea aria-label="原有输入框" />} />
-      </MemoryRouter>
-    </QueryClientProvider>
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[entry]}>
+          <HomeOverview composer={<textarea aria-label="原有输入框" />} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ConfigProvider>
   );
 }
 beforeEach(() => {
   vi.resetAllMocks();
   api.sessions.mockResolvedValue({ sessions: [] });
   api.get.mockImplementation((path: string) =>
-    Promise.resolve(path.includes('personal-todos') ? { todos: [] } : { sources: [], events: [] })
+    path.includes('meeting-research')
+      ? Promise.resolve({ items: [] })
+      : Promise.resolve(
+          path.includes('personal-todos') ? { todos: [] } : { sources: [], events: [] }
+        )
   );
   api.pending.mockResolvedValue({ todos: [], failed: 0, truncated: false });
 });
@@ -69,18 +76,32 @@ it('restores date selection, avoids duplicate undated events, and navigates seve
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const base = { sourceId: 's', status: 'scheduled', evidence: 'calendar' };
   api.get.mockImplementation(async (path: string) =>
-    path.endsWith('/meeting-agenda')
-      ? {
-          sources: [{ id: 's', provider: 'feishu', enabled: true, connection: 'connected' }],
-          events: [
-            { ...base, id: 'a', externalId: 'a', title: '本周会议', startsAt: next.toISOString() },
-            { ...base, id: 'b', externalId: 'b', title: '下周会议', startsAt: later.toISOString() },
-            { ...base, id: 'c', externalId: 'c', title: '时间待定会议' }
-          ]
-        }
-      : path.includes('personal-todos')
-        ? { todos: [] }
-        : {}
+    path.includes('meeting-research')
+      ? Promise.resolve({ items: [] })
+      : path.endsWith('/meeting-agenda')
+        ? {
+            sources: [{ id: 's', provider: 'feishu', enabled: true, connection: 'connected' }],
+            events: [
+              {
+                ...base,
+                id: 'a',
+                externalId: 'a',
+                title: '本周会议',
+                startsAt: next.toISOString()
+              },
+              {
+                ...base,
+                id: 'b',
+                externalId: 'b',
+                title: '下周会议',
+                startsAt: later.toISOString()
+              },
+              { ...base, id: 'c', externalId: 'c', title: '时间待定会议' }
+            ]
+          }
+        : path.includes('personal-todos')
+          ? { todos: [] }
+          : {}
   );
   setup(`/?homeTab=agenda&homeDay=${key(next)}`);
   await screen.findByRole('article', { name: '本周会议' });
@@ -111,18 +132,20 @@ it('shows shared source cards and opens the client directly from home while pres
     evidence: 'calendar'
   };
   api.get.mockImplementation(async (path: string) =>
-    path.endsWith('/meeting-agenda')
-      ? {
-          sources: [
-            { id: 'source', provider: 'tencent-meeting', enabled: true, connection: 'connected' }
-          ],
-          events: [event]
-        }
-      : path.endsWith('/capability')
-        ? { nativeLaunch: true, available: true }
-        : path.includes('personal-todos')
-          ? { todos: [] }
-          : { agents: [] }
+    path.includes('meeting-research')
+      ? Promise.resolve({ items: [] })
+      : path.endsWith('/meeting-agenda')
+        ? {
+            sources: [
+              { id: 'source', provider: 'tencent-meeting', enabled: true, connection: 'connected' }
+            ],
+            events: [event]
+          }
+        : path.endsWith('/capability')
+          ? { nativeLaunch: true, available: true }
+          : path.includes('personal-todos')
+            ? { todos: [] }
+            : { agents: [] }
   );
   api.command.mockResolvedValue({ event, launch: { requested: true, target: 'client' } });
   const popup = vi.spyOn(window, 'open').mockReturnValue(null);
@@ -140,7 +163,9 @@ it('shows shared source cards and opens the client directly from home while pres
     )
   );
   fireEvent.click(within(card).getByRole('button', { name: '打开会议' }));
-  expect((await within(card).findByRole('status')).textContent).toBe('已请求打开客户端');
+  expect(api.command).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '仅打开会议' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(api.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
     action: 'open-meeting',
     eventId: 'event'
@@ -212,11 +237,13 @@ it('keeps failed creation text and its idempotency key, then completes and resto
 it('keeps independent sections usable when agenda fails and retries it', async () => {
   let fail = true;
   api.get.mockImplementation((path: string) =>
-    path.includes('personal-todos')
-      ? Promise.resolve({ todos: [] })
-      : fail
-        ? Promise.reject(new Error('offline'))
-        : Promise.resolve({ sources: [], events: [] })
+    path.includes('meeting-research')
+      ? Promise.resolve({ items: [] })
+      : path.includes('personal-todos')
+        ? Promise.resolve({ todos: [] })
+        : fail
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve({ sources: [], events: [] })
   );
   setup();
   await screen.findByText('日程读取失败');

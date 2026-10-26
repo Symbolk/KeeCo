@@ -282,11 +282,11 @@ export function MeetingControls({
                 className="sess-meeting-research-label"
                 htmlFor={`meeting-research-${m.record.id}`}
               >
-                知伴跟进
+                扣嗒跟进
               </label>
               <Switch
                 id={`meeting-research-${m.record.id}`}
-                aria-label="知伴跟进"
+                aria-label="扣嗒跟进"
                 checked={m.record.research?.enabled ?? false}
                 disabled={m.researchBusy}
                 onChange={(enabled) => void m.setResearch(enabled)}

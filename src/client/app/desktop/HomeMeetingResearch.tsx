@@ -25,8 +25,8 @@ export function HomeMeetingResearch({ identity, enabled }: { identity: string; e
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   if (!enabled || (!items.length && !query.isError && !query.hasNextPage)) return null;
   return (
-    <section className="home-day-group" aria-label={interfaceCopy('知伴跟进')}>
-      <h2>{interfaceCopy('知伴跟进')}</h2>
+    <section className="home-day-group" aria-label={interfaceCopy('扣嗒跟进')}>
+      <h2>{interfaceCopy('扣嗒跟进')}</h2>
       {query.isError && (
         <p className="home-section-status" role="alert">
           {interfaceCopy('会议跟进读取失败')}

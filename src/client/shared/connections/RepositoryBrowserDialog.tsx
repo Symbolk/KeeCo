@@ -40,18 +40,27 @@ export function RepositoryBrowserDialog({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  const [authorizationBusy, setAuthorizationBusy] = useState(false);
   return (
     <Modal
       title={interfaceCopy('代码仓库')}
       open={open}
-      onCancel={onClose}
+      onCancel={() => {
+        if (!authorizationBusy) onClose();
+      }}
+      closable={!authorizationBusy}
+      mask={{ closable: !authorizationBusy }}
       footer={null}
       overlaySize="standard"
       destroyOnHidden
     >
       {open && (
         <>
-          <ProjectRepositoryBrowser onOpenReview={onClose} project={project} />
+          <ProjectRepositoryBrowser
+            onOpenReview={onClose}
+            project={project}
+            onAuthorizationBusy={setAuthorizationBusy}
+          />
           <RepositoryCloneJobs onOpenProject={onClose} />
         </>
       )}
@@ -60,9 +69,11 @@ export function RepositoryBrowserDialog({
 }
 function ProjectRepositoryBrowser({
   onOpenReview,
+  onAuthorizationBusy,
   project
 }: {
   onOpenReview(): void;
+  onAuthorizationBusy: (busy: boolean) => void;
   project?: PushProject;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -81,6 +92,7 @@ function ProjectRepositoryBrowser({
     <RepositoryBrowser
       key={project?.id ?? 'catalog'}
       onOpenReview={onOpenReview}
+      onAuthorizationBusy={onAuthorizationBusy}
       project={project}
       initialTarget={current.data?.project.repository}
     />
@@ -88,16 +100,19 @@ function ProjectRepositoryBrowser({
 }
 function RepositoryBrowser({
   onOpenReview,
+  onAuthorizationBusy,
   project,
   initialTarget
 }: {
   onOpenReview(): void;
+  onAuthorizationBusy: (busy: boolean) => void;
   project?: PushProject;
   initialTarget?: ProjectRepositoryLink;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [connectionId, setConnectionId] = useState(initialTarget?.connectionId ?? '');
+  const [formBusy, setFormBusy] = useState(false);
   const [form, setForm] = useState<'connect' | 'update' | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<RemoteRepositoryView>();
@@ -158,8 +173,7 @@ function RepositoryBrowser({
       .catch((cause) => {
         if (!controller.signal.aborted) {
           setError(cause instanceof Error ? cause.message : '无法读取仓库');
-          setRepositories([]);
-          setHasMore(false);
+          // Keep earlier pages and retry this same page before advancing.
         }
       })
       .finally(() => {
@@ -186,7 +200,7 @@ function RepositoryBrowser({
   useEffect(() => {
     if (!initialTarget || restored.current || !accounts.data) return;
     if (!connection || connection.status !== 'active') {
-      setError('关联的仓库账号不可用，请更新凭据或选择其他账号。');
+      setError('关联的仓库账号不可用，请重新授权或选择其他账号。');
       return;
     }
     if (id !== initialTarget.connectionId) {
@@ -261,11 +275,15 @@ function RepositoryBrowser({
   if (form)
     return (
       <>
-        <Button onClick={() => setForm(null)}>
+        <Button disabled={formBusy} onClick={() => setForm(null)}>
           <ArrowLeft size={16} />
           {interfaceCopy('返回仓库')}
         </Button>
         <ConnectServiceForm
+          onBusyChange={(busy) => {
+            setFormBusy(busy);
+            onAuthorizationBusy(busy);
+          }}
           initialProvider={connection?.connectorId}
           {...(form === 'update' && connection
             ? {
@@ -276,7 +294,11 @@ function RepositoryBrowser({
                 }
               }
             : {})}
-          onConnected={async () => {
+          onConnected={async (connected) => {
+            if (connected) {
+              setConnectionId(connected.connectionId);
+              setPage(1);
+            }
             await accounts.refetch();
             setForm(null);
             setReload((value) => value + 1);
@@ -311,7 +333,7 @@ function RepositoryBrowser({
           disabled={loading}
           options={accounts.data?.map((item) => ({
             value: item.connectionId,
-            label: `${item.accountLabel}${item.status === 'active' ? '' : ' · 需要更新凭据'}`
+            label: `${item.accountLabel}${item.status === 'active' ? '' : ' · 需要重新授权'}`
           }))}
           onChange={(value) => {
             setConnectionId(value);
@@ -335,7 +357,7 @@ function RepositoryBrowser({
             {interfaceCopy('刷新仓库')}
           </Button>
           <Button disabled={loading} onClick={() => setForm('update')}>
-            {interfaceCopy('更新令牌')}
+            {interfaceCopy('重新授权')}
           </Button>
         </div>
       )}
@@ -346,7 +368,7 @@ function RepositoryBrowser({
         onChange={(event) => setQuery(event.target.value)}
       />
       {connection?.status !== 'active' && connection && (
-        <p role="alert">{interfaceCopy('此连接当前不可用，请更新令牌后重试。')}</p>
+        <p role="alert">{interfaceCopy('此连接当前不可用，请重新授权。')}</p>
       )}
       {accounts.isError && (
         <p role="alert">
@@ -356,7 +378,12 @@ function RepositoryBrowser({
       )}
       {error && (
         <>
-          <p role="alert">{error}</p>
+          <p role="alert">
+            {error}
+            <Button disabled={loading} onClick={() => setReload((value) => value + 1)}>
+              {interfaceCopy('重试')}
+            </Button>
+          </p>
           {project && initialTarget && (
             <ProjectRepositoryUnlink projectId={project.id} onDone={() => setError('')} />
           )}
@@ -368,7 +395,7 @@ function RepositoryBrowser({
             <GitBranch size={16} />
             <span>
               <strong>{repo.fullName}</strong>
-              <small>{repo.description || interfaceCopy('暂无描述')}</small>
+              {repo.description && <small>{repo.description}</small>}
             </span>
             {repo.private && <LockKeyhole aria-label={interfaceCopy('私有仓库')} size={14} />}
             {repo.archived && <small>{interfaceCopy('已归档')}</small>}
@@ -376,8 +403,8 @@ function RepositoryBrowser({
         ))}
       </div>
       {loading && <p role="status">{interfaceCopy('正在读取仓库…')}</p>}
-      {!loading && !error && !accounts.isPending && !accounts.data?.length && (
-        <p>{interfaceCopy('连接 GitHub 或 Gitee 账号后，在这里查看可访问的仓库。')}</p>
+      {!loading && !error && !accounts.isPending && !accounts.isError && !accounts.data?.length && (
+        <p>{interfaceCopy('暂无已连接账号')}</p>
       )}
       {!loading && !error && connection?.status === 'active' && !filtered.length && (
         <p>
@@ -393,7 +420,7 @@ function RepositoryBrowser({
         </Button>
       )}
       {hasMore && connection?.status === 'active' && (
-        <Button disabled={loading} onClick={() => setPage((value) => value + 1)}>
+        <Button disabled={loading || !!error} onClick={() => setPage((value) => value + 1)}>
           {interfaceCopy('加载更多仓库')}
         </Button>
       )}

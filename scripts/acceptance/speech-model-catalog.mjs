@@ -258,7 +258,7 @@ try {
     await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
     '实时转写验收模型'
   );
-  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await settings.getByRole('switch', { name: '扣嗒跟进', exact: true }).focus();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   const input = page.getByRole('textbox', { name: '消息输入' });
@@ -271,7 +271,7 @@ try {
   assert.equal(selectedModel, 'paraformer-realtime-v2');
   await settingsButton.click();
   assert.equal(await select.isDisabled(), true);
-  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await settings.getByRole('switch', { name: '扣嗒跟进', exact: true }).focus();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   assert.equal(await input.inputValue(), '保留的聊天草稿');
@@ -312,7 +312,7 @@ try {
     await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
     '个人语音配置'
   );
-  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await settings.getByRole('switch', { name: '扣嗒跟进', exact: true }).focus();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   assert.deepEqual(

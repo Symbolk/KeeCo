@@ -121,8 +121,8 @@ try {
   await onboarding.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {});
   if (await onboarding.isVisible())
     await onboarding.getByRole('button', { name: '先看看工作台' }).click();
-  await page.getByRole('heading', { name: '知伴', exact: true }).waitFor();
-  const model = page.getByRole('combobox', { name: '知伴模型' });
+  await page.getByRole('heading', { name: '扣嗒', exact: true }).waitFor();
+  const model = page.getByRole('combobox', { name: '扣嗒模型' });
   await model.click();
   await page.getByRole('option', { name: '隔离验收模型', exact: true }).click();
   await page.getByRole('combobox', { name: '委托工具' }).click();
@@ -163,7 +163,7 @@ try {
   await page.getByText('等待处理', { exact: true }).waitFor({ timeout: 45000 });
   report.checks.push('goal created through UI; unavailable model pauses background execution');
   await page.goto(origin + '/notifications');
-  await page.getByText('知伴执行失败', { exact: true }).waitFor({ timeout: 30000 });
+  await page.getByText('扣嗒执行失败', { exact: true }).waitFor({ timeout: 30000 });
   assert(nativeNotices.some((batch) => batch.notifications.some((item) => item.announce)));
   const delivery = await host.runtime.context.sqliteDatabase.query(
     "SELECT notification_id FROM notification_system_delivery WHERE status='shown'"
@@ -243,11 +243,11 @@ try {
     '交心',
     companionId
   ]);
-  await page.getByRole('link', { name: '打开知伴' }).click();
+  await page.getByRole('link', { name: '打开扣嗒' }).click();
   await page.waitForURL(origin + '/session/' + companionId);
-  await page.getByRole('heading', { name: '知伴', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '扣嗒', exact: true }).waitFor();
   await page.getByRole('link', { name: '分身设置', exact: true }).click();
-  await page.getByRole('heading', { name: '知伴', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '扣嗒', exact: true }).waitFor();
   const legacy = await context.request.get(origin + '/api/v1/personal-companion');
   assert.equal((await legacy.json()).companion.sessionId, companionId);
   report.checks.push('renamed entry preserves legacy session; direct settings return');

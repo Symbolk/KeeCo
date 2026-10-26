@@ -145,7 +145,7 @@ try {
   const strip = page.getByRole('region', { name: '会议录音', exact: true });
   const settings = strip.getByRole('button', { name: '会议设置', exact: true });
   const dialog = page.getByRole('dialog', { name: '会议设置', exact: true });
-  const toggle = dialog.getByRole('switch', { name: '知伴跟进', exact: true });
+  const toggle = dialog.getByRole('switch', { name: '扣嗒跟进', exact: true });
   const openSettings = async () => {
     await settings.focus();
     await page.keyboard.press('Enter');

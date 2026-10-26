@@ -336,7 +336,7 @@ export function ExternalAgentAccessDialog({
         <p>
           {interfaceCopy('任务由 ')}
           {name}
-          {interfaceCopy(' 的模型服务处理，可能产生费用。可随时在“能力与授权”中撤销。')}
+          {interfaceCopy(' 的模型服务处理，可能产生费用。')}
         </p>
         {!ready && (
           <p role="status">
@@ -355,7 +355,7 @@ export function ExternalAgentAccessDialog({
           {(grant?.path || project.originalPath) && (
             <p className="agent-consent-path">{grant?.path || project.originalPath}</p>
           )}
-          <p>{interfaceCopy('仅允许当前会话读取此目录，文件修改仍需在 KeeCo 中审批。')}</p>
+          <p>{interfaceCopy('权限：本会话只读；修改文件需审批。')}</p>
           {directoryLoading && <p role="status">{interfaceCopy('正在检查本地文件夹…')}</p>}
           {directoryFailure && <p role="alert">{directoryFailure}</p>}
           {grant?.state === 'active' ? (

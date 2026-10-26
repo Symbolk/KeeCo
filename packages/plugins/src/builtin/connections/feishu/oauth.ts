@@ -1,3 +1,4 @@
+import { webChallenge, type CalendarWebAuthorization } from './web-auth.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
@@ -5,6 +6,7 @@ import { credentialKey, type CredentialStore } from '@keeco/credentials';
 import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
 import { systemCalendarEvent } from '@keeco/contracts';
 export interface CalendarOAuthProvider {
+  web?: CalendarWebAuthorization;
   id: 'feishu';
   label: string;
   appSchema: z.ZodType<Record<string, unknown>>;
@@ -50,11 +52,15 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
     verifier: z.string(),
     expiresAt: z.number(),
     connectionId: z.string().uuid(),
-    phase: z.enum(['pending', 'exchanging', 'exchanged', 'complete', 'failed']),
+    phase: z.enum(['pending', 'exchanging', 'exchanged', 'complete', 'failed', 'configured']),
     credential: provider.credentialSchema.optional(),
-    renew: z.boolean().optional()
+    renew: z.boolean().optional(),
+    web: webChallenge.optional()
   });
-  const recordSchema = z.object({ app: provider.appSchema, attempt: attemptSchema.optional() });
+  const recordSchema = z.object({
+    app: provider.appSchema.optional(),
+    attempt: attemptSchema.optional()
+  });
   type Attempt = z.infer<typeof attemptSchema>;
 
   const origin = new URL(options.localOrigin);
@@ -120,13 +126,107 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       await actorFor(actor.accountId);
       return {
         app: record.app,
-        attempt: { ...attempt, phase: 'complete', verifier: '', credential: undefined }
+        attempt: {
+          ...attempt,
+          phase: 'complete',
+          verifier: '',
+          credential: undefined,
+          web: undefined
+        }
       };
     });
   }
+  async function progressWeb(actor: Actor) {
+    if (!provider.web) return;
+    await options.store.modifyRecord(actor.tenantId, keyFor(actor.accountId), async (raw) => {
+      if (!raw) return undefined;
+      const record = recordSchema.parse(raw),
+        attempt = record.attempt;
+      if (!attempt?.web || attempt.phase !== 'pending') return undefined;
+      await actorFor(actor.accountId);
+      if (attempt.expiresAt <= api.now())
+        return { ...record, attempt: { ...attempt, phase: 'failed', web: undefined } };
+      if (attempt.web.nextPollAt > api.now()) return undefined;
+      try {
+        const result = await provider.web!.poll(attempt.web, record.app);
+        await actorFor(actor.accountId);
+        if (attempt.expiresAt <= api.now()) throw failure();
+        if (result.kind === 'pending') {
+          const interval = attempt.web.interval + (result.slowDown ? 5000 : 0);
+          return {
+            ...record,
+            attempt: {
+              ...attempt,
+              web: {
+                ...attempt.web,
+                interval,
+                nextPollAt: api.now() + interval
+              }
+            }
+          };
+        }
+        if (result.kind === 'configured')
+          return {
+            app: provider.appSchema.parse(result.app),
+            attempt: {
+              ...attempt,
+              phase: 'configured',
+              web: undefined
+            }
+          };
+        return {
+          ...record,
+          attempt: {
+            ...attempt,
+            phase: 'exchanged',
+            web: undefined,
+            credential: provider.credentialSchema.parse(result.credential)
+          }
+        };
+      } catch {
+        // Never return provider payloads, device codes or parse errors to the client.
+        return { ...record, attempt: { ...attempt, phase: 'failed', web: undefined } };
+      }
+    });
+  }
   return {
+    async beginWeb(accountId: string, connectionId?: string) {
+      if (!provider.web) throw failure();
+      const actor = await actorFor(accountId);
+      if (
+        connectionId &&
+        !(await connections(actor)).some((item) => item.connectionId === connectionId)
+      )
+        throw failure();
+      const saved = recordSchema.parse(
+        await options.store.modifyRecord(actor.tenantId, keyFor(accountId), async (raw) => {
+          await actorFor(accountId);
+          const record = raw === undefined ? undefined : recordSchema.parse(raw);
+          await revokeAttempt(actor, record?.attempt);
+          const app = productApp ?? record?.app;
+          const web = await provider.web!.begin(app).catch(() => {
+            throw failure();
+          });
+          await actorFor(accountId);
+          return {
+            app,
+            attempt: {
+              stateHash: digest(randomBytes(32).toString('base64url')),
+              verifier: '',
+              connectionId: connectionId ?? newEntityId(),
+              renew: !!connectionId,
+              phase: 'pending',
+              expiresAt: web.expiresAt,
+              web
+            }
+          };
+        })
+      );
+      return { authorizeUrl: saved.attempt!.web!.authorizeUrl };
+    },
     async status(accountId: string) {
       const actor = await actorFor(accountId);
+      await progressWeb(actor);
       const stored = await options.store.readRecord(actor.tenantId, keyFor(accountId));
       let record = stored === undefined ? undefined : recordSchema.parse(stored);
       let recoveryFailed = false;
@@ -145,8 +245,8 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         ? 'failed'
         : !attempt
           ? 'idle'
-          : attempt.phase === 'complete'
-            ? 'complete'
+          : attempt.phase === 'complete' || attempt.phase === 'configured'
+            ? attempt.phase
             : attempt.expiresAt <= api.now() ||
                 (attempt.phase === 'exchanging' && !flights.has(attempt.stateHash))
               ? 'failed'
@@ -154,7 +254,15 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       const available = await connections(actor);
       await actorFor(accountId);
       return {
-        configured: !!productApp || !!record,
+        configured: !!productApp || !!record?.app,
+        ...(phase === 'complete' ? { completedConnectionId: attempt?.connectionId } : {}),
+        ...(phase === 'pending' && attempt?.web
+          ? {
+              authorizeUrl: attempt.web.authorizeUrl,
+              authorizationStage: attempt.web.stage,
+              userCode: attempt.web.userCode
+            }
+          : {}),
         application: {
           clientId: String((productApp ?? record?.app)?.['clientId'] ?? ''),
           managed: !!productApp
@@ -213,7 +321,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
       );
       const url = new URL(provider.authorizationEndpoint);
       url.search = new URLSearchParams({
-        client_id: String(saved.app['clientId']),
+        client_id: String(saved.app!['clientId']),
         response_type: 'code',
         redirect_uri: redirectUri,
         scope: provider.scopes.join(' '),
@@ -267,6 +375,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
           if (
             !attempt ||
             attempt.phase !== 'pending' ||
+            attempt.web !== undefined ||
             attempt.expiresAt <= api.now() ||
             !timingSafeEqual(Buffer.from(attempt.stateHash, 'hex'), Buffer.from(stateHash, 'hex'))
           )
@@ -279,7 +388,7 @@ export function createCalendarAuth(options: CalendarAuthOptions, provider: Calen
         const code =
           provider.codeParameter === 'authCode' ? callback.data.authCode : callback.data.code;
         if (callback.data.error || !code) throw failure();
-        const credential = await api.token(claimed.app, {
+        const credential = await api.token(claimed.app!, {
           grant_type: 'authorization_code',
           code,
           redirect_uri: redirectUri,

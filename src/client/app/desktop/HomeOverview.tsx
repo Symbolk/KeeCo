@@ -205,6 +205,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
           )
           .filter((provider): provider is AgendaProvider => !!provider)}
         nativeLaunch={agendaCapability.data?.nativeLaunch}
+        meetingSession={agendaCapability.data?.meetingSession}
         busy={agendaCapability.isPending}
         title={
           <Link to={`/session/agenda?event=${encodeURIComponent(event.id)}`}>{event.title}</Link>

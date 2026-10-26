@@ -111,15 +111,8 @@ export function AgentApprovalCard({
         <ShieldCheck size={17} aria-hidden />
         <div>
           <strong>
-            {isRun ? interfaceCopy('授权范围：本轮规划') : interfaceCopy('授权范围：仅本次操作')}
+            {isRun ? interfaceCopy('授权范围：仅本轮规划') : interfaceCopy('授权范围：仅本次操作')}
           </strong>
-          <p>
-            {isRun
-              ? interfaceCopy('仅启动上方规划，后续操作仍按本轮权限策略检查。')
-              : interfaceCopy(
-                  '授权绑定本次调用及其参数，不授予插件长期权限，也不自动批准后续调用。'
-                )}
-          </p>
         </div>
       </div>
       {request.risk ? (
@@ -134,10 +127,7 @@ export function AgentApprovalCard({
             <ChevronRight size={14} aria-hidden />
             {interfaceCopy('查看本次调用内容')}
           </Disclosure.Summary>
-          <p>
-            {interfaceCopy('以下内容来自待执行调用；凭据字段已隐藏。')}
-            {request.review.previewTruncated ? interfaceCopy('预览已截断。') : ''}
-          </p>
+          {request.review.previewTruncated && <p>{interfaceCopy('预览已截断。')}</p>}
           <pre>{request.review.preview}</pre>
         </Disclosure>
       ) : null}
@@ -152,9 +142,6 @@ export function AgentApprovalCard({
         </p>
       ) : null}
       <footer>
-        <span className="agent-approval-card-wait-note">
-          {interfaceCopy('确认前，此操作保持暂停。')}
-        </span>
         <div className="agent-approval-card-actions">
           <ControlButton
             htmlType="button"

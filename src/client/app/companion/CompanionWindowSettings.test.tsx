@@ -17,7 +17,7 @@ it('loads saved preferences, waits for host persistence, and preserves state on 
   render(<CompanionWindowSettings />);
   await waitFor(() =>
     expect(
-      screen.getByRole('switch', { name: '本机知伴免打扰' }).getAttribute('aria-checked')
+      screen.getByRole('switch', { name: '本机扣嗒免打扰' }).getAttribute('aria-checked')
     ).toBe('true')
   );
   fireEvent.click(screen.getByRole('switch', { name: '桌面浮窗' }));

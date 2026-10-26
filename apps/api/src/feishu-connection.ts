@@ -61,7 +61,7 @@ export function mountFeishuConnection(
         });
         return { configured: true };
       case 'authorize':
-        return connection().begin(id, input.connectionId);
+        return connection().beginWeb(id, input.connectionId);
       case 'cancel':
         await connection().cancel(id);
         return { cancelled: true };

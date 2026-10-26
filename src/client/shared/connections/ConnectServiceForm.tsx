@@ -1,25 +1,48 @@
+import { RepositoryAuthorization } from './RepositoryAuthorization';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Input, Select, Space, Typography, PrimaryActionButton } from '@keeco/components/basic';
+import {
+  Button,
+  Input,
+  Select,
+  Space,
+  Typography,
+  PrimaryActionButton
+} from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
-import type { RepositoryProvider } from '@keeco/contracts';
+import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
 
-/** The same account form is used from settings and the repository browser. */
+export type ServiceProvider = RepositoryProvider | 'http-request';
+export type ServiceCredentialTarget = {
+  connectionId: string;
+  provider: RepositoryProvider;
+  accountLabel: string;
+};
+const supported = (value: string): value is ServiceProvider =>
+  ['github', 'gitee', 'http-request'].includes(value);
+
+/** Settings, repositories and agent configuration share the same connection lifecycle. */
 export function ConnectServiceForm({
   disabled,
   onConnected,
   initialProvider,
-  connection
+  connection,
+  showTitle = true,
+  onBusyChange
 }: {
   disabled?: boolean | undefined;
-  onConnected: () => unknown | Promise<unknown>;
-  initialProvider?: RepositoryProvider;
-  connection?: { connectionId: string; provider: RepositoryProvider; accountLabel: string };
+  onConnected: (connection: ManagedConnection) => unknown | Promise<unknown>;
+  initialProvider?: ServiceProvider;
+  connection?: ServiceCredentialTarget;
+  showTitle?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  const fieldId = useId();
   const client = useQueryClient();
+  const pending = useRef(false);
   const [selected, setSelected] = useState<string>(connection?.provider ?? initialProvider ?? '');
   const [label, setLabel] = useState('');
   const [audience, setAudience] = useState('');
@@ -32,39 +55,50 @@ export function ConnectServiceForm({
     queryFn: () =>
       apiGet<{ connectors: { connectorId: string; title: string }[] }>('/api/v1/connectors')
   });
-  const providers =
-    catalog.data?.connectors.filter((item) =>
-      ['github', 'gitee', 'http-request'].includes(item.connectorId)
-    ) ?? [];
-  const provider =
-    selected ||
-    providers.find((item) => item.connectorId === 'github')?.connectorId ||
-    providers[0]?.connectorId ||
-    '';
+  const providers = catalog.data?.connectors.filter((item) => supported(item.connectorId)) ?? [];
+  const provider = connection?.provider || selected || providers[0]?.connectorId || '';
   const repository = provider === 'github' || provider === 'gitee';
+  const available =
+    !!connection || (!catalog.isError && providers.some((item) => item.connectorId === provider));
+  const accessToken = token.trim();
+  let serviceOrigin = '';
+  try {
+    const url = new URL(audience.trim());
+    if (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      url.pathname === '/'
+    )
+      serviceOrigin = url.origin;
+  } catch {
+    /* Field validation below; the backend independently validates outbound targets. */
+  }
   const ready =
-    !!provider && token.length >= 8 && (repository || (!!label.trim() && !!audience.trim()));
+    available &&
+    accessToken.length >= 8 &&
+    !/\s/.test(accessToken) &&
+    !!label.trim() &&
+    !!serviceOrigin;
   async function connect() {
-    if (connecting || !ready) return;
+    if (repository || disabled || pending.current || !ready) return;
+    pending.current = true;
     setConnecting(true);
+    onBusyChange?.(true);
     setError(undefined);
     try {
-      if (connection)
-        await apiCommand(
-          `/api/v1/connections/${encodeURIComponent(connection.connectionId)}/credential`,
-          { accessToken: token }
-        );
-      else
-        await apiCommand('/api/v1/connections', {
-          connectorId: provider,
-          visibility: 'personal',
-          account: {
-            ...(label.trim() ? { accountLabel: label.trim() } : {}),
-            ...(!repository ? { audience: audience.trim() } : {}),
-            accessToken: token,
-            operations: repository ? ['repositories', 'repository', 'branches'] : ['get']
-          }
-        });
+      const result = await apiCommand<{ connection: ManagedConnection }>('/api/v1/connections', {
+        connectorId: 'http-request',
+        visibility: 'personal',
+        account: {
+          accountLabel: label.trim(),
+          audience: serviceOrigin,
+          accessToken,
+          operations: ['get']
+        }
+      });
       setToken('');
       await Promise.all([
         client.invalidateQueries({ queryKey: ['connections-view'] }),
@@ -72,114 +106,154 @@ export function ConnectServiceForm({
         client.invalidateQueries({ queryKey: ['agent-connector-accounts'] }),
         client.invalidateQueries({ queryKey: ['repository-branches'] })
       ]);
-      await onConnected();
+      await onConnected(result.connection);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '连接失败，请检查服务和凭据。');
     } finally {
+      pending.current = false;
       setConnecting(false);
+      onBusyChange?.(false);
     }
   }
   return (
-    <section>
-      <h3>
-        {connection
-          ? interfaceCopy('更新 {{v0}} 的令牌', { v0: connection.accountLabel })
-          : interfaceCopy('连接服务账号')}
-      </h3>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void connect();
+      }}
+    >
+      {showTitle && (
+        <h3>
+          {connection
+            ? interfaceCopy('重新授权 {{v0}}', { v0: connection.accountLabel })
+            : interfaceCopy('连接服务账号')}
+        </h3>
+      )}
       <Space orientation="vertical" style={{ width: '100%' }}>
         {!connection && (
-          <Select
-            aria-label={interfaceCopy('服务提供方')}
-            value={provider || undefined}
-            disabled={connecting || catalog.isPending}
-            style={{ width: '100%' }}
-            options={providers.map((item) => ({
-              value: item.connectorId,
-              label: item.title || item.connectorId
-            }))}
-            onChange={(value) => {
-              setSelected(value);
-              setToken('');
-              setError(undefined);
+          <>
+            <label htmlFor={`${fieldId}-provider`}>{interfaceCopy('服务提供方')}</label>
+            <Select
+              id={`${fieldId}-provider`}
+              aria-label={interfaceCopy('服务提供方')}
+              value={provider || undefined}
+              disabled={disabled || connecting || catalog.isPending}
+              loading={catalog.isFetching}
+              style={{ width: '100%' }}
+              options={providers.map((item) => ({
+                value: item.connectorId,
+                label: item.title || item.connectorId
+              }))}
+              onChange={(value) => {
+                setSelected(value);
+                setToken('');
+                setAudience('');
+                setLabel('');
+                setError(undefined);
+              }}
+            />
+          </>
+        )}
+        {repository && (
+          <RepositoryAuthorization
+            key={`${provider}:${connection?.connectionId ?? 'new'}`}
+            provider={provider}
+            connectionId={connection?.connectionId}
+            disabled={disabled}
+            onBusyChange={(busy) => {
+              setConnecting(busy);
+              onBusyChange?.(busy);
+            }}
+            onConnected={async (connected) => {
+              await Promise.all([
+                client.invalidateQueries({ queryKey: ['connections-view'] }),
+                client.invalidateQueries({ queryKey: ['repository-connections'] }),
+                client.invalidateQueries({ queryKey: ['agent-connector-accounts'] })
+              ]);
+              await onConnected(connected);
             }}
           />
         )}
-        {repository ? (
-          <p>
-            {interfaceCopy(
-              '验证账号后可读取有权访问的仓库和分支。令牌加密保存在当前后端，不会写入会话或项目文件。'
+        {provider === 'http-request' && (
+          <>
+            <p>{interfaceCopy('权限：指定 HTTPS 服务的 GET 请求')}</p>
+            <p>{interfaceCopy('凭据存储：当前后端（加密）')}</p>
+            <label htmlFor={`${fieldId}-label`}>{interfaceCopy('账号名称')}</label>
+            <Input
+              id={`${fieldId}-label`}
+              aria-label={interfaceCopy('账号名称')}
+              value={label}
+              maxLength={200}
+              onChange={(event) => setLabel(event.target.value)}
+              disabled={disabled || connecting}
+            />
+            <label htmlFor={`${fieldId}-origin`}>{interfaceCopy('服务地址')}</label>
+            <Input
+              id={`${fieldId}-origin`}
+              aria-label={interfaceCopy('服务地址')}
+              name="connector-service-origin"
+              autoComplete="url"
+              placeholder="https://api.example.com"
+              value={audience}
+              onChange={(event) => setAudience(event.target.value)}
+              disabled={disabled || connecting}
+              status={audience.trim() && !serviceOrigin ? 'error' : undefined}
+            />
+            {audience.trim() && !serviceOrigin && (
+              <Typography.Text type="danger" role="alert">
+                {interfaceCopy('请输入 HTTPS 服务域名，不含路径、查询参数或账号密码。')}
+              </Typography.Text>
             )}
-          </p>
-        ) : (
-          <p>{interfaceCopy('凭据仅用于指定 HTTPS 服务，新连接授予 GET 读取权限。')}</p>
+            <label htmlFor={`${fieldId}-token`}>{interfaceCopy('访问令牌')}</label>
+            <Input.Password
+              id={`${fieldId}-token`}
+              aria-label={interfaceCopy('访问令牌')}
+              name="connector-access-token"
+              autoComplete="new-password"
+              value={token}
+              maxLength={4096}
+              onChange={(event) => setToken(event.target.value)}
+              disabled={disabled || connecting}
+            />
+            {/\s/.test(accessToken) && (
+              <Typography.Text type="danger" role="alert">
+                {interfaceCopy('访问令牌不能包含空白字符。')}
+              </Typography.Text>
+            )}
+          </>
         )}
-        {!connection && (
-          <Input
-            aria-label={interfaceCopy('账号名称')}
-            placeholder={
-              repository
-                ? interfaceCopy('账号备注（可选，默认使用已验证账号）')
-                : interfaceCopy('账号名称')
-            }
-            value={label}
-            onChange={(event) => setLabel(event.target.value)}
-            disabled={connecting}
-          />
-        )}
-        {!repository && (
-          <Input
-            aria-label={interfaceCopy('服务地址')}
-            name="connector-service-origin"
-            autoComplete="url"
-            placeholder="https://api.example.com"
-            value={audience}
-            onChange={(event) => setAudience(event.target.value)}
-            disabled={connecting}
-          />
-        )}
-        <Input.Password
-          aria-label={interfaceCopy('访问令牌')}
-          name="connector-access-token"
-          placeholder={interfaceCopy('访问令牌')}
-          autoComplete="new-password"
-          value={token}
-          maxLength={4096}
-          onChange={(event) => setToken(event.target.value)}
-          disabled={connecting}
-        />
-        {repository && (
-          <p>
-            <a
-              href={
-                provider === 'github'
-                  ? 'https://github.com/settings/personal-access-tokens/new'
-                  : 'https://gitee.com/profile/personal_access_tokens'
-              }
-              target="_blank"
-              rel="noreferrer"
-            >
-              {interfaceCopy('在 ')}
-              {provider === 'github' ? 'GitHub' : 'Gitee'}
-              {interfaceCopy(' 创建访问令牌')}
-            </a>
-          </p>
-        )}
-        {!catalog.isPending && !catalog.isError && !providers.length && (
+        {!connection && !catalog.isPending && !catalog.isError && !providers.length && (
           <p role="status">{interfaceCopy('当前后端没有启用可连接的服务。')}</p>
         )}
-        {error || catalog.isError ? (
+        {!connection &&
+          selected &&
+          !available &&
+          !catalog.isPending &&
+          !catalog.isError &&
+          !!providers.length && (
+            <p role="alert">{interfaceCopy('所选服务当前不可用，请选择其他服务。')}</p>
+          )}
+        {error && (
           <Typography.Text type="danger" role="alert">
-            {error || interfaceCopy('无法读取可连接的服务，请重新打开后重试。')}
+            {error}
           </Typography.Text>
-        ) : null}
-        <PrimaryActionButton
-          loading={connecting}
-          disabled={disabled || !ready}
-          onClick={() => void connect()}
-        >
-          {connection ? interfaceCopy('验证并更新令牌') : interfaceCopy('验证并连接')}
-        </PrimaryActionButton>
+        )}
+        {!connection && catalog.isError && (
+          <>
+            <Typography.Text type="danger" role="alert">
+              {interfaceCopy('无法读取可连接的服务。')}
+            </Typography.Text>
+            <Button type="text" loading={catalog.isFetching} onClick={() => void catalog.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          </>
+        )}
+        {!repository && (
+          <PrimaryActionButton htmlType="submit" loading={connecting} disabled={disabled || !ready}>
+            {interfaceCopy('保存连接')}
+          </PrimaryActionButton>
+        )}
       </Space>
-    </section>
+    </form>
   );
 }

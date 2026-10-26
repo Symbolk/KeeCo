@@ -9,17 +9,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.model-setup-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 12px;
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  color: var(--tlaic-color-primary, #3264d6);
-  background: var(--tlaic-color-primary-soft, #f3e8ff);
-}
 .model-setup-form,
 .model-setup-done {
   margin-top: 24px;

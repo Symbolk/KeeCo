@@ -370,7 +370,7 @@ function SessionLayoutHost({
         }}
       >
         <Heart size={15} aria-hidden />
-        {interfaceCopy('知伴')}
+        {interfaceCopy('扣嗒')}
       </SidebarLink>
       <MeetingAgendaNavigation />
       <div className="sess-history-scroll">

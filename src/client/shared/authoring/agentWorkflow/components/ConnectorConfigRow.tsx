@@ -1,5 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ConnectServiceForm } from '../../../connections/ConnectServiceForm';
+import {
+  ConnectServiceForm,
+  type ServiceProvider,
+  type ServiceCredentialTarget
+} from '../../../connections/ConnectServiceForm';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
@@ -45,6 +49,11 @@ export function ConnectorConfigRow({
   void interfaceLanguage;
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  const [connect, setConnect] = useState<{
+    provider: ServiceProvider;
+    target?: ServiceCredentialTarget;
+  }>();
+  const [busy, setBusy] = useState(false);
   const bindings = spec.connectorBindings ?? [];
   const accounts = useQuery({
     queryKey: ['agent-connector-accounts', user?.tenantId, user?.id],
@@ -64,7 +73,10 @@ export function ConnectorConfigRow({
     onChange(updated);
   };
   const close = () => {
-    setOpen(false);
+    if (!busy) {
+      setOpen(false);
+      setConnect(undefined);
+    }
   };
   return (
     <div className="agent-plugin-row">
@@ -73,9 +85,6 @@ export function ConnectorConfigRow({
       </span>
       <div className="agent-plugin-row-copy">
         <strong>{interfaceCopy('连接器')}</strong>
-        <Typography.Text type="secondary">
-          {interfaceCopy('选择外部账号及允许智能体执行的操作')}
-        </Typography.Text>
         {bindings.map((binding) => {
           const account = accounts.data?.connections.find(
             (item) => item.connectionId === binding.connectionId
@@ -86,9 +95,7 @@ export function ConnectorConfigRow({
                 {account?.accountLabel ?? binding.connectorId} · {binding.operations.join('、')}
               </span>
               {account && account.status !== 'active' ? (
-                <Typography.Text type="danger">
-                  {interfaceCopy('授权已失效，请重新选择')}
-                </Typography.Text>
+                <Typography.Text type="danger">{interfaceCopy('授权已失效')}</Typography.Text>
               ) : null}
               <ConfirmActionButton
                 type="text"
@@ -112,95 +119,147 @@ export function ConnectorConfigRow({
         {interfaceCopy('选择连接器')}
       </Button>
       <Drawer title={interfaceCopy('连接器账号')} open={open} onClose={close} overlaySize="compact">
-        {accounts.isLoading || catalog.isLoading ? (
-          <p role="status">{interfaceCopy('正在读取账号…')}</p>
-        ) : null}
-        {accounts.error || catalog.error ? (
-          <p role="alert">
-            {interfaceCopy('无法读取连接器，请稍后重试。')}
-            <Button
-              type="text"
-              onClick={() => {
-                void accounts.refetch();
-                void catalog.refetch();
-              }}
-            >
-              {interfaceCopy('重试')}
+        {connect ? (
+          <>
+            <Button type="text" disabled={busy} onClick={() => setConnect(undefined)}>
+              {interfaceCopy('返回账号列表')}
             </Button>
-          </p>
-        ) : null}
-        {!accounts.isLoading &&
-        !accounts.error &&
-        !accounts.data?.connections.some((item) => item.kind === 'service') ? (
-          <Empty description={interfaceCopy('暂无已连接账号')} />
-        ) : null}
-        {(catalog.data?.connectors ?? [])
-          .filter((connector) => connector.kind === 'service')
-          .map((connector) => {
-            const selected = bindings.find((item) => item.connectorId === connector.connectorId);
-            const available = (accounts.data?.connections ?? []).filter(
-              (item) => item.kind === 'service' && item.connectorId === connector.connectorId
-            );
-            const account = available.find((item) => item.connectionId === selected?.connectionId);
-            return (
-              <section key={connector.connectorId} style={{ marginBottom: 24 }}>
-                <h3>{connector.title}</h3>
-                <Select
-                  style={{ width: '100%' }}
-                  aria-label={interfaceCopy('{{v0}} 账号', { v0: connector.title })}
-                  placeholder={interfaceCopy('选择已授权账号')}
-                  allowClear
-                  disabled={disabled}
-                  value={selected?.connectionId}
-                  options={available.map((item) => ({
-                    value: item.connectionId,
-                    label: `${item.accountLabel}${item.status === 'active' ? '' : '（授权已失效）'}`,
-                    disabled: item.status !== 'active'
-                  }))}
-                  onChange={(id: string | undefined) => {
-                    const next = bindings.filter(
-                      (item) => item.connectorId !== connector.connectorId
-                    );
-                    const chosen = available.find((item) => item.connectionId === id);
-                    if (chosen)
-                      next.push({
-                        connectorId: connector.connectorId,
-                        connectionId: chosen.connectionId,
-                        operations: [...chosen.grantedOperations]
-                      });
-                    update(next);
+            <ConnectServiceForm
+              initialProvider={connect.provider}
+              connection={connect.target}
+              disabled={disabled}
+              onBusyChange={setBusy}
+              onConnected={async () => {
+                await accounts.refetch();
+                setConnect(undefined);
+              }}
+            />
+          </>
+        ) : (
+          <>
+            {accounts.isLoading || catalog.isLoading ? (
+              <p role="status">{interfaceCopy('正在读取账号…')}</p>
+            ) : null}
+            {accounts.error || catalog.error ? (
+              <p role="alert">
+                {interfaceCopy('无法读取连接器，请稍后重试。')}
+                <Button
+                  type="text"
+                  onClick={() => {
+                    void accounts.refetch();
+                    void catalog.refetch();
                   }}
-                />
-                {account && selected ? (
-                  <Checkbox.Group
-                    aria-label={interfaceCopy('{{v0}} 允许的操作', { v0: connector.title })}
-                    value={selected.operations}
-                    disabled={disabled || account.status !== 'active'}
-                    options={connector.operations
-                      .filter((op) => account.grantedOperations.includes(op.id))
-                      .map((op) => ({ label: op.title, value: op.id }))}
-                    onChange={(operations) => {
-                      if (operations.length)
-                        update(
-                          bindings.map((item) =>
-                            item === selected
-                              ? { ...item, operations: operations.map(String) }
-                              : item
-                          )
+                >
+                  {interfaceCopy('重试')}
+                </Button>
+              </p>
+            ) : null}
+            {!accounts.isLoading &&
+            !accounts.error &&
+            !accounts.data?.connections.some((item) => item.kind === 'service') ? (
+              <Empty description={interfaceCopy('暂无已连接账号')} />
+            ) : null}
+            {(catalog.data?.connectors ?? [])
+              .filter((connector) => connector.kind === 'service')
+              .map((connector) => {
+                const selected = bindings.find(
+                  (item) => item.connectorId === connector.connectorId
+                );
+                const available = (accounts.data?.connections ?? []).filter(
+                  (item) => item.kind === 'service' && item.connectorId === connector.connectorId
+                );
+                const account = available.find(
+                  (item) => item.connectionId === selected?.connectionId
+                );
+                return (
+                  <section key={connector.connectorId} style={{ marginBottom: 24 }}>
+                    <h3>{connector.title}</h3>
+                    {['github', 'gitee', 'http-request'].includes(connector.connectorId) && (
+                      <Button
+                        type="text"
+                        disabled={disabled}
+                        onClick={() =>
+                          setConnect({ provider: connector.connectorId as ServiceProvider })
+                        }
+                      >
+                        {interfaceCopy('连接 {{v0}}', { v0: connector.title })}
+                      </Button>
+                    )}
+                    {account &&
+                      account.status !== 'revoked' &&
+                      ['github', 'gitee'].includes(connector.connectorId) && (
+                        <Button
+                          type="text"
+                          disabled={disabled}
+                          onClick={() =>
+                            setConnect({
+                              provider: connector.connectorId as ServiceProvider,
+                              target: {
+                                connectionId: account.connectionId,
+                                provider: connector.connectorId as 'github' | 'gitee',
+                                accountLabel: account.accountLabel
+                              }
+                            })
+                          }
+                        >
+                          {interfaceCopy('重新授权')}
+                        </Button>
+                      )}
+                    <Select
+                      style={{ width: '100%' }}
+                      aria-label={interfaceCopy('{{v0}} 账号', { v0: connector.title })}
+                      placeholder={interfaceCopy('选择已授权账号')}
+                      allowClear
+                      disabled={disabled}
+                      value={selected?.connectionId}
+                      options={available.map((item) => ({
+                        value: item.connectionId,
+                        label: `${item.accountLabel}${item.status === 'active' ? '' : '（授权已失效）'}`,
+                        disabled: item.status !== 'active'
+                      }))}
+                      onChange={(id: string | undefined) => {
+                        const next = bindings.filter(
+                          (item) => item.connectorId !== connector.connectorId
                         );
-                    }}
-                  />
-                ) : null}
-              </section>
-            );
-          })}
-        {catalog.data?.connectors.some((item) => item.connectorId === 'http-request') ? (
-          <ConnectServiceForm
-            key={String(open)}
-            disabled={disabled}
-            onConnected={() => accounts.refetch()}
-          />
-        ) : null}
+                        const chosen = available.find((item) => item.connectionId === id);
+                        if (chosen)
+                          next.push({
+                            connectorId: connector.connectorId,
+                            connectionId: chosen.connectionId,
+                            operations: chosen.grantedOperations.filter((operation) =>
+                              connector.operations.some((item) => item.id === operation)
+                            )
+                          });
+                        update(next);
+                      }}
+                    />
+                    {account && selected ? (
+                      <Checkbox.Group
+                        aria-label={interfaceCopy('{{v0}} 允许的操作', { v0: connector.title })}
+                        value={selected.operations}
+                        disabled={disabled || account.status !== 'active'}
+                        options={connector.operations
+                          .filter((op) => account.grantedOperations.includes(op.id))
+                          .map((op) => ({ label: op.title, value: op.id }))}
+                        onChange={(operations) => {
+                          if (!operations.length)
+                            update(bindings.filter((item) => item !== selected));
+                          else
+                            update(
+                              bindings.map((item) =>
+                                item === selected
+                                  ? { ...item, operations: operations.map(String) }
+                                  : item
+                              )
+                            );
+                        }}
+                      />
+                    ) : null}
+                  </section>
+                );
+              })}
+          </>
+        )}
       </Drawer>
     </div>
   );

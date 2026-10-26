@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, BellOff, GripHorizontal, Minus, Settings2, X } from 'lucide-react';
+import { ArrowUpRight, BellOff, CalendarClock, ListTodo, Minus, Settings2, X } from 'lucide-react';
 import { useAuth } from '@keeco/shared/auth';
 import { Button } from '@keeco/components/basic';
-import { apiGet } from '@keeco/shared/api';
-import type { RunningAgentsSnapshot } from '@keeco/contracts';
 import { OfficePreviewProvider } from '../../shared/agent/OfficePreview';
 import { personalCompanionApi } from '../session/personalCompanionApi';
 import { useSessionView } from '../session/useSessionView';
 import SessionComposerAdapter from '../session/SessionComposerAdapter';
-import SessionTimeline from '../session/SessionTimeline';
 import InteractionDock from '../genui/InteractionDock';
 import { pendingApprovals } from '../genui/approvalPresentation';
 import { openQuestions, orderedItems } from '../session/sessionReducer';
 import { useSessionApi } from '../session/SessionAccess';
-import { loadHomeTodos } from '../desktop/homeDashboardData';
 import { CompanionExecutionAccess } from './CompanionExecutionAccess';
 import { useCompanionWindow } from './useCompanionWindow';
+import { useCompanionSignals } from './useCompanionSignals';
 import '../session/session.css';
 import './CompanionWidget.css';
 
@@ -24,9 +21,30 @@ type Activity = 'idle' | 'working' | 'attention' | 'offline';
 type WindowControl = ReturnType<typeof useCompanionWindow>;
 export default function CompanionWidget() {
   const host = useCompanionWindow();
-  const [activity, setActivity] = useState<Activity>('idle');
+  const [activityState, setActivityState] = useState<{ actor: string; value: Activity }>({
+    actor: '',
+    value: 'idle'
+  });
   const { user, status } = useAuth();
   const actor = `${user?.accountId ?? ''}:${user?.tenantId ?? ''}:${user?.id ?? ''}`;
+  const activity = activityState.actor === actor ? activityState.value : 'idle';
+  const setActivity = useCallback((value: Activity) => setActivityState({ actor, value }), [actor]);
+  const signals = useCompanionSignals(
+    actor,
+    host.available && !!host.state?.enabled && status === 'authenticated' && !!user?.accountId
+  );
+  const robotActivity = !user
+    ? 'offline'
+    : signals.newTodo
+      ? 'new-todo'
+      : activity === 'attention'
+        ? 'attention'
+        : signals.next
+          ? 'agenda'
+          : signals.runningIds.length || activity === 'working'
+            ? 'working'
+            : activity;
+  const open = (route: string) => void host.command({ action: 'open', route });
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     document.documentElement.classList.add('companion-widget-document');
@@ -38,7 +56,7 @@ export default function CompanionWidget() {
   if (!host.available)
     return (
       <p>
-        请在 KeeCo 桌面客户端打开知伴浮窗。<a href="/">返回 KeeCo</a>
+        请在 KeeCo 桌面客户端打开扣嗒浮窗。<a href="/">返回 KeeCo</a>
       </p>
     );
   return (
@@ -54,23 +72,24 @@ export default function CompanionWidget() {
       }}
     >
       <div className="companion-widget-mini">
-        <div className="companion-widget-drag" title="拖动知伴">
-          <GripHorizontal size={20} aria-hidden />
-        </div>
         <button
           ref={trigger}
           className="companion-robot"
-          data-activity={user ? activity : 'offline'}
-          aria-label={host.state?.expanded ? '收起知伴机器人' : '展开知伴'}
+          data-activity={robotActivity}
+          aria-label={host.state?.expanded ? '收起扣嗒机器人' : '展开扣嗒'}
           aria-expanded={host.state?.expanded ?? false}
           title={
-            activity === 'attention'
-              ? '有待确认事项'
-              : activity === 'working'
-                ? '知伴正在执行任务'
-                : activity === 'offline'
-                  ? '连接未就绪'
-                  : '知伴'
+            signals.newTodo
+              ? '新增待办'
+              : signals.next
+                ? '30 分钟内有日程'
+                : activity === 'attention'
+                  ? '有待确认事项'
+                  : activity === 'working'
+                    ? '扣嗒正在执行任务'
+                    : activity === 'offline'
+                      ? '连接未就绪'
+                      : '扣嗒'
           }
           disabled={!host.state}
           onClick={() =>
@@ -87,56 +106,99 @@ export default function CompanionWidget() {
           }}
         >
           <span className="companion-robot-antenna" aria-hidden />
+          <span className="companion-robot-shell" title="拖动扣嗒" aria-hidden />
           <span className="companion-robot-face" aria-hidden>
-            <i />
-            <i />
+            <svg className="companion-robot-mark" viewBox="0 0 240 180" focusable="false">
+              <path d="M105 53 C92 37 74 36 59 50 L33 73 C16 88 17 112 33 126 C48 139 67 138 82 125 L155 68 C173 54 194 56 207 68 C224 83 225 106 209 121 C195 135 176 133 163 120" />
+            </svg>
           </span>
           <span className="companion-robot-feet" aria-hidden />
           {host.state?.quiet && <BellOff className="companion-robot-quiet" size={13} aria-hidden />}
         </button>
+        {signals.runningIds.length > 0 && (
+          <button
+            className="companion-signal companion-signal-running"
+            aria-label={`${signals.runningIds.length} 个会话正在执行`}
+            title={`${signals.runningIds.length} 个会话正在执行`}
+            onClick={() =>
+              open(signals.runningIds.length === 1 ? `/session/${signals.runningIds[0]}` : '/')
+            }
+          >
+            {signals.runningIds.length}
+          </button>
+        )}
+        {signals.next && (
+          <button
+            className="companion-signal companion-signal-agenda"
+            aria-label="查看邻近日程"
+            title={`30 分钟内：${signals.next.title}`}
+            onClick={() => open(`/session/agenda?event=${signals.next!.id}`)}
+          >
+            <CalendarClock size={15} />
+          </button>
+        )}
+        {signals.todoCount > 0 && (
+          <button
+            className="companion-signal companion-signal-todos"
+            data-new={signals.newTodo}
+            aria-label={`查看待办，已读取 ${signals.todoCount} 项${signals.partialTodos ? '，还有未读取事项' : ''}`}
+            title={signals.newTodo ? '新增待办' : '查看待办'}
+            onClick={() => open('/?homeTab=todos')}
+          >
+            <ListTodo size={15} />
+          </button>
+        )}
         {host.error && (
           <span className="companion-mini-error" role="alert" title={host.error}>
             操作失败
           </span>
         )}
       </div>
-      <section className="companion-widget-panel" hidden={!host.state?.expanded} aria-label="知伴">
+      <section className="companion-widget-panel" hidden={!host.state?.expanded} aria-label="扣嗒">
         <header className="companion-widget-header">
-          <strong>知伴</strong>
+          <strong>扣嗒</strong>
           <Button
             type="text"
-            aria-label="本机知伴免打扰"
+            aria-label="本机扣嗒免打扰"
             aria-pressed={host.state?.quiet}
             disabled={host.busy}
-            title="暂停本机知伴弹出提醒，任务继续运行"
+            title="暂停本机扣嗒弹出提醒，任务继续运行"
             onClick={() => void host.command({ action: 'quiet', value: !host.state?.quiet })}
           >
             <BellOff size={17} />
           </Button>
           <Button
             type="text"
-            aria-label="知伴设置"
+            aria-label="扣嗒设置"
             onClick={() => void host.command({ action: 'open', route: '/settings/companion' })}
           >
             <Settings2 size={17} />
           </Button>
           <Button
             type="text"
-            aria-label="收起知伴"
+            aria-label="收起扣嗒"
             onClick={() => void host.command({ action: 'collapse' })}
           >
             <Minus size={18} />
           </Button>
           <Button
             type="text"
-            aria-label="隐藏知伴浮窗"
-            title="可从 KeeCo 托盘或知伴设置中恢复"
+            aria-label="隐藏扣嗒浮窗"
+            title="可从 KeeCo 托盘或扣嗒设置中恢复"
             onClick={() => void host.command({ action: 'hide' })}
           >
             <X size={18} />
           </Button>
         </header>
         {host.error && <p role="alert">{host.error}</p>}
+        {signals.unavailable && (
+          <p role="status">
+            部分状态读取失败{' '}
+            <Button type="text" onClick={() => void signals.retry()}>
+              重试
+            </Button>
+          </p>
+        )}
         {status === 'loading' ? (
           <p role="status">正在验证账号…</p>
         ) : !user?.accountId ? (
@@ -145,7 +207,12 @@ export default function CompanionWidget() {
           </Button>
         ) : (
           <OfficePreviewProvider key={actor}>
-            <CompanionContent host={host} actor={actor} onActivity={setActivity} />
+            <CompanionContent
+              host={host}
+              actor={actor}
+              observedAt={signals.observedAt}
+              onActivity={setActivity}
+            />
           </OfficePreviewProvider>
         )}
       </section>
@@ -156,13 +223,14 @@ export default function CompanionWidget() {
 function CompanionContent({
   host,
   actor,
+  observedAt,
   onActivity
 }: {
   host: WindowControl;
   actor: string;
+  observedAt: number;
   onActivity(activity: Activity): void;
 }) {
-  const [tab, setTab] = useState<'conversation' | 'tasks'>('conversation');
   const [started, setStarted] = useState(false);
   useEffect(() => {
     if (host.state?.expanded) setStarted(true);
@@ -175,129 +243,38 @@ function CompanionContent({
     retry: false,
     staleTime: Infinity
   });
-  const running = useQuery({
-    queryKey: ['companion-widget-running', actor],
-    queryFn: () => apiGet<RunningAgentsSnapshot>('/api/v1/running-agents'),
-    enabled: started && !!host.state?.expanded,
-    refetchInterval: host.state?.expanded ? 15000 : false,
-    retry: false
-  });
-  const todos = useQuery({
-    queryKey: ['companion-widget-todos', actor],
-    queryFn: ({ signal }) => loadHomeTodos(undefined, signal),
-    enabled: !!host.state?.expanded && tab === 'tasks',
-    staleTime: 15000,
-    retry: false
-  });
   const open = (route: string) => void host.command({ action: 'open', route });
-  const sessions =
-    running.data?.agents
-      .filter((agent) => agent.scope === 'keeco')
-      .flatMap((agent) => agent.sessions) ?? [];
   return (
-    <>
-      <nav className="companion-widget-tabs" aria-label="知伴视图">
-        <button onClick={() => setTab(tab === 'tasks' ? 'conversation' : 'tasks')}>
-          {tab === 'tasks' ? '返回当前事项' : '执行与待确认'}
-        </button>
-        <Button
-          type="text"
-          aria-label="在 KeeCo 中查看完整记录"
-          onClick={() => open(`/session/${companion.data?.companion.sessionId ?? 'companion'}`)}
-        >
-          <ArrowUpRight size={18} />
-        </Button>
-      </nav>
-      <div className="companion-widget-conversation" hidden={tab !== 'conversation'}>
-        {companion.data ? (
-          <CompanionConversation
-            sessionId={companion.data.companion.sessionId}
-            open={open}
-            onActivity={onActivity}
-          />
-        ) : (
-          <p role={companion.isError ? 'alert' : 'status'}>
-            {companion.isError ? '会话读取失败' : '正在读取会话…'}
-            {companion.isError && (
-              <Button type="text" onClick={() => void companion.refetch()}>
-                重试
-              </Button>
-            )}
-          </p>
-        )}
-      </div>
-      {tab === 'tasks' && (
-        <div className="companion-widget-tasks">
-          <h2>正在执行</h2>
-          {running.isError ? (
-            <p role="alert">
-              任务读取失败
-              <Button type="text" onClick={() => void running.refetch()}>
-                重试
-              </Button>
-            </p>
-          ) : running.isPending ? (
-            <p role="status">正在读取…</p>
-          ) : !sessions.length ? (
-            <p>当前没有正在执行的 KeeCo 任务</p>
-          ) : (
-            <ul>
-              {sessions.map((item) => (
-                <li key={item.sessionId}>
-                  <button onClick={() => open(`/session/${item.sessionId}`)}>{item.title}</button>
-                </li>
-              ))}
-            </ul>
+    <div className="companion-widget-conversation">
+      {companion.data ? (
+        <CompanionConversation
+          sessionId={companion.data.companion.sessionId}
+          observedAt={observedAt}
+          open={open}
+          onActivity={onActivity}
+        />
+      ) : (
+        <p role={companion.isError ? 'alert' : 'status'}>
+          {companion.isError ? '会话读取失败' : '正在读取会话…'}
+          {companion.isError && (
+            <Button type="text" onClick={() => void companion.refetch()}>
+              重试
+            </Button>
           )}
-          <h2>待确认</h2>
-          {todos.isError ? (
-            <p role="alert">
-              待确认事项读取失败
-              <Button type="text" onClick={() => void todos.refetch()}>
-                重试
-              </Button>
-            </p>
-          ) : todos.isPending ? (
-            <p role="status">正在读取…</p>
-          ) : (
-            <>
-              {!todos.data.todos.length && <p>最近会话中没有待确认事项</p>}
-              <ul>
-                {todos.data.todos.map((todo) => (
-                  <li key={`${todo.sessionId}:${todo.itemId}`}>
-                    <button
-                      onClick={() =>
-                        open(
-                          `/session/${todo.sessionId}?highlightItem=${encodeURIComponent(todo.itemId)}`
-                        )
-                      }
-                    >
-                      {todo.title || todo.sessionTitle}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {(todos.data.failed > 0 || todos.data.truncated) && (
-                <p role="status">部分事项未能读取，请在 KeeCo 中查看。</p>
-              )}
-              {todos.data.nextCursor && (
-                <Button type="text" onClick={() => open('/')}>
-                  查看更早的会话
-                </Button>
-              )}
-            </>
-          )}
-        </div>
+        </p>
       )}
-    </>
+    </div>
   );
 }
+
 function CompanionConversation({
   sessionId,
+  observedAt,
   open,
   onActivity
 }: {
   sessionId: string;
+  observedAt: number;
   open(route: string): void;
   onActivity(activity: Activity): void;
 }) {
@@ -317,22 +294,36 @@ function CompanionConversation({
   useEffect(() => {
     onActivity(activity);
   }, [activity, onActivity]);
+  const refresh = session.refresh;
+  const revoked = state.connection === 'revoked';
+  useEffect(() => {
+    // Native accessory windows may suspend their stream when the main app gains focus.
+    // Reconcile the same session with the successful host-wide status observation.
+    if (observedAt && !revoked) void refresh();
+  }, [observedAt, refresh, revoked]);
   return (
     <>
-      <SessionTimeline
-        presentation="assistant"
-        agentProfile={{ name: '知伴' }}
-        state={state}
-        draft={false}
-        sessionKey={sessionId}
-        hasOlder={session.hasOlder}
-        loadingOlder={session.loadingOlder}
-        onLoadOlder={session.loadOlder}
-        onSurfaceApplied={() => void session.refresh()}
-        onOpenArtifact={() => open(`/session/${sessionId}`)}
-        onOpenSession={(id) => open(`/session/${id}`)}
-      />
-      {state.status === 'error' && (
+      <div className="companion-widget-status">
+        <span role={activity === 'offline' ? 'alert' : 'status'}>
+          {state.connection === 'revoked'
+            ? '会话访问已失效'
+            : activity === 'offline'
+              ? '连接中断'
+              : state.status !== 'ready' || state.connection === 'connecting'
+                ? '正在连接…'
+                : activity === 'attention'
+                  ? '等待你的确认'
+                  : activity === 'working'
+                    ? '正在执行'
+                    : state.session?.lifecycle === 'archived'
+                      ? '会话已归档'
+                      : '已连接'}
+        </span>
+        <Button type="text" onClick={() => open(`/session/${sessionId}`)}>
+          在主应用查看 <ArrowUpRight size={16} />
+        </Button>
+      </div>
+      {activity === 'offline' && state.connection !== 'revoked' && (
         <Button type="text" onClick={() => void session.refresh()}>
           重新连接
         </Button>

@@ -95,7 +95,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
       toolOptions.push({ value: id, label: `${id}（当前不可用）`, disabled: true });
   const dirty = !!record && JSON.stringify(record.settings) !== baseline;
   useEffect(() => {
-    host?.setCloseWarning(dirty ? '知伴设置尚未保存。' : undefined);
+    host?.setCloseWarning(dirty ? '扣嗒设置尚未保存。' : undefined);
     return () => host?.setCloseWarning(undefined);
   }, [dirty, host]);
   useEffect(() => {
@@ -175,17 +175,17 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           )
         }
       />
-      {!settingsLayout && <h1>{interfaceCopy('知伴')}</h1>}
+      {!settingsLayout && <h1>{interfaceCopy('扣嗒')}</h1>}
       {host?.titlebarElement ? (
         createPortal(
           <Link className="companion-settings-link" to="/session/companion">
-            {interfaceCopy('打开知伴')}
+            {interfaceCopy('打开扣嗒')}
           </Link>,
           host.titlebarElement
         )
       ) : (
         <div className="companion-settings-entry">
-          <Link to="/session/companion">{interfaceCopy('打开知伴')}</Link>
+          <Link to="/session/companion">{interfaceCopy('打开扣嗒')}</Link>
         </div>
       )}
       <CompanionWindowSettings />
@@ -205,7 +205,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
       ) : (
         <>
           {query.data?.runtime.state === 'unavailable' && (
-            <Alert type="warning" title={interfaceCopy('此宿主当前无法执行知伴任务')} />
+            <Alert type="warning" title={interfaceCopy('此宿主当前无法执行扣嗒任务')} />
           )}
           <AppearanceRow
             title={interfaceCopy('任务执行')}
@@ -420,7 +420,7 @@ export function CompanionSettingsForm({ accountId }: { accountId?: string }) {
           <AppearanceRow title={interfaceCopy('模型')}>
             <Select
               {...appearanceSelectProps}
-              aria-label={interfaceCopy('知伴模型')}
+              aria-label={interfaceCopy('扣嗒模型')}
               value={selected}
               options={options}
               loading={models.isLoading}

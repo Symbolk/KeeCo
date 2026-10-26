@@ -24,7 +24,8 @@ export const feishuCredential = z
     subject: z.string().min(1),
     tenant: z.string().min(1),
     label: z.string(),
-    scopes: z.array(z.string())
+    scopes: z.array(z.string()),
+    tokenVersion: z.literal('v3').optional()
   })
   .strict();
 export type FeishuCredential = z.infer<typeof feishuCredential>;
@@ -86,12 +87,57 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       .parse(response['data']);
     return { subject: value.open_id, tenant: value.tenant_key, label: value.name };
   }
-  async function token(app: FeishuApp, grant: object): Promise<FeishuCredential> {
-    const raw = await request('authen/v2/oauth/token', undefined, {
-      client_id: app.clientId,
-      client_secret: app.clientSecret,
-      ...grant
-    });
+  async function accountsRequest(
+    path: '/oauth/v1/app/registration' | '/oauth/v1/device_authorization' | '/oauth/v3/token',
+    body: Record<string, string>,
+    app?: FeishuApp
+  ) {
+    try {
+      const response = await fetchImpl('https://accounts.feishu.cn' + path, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          ...(app
+            ? {
+                authorization:
+                  'Basic ' + Buffer.from(app.clientId + ':' + app.clientSecret).toString('base64')
+              }
+            : {})
+        },
+        body: new URLSearchParams(body).toString()
+      });
+      if (!response.body) throw new Error('empty response');
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const item = await reader.read();
+          if (item.done) break;
+          size += item.value.byteLength;
+          if (size > 64 * 1024) throw new Error('response too large');
+          chunks.push(item.value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+      const raw = object.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      if (!raw['error'] && (!response.ok || (raw['code'] !== undefined && raw['code'] !== 0)))
+        throw new Error('provider refused');
+      return raw;
+    } catch {
+      throw new Error('无法连接飞书授权服务，请重试');
+    }
+  }
+  async function credentialFromToken(
+    app: FeishuApp,
+    raw: Record<string, unknown>,
+    tokenVersion?: 'v3'
+  ): Promise<FeishuCredential> {
+    if (raw['token_type'] !== undefined && String(raw['token_type']).toLowerCase() !== 'bearer')
+      throw new Error('飞书返回了不支持的令牌类型，请重新授权');
     const result = z
       .object({
         access_token: z.string().min(1),
@@ -106,7 +152,9 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       throw new Error('未获得飞书日历读取和离线访问权限，请重新授权');
     const verified = await identity(result.access_token);
     return {
-      ...app,
+      clientId: app.clientId,
+      clientSecret: app.clientSecret,
+      ...(tokenVersion ? { tokenVersion } : {}),
       ...verified,
       scopes,
       accessToken: result.access_token,
@@ -115,6 +163,18 @@ export function createFeishuApi(fetchImpl: typeof fetch = fetch, now = () => Dat
       refreshExpiresAt: now() + result.refresh_token_expires_in * 1000
     };
   }
-  return { request, identity, token, now };
+  async function token(
+    app: FeishuApp & { tokenVersion?: 'v3' | undefined },
+    grant: Record<string, string>
+  ): Promise<FeishuCredential> {
+    const body = { client_id: app.clientId, client_secret: app.clientSecret, ...grant };
+    const raw =
+      app.tokenVersion === 'v3'
+        ? await accountsRequest('/oauth/v3/token', body)
+        : await request('authen/v2/oauth/token', undefined, body);
+    if (raw['error']) throw new Error('飞书授权已失效，请重新授权');
+    return credentialFromToken(app, raw, app.tokenVersion);
+  }
+  return { request, identity, token, credentialFromToken, accountsRequest, now };
 }
 export type FeishuApi = ReturnType<typeof createFeishuApi>;

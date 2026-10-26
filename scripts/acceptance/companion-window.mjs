@@ -61,6 +61,7 @@ const model = createServer(async (req, res) => {
         function: { name: name(operation), arguments: JSON.stringify(args) }
       };
   }
+  if (modelTrace.length === 1) await new Promise((done) => setTimeout(done, 12_000));
   const message = {
     role: 'assistant',
     content: call ? null : responseText,
@@ -210,7 +211,7 @@ try {
   assert.ok(widget, 'native companion window exists');
   widget.setDefaultTimeout(20000);
   await widget.reload();
-  await widget.getByRole('button', { name: '展开知伴', exact: true }).waitFor();
+  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).waitFor();
   await desktop.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows().find((w) =>
       w.webContents.getURL().includes('/companion-widget')
@@ -235,11 +236,11 @@ try {
     await widget.evaluate(() => globalThis.keecoHost.controlCompanion({ action: 'collapse' }));
     assert.deepEqual(await assertStationary(`native_collapsed_stays_still_${i}`), initialBounds);
   }
-  await widget.evaluate(() =>
-    globalThis.keecoHost.controlCompanion({ action: 'move', direction: 'up' })
-  );
+  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).focus();
+  await widget.keyboard.press('ArrowUp');
   const movedBounds = await assertStationary('native_keyboard_move_stays_still');
   assert.equal(movedBounds.y, initialBounds.y - 32);
+  await widget.locator('.companion-robot').evaluate((element) => element.blur());
   await widget.screenshot({ path: join(evidence, 'robot.png') });
   assert.equal(
     await widget.evaluate(async () => {
@@ -267,7 +268,7 @@ try {
     'denied'
   );
   report.checks.push('native_widget_rejects_privileged_main_ipc_and_external_routes');
-  await widget.getByRole('button', { name: '展开知伴', exact: true }).click();
+  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).click();
   await widget.locator('.companion-execution-access summary').click();
   await widget.getByRole('button', { name: '允许处理 KeeCo 日程' }).click();
   await widget.getByText('已允许处理 KeeCo 日程', { exact: true }).waitFor();
@@ -275,14 +276,18 @@ try {
   const input = widget.locator('textarea').first();
   await input.waitFor();
   await input.fill('保留浮窗草稿');
-  await widget.getByRole('button', { name: '收起知伴', exact: true }).click();
-  await widget.getByRole('button', { name: '展开知伴', exact: true }).click();
+  await widget.getByRole('button', { name: '收起扣嗒', exact: true }).click();
+  await widget.getByRole('button', { name: '展开扣嗒', exact: true }).click();
   assert.equal(await input.inputValue(), '保留浮窗草稿');
   report.checks.push('collapse_expand_keeps_draft_and_same_session');
   await input.fill(
     '请在 KeeCo 中创建 AOS 中层会议，2026 年 10 月 29 日北京时间 10:00 到 11:00，不发送邀请。'
   );
   await input.press('Enter');
+  await widget.getByRole('button', { name: '1 个会话正在执行', exact: true }).waitFor();
+  assert.equal(await widget.locator('.companion-robot').getAttribute('data-activity'), 'working');
+  await widget.screenshot({ path: join(evidence, 'working.png') });
+  report.checks.push('active_session_count_and_working_signal');
   let events = [];
   for (let i = 0; i < 90; i++) {
     const approve = widget
@@ -307,19 +312,103 @@ try {
     await new Promise((done) => setTimeout(done, 250));
   }
   assert.equal(detail.liveRun, null, 'task must settle after its actual calendar receipt');
-  await widget.getByText(responseText, { exact: true }).waitFor();
-  await widget.locator('.sess-live').waitFor({ state: 'hidden' });
-  report.checks.push('same_session_task_settles_and_displays_result');
+  assert.equal(await widget.locator('.sess-timeline-frame').count(), 0);
+  assert.equal(await widget.getByText(responseText, { exact: true }).count(), 0);
+  report.checks.push('widget_keeps_composer_without_independent_history');
   report.event = events.find((event) => event.title === 'AOS 中层会议');
 
+  await widget.getByText('已连接', { exact: true }).waitFor();
   await widget.screenshot({ path: join(evidence, 'current-task.png') });
   const companion = await request('/api/v1/personal-companion');
-  await widget.getByRole('button', { name: '在 KeeCo 中查看完整记录' }).click();
+  await widget.getByRole('button', { name: '在主应用查看' }).click();
   await main.waitForURL((url) => url.pathname === `/session/${companion.companion.sessionId}`);
+  await main.getByText(responseText, { exact: true }).first().waitFor();
+  report.checks.push('same_session_result_visible_in_main_application');
+  const source = await request('/api/v1/meeting-agenda', {
+    action: 'create-source',
+    provider: 'feishu',
+    label: '隔离提醒日历'
+  });
+  const nearby = await request('/api/v1/meeting-agenda', {
+    action: 'create-event',
+    sourceId: source.source.id,
+    commandKey: 'kouda-nearby-acceptance',
+    event: {
+      title: '即将开始的隔离日程',
+      startsAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 40 * 60_000).toISOString()
+    }
+  });
+  await widget.getByRole('button', { name: '查看邻近日程' }).waitFor({ timeout: 45_000 });
+  assert.equal(await widget.locator('.companion-robot').getAttribute('data-activity'), 'agenda');
+  await widget.getByRole('button', { name: '查看邻近日程' }).click();
+  await main.waitForURL(
+    (url) => url.pathname === '/session/agenda' && url.searchParams.get('event') === nearby.event.id
+  );
+  await request('/api/v1/personal-todos', {
+    title: '新增隔离待办',
+    commandKey: 'kouda-todo-acceptance'
+  });
+  await widget.locator('.companion-signal-todos[data-new="true"]').waitFor({ timeout: 45_000 });
+  await widget.screenshot({ path: join(evidence, 'signals.png') });
+  await widget.locator('.companion-signal-todos').click();
+  await main.waitForURL(
+    (url) => url.pathname === '/' && url.searchParams.get('homeTab') === 'todos'
+  );
+  await main.getByText('新增隔离待办', { exact: true }).waitFor();
   await widget.evaluate(() =>
     globalThis.keecoHost.controlCompanion({ action: 'quiet', value: true })
   );
-  await widget.getByRole('button', { name: '隐藏知伴浮窗' }).click();
+  const animations = () =>
+    widget.evaluate(() => [
+      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-robot-shell'))
+        .animationName,
+      globalThis.getComputedStyle(
+        globalThis.document.querySelector('.companion-robot-antenna'),
+        '::before'
+      ).animationName,
+      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-signal-todos'))
+        .animationName
+    ]);
+  assert.deepEqual(await animations(), ['none', 'none', 'none']);
+  await widget.evaluate(() =>
+    globalThis.keecoHost.controlCompanion({ action: 'quiet', value: false })
+  );
+  await widget.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual(await animations(), ['none', 'none', 'none']);
+  await widget.emulateMedia({ reducedMotion: 'no-preference' });
+  await widget.evaluate(() =>
+    globalThis.keecoHost.controlCompanion({ action: 'quiet', value: true })
+  );
+  report.checks.push('nearby_agenda_new_todo_routes_quiet_and_reduced_motion');
+  const lightBackground = await widget
+    .locator('.companion-widget-panel')
+    .evaluate((element) => globalThis.getComputedStyle(element).backgroundColor);
+  await main.goto(origin + '/settings');
+  await main.getByRole('button', { name: '暗色', exact: true }).click();
+  await widget.waitForFunction(
+    (light) =>
+      globalThis.getComputedStyle(globalThis.document.querySelector('.companion-widget-panel'))
+        .backgroundColor !== light,
+    lightBackground
+  );
+  await widget.screenshot({ path: join(evidence, 'dark.png') });
+  await desktop.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows().find((w) =>
+      w.webContents.getURL().includes('/companion-widget')
+    );
+    window.setBounds({ ...window.getBounds(), width: 320, height: 480 });
+  });
+  assert.equal(
+    await widget.evaluate(
+      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth
+    ),
+    true
+  );
+  assert.equal(await input.isVisible(), true);
+  await widget.screenshot({ path: join(evidence, 'narrow.png') });
+  report.checks.push('dark_theme_narrow_composer_and_keyboard_move');
+  await widget.getByRole('button', { name: '隐藏扣嗒浮窗' }).click();
   assert.deepEqual(await main.evaluate(() => globalThis.keecoHost.getCompanion()), {
     enabled: false,
     quiet: true,

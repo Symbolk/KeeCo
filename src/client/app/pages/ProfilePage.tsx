@@ -1057,7 +1057,10 @@ function ProfilePageLayout({
           </aside>
         )}
 
-        <section className="profile-main-column">{sectionContent}</section>
+        <section className="profile-main-column">
+          {currentSection === 'connections' && <h1>{interfaceCopy('连接器')}</h1>}
+          {sectionContent}
+        </section>
       </main>
     </ProPageContainer>
   );

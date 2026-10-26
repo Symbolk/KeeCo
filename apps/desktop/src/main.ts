@@ -746,7 +746,7 @@ class DesktopHost {
       tray.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', this.language), click: () => this.show() },
-          { label: this.language === 'en-US' ? 'Show companion' : '显示知伴浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
+          { label: this.language === 'en-US' ? 'Show Kouda' : '显示扣嗒浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
           { type: 'separator' },
           { label: desktopText('退出', this.language), click: () => this.requestQuit('tray-quit') }
         ])
@@ -1018,7 +1018,7 @@ class DesktopHost {
       this.tray?.setContextMenu(
         Menu.buildFromTemplate([
           { label: desktopText('显示 KeeCo', language), click: () => this.show() },
-          { label: this.language === 'en-US' ? 'Show companion' : '显示知伴浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
+          { label: this.language === 'en-US' ? 'Show Kouda' : '显示扣嗒浮窗', click: () => { void this.companionWindow?.command({ action: 'show' }).catch(() => this.log('companion_window_unavailable')); } },
           { type: 'separator' },
           { label: desktopText('退出', language), click: () => this.requestQuit('tray-quit') }
         ])

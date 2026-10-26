@@ -3,29 +3,7 @@ import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { CaldavConnectionDialog } from './caldav-connection';
 
-// Reserve a browser tab during the click, before the CLI asynchronously returns its URL.
-// Desktop hosts deny blank tabs but handle the subsequent HTTPS open in the system browser.
-function reserveAuthorizationWindow() {
-  let popup: Window | null = null;
-  try {
-    popup = window.open('about:blank', '_blank');
-    if (popup) popup.opener = null;
-  } catch {
-    /* fallback link remains */
-  }
-  return {
-    navigate(url: string) {
-      if (popup && !popup.closed) {
-        popup.location.replace(url);
-        popup = null;
-      } else window.open(url, '_blank', 'noopener,noreferrer');
-    },
-    cancel() {
-      if (popup && !popup.closed) popup.close();
-      popup = null;
-    }
-  };
-}
+import { reserveAuthorizationWindow } from '../../client/authorization-window';
 const path = '/api/v1/connectors/tencent-meeting';
 type Status = {
   available: boolean;
@@ -169,7 +147,7 @@ export function TencentConnectionDialog({
       {busy && <p role="status">正在处理…</p>}
       {status?.phase === 'pending' ? (
         <>
-          <p role="status">{url ? `等待${label}授权，请在授权页完成确认。` : '正在准备授权…'}</p>
+          <p role="status">{url ? `等待${label}授权` : '正在准备授权…'}</p>
           {url && (
             <a href={url} target="_blank" rel="noreferrer">
               打开{label}授权
@@ -218,7 +196,7 @@ export function TencentConnectionDialog({
             >
               断开连接
             </Button>
-            <p>断开后停止 KeeCo 同步；平台授权需在{label}中撤销。</p>
+            <p>断开同步不撤销腾讯会议授权。</p>
           </div>
         ))
       ) : (
@@ -227,11 +205,7 @@ export function TencentConnectionDialog({
             <p role="alert">{status.error || '授权未完成或已超时，请重试。'}</p>
           )}
           {status && !status.available && <p>当前设备暂不支持直接授权。</p>}
-          <p>
-            {
-              '腾讯授权包含用户信息、会议及录制管理权限。KeeCo 仅查询会议并保存日程；官方查询可能附带录制和纪要，KeeCo 不保留这些内容。'
-            }
-          </p>
+          <p>{'授权范围：用户信息、会议及录制管理'}</p>
           <Button
             type="text"
             disabled={busy || !status?.available}

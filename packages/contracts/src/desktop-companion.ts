@@ -19,6 +19,8 @@ export interface DesktopCompanionState {
 }
 const sessionRoute =
   /^\/session\/(?:companion|[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\?highlightItem=[A-Za-z0-9%:_-]{1,180})?$/;
+const agendaRoute =
+  /^\/session\/agenda(?:\?event=[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})?$/;
 export const desktopCompanionCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.enum(['show', 'hide', 'expand', 'collapse']) }).strict(),
   z.object({ action: z.literal('quiet'), value: z.boolean() }).strict(),
@@ -32,7 +34,12 @@ export const desktopCompanionCommandSchema = z.discriminatedUnion('action', [
         .string()
         .max(300)
         .refine(
-          (value) => value === '/settings/companion' || value === '/' || sessionRoute.test(value)
+          (value) =>
+            value === '/settings/companion' ||
+            value === '/' ||
+            value === '/?homeTab=todos' ||
+            sessionRoute.test(value) ||
+            agendaRoute.test(value)
         )
     })
     .strict()

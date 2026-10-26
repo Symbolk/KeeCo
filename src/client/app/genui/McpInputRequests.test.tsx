@@ -41,7 +41,7 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'account', unavailableFeatures: mocks.features } })
 }));
-vi.mock('@keeco/shared/api', () => ({ apiCommand: mocks.command, apiGet: vi.fn() }));
+vi.mock('@keeco/shared/api', () => ({ apiCommand: mocks.command, apiRequest: vi.fn() }));
 afterEach(() => {
   cleanup();
   mocks.features = [];

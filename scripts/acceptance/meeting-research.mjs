@@ -137,7 +137,7 @@ try {
   if (await onboarding.isVisible())
     await onboarding.getByRole('button', { name: '先看看工作台' }).click();
   await page.goto(origin + '/session/' + sessionId);
-  const toggle = page.getByRole('switch', { name: '知伴跟进' });
+  const toggle = page.getByRole('switch', { name: '扣嗒跟进' });
   await page.getByRole('button', { name: '会议设置', exact: true }).click();
   await toggle.waitFor();
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
@@ -185,7 +185,7 @@ try {
   await api(path, { action: 'research', enabled: true, modelId });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(origin);
-  const followup = page.getByRole('region', { name: '知伴跟进', exact: true });
+  const followup = page.getByRole('region', { name: '扣嗒跟进', exact: true });
   await followup.getByRole('link', { name: /隔离会议跟进/ }).waitFor();
   await page.screenshot({ path: join(evidence, 'home-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });

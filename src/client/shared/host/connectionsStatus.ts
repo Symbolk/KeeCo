@@ -163,7 +163,10 @@ export function useConnections(enabled: boolean) {
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const raw = await apiRequest<unknown>(CONNECTIONS_PATH, { signal });
-      return describeConnections(parseConnections(raw));
+      return {
+        ...describeConnections(parseConnections(raw)),
+        connections: connectionsListSchema.parse(raw).connections
+      };
     }
   });
 }

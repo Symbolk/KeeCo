@@ -930,6 +930,8 @@ export const configSchema = z.strictObject({
     .prefault({}),
   /** Optional dedicated authority for durable companion scheduling. */
   companionWorkerAuthority: z.string().trim().min(1).max(200).nullable().default(null),
+  /** OS-managed startup credential file for product GitHub/Gitee OAuth applications. */
+  repositoryOAuthFile: z.string().max(1024).refine(isAbsolute).nullable().default(null),
   notificationPush: z
     .strictObject({
       subject: z.string().max(2048).refine(

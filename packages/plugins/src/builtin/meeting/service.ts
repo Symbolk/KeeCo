@@ -363,7 +363,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       try {
         submissionToken = await options.tasks!.prepareResearch!(actor);
       } catch {
-        record.research.error = '知伴跟进未提交，可以重试；会议记录已保存。';
+        record.research.error = '扣嗒跟进未提交，可以重试；会议记录已保存。';
         await save(actor, record, tx);
         return null;
       }
@@ -402,7 +402,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       await store.coordinate(sessionId, async (tx) => {
         const record = await read(sessionId, actor.accountId, tx);
         if (record?.research?.task?.submissionToken !== task.submissionToken) return;
-        record.research.error = '知伴跟进未提交，可以重试；会议记录已保存。';
+        record.research.error = '扣嗒跟进未提交，可以重试；会议记录已保存。';
         await save(actor, record, tx);
       });
     }
@@ -445,7 +445,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
               ? 'failed'
               : 'queued';
     if (status?.state === 'failed')
-      value.error = '知伴跟进已停止，可以重试。原有结果保留在会话中。';
+      value.error = '扣嗒跟进已停止，可以重试。原有结果保留在会话中。';
   };
   let recovery: Promise<number> | undefined;
   const recoverResearch = (): Promise<number> => {
@@ -544,7 +544,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       }
       if (input.action === 'research') {
         if (input.enabled && (!options.tasks?.research || !options.tasks.prepareResearch))
-          throw fail(503, '此宿主暂不支持知伴跟进。');
+          throw fail(503, '此宿主暂不支持扣嗒跟进。');
         const prior = record.research;
         // An explicit retry may replace a proven terminal run. An unknown acceptance
         // always retains its token, so a lost response cannot duplicate paid work.

@@ -56,9 +56,8 @@ export function PersistentPermissionAction({
         <p>{offer.scopeLabel}</p>
         <p>
           {offer.executorKey === 'account:agents'
-            ? interfaceCopy('在上述范围内，代表你的智能体可共用此授权。')
-            : interfaceCopy('仅对当前智能体生效。')}
-          {interfaceCopy('之后可在“设置 → 能力与授权 → 我的授权”中撤销。')}
+            ? interfaceCopy('适用：代表你的智能体')
+            : interfaceCopy('适用：当前智能体')}
         </p>
       </div>
       <Button htmlType="button" disabled={busy} onClick={() => onAllow(offerDigest)}>

@@ -244,7 +244,7 @@ try {
     await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
     selected.name
   );
-  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await settings.getByRole('switch', { name: '扣嗒跟进', exact: true }).focus();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: '开始会议录音', exact: true }).click();
@@ -267,7 +267,7 @@ try {
   await until(async () => page.getByRole('button', { name: '继续录音', exact: true }).isEnabled());
   await settingsButton.click();
   await until(async () => select.isEnabled());
-  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await settings.getByRole('switch', { name: '扣嗒跟进', exact: true }).focus();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   // The saved-record assertions above precede explicit confirmation of a reload.
@@ -283,7 +283,7 @@ try {
     await settings.locator('.sess-meeting-model-choice .ant-select-content').innerText(),
     selected.name
   );
-  await settings.getByRole('switch', { name: '知伴跟进', exact: true }).focus();
+  await settings.getByRole('switch', { name: '扣嗒跟进', exact: true }).focus();
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'hidden' });
   report.checks.push('installed_tail_audio_attachment_and_selection_persisted');

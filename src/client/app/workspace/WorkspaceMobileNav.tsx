@@ -1,10 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
-import { Link, useLocation, type Location } from 'react-router-dom';
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Heart, Menu, Settings, SquarePen, LayoutGrid } from 'lucide-react';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
-import { applicationForLocation } from './applications';
 import { PinnedSessions } from '../session/PinnedSessions';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useSharedSessionLayout } from '../session/SessionLayout';
@@ -21,14 +20,15 @@ export function WorkspaceMobileNav({
   useInterfaceLanguage();
   const history = useSharedSessionLayout();
   const location = useLocation();
+  const navigate = useNavigate();
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const native = hasMobileNativeCarrier();
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
-  const entries = workspaceNavEntries.filter((entry) =>
-    (native ? ['home'] : ['home', 'resources', 'memory', 'automation']).includes(entry.key)
+  const entries = workspaceNavEntries.filter(
+    (entry) => !native || ['home', 'connections'].includes(entry.key)
   );
   return (
     <div className="mobile-menu-content">
@@ -55,10 +55,8 @@ export function WorkspaceMobileNav({
                 const retained = [...surfaces]
                   .reverse()
                   .find((item) => matches(item.location.pathname, item.location.search));
-                activateApplication(
-                  retained?.id ?? applicationForLocation({ pathname: href, search: '' }).id,
-                  href
-                );
+                if (retained) activateApplication(retained.id, href);
+                else navigate(href);
               }}
             >
               <Icon size={22} aria-hidden />
@@ -74,7 +72,7 @@ export function WorkspaceMobileNav({
           {!native && (
             <Link to="/session/companion" onClick={guardLink}>
               <Heart size={22} aria-hidden />
-              <span>{interfaceCopy('知伴')}</span>
+              <span>{interfaceCopy('扣嗒')}</span>
             </Link>
           )}
         </nav>

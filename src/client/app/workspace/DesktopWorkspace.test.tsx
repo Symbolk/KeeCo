@@ -22,6 +22,7 @@ import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContex
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
 }));
+vi.mock('../session/RemoteSessionNavigation', () => ({ RemoteSessionNavigation: () => null }));
 
 vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
 
@@ -164,15 +165,15 @@ afterEach(() => {
 });
 
 describe('unified application shell', () => {
-  it('keeps daily work on the rail and moves management into settings', () => {
+  it('opens capability management directly from the rail', () => {
     setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     expect(
       Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
         link.getAttribute('aria-label')
       )
-    ).toEqual(['会话', '文件与资料', '自动化任务']);
-    for (const name of ['记忆', '智能体中心', '技能', '插件', '能力与授权', '系统设置'])
+    ).toEqual(['会话', '文件与资料', '技能', '插件', '连接器', '自动化任务', '能力与授权']);
+    for (const name of ['记忆', '智能体中心', '系统设置'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
     expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();
   });

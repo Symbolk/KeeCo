@@ -43,7 +43,7 @@ export default function SessionStart({
               : interfaceCopy('今天有什么可以帮你？'))}
         </h2>
         <Link className="sess-text-button" to="/session/companion">
-          {interfaceCopy('知伴')}
+          {interfaceCopy('扣嗒')}
         </Link>
       </header>
       {onSelect && questions.length ? (

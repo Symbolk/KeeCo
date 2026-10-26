@@ -1,0 +1,292 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import Fastify from 'fastify';
+import { ConnectionsService, createRepositoryHostingConnector } from '@keeco/connections';
+import { InMemoryCredentialStore } from '@keeco/credentials';
+import { newEntityId } from '@keeco/ids';
+import {
+  registerRepositoryAuthorization,
+  loadRepositoryOAuthFile
+} from '../apps/api/src/repository-authorization.js';
+import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+it('loads product authorization only from a private startup credential file', async () => {
+  expect(loadRepositoryOAuthFile(null)).toEqual({});
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-repository-oauth-'));
+  const file = join(directory, 'credential.json');
+  try {
+    const config = {
+      github: {
+        clientId: 'test-client',
+        clientSecret: 'test-secret',
+        redirectUri: 'https://example.test/integrations/connections/github/callback'
+      }
+    };
+    await writeFile(file, JSON.stringify(config), { mode: 0o600 });
+    expect(loadRepositoryOAuthFile(file)).toEqual(config);
+    await chmod(file, 0o644);
+    expect(() => loadRepositoryOAuthFile(file)).toThrow('credentials unavailable');
+    await chmod(file, 0o600);
+    await writeFile(file, '{bad');
+    expect(() => loadRepositoryOAuthFile(file)).toThrow('credentials unavailable');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+const cleanup: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  for (const close of cleanup.splice(0)) await close();
+  vi.unstubAllGlobals();
+});
+async function fixture(configured = true, realExchange = false) {
+  const tenantId = newEntityId(),
+    other = newEntityId();
+  let owner = newEntityId();
+  const connections = new ConnectionsService({
+    store: new InMemoryCredentialStore(),
+    resolveAccountId: async (_tenant, user) => (user === 'owner' ? owner : other)
+  });
+  for (const provider of ['github', 'gitee'] as const)
+    connections.registerAdapter(
+      createRepositoryHostingConnector(provider, {
+        transport: {
+          get: async ({ token }) => ({
+            status: 200,
+            json: {
+              id: token === 'other-account-token' ? 2 : 1,
+              login: token === 'other-account-token' ? 'other' : 'owner'
+            }
+          })
+        }
+      })
+    );
+  let clock = Date.now();
+  const exchange = vi.fn(async () => 'isolated-provider-token');
+  const app = Fastify();
+  registerRepositoryAuthorization(
+    app,
+    connections,
+    (request) =>
+      request.headers['x-actor'] ? { tenantId, userId: String(request.headers['x-actor']) } : null,
+    {
+      configs: configured
+        ? Object.fromEntries(
+            ['github', 'gitee'].map((provider) => [
+              provider,
+              {
+                clientId: `keeco-${provider}`,
+                clientSecret: 'server-only-secret',
+                redirectUri: `https://app.example.test/integrations/connections/${provider}/callback`
+              }
+            ])
+          )
+        : {},
+      ...(realExchange ? {} : { exchange }),
+      now: () => clock
+    }
+  );
+  await app.ready();
+  cleanup.push(() => app.close());
+  const ids = new Map<string, string>();
+  const command = async (
+    provider: string,
+    body: { action: string; attemptId?: string; connectionId?: string },
+    actor = 'owner',
+    origin = 'http://localhost'
+  ) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/connectors/${provider}/authorization`,
+      headers: { 'x-actor': actor, origin, host: 'localhost' },
+      payload: {
+        ...(body.action !== 'start' && ids.get(`${actor}:${provider}`)
+          ? { attemptId: ids.get(`${actor}:${provider}`) }
+          : {}),
+        ...body
+      }
+    });
+    if (body.action === 'start' && response.statusCode === 200)
+      ids.set(`${actor}:${provider}`, response.json().attemptId);
+    return response;
+  };
+  const status = async (provider: string, actor = 'owner') =>
+    (
+      await app.inject({
+        url: `/api/v1/connectors/${provider}/authorization`,
+        headers: { 'x-actor': actor }
+      })
+    ).json();
+  const callback = (provider: string, url: string, suffix = 'code=test-code') =>
+    app.inject({
+      url: `/integrations/connections/${provider}/callback?state=${new URL(url).searchParams.get('state')}&${suffix}`
+    });
+  return {
+    app,
+    connections,
+    tenantId,
+    command,
+    status,
+    callback,
+    exchange,
+    changeOwner: () => {
+      owner = newEntityId();
+    },
+    advance: () => {
+      clock += 11 * 60_000;
+    }
+  };
+}
+it.each(['github', 'gitee'] as const)(
+  '%s exchanges consent then saves only through the original authenticated app',
+  async (provider) => {
+    const f = await fixture();
+    const started = await f.command(provider, { action: 'start' });
+    expect(started.statusCode).toBe(200);
+    const url = started.json().authorizeUrl;
+    expect(new URL(url).origin).toBe(
+      provider === 'github' ? 'https://github.com' : 'https://gitee.com'
+    );
+    expect(url).not.toContain('server-only-secret');
+    if (provider === 'github')
+      expect(new URL(url).searchParams.get('code_challenge_method')).toBe('S256');
+    expect((await f.callback(provider, url)).statusCode).toBe(200);
+    expect((await f.status(provider)).phase).toBe('ready');
+    expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(0);
+    expect((await f.command(provider, { action: 'complete' }, 'other')).statusCode).toBe(409);
+    const completed = await f.command(provider, { action: 'complete' });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().connection).toMatchObject({
+      connectorId: provider,
+      accountLabel: `${provider === 'github' ? 'GitHub' : 'Gitee'} · owner`,
+      grantedOperations: ['repositories', 'repository', 'branches']
+    });
+    expect(completed.body).not.toContain('isolated-provider-token');
+    expect((await f.callback(provider, url)).statusCode).toBe(400);
+    expect(f.exchange).toHaveBeenCalledTimes(1);
+    expect((await f.command(provider, { action: 'complete' })).json()).toEqual(completed.json());
+    expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(1);
+  }
+);
+it('rejects missing app registration, cross-origin starts and anonymous actors', async () => {
+  const f = await fixture(false);
+  expect((await f.status('github')).available).toBe(false);
+  expect((await f.command('github', { action: 'start' })).statusCode).toBe(503);
+  expect(
+    (await f.command('github', { action: 'start' }, 'owner', 'https://evil.example')).statusCode
+  ).toBe(403);
+  expect((await f.app.inject({ url: '/api/v1/connectors/github/authorization' })).statusCode).toBe(
+    401
+  );
+});
+it('binds callback state to provider and rejects expired, cancelled and denied consent', async () => {
+  const f = await fixture();
+  let url = (await f.command('github', { action: 'start' })).json().authorizeUrl;
+  expect((await f.callback('gitee', url)).statusCode).toBe(400);
+  expect((await f.callback('github', url, 'error=access_denied')).statusCode).toBe(400);
+  expect((await f.status('github')).phase).toBe('failed');
+  url = (await f.command('github', { action: 'start' })).json().authorizeUrl;
+  await f.command('github', { action: 'cancel' });
+  expect((await f.callback('github', url)).statusCode).toBe(400);
+  url = (await f.command('github', { action: 'start' })).json().authorizeUrl;
+  f.advance();
+  expect((await f.callback('github', url)).statusCode).toBe(400);
+  expect(f.exchange).not.toHaveBeenCalled();
+});
+it('does not save a token returned after cancellation', async () => {
+  const f = await fixture();
+  let release!: (token: string) => void;
+  f.exchange.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      })
+  );
+  const url = (await f.command('github', { action: 'start' })).json().authorizeUrl;
+  const callback = f.callback('github', url);
+  await vi.waitFor(() => expect(f.exchange).toHaveBeenCalled());
+  await f.command('github', { action: 'cancel' });
+  release('isolated-provider-token');
+  expect((await callback).statusCode).toBe(400);
+  expect((await f.status('github')).phase).toBe('idle');
+  expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(0);
+});
+it.each(['github', 'gitee'] as const)(
+  '%s reauthorization preserves connection identity and rejects a different platform account',
+  async (provider) => {
+    const f = await fixture();
+    const existing = await f.connections.connect({
+      tenantId: f.tenantId,
+      userId: 'owner',
+      connectorId: provider,
+      visibility: 'personal',
+      account: { accessToken: 'isolated-provider-token', operations: ['repositories'] }
+    });
+    let url = (
+      await f.command(provider, { action: 'start', connectionId: existing.connectionId })
+    ).json().authorizeUrl;
+    f.exchange.mockResolvedValueOnce('other-account-token');
+    await f.callback(provider, url);
+    expect((await f.command(provider, { action: 'complete' })).statusCode).toBe(400);
+    expect((await f.connections.listServices(f.tenantId, 'owner'))[0]).toEqual(existing);
+    url = (
+      await f.command(provider, { action: 'start', connectionId: existing.connectionId })
+    ).json().authorizeUrl;
+    await f.callback(provider, url);
+    const completed = (await f.command(provider, { action: 'complete' })).json().connection;
+    expect(completed.connectionId).toBe(existing.connectionId);
+    expect(completed.grantedOperations).toEqual(['repositories']);
+  }
+);
+
+it('does not let a stale tab cancel or complete a newer authorization', async () => {
+  const f = await fixture();
+  const old = (await f.command('github', { action: 'start' })).json();
+  const current = (await f.command('github', { action: 'start' })).json();
+  expect(
+    (await f.command('github', { action: 'cancel', attemptId: old.attemptId })).statusCode
+  ).toBe(409);
+  expect(
+    (await f.command('github', { action: 'complete', attemptId: old.attemptId })).statusCode
+  ).toBe(409);
+  expect((await f.callback('github', old.authorizeUrl)).statusCode).toBe(400);
+  expect((await f.callback('github', current.authorizeUrl)).statusCode).toBe(200);
+  expect((await f.command('github', { action: 'complete' })).statusCode).toBe(200);
+});
+it('rejects a consent result if the unified account binding changed while outside the app', async () => {
+  const f = await fixture();
+  const started = (await f.command('github', { action: 'start' })).json();
+  await f.callback('github', started.authorizeUrl);
+  f.changeOwner();
+  expect((await f.command('github', { action: 'complete' })).statusCode).toBe(409);
+  expect(await f.connections.listServices(f.tenantId, 'owner')).toHaveLength(0);
+});
+it.each(['github', 'gitee'] as const)(
+  '%s uses the fixed provider token endpoint and keeps its secret in the server exchange',
+  async (provider) => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ access_token: 'isolated-provider-token', token_type: 'bearer' }),
+          { headers: { 'content-type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetch);
+    const f = await fixture(true, true);
+    const started = (await f.command(provider, { action: 'start' })).json();
+    expect((await f.callback(provider, started.authorizeUrl)).statusCode).toBe(200);
+    const [url, options] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      provider === 'github'
+        ? 'https://github.com/login/oauth/access_token'
+        : 'https://gitee.com/oauth/token'
+    );
+    expect(options.redirect).toBe('error');
+    const body = options.body as URLSearchParams;
+    expect(body.get('client_secret')).toBe('server-only-secret');
+    expect(body.get('code')).toBe('test-code');
+    if (provider === 'github') expect(body.get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(await f.status(provider))).not.toContain('server-only-secret');
+  }
+);

@@ -66,7 +66,7 @@ it('distinguishes a plan authorization from a single operation', () => {
       onDecide={vi.fn()}
     />
   );
-  expect(screen.getByText('授权范围：本轮规划')).toBeTruthy();
+  expect(screen.getByText('授权范围：仅本轮规划')).toBeTruthy();
   expect(screen.getByRole('button', { name: '批准本轮规划' })).toHaveProperty('disabled', false);
 });
 

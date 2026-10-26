@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: state.get, apiCommand: state.command }));
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(window, 'open').mockReturnValue(null);
   state.configured = false;
   state.phase = 'idle';
   state.get.mockImplementation(async (path: string) =>
@@ -118,6 +119,7 @@ it('saves the test application only through the connector and retains input on f
     />
   );
   const dialog = await screen.findByRole('dialog', { name: '飞书日历' });
+  fireEvent.click(await within(dialog).findByRole('button', { name: '手动应用配置' }));
   const id = await within(dialog).findByLabelText('App ID');
   const secret = within(dialog).getByLabelText('App Secret') as HTMLInputElement;
   expect(secret.type).toBe('password');
@@ -205,14 +207,71 @@ it('allows a credential update without exposing the saved secret and clears unsa
       assertActive={() => {}}
     />
   );
-  fireEvent.click(await screen.findByRole('button', { name: '应用配置' }));
+  fireEvent.click(await screen.findByRole('button', { name: '手动应用配置' }));
   expect((screen.getByLabelText('App ID') as HTMLInputElement).value).toBe('cli_isolatedtest');
   expect((screen.getByLabelText('App Secret') as HTMLInputElement).value).toBe('');
   fireEvent.change(screen.getByLabelText('App Secret'), {
     target: { value: 'unsaved-test-secret' }
   });
   fireEvent.click(screen.getByRole('button', { name: /^取消$/ }));
-  fireEvent.click(screen.getByRole('button', { name: '应用配置' }));
+  fireEvent.click(screen.getByRole('button', { name: '手动应用配置' }));
   expect((screen.getByLabelText('App Secret') as HTMLInputElement).value).toBe('');
   expect(state.command).not.toHaveBeenCalled();
+});
+
+it('starts with webpage authorization for an unconfigured application and cancels from the dialog', async () => {
+  state.command.mockImplementation(async (_path, input) => {
+    if (input.action === 'cancel') {
+      state.phase = 'idle';
+      return {};
+    }
+    state.phase = 'pending';
+    return { authorizeUrl: 'https://open.feishu.cn/page/cli?user_code=application-code' };
+  });
+  const close = vi.fn();
+  render(
+    <FeishuCalendarDialog
+      open
+      onClose={close}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '连接飞书' }));
+  expect(screen.queryByLabelText('App ID')).toBeNull();
+  expect(screen.queryByLabelText('App Secret')).toBeNull();
+  const link = await screen.findByRole('link', { name: '前往飞书授权' });
+  expect(link.getAttribute('href')).toBe(
+    'https://open.feishu.cn/page/cli?user_code=application-code'
+  );
+  expect(window.open).toHaveBeenCalledWith(
+    link.getAttribute('href'),
+    '_blank',
+    'noopener,noreferrer'
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.command).toHaveBeenLastCalledWith('/api/v1/connectors/feishu', { action: 'cancel' });
+});
+
+it('rejects external authorization URLs and lets a failed initial status load retry', async () => {
+  state.get.mockRejectedValueOnce(new Error('network'));
+  state.command.mockResolvedValue({ authorizeUrl: 'https://evil.test/authorize' });
+  render(
+    <FeishuCalendarDialog
+      open
+      onClose={() => {}}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  fireEvent.click(await screen.findByRole('button', { name: '连接飞书' }));
+  await screen.findByText('飞书授权地址无效');
+  expect(screen.queryByRole('link', { name: '前往飞书授权' })).toBeNull();
+  expect(window.open).not.toHaveBeenCalledWith(
+    'https://evil.test/authorize',
+    expect.anything(),
+    expect.anything()
+  );
 });

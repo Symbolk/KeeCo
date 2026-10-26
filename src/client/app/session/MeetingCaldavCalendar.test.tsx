@@ -80,3 +80,29 @@ it.each(['tencent-meeting'] as const)(
     );
   }
 );
+
+it('retries a failed connection read without losing entered credentials or creating a connection', async () => {
+  state.get.mockRejectedValueOnce(new Error('网络不可用'));
+  render(
+    <CaldavConnectionDialog
+      provider="tencent-meeting"
+      open
+      onClose={() => {}}
+      onConnected={async () => {}}
+      assertActive={() => {}}
+    />
+  );
+  await screen.findByRole('alert');
+  fireEvent.change(screen.getByLabelText('同步账号'), { target: { value: 'calendar-user' } });
+  fireEvent.change(screen.getByLabelText('日历同步密码'), {
+    target: { value: 'isolated-password' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.getByLabelText('同步账号')).toHaveProperty('value', 'calendar-user');
+  expect(screen.getByLabelText('日历同步密码')).toHaveProperty('value', 'isolated-password');
+  expect(state.command).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '连接并读取日历' }));
+  await screen.findByText('我的日历');
+  expect(screen.queryByRole('button', { name: '选择日历' })).toBeNull();
+});

@@ -97,30 +97,59 @@ it('does not render an access failure as an empty repository list', async () => 
   show(<RepositoryBrowserDialog open onClose={vi.fn()} />);
   await screen.findByText('访问令牌没有权限');
   expect(screen.queryByText('此账号当前没有可读取的仓库。')).toBeNull();
-  expect(screen.getByRole('button', { name: '更新令牌' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '重新授权' })).toBeTruthy();
 });
-it('connects a repository account with read operations and clears the token on success', async () => {
-  vi.mocked(apiGet).mockResolvedValue({ connectors: [{ connectorId: 'github', title: 'GitHub' }] });
-  vi.mocked(apiCommand).mockResolvedValue({ connection });
-  const completed = vi.fn();
-  show(<ConnectServiceForm initialProvider="github" onConnected={completed} />);
-  fireEvent.change(screen.getByLabelText('访问令牌'), { target: { value: 'test-access-token' } });
-  fireEvent.click(screen.getByRole('button', { name: '验证并连接' }));
-  await waitFor(() => expect(completed).toHaveBeenCalled());
-  expect(apiCommand).toHaveBeenCalledWith('/api/v1/connections', {
-    connectorId: 'github',
-    visibility: 'personal',
-    account: {
-      accessToken: 'test-access-token',
-      operations: ['repositories', 'repository', 'branches']
-    }
+it.each(['github', 'gitee'] as const)(
+  'connects %s through browser consent without credential inputs',
+  async (provider) => {
+    let phase = 'idle';
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(apiGet).mockImplementation(async (path) =>
+      path.endsWith('/authorization')
+        ? { available: true, phase }
+        : {
+            connectors: [
+              { connectorId: provider, title: provider === 'github' ? 'GitHub' : 'Gitee' }
+            ]
+          }
+    );
+    vi.mocked(apiCommand).mockImplementation(async (_path, body: any) => {
+      if (body.action === 'start') {
+        phase = 'ready';
+        return {
+          authorizeUrl:
+            provider === 'github'
+              ? 'https://github.com/login/oauth/authorize?state=fixture'
+              : 'https://gitee.com/oauth/authorize?state=fixture'
+        };
+      }
+      phase = 'connected';
+      return { connection: { ...connection, connectorId: provider } };
+    });
+    const completed = vi.fn();
+    show(<ConnectServiceForm initialProvider={provider} onConnected={completed} />);
+    const button = await screen.findByRole('button', {
+      name: provider === 'github' ? '连接 GitHub' : '连接 Gitee'
+    });
+    expect(screen.queryByLabelText('访问令牌')).toBeNull();
+    expect(screen.queryByLabelText('账号名称')).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(completed).toHaveBeenCalledOnce());
+    expect(apiCommand).toHaveBeenCalledWith(`/api/v1/connectors/${provider}/authorization`, {
+      action: 'complete',
+      attemptId: undefined
+    });
+    expect(vi.mocked(apiCommand).mock.calls.every(([path]) => path !== '/api/v1/connections')).toBe(
+      true
+    );
+  }
+);
+it('reauthorizes the existing connection through its provider and keeps credential entry unavailable', async () => {
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  vi.mocked(apiGet).mockResolvedValue({ available: true, phase: 'idle', connectors: [] });
+  vi.mocked(apiCommand).mockResolvedValue({
+    authorizeUrl: 'https://github.com/login/oauth/authorize?state=fixture'
   });
-  expect((screen.getByLabelText('访问令牌') as HTMLInputElement).value).toBe('');
-  expect(screen.queryByLabelText('服务地址')).toBeNull();
-});
-it('updates the existing connection rather than creating another account or expanding its grants', async () => {
-  vi.mocked(apiGet).mockResolvedValue({ connectors: [{ connectorId: 'github', title: 'GitHub' }] });
-  vi.mocked(apiCommand).mockResolvedValue({ connection });
   show(
     <ConnectServiceForm
       connection={{
@@ -131,14 +160,14 @@ it('updates the existing connection rather than creating another account or expa
       onConnected={vi.fn()}
     />
   );
-  fireEvent.change(screen.getByLabelText('访问令牌'), { target: { value: 'replacement-token' } });
-  fireEvent.click(screen.getByRole('button', { name: '验证并更新令牌' }));
+  fireEvent.click(await screen.findByRole('button', { name: '重新授权 GitHub' }));
   await waitFor(() =>
-    expect(apiCommand).toHaveBeenCalledWith(
-      `/api/v1/connections/${connection.connectionId}/credential`,
-      { accessToken: 'replacement-token' }
-    )
+    expect(apiCommand).toHaveBeenCalledWith('/api/v1/connectors/github/authorization', {
+      action: 'start',
+      connectionId: connection.connectionId
+    })
   );
+  expect(screen.queryByLabelText('访问令牌')).toBeNull();
 });
 
 const linkedProjectId = '019a15af-3605-7402-91ec-ffc8191cc668';
@@ -241,7 +270,7 @@ it('refuses to silently reopen a different repository at the saved name', async 
 it('keeps unavailable saved connections explicit rather than selecting another account', async () => {
   repositoryLinkApi({ active: false });
   show(<RepositoryBrowserDialog open onClose={vi.fn()} project={{ id: linkedProjectId }} />);
-  await screen.findByText('关联的仓库账号不可用，请更新凭据或选择其他账号。');
+  await screen.findByText('关联的仓库账号不可用，请重新授权或选择其他账号。');
   expect(apiGet).not.toHaveBeenCalledWith('/api/v1/repositories/entry', expect.anything());
   fireEvent.click(screen.getByRole('button', { name: '取消项目仓库关联' }));
   await waitFor(() =>
@@ -268,4 +297,139 @@ it('does not let a delayed automatic restore replace a manual repository selecti
   await waitFor(() => expect(screen.queryByText('迟到的仓库')).toBeNull());
   expect(screen.queryByText('关联仓库的身份已变化，请重新选择并确认关联。')).toBeNull();
   expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('retries the service catalog in place without losing HTTP credentials or submitting them automatically', async () => {
+  vi.mocked(apiGet)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ connectors: [{ connectorId: 'http-request', title: 'HTTPS' }] });
+  vi.mocked(apiCommand).mockResolvedValue({ connection });
+  const completed = vi.fn();
+  show(<ConnectServiceForm initialProvider="http-request" onConnected={completed} />);
+  await screen.findByRole('alert');
+  fireEvent.change(screen.getByLabelText('账号名称'), { target: { value: '资料服务' } });
+  fireEvent.change(screen.getByLabelText('服务地址'), {
+    target: { value: 'https://api.example.test' }
+  });
+  fireEvent.change(screen.getByLabelText('访问令牌'), { target: { value: 'isolated-token' } });
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.getByLabelText('账号名称')).toHaveProperty('value', '资料服务');
+  expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', 'isolated-token');
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
+  await waitFor(() => expect(completed).toHaveBeenCalledOnce());
+  expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', '');
+});
+it('retains earlier repository pages when loading more fails and retries the same page', async () => {
+  let attempt = 0;
+  vi.mocked(apiGet).mockImplementation(async (path, options) => {
+    if (path === '/api/v1/connections') return { connections: [connection] };
+    if (path === '/api/v1/repositories') {
+      if (Number(options?.query?.page) === 1) return { repositories: [repo], hasMore: true };
+      if (++attempt === 1) throw Error('网络中断');
+      return {
+        repositories: [{ ...repo, externalId: '13', fullName: 'owner/other' }],
+        hasMore: false
+      };
+    }
+    throw Error('unexpected request');
+  });
+  show(<RepositoryBrowserDialog open onClose={vi.fn()} />);
+  await screen.findByText('owner/app');
+  fireEvent.click(screen.getByRole('button', { name: '加载更多仓库' }));
+  await screen.findByText('网络中断');
+  expect(screen.getByText('owner/app')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '加载更多仓库' })).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByText('owner/other');
+  expect(screen.getByText('owner/app')).toBeTruthy();
+  expect(
+    vi
+      .mocked(apiGet)
+      .mock.calls.filter(([path]) => path === '/api/v1/repositories')
+      .map(([, options]) => options?.query?.page)
+  ).toEqual([1, 2, 2]);
+});
+
+it('selects the newly authorized account instead of returning to the old account', async () => {
+  let added = false,
+    phase = 'idle';
+  const second = {
+    ...connection,
+    connectionId: '019a15af-3605-7403-91ec-ffc8191cc668',
+    accountLabel: 'GitHub · second'
+  };
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  vi.mocked(apiGet).mockImplementation(async (path, options) => {
+    if (path === '/api/v1/connections')
+      return { connections: added ? [connection, second] : [connection] };
+    if (path === '/api/v1/connectors')
+      return { connectors: [{ connectorId: 'github', title: 'GitHub' }] };
+    if (path.endsWith('/authorization')) return { available: true, phase };
+    if (path === '/api/v1/repositories')
+      return {
+        repositories: [
+          {
+            ...repo,
+            fullName:
+              options?.query?.connectionId === second.connectionId ? 'second/app' : 'owner/app'
+          }
+        ],
+        hasMore: false
+      };
+    throw Error('unexpected request');
+  });
+  vi.mocked(apiCommand).mockImplementation(async (_path, body) => {
+    if ((body as { action: string }).action === 'start') {
+      phase = 'ready';
+      return { authorizeUrl: 'https://github.com/login/oauth/authorize?state=fixture' };
+    }
+    phase = 'connected';
+    added = true;
+    return { connection: second };
+  });
+  show(<RepositoryBrowserDialog open onClose={vi.fn()} />);
+  await screen.findByText('owner/app');
+  fireEvent.click(screen.getByRole('button', { name: '连接账号' }));
+  fireEvent.click(await screen.findByRole('button', { name: '连接 GitHub' }));
+  await screen.findByText('second/app');
+  expect(screen.queryByText('owner/app')).toBeNull();
+});
+
+it('requires an explicit HTTPS origin and preserves the HTTP token after a failed save', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    connectors: [{ connectorId: 'http-request', title: 'HTTPS' }]
+  });
+  vi.mocked(apiCommand)
+    .mockRejectedValueOnce(Error('连接未保存'))
+    .mockResolvedValue({ connection });
+  show(<ConnectServiceForm initialProvider="http-request" onConnected={vi.fn()} />);
+  fireEvent.change(await screen.findByLabelText('账号名称'), { target: { value: '资料服务' } });
+  fireEvent.change(screen.getByLabelText('访问令牌'), { target: { value: '  isolated-token  ' } });
+  fireEvent.change(screen.getByLabelText('服务地址'), {
+    target: { value: 'https://example.test/private' }
+  });
+  expect(screen.getByRole('button', { name: '保存连接' })).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByLabelText('服务地址'), {
+    target: { value: 'https://example.test' }
+  });
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '保存连接' })).toHaveProperty('disabled', false)
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
+  await screen.findByText('连接未保存');
+  expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', '  isolated-token  ');
+  fireEvent.click(screen.getByRole('button', { name: '保存连接' }));
+  await waitFor(() => expect(screen.getByLabelText('访问令牌')).toHaveProperty('value', ''));
+  expect(apiCommand).toHaveBeenLastCalledWith('/api/v1/connections', {
+    connectorId: 'http-request',
+    visibility: 'personal',
+    account: {
+      accountLabel: '资料服务',
+      audience: 'https://example.test',
+      accessToken: 'isolated-token',
+      operations: ['get']
+    }
+  });
 });

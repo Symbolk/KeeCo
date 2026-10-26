@@ -1,0 +1,249 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button } from '@keeco/components/basic';
+import { apiCommand, apiGet } from '@keeco/shared/api';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
+import { reserveAuthorizationWindow } from '../../../../packages/plugins/src/builtin/connections/client/authorization-window';
+
+type Status = {
+  available: boolean;
+  phase: 'idle' | 'pending' | 'exchanging' | 'ready' | 'saving' | 'connected' | 'failed';
+  connectionId?: string;
+  attemptId?: string;
+  authorizeUrl?: string;
+  connection?: ManagedConnection;
+  error?: string;
+};
+const safeUrl = (provider: RepositoryProvider, value?: string) => {
+  try {
+    const url = new URL(value ?? '');
+    return url.origin === (provider === 'github' ? 'https://github.com' : 'https://gitee.com') &&
+      url.pathname === (provider === 'github' ? '/login/oauth/authorize' : '/oauth/authorize') &&
+      !url.username &&
+      !url.password &&
+      !url.hash
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+export function RepositoryAuthorization({
+  provider,
+  connectionId,
+  disabled,
+  onConnected,
+  onBusyChange
+}: {
+  provider: RepositoryProvider;
+  connectionId?: string;
+  disabled?: boolean | undefined;
+  onConnected: (connection: ManagedConnection) => unknown | Promise<unknown>;
+  onBusyChange?: ((busy: boolean) => void) | undefined;
+}) {
+  useInterfaceLanguage();
+  const path = `/api/v1/connectors/${provider}/authorization`;
+  const name = provider === 'github' ? 'GitHub' : 'Gitee';
+  const [status, setStatus] = useState<Status>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false),
+    mounted = useRef(false),
+    waiting = useRef(false),
+    delivered = useRef(false);
+  const attempt = useRef<string | undefined>(undefined);
+  const popup = useRef<ReturnType<typeof reserveAuthorizationWindow> | null>(null);
+  const callbacks = useRef({ onConnected, onBusyChange });
+  callbacks.current = { onConnected, onBusyChange };
+  const load = useCallback(async () => {
+    const next = await apiGet<Status>(path);
+    if (attempt.current && next.attemptId && attempt.current !== next.attemptId) {
+      waiting.current = false;
+      const changed: Status = {
+        available: next.available,
+        phase: 'idle',
+        error: '授权请求已变化，请重新授权。'
+      };
+      if (mounted.current) setStatus(changed);
+      return changed;
+    }
+    if (!attempt.current && (next.connectionId ?? null) === (connectionId ?? null))
+      attempt.current = next.attemptId;
+    const current =
+      (next.connectionId ?? null) === (connectionId ?? null)
+        ? next
+        : { available: next.available, phase: 'idle' as const };
+    if (mounted.current) {
+      setStatus(current);
+      setError('');
+    }
+    return current;
+  }, [path, connectionId]);
+  useEffect(() => {
+    mounted.current = true;
+    void load().catch(() => {
+      if (mounted.current) setError('无法读取授权状态，请重试。');
+    });
+    return () => {
+      mounted.current = false;
+      popup.current?.cancel();
+      if (waiting.current)
+        void apiCommand(path, { action: 'cancel', attemptId: attempt.current }).catch(() => {});
+    };
+  }, [load, path]);
+  async function run(action: () => Promise<void>) {
+    if (pending.current || disabled) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    callbacks.current.onBusyChange?.(true);
+    try {
+      await action();
+    } catch (cause) {
+      if (mounted.current)
+        setError(cause instanceof Error ? cause.message : '授权未完成，请重试。');
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+      callbacks.current.onBusyChange?.(false);
+    }
+  }
+  useEffect(() => {
+    if (!status || !['pending', 'exchanging', 'ready', 'saving'].includes(status.phase)) return;
+    waiting.current = true;
+    let polling = false;
+    const poll = async () => {
+      if (polling || pending.current || !mounted.current) return;
+      polling = true;
+      try {
+        const next = await load();
+        if (!mounted.current) return;
+        if (next.phase === 'ready') {
+          await run(async () => {
+            const result = await apiCommand<{ connection: ManagedConnection }>(path, {
+              action: 'complete',
+              attemptId: attempt.current
+            });
+            waiting.current = false;
+            if (mounted.current && !delivered.current) {
+              delivered.current = true;
+              await callbacks.current.onConnected(result.connection);
+            }
+            if (mounted.current) await load();
+          });
+        } else if (next.phase === 'connected' && next.connection && !delivered.current) {
+          waiting.current = false;
+          delivered.current = true;
+          await callbacks.current.onConnected(next.connection);
+        } else if (next.phase === 'failed' || next.phase === 'idle') waiting.current = false;
+      } catch {
+        if (mounted.current) setError('无法读取授权状态，请重试。');
+      } finally {
+        polling = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 1500);
+    return () => window.clearInterval(timer);
+  }, [status?.phase, load, path, disabled]);
+  const waitingForConsent =
+    status && ['pending', 'exchanging', 'ready', 'saving'].includes(status.phase);
+  const url = safeUrl(provider, status?.authorizeUrl);
+  return (
+    <div>
+      {!status && !error && <p role="status">{interfaceCopy('正在读取授权状态…')}</p>}
+      {status && (
+        <>
+          <p>{interfaceCopy('平台权限：账号资料与仓库读写')}</p>
+          <p>
+            {connectionId
+              ? interfaceCopy('KeeCo 权限保持不变')
+              : interfaceCopy('KeeCo 初始权限：仓库与分支读取')}
+          </p>
+          {!status.available && <p role="status">{interfaceCopy('此服务的网页授权尚未启用。')}</p>}
+          {waitingForConsent ? (
+            <>
+              <p role="status">{interfaceCopy('等待 {{v0}} 授权', { v0: name })}</p>
+              {url && (
+                <a href={url} target="_blank" rel="noreferrer">
+                  {interfaceCopy('打开 {{v0}} 授权', { v0: name })}
+                </a>
+              )}
+              <Button
+                type="text"
+                disabled={busy || disabled || status.phase === 'saving'}
+                onClick={() =>
+                  void run(async () => {
+                    await apiCommand(path, { action: 'cancel', attemptId: attempt.current });
+                    waiting.current = false;
+                    attempt.current = undefined;
+                    popup.current?.cancel();
+                    await load();
+                  })
+                }
+              >
+                {interfaceCopy('取消授权')}
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="text"
+              loading={busy}
+              disabled={disabled || !status.available}
+              onClick={() =>
+                void run(async () => {
+                  delivered.current = false;
+                  attempt.current = undefined;
+                  popup.current = reserveAuthorizationWindow();
+                  try {
+                    const result = await apiCommand<{ authorizeUrl: string; attemptId: string }>(
+                      path,
+                      {
+                        action: 'start',
+                        ...(connectionId ? { connectionId } : {})
+                      }
+                    );
+                    attempt.current = result.attemptId;
+                    if (!mounted.current) {
+                      popup.current?.cancel();
+                      await apiCommand(path, { action: 'cancel', attemptId: result.attemptId });
+                      return;
+                    }
+                    waiting.current = true;
+                    const target = safeUrl(provider, result.authorizeUrl);
+                    if (!target) throw new Error('授权地址无效，请重试。');
+                    popup.current.navigate(target);
+                    popup.current = null;
+                    await load();
+                  } catch (cause) {
+                    popup.current?.cancel();
+                    popup.current = null;
+                    throw cause;
+                  }
+                })
+              }
+            >
+              {connectionId
+                ? interfaceCopy('重新授权 {{v0}}', { v0: name })
+                : interfaceCopy('连接 {{v0}}', { v0: name })}
+            </Button>
+          )}
+        </>
+      )}
+      {(error || status?.error) && <p role="alert">{error || status?.error}</p>}
+      {(error || (status && !status.available)) && (
+        <Button
+          type="text"
+          disabled={busy || disabled}
+          onClick={() =>
+            void run(async () => {
+              await load();
+            })
+          }
+        >
+          {interfaceCopy('重试')}
+        </Button>
+      )}
+    </div>
+  );
+}

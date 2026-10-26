@@ -46,8 +46,8 @@ export function registerPersonalCompanionRoutes(
             code: error.code,
             message:
               error.code === 'companion_denied'
-                ? '当前账号无法访问此知伴会话。'
-                : '知伴状态已变化，请刷新后重试。'
+                ? '当前账号无法访问此扣嗒会话。'
+                : '扣嗒状态已变化，请刷新后重试。'
           }
         });
       }
@@ -195,7 +195,7 @@ export function registerPersonalCompanionRoutes(
     return reply.code(409).send({
       error: {
         code: 'personal_companion_reserved',
-        message: '知伴是你的常驻个人会话，不能归档、移动到项目或添加参与者。'
+        message: '扣嗒是你的常驻个人会话，不能归档、移动到项目或添加参与者。'
       }
     });
   });

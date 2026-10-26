@@ -40,6 +40,7 @@ export const desktopApplications: DesktopApplication[] = (
     'conversion',
     'notifications',
     'authorizations',
+    'connections',
     'settings'
   ] as const
 ).map((id) => ({ id, ...applicationCatalog[id] }));
@@ -92,6 +93,9 @@ export function applicationForLocation(
   // All settings categories share one retained surface and navigation frame.
   if (isSettingsManagedPath(pathname)) {
     return desktopApplications.find((item) => item.id === 'settings')!;
+  }
+  if (pathname === '/profile/connections') {
+    return desktopApplications.find((item) => item.id === 'connections')!;
   }
   const managed = resolveManagementRoute(pathname);
   if (managed) {

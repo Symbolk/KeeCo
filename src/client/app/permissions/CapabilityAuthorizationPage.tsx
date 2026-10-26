@@ -213,11 +213,7 @@ export default function CapabilityAuthorizationPage() {
             }
           )
         ).changes,
-      mode === 'allow'
-        ? '已保存持续授权；执行时仍会检查资源范围、会话审批方式和企业策略。'
-        : mode === 'ask'
-          ? '已设为使用时询问。后续调用将单独请求授权。'
-          : '已关闭，智能体不能再使用这项能力。'
+      mode === 'allow' ? '已保存持续授权。' : mode === 'ask' ? '已设为使用时询问。' : '已关闭。'
     );
   const canEnable = (c: Capability) => c.registered !== false && c.canAuthorize !== false;
   const prepareBatch = (scope: Capability[], label: string, enabled: boolean) => {
@@ -448,7 +444,7 @@ export default function CapabilityAuthorizationPage() {
         onOk={() => void saveBatch()}
         okText={
           batch?.enabled
-            ? interfaceCopy('我已了解，允许这 {{v0}} 项操作', { v0: batch.items.length })
+            ? interfaceCopy('允许这 {{v0}} 项操作', { v0: batch.items.length })
             : interfaceCopy('关闭这 {{v0}} 项操作', { v0: batch?.items.length ?? 0 })
         }
         cancelText={interfaceCopy('取消')}
@@ -468,44 +464,14 @@ export default function CapabilityAuthorizationPage() {
               {batch.items.length}
               {interfaceCopy(' 项操作')}
             </h3>
+            <p>{interfaceCopy('范围：以下全部操作，不受列表筛选影响。')}</p>
             <p>
               {interfaceCopy(
-                '范围包含下方清单中的操作，不受当前搜索、分类或“我的授权”列表的筛选影响。'
+                batch.enabled
+                  ? '仅授权本次清单，不扩大资料访问权限；会话审批与企业限制仍生效。新增操作不自动授权。'
+                  : '关闭后停止后续调用，已完成的操作和资料访问权限不变。'
               )}
             </p>
-            {batch.enabled ? (
-              <ul>
-                <li>
-                  {interfaceCopy(
-                    '确认后，代表你的智能体可在授权范围内使用这些能力；仍须遵守会话审批方式和企业策略。你可以随时关闭。'
-                  )}
-                </li>
-                <li>
-                  <strong>{interfaceCopy('这只允许使用功能，不会增加资料的访问权限。')}</strong>
-                  {interfaceCopy(
-                    '你无权查看的知识库、文件或网页，智能体仍然不能查看；企业的使用限制也仍然生效。'
-                  )}
-                </li>
-                {batch.items.some((c) => c.sideEffect !== 'none') && (
-                  <li>
-                    {interfaceCopy(
-                      '清单中标注“可能改动内容”的操作，可以用来修改资料或执行任务，例如操作网页、写文件、运行命令。请核对每项用途后再允许。'
-                    )}
-                  </li>
-                )}
-                <li>
-                  {interfaceCopy(
-                    '只授权本次清单中的操作，以后新增的操作不会自动开启。已经允许的操作保持原样。'
-                  )}
-                </li>
-              </ul>
-            ) : (
-              <p>
-                {interfaceCopy(
-                  '关闭后，智能体不能再调用这些功能。已完成的操作不会被撤销，资料本身的访问权限也不会改变。'
-                )}
-              </p>
-            )}
             {!!batch.skipped.length && (
               <p>
                 {interfaceCopy('另有 ')}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic';
 import { PluginConfigEditor } from '@keeco/components/advanced/PluginConfigEditor';
-import { apiCommand, apiGet } from '@keeco/shared/api';
+import { apiCommand, apiRequest } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 
 type Pending = {
@@ -29,10 +29,17 @@ export default function McpInputRequests({
   const query = useQuery({
     queryKey: ['mcp-input-requests', user?.accountId, runId, sessionId],
     enabled: !unavailable,
-    queryFn: ({ signal }) => apiGet<{ data: Pending[] }>('/api/v1/mcp/input-requests', { signal }),
+    // This polling query owns read recovery; do not stack the transport's
+    // 30-second recovery loop on top of its explicit retry control.
+    queryFn: ({ signal }) =>
+      apiRequest<{ data: Pending[] }>('/api/v1/mcp/input-requests', { method: 'GET', signal }),
     retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // A failed read needs an explicit retry. Repeated background failures
+    // otherwise toggle an empty query between pending/error every second.
     refetchInterval: (q) =>
-      q.state.error && 'status' in q.state.error && q.state.error.status === 404 ? false : 1000
+      q.state.error || q.state.errorUpdatedAt > q.state.dataUpdatedAt ? false : 1000
   });
   const missing = query.error && 'status' in query.error && query.error.status === 404;
   if (unavailable || missing) return null;
@@ -40,17 +47,21 @@ export default function McpInputRequests({
     query.data?.data.filter(
       (item) => item.runId === runId || (sessionId && item.sessionId === sessionId)
     ) ?? [];
-  if (!items.length)
-    return query.isError ? (
-      <p role="alert">
-        {interfaceCopy('无法读取插件的补充输入请求。')}
-        <Button type="text" onClick={() => void query.refetch()}>
-          {interfaceCopy('重试')}
-        </Button>
-      </p>
-    ) : null;
+  // Keep the failure visible during a manual retry, including the initial
+  // read with no cached data. Only a successful response clears it.
+  const readFailed = query.isError || query.errorUpdatedAt > query.dataUpdatedAt;
+  const failure = readFailed ? (
+    <p role="alert" aria-busy={query.isFetching}>
+      {interfaceCopy('无法读取插件的补充输入请求。')}
+      <Button type="text" disabled={query.isFetching} onClick={() => void query.refetch()}>
+        {interfaceCopy('重试')}
+      </Button>
+    </p>
+  ) : null;
+  if (!items.length) return failure;
   return (
     <section className="human-decision-panel" aria-label={interfaceCopy('插件补充输入')}>
+      {failure}
       {items.map((item) => (
         <RequestForm key={item.requestId} item={item} settled={() => query.refetch()} />
       ))}

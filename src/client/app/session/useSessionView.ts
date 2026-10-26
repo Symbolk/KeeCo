@@ -526,11 +526,36 @@ export function useSessionView(
   // An accepted send can outlive the backend process before a run exists.
   // Reconcile that waiting state even when the reconnect tail has no new event.
   const awaitingExecution = !state.liveRun && hasPendingSessionInput(state);
+  const liveRunId = (state.liveRun as { runId?: string } | null)?.runId;
+  // Detail and items are separate reads. A committed run settlement may
+  // arrive in the item snapshot before (or without) its SSE notification.
+  // Refresh the authority instead of leaving the composer stuck on Stop,
+  // or guessing that an individual failed model call ended the whole run.
+  const awaitingSettlement =
+    !!liveRunId && Object.values(state.items).some((item) => {
+      const payload = item.payload as {
+        runId?: string;
+        lastEventType?: string;
+        status?: string;
+      } | null;
+      return (
+        item.kind === 'agent_message' && payload?.runId === liveRunId &&
+        (item.itemId === `run:${liveRunId}` || payload.lastEventType === 'run.settled') &&
+        ['succeeded', 'failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
+      );
+    });
   useEffect(() => {
-    if (!visible || !sessionId || state.status !== 'ready' || !awaitingExecution) return;
+    if (visible && sessionId && awaitingSettlement && state.connection !== 'revoked')
+      void loadDetail();
+  }, [visible, sessionId, awaitingSettlement, state.connection, loadDetail]);
+  useEffect(() => {
+    if (
+      !visible || !sessionId || state.status !== 'ready' ||
+      state.connection === 'revoked' || (!awaitingExecution && !awaitingSettlement)
+    ) return;
     const timer = window.setInterval(() => void loadDetail(), 3000);
     return () => window.clearInterval(timer);
-  }, [visible, sessionId, state.status, awaitingExecution, loadDetail]);
+  }, [visible, sessionId, state.status, state.connection, awaitingExecution, awaitingSettlement, loadDetail]);
 
   // Background tabs must release their HTTP stream slot. Reopening the tab
   // resumes from the last durable cursor; execution itself stays on the server.

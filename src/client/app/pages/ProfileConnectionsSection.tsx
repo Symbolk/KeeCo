@@ -3,7 +3,10 @@ import { RepositoryBrowserDialog } from '../../shared/connections/RepositoryBrow
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { ConnectServiceForm } from '../../shared/connections/ConnectServiceForm';
+import {
+  ConnectServiceForm,
+  type ServiceCredentialTarget
+} from '../../shared/connections/ConnectServiceForm';
 import { Alert, App, Button, Empty, Skeleton, Modal } from '@keeco/components/basic';
 import {
   Box,
@@ -75,6 +78,8 @@ export default function ProfileConnectionsSection() {
   const query = useConnections(true);
   const client = useQueryClient();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [credentialTarget, setCredentialTarget] = useState<ServiceCredentialTarget>();
+  const [connectBusy, setConnectBusy] = useState(false);
   const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const catalog = useQuery({
@@ -90,13 +95,13 @@ export default function ProfileConnectionsSection() {
     });
     await Promise.all([
       client.invalidateQueries({ queryKey: ['connections-view'] }),
-      client.invalidateQueries({ queryKey: ['agent-connector-accounts'] })
+      client.invalidateQueries({ queryKey: ['agent-connector-accounts'] }),
+      client.invalidateQueries({ queryKey: ['repository-connections'] })
     ]);
     message.success('连接已断开');
   };
   const display = query.data;
-  const historyCount =
-    display?.rows.filter((row) => ['revoked', 'expired'].includes(row.status)).length ?? 0;
+  const historyCount = display?.rows.filter((row) => row.status === 'revoked').length ?? 0;
   const degradedCount = display?.rows.filter((row) => row.status === 'degraded').length ?? 0;
   const { message } = App.useApp();
 
@@ -107,7 +112,14 @@ export default function ProfileConnectionsSection() {
           {catalog.data?.connectors.some((item) =>
             ['http-request', 'github', 'gitee'].includes(item.connectorId)
           ) && (
-            <Button type="text" icon={<Link2 size={16} />} onClick={() => setConnectOpen(true)}>
+            <Button
+              type="text"
+              icon={<Link2 size={16} />}
+              onClick={() => {
+                setCredentialTarget(undefined);
+                setConnectOpen(true);
+              }}
+            >
               {interfaceCopy('连接服务')}
             </Button>
           )}
@@ -122,7 +134,10 @@ export default function ProfileConnectionsSection() {
             type="text"
             icon={<RefreshCw size={16} />}
             loading={query.isFetching}
-            onClick={() => void query.refetch()}
+            onClick={() => {
+              void query.refetch();
+              void catalog.refetch();
+            }}
           >
             {interfaceCopy('刷新')}
           </Button>
@@ -130,15 +145,39 @@ export default function ProfileConnectionsSection() {
       </header>
       <RepositoryBrowserDialog open={repositoriesOpen} onClose={() => setRepositoriesOpen(false)} />
       <Modal
-        title={interfaceCopy('连接服务')}
+        title={
+          credentialTarget
+            ? interfaceCopy('重新授权 {{v0}}', { v0: credentialTarget.accountLabel })
+            : interfaceCopy('连接服务')
+        }
         open={connectOpen}
-        onCancel={() => setConnectOpen(false)}
+        onCancel={() => {
+          if (!connectBusy) setConnectOpen(false);
+        }}
+        closable={!connectBusy}
+        mask={{ closable: !connectBusy }}
         footer={null}
         overlaySize="compact"
         destroyOnHidden
       >
-        <ConnectServiceForm onConnected={() => setConnectOpen(false)} />
+        <ConnectServiceForm
+          showTitle={false}
+          connection={credentialTarget}
+          onBusyChange={setConnectBusy}
+          onConnected={() => setConnectOpen(false)}
+        />
       </Modal>
+      {catalog.isError && (
+        <Alert
+          type="error"
+          title={interfaceCopy('无法读取可连接的服务。')}
+          action={
+            <Button type="text" loading={catalog.isFetching} onClick={() => void catalog.refetch()}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
+      )}
       {query.isError && (
         <Alert
           type="error"
@@ -194,7 +233,7 @@ export default function ProfileConnectionsSection() {
                 </span>
               </li>
               {display.rows
-                .filter((row) => showHistory || !['revoked', 'expired'].includes(row.status))
+                .filter((row) => showHistory || row.status !== 'revoked')
                 .map((row) => (
                   <li
                     key={row.id}
@@ -214,6 +253,32 @@ export default function ProfileConnectionsSection() {
                       <i aria-hidden />
                       {statusWord(row.status, row.view.scopes)}
                     </span>
+                    {(() => {
+                      const connection = display.connections.find(
+                        (item) => item.connectionId === row.id
+                      );
+                      if (
+                        connection?.kind !== 'service' ||
+                        connection.status === 'revoked' ||
+                        !['github', 'gitee'].includes(connection.connectorId)
+                      )
+                        return null;
+                      return (
+                        <Button
+                          type="text"
+                          onClick={() => {
+                            setCredentialTarget({
+                              connectionId: connection.connectionId,
+                              provider: connection.connectorId as 'github' | 'gitee',
+                              accountLabel: connection.accountLabel
+                            });
+                            setConnectOpen(true);
+                          }}
+                        >
+                          {interfaceCopy('重新授权')}
+                        </Button>
+                      );
+                    })()}
                     {row.view.peerKind === 'service' && row.status !== 'revoked' && (
                       <ConfirmActionButton
                         type="text"
@@ -237,7 +302,7 @@ export default function ProfileConnectionsSection() {
               >
                 {showHistory
                   ? interfaceCopy('收起历史来源')
-                  : interfaceCopy('查看已过期或撤销的来源 · {{v0}}', { v0: historyCount })}
+                  : interfaceCopy('查看已撤销的来源 · {{v0}}', { v0: historyCount })}
               </Button>
             )}
             {display.total === 0 && (

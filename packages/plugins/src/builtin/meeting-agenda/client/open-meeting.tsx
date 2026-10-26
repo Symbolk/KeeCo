@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { meetingJoinUrl, type AgendaEvent, type MeetingLaunchReceipt } from '@keeco/contracts';
-import { Button } from '@keeco/components/basic';
+import {
+  acquireMeetingAudio,
+  type SpeechAudioSource
+} from '@keeco/components/advanced/meetingAudioSource';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import type { AgendaRecordingRequest } from './recording-request';
+import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand } from '@keeco/shared/api/client';
 
 /** The trusted host launches clients; web-only deployments use the official invitation. */
@@ -9,19 +15,54 @@ export function OpenMeetingButton({
   eventId,
   disabled,
   nativeLaunch = false,
-  directJoin = false,
+  title = '打开会议',
+  onRecord,
+  dialogOnly = false,
+  onClose,
   assertActive
 }: {
   eventId: string;
   disabled: boolean;
   nativeLaunch?: boolean;
-  directJoin?: boolean;
+  title?: string;
+  dialogOnly?: boolean;
+  onClose?: () => void;
+  onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
   assertActive: () => void;
 }) {
+  const [dialogOpen, setDialogOpen] = useState(dialogOnly);
+  const closeDialog = () => {
+    setDialogOpen(false);
+    onClose?.();
+  };
+  const [systemAudio, setSystemAudio] = useState<boolean>();
+  const capture = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!dialogOpen) return;
+    let stopped = false;
+    const host = readHostBridge();
+    if (!host) setSystemAudio(false);
+    else
+      void host
+        .getStatus()
+        .then((status) => {
+          if (!stopped)
+            setSystemAudio(
+              status.capabilities.systemAudioCapture === true &&
+                typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+            );
+        })
+        .catch(() => {
+          if (!stopped) setSystemAudio(false);
+        });
+    return () => {
+      stopped = true;
+    };
+  }, [dialogOpen]);
   const [busy, setBusy] = useState(false);
+  const [recordingRequested, setRecordingRequested] = useState(false);
   const [error, setError] = useState('');
   const [fallback, setFallback] = useState<string>();
-  const [receipt, setReceipt] = useState<MeetingLaunchReceipt>();
   const active = useRef(true);
   const pending = useRef(false);
   const popup = useRef<Window | null>(null);
@@ -29,19 +70,32 @@ export function OpenMeetingButton({
     active.current = true;
     return () => {
       active.current = false;
+      capture.current?.abort();
       popup.current?.close();
       popup.current = null;
     };
   }, []);
-  async function open() {
+  async function open(record = false) {
     if (disabled || pending.current) return;
     pending.current = true;
     setBusy(true);
+    setRecordingRequested(record);
     setError('');
     setFallback(undefined);
-    setReceipt(undefined);
+    let audio: SpeechAudioSource | undefined;
     try {
       assertActive();
+      if (record && systemAudio) {
+        capture.current = new AbortController();
+        audio = await acquireMeetingAudio(capture.current.signal);
+      }
+      if (!active.current) return;
+      if (record && nativeLaunch) {
+        await prepare(audio, false);
+        audio = undefined;
+        capture.current = null;
+        return;
+      }
       // Reserve during the user gesture so validation does not trigger popup blocking.
       try {
         popup.current = nativeLaunch ? null : window.open('about:blank', '_blank');
@@ -63,8 +117,11 @@ export function OpenMeetingButton({
       if (launch?.requested) {
         popup.current?.close();
         popup.current = null;
-        setReceipt(launch);
-        if (launch.target === 'client') setFallback(url);
+        if (record) {
+          await prepare(audio, true);
+          audio = undefined;
+          capture.current = null;
+        } else closeDialog();
         return;
       }
       if (popup.current && !popup.current.closed) {
@@ -74,7 +131,14 @@ export function OpenMeetingButton({
         window.open(url, '_blank', 'noopener,noreferrer');
         // Browsers cannot reliably report whether an external client opened.
         setFallback(url);
+        setError('浏览器未确认打开会议，请允许弹出窗口后重试。');
+        return;
       }
+      if (record) {
+        await prepare(audio, true);
+        audio = undefined;
+        capture.current = null;
+      } else closeDialog();
     } catch (cause) {
       popup.current?.close();
       popup.current = null;
@@ -86,52 +150,102 @@ export function OpenMeetingButton({
             : '无法打开会议，请刷新日程后重试。'
         );
     } finally {
+      audio?.dispose();
       pending.current = false;
       if (active.current) setBusy(false);
     }
   }
+  async function prepare(audio: SpeechAudioSource | undefined, externalOpened: boolean) {
+    const result = await apiCommand<{ sessionId: string; event: AgendaEvent }>(
+      '/api/v1/meeting-agenda',
+      { action: 'prepare-meeting', eventId }
+    );
+    if (!active.current) throw new Error('会议窗口已关闭');
+    assertActive();
+    // Navigation can unmount this dialog synchronously. The request now owns the audio;
+    // a failed handoff still disposes it in open()'s finally block.
+    capture.current = null;
+    onRecord!(result.sessionId, {
+      eventId: result.event.id,
+      audioSource: systemAudio ? 'system-and-microphone' : 'microphone',
+      audio,
+      externalOpened
+    });
+    window.dispatchEvent(new Event('keeco-projects-changed'));
+    closeDialog();
+  }
   return (
-    <span className="meeting-agenda-launch">
-      <Button
-        type="text"
-        className="meeting-agenda-open"
-        icon={<ArrowUpRight size={16} aria-hidden="true" />}
-        disabled={disabled}
-        loading={busy}
-        onClick={() => void open()}
-      >
-        打开会议
-      </Button>
-      {directJoin && !disabled && (
-        <span className="meeting-agenda-launch-note">直接入会，音视频及录制按客户端设置</span>
-      )}
-      {error && !disabled && <span role="alert">{error}</span>}
-      {receipt && !disabled && (
-        <span role="status">
-          {receipt.target === 'client'
-            ? '已请求打开客户端'
-            : receipt.target === 'web'
-              ? '已打开官方网页'
-              : '已请求打开会议'}
-        </span>
-      )}
-      {fallback && !disabled && (
-        <a
-          href={fallback}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(event) => {
-            try {
-              assertActive();
-            } catch {
-              event.preventDefault();
-              setError('日程插件已停用，请重新打开日程。');
-            }
+    <>
+      {!dialogOnly && (
+        <Button
+          type="text"
+          className="meeting-agenda-open"
+          icon={<ArrowUpRight size={16} aria-hidden="true" />}
+          disabled={disabled}
+          onClick={() => {
+            setError('');
+            setFallback(undefined);
+            setDialogOpen(true);
           }}
         >
-          打开官方网页
-        </a>
+          打开会议
+        </Button>
       )}
-    </span>
+      <Modal
+        title={title}
+        open={dialogOpen}
+        overlaySize="compact"
+        footer={null}
+        closable={!busy}
+        keyboard={!busy}
+        mask={{ closable: !busy }}
+        onCancel={closeDialog}
+      >
+        <div className="meeting-agenda-open-actions">
+          <Button
+            type="text"
+            disabled={disabled || busy}
+            loading={busy && !recordingRequested}
+            onClick={() => void open()}
+          >
+            仅打开会议
+          </Button>
+          <Button
+            type="text"
+            className="meeting-agenda-open"
+            disabled={disabled || busy || !onRecord || systemAudio === undefined}
+            loading={busy && recordingRequested}
+            onClick={() => void open(true)}
+          >
+            打开会议并开启会议记录
+          </Button>
+        </div>
+        {onRecord && systemAudio !== undefined && (
+          <p className="meeting-agenda-audio-scope">
+            {systemAudio ? '记录系统声音和麦克风' : '仅记录麦克风，不含系统音频'}
+          </p>
+        )}
+        {!onRecord && <p role="status">会议记录暂不可用</p>}
+        {disabled && <p role="status">会议暂不可用，请刷新日程。</p>}
+        {error && <p role="alert">{error}</p>}
+        {fallback && !disabled && (
+          <a
+            href={fallback}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              try {
+                assertActive();
+              } catch {
+                event.preventDefault();
+                setError('日程插件已停用，请重新打开日程。');
+              }
+            }}
+          >
+            打开会议网页
+          </a>
+        )}
+      </Modal>
+    </>
   );
 }

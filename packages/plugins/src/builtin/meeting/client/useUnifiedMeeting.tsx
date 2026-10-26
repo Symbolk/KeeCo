@@ -289,7 +289,7 @@ export function useUnifiedMeeting(
       if (current()) setResearchError('');
     } catch (cause) {
       if (current())
-        setResearchError(cause instanceof Error ? cause.message : '知伴跟进设置未保存，请重试。');
+        setResearchError(cause instanceof Error ? cause.message : '扣嗒跟进设置未保存，请重试。');
     } finally {
       if (current()) {
         researchPending.current = false;
@@ -517,10 +517,17 @@ export function useUnifiedMeeting(
       }
     }
   }
-  async function start(options?: { beforeCapture?: () => Promise<void> }) {
-    if (!current() || !accountId || !sessionId || working.current || live.current || pendingAudio)
+  async function start(options?: {
+    beforeCapture?: () => Promise<void>;
+    preparedAudio?: SpeechAudioSource;
+    audioSource?: 'microphone' | 'system-and-microphone';
+  }) {
+    if (!current() || !accountId || !sessionId || working.current || live.current || pendingAudio) {
+      options?.preparedAudio?.dispose();
       return;
+    }
     if (pendingFinish.current) {
+      options?.preparedAudio?.dispose();
       setError('上一段录音尚未保存完成，请先重试保存。');
       return;
     }
@@ -533,15 +540,26 @@ export function useUnifiedMeeting(
     setStartError('');
     const abort = new AbortController();
     preparingAudio.current = { owner: operation, abort };
-    let preparedAudio: SpeechAudioSource | undefined;
+    let preparedAudio = options?.preparedAudio;
+    if (preparedAudio) {
+      const ownedAudio = preparedAudio;
+      abort.signal.addEventListener('abort', () => ownedAudio.dispose(), { once: true });
+    }
+    const requestedSource = options?.audioSource ?? audioSource;
+    if (options?.audioSource) {
+      audioChoice.current = true;
+      setAudioSourceState(requestedSource);
+    }
     try {
       // Preserve transient user activation: request display audio before any await.
-      if (audioSource === 'system-and-microphone') {
+      if (requestedSource === 'system-and-microphone' && !preparedAudio) {
         if (!pluginBinding.current) throw new Error('会议插件尚未就绪，请稍后重试。');
         pluginBinding.current.assertActive();
         if (!systemAudioAvailable) throw new Error('当前客户端不支持系统声音录制');
         preparedAudio = await acquireMeetingAudio(abort.signal);
       }
+      if (preparedAudio?.tracks.some((track) => track.readyState !== 'live'))
+        throw new Error('音频设备已断开，请检查后重试');
       if (!current() || abort.signal.aborted) return;
       await getMeetingUIRuntime();
       const binding = pluginBinding.current;

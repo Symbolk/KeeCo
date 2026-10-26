@@ -224,14 +224,51 @@ describe('bounded Session history loading', () => {
         await waitFor(() => expect(result.current.state.liveRun).toEqual(running.liveRun));
         act(() => notify('call.updated', '101', 'call:c1'));
         await waitFor(() => expect(result.current.state.items['run:r1']).toEqual(settled));
-        expect(mocks.detail).toHaveBeenCalledTimes(1);
-        act(() => notify('run.settled', '102', 'run:r1'));
+        // The committed run item is enough to request authoritative detail;
+        // a delayed/missing settlement notification must not strand Stop.
       }
       await waitFor(() => expect(result.current.state.liveRun).toBeNull());
       expect(result.current.state.items['run:r1']).toEqual(settled);
       expect(mocks.detail).toHaveBeenCalledTimes(2);
     }
   );
+
+  it('reconciles a failed run without SSE and stops reading after settlement', async () => {
+    vi.useFakeTimers();
+    const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };
+    mocks.detail.mockResolvedValue(running);
+    const failed = {
+      ...item('run:r1', 102), kind: 'agent_message' as const,
+      payload: { runId: 'r1', status: 'failed', lastEventType: 'run.settled' }
+    };
+    mocks.items.mockResolvedValue({ items: [failed], through: 102, hasMore: false, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await act(async () => {});
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+    expect(result.current.state.liveRun).toEqual(running.liveRun);
+    mocks.detail.mockResolvedValue({ ...detail(), eventHead: 102 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(result.current.state.liveRun).toBeNull();
+    expect(result.current.state.items[failed.itemId]).toEqual(failed);
+    const reads = mocks.detail.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(mocks.detail).toHaveBeenCalledTimes(reads);
+  });
+
+  it('does not treat a failed call or another run settlement as the active run ending', async () => {
+    const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };
+    mocks.detail.mockResolvedValue(running);
+    mocks.items.mockResolvedValue({
+      items: [
+        { ...item('call:c1', 101), kind: 'call', payload: { runId: 'r1', status: 'failed' } },
+        { ...item('run:other', 102), kind: 'agent_message', payload: { runId: 'other', status: 'failed', lastEventType: 'run.settled' } }
+      ], through: 102, hasMore: false, policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(result.current.state.liveRun).toEqual(running.liveRun);
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+  });
 
   it('reconciles a settlement received during a detail refresh even when its head already matches', async () => {
     const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };

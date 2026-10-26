@@ -1,3 +1,4 @@
+import type { AgendaRecordingRequest } from './recording-request';
 import type { ReactNode } from 'react';
 import { CalendarDays } from 'lucide-react';
 import type { AgendaEvent, AgendaProvider, AgendaSource } from '@keeco/contracts';
@@ -16,6 +17,8 @@ export interface AgendaEventCardProps {
   busy?: boolean;
   nativeLaunch?: boolean;
   layout?: 'card' | 'row';
+  meetingSession?: boolean;
+  onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
 }
 export function AgendaEventCard({
   event,
@@ -25,6 +28,7 @@ export function AgendaEventCard({
   children,
   busy,
   nativeLaunch,
+  onRecord,
   layout = 'card',
   assertActive
 }: AgendaEventCardProps & { assertActive: () => void }) {
@@ -94,9 +98,8 @@ export function AgendaEventCard({
             eventId={event.id}
             disabled={!!(busy || unavailable || !event.joinUrl || disconnected)}
             nativeLaunch={nativeLaunch}
-            directJoin={
-              !!(nativeLaunch && source?.provider === 'tencent-meeting' && event.meetingCode)
-            }
+            title={event.title}
+            onRecord={onRecord}
             assertActive={assertActive}
           />
         </div>

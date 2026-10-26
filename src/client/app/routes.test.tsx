@@ -230,9 +230,7 @@ describe('application routes', () => {
       for (const path of [
         '/memory/personal',
         '/knowledge',
-        '/market/plugins',
         '/notifications',
-        '/authorizations',
         '/profile',
         '/profile/model-access'
       ]) {

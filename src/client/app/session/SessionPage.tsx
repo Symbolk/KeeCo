@@ -758,7 +758,7 @@ function SessionPageContent() {
     setRecovering(false);
   }, [sessionId]);
   const state = session.state;
-  const companionTitle = state.session?.personalCompanion ? interfaceCopy('知伴') : undefined;
+  const companionTitle = state.session?.personalCompanion ? interfaceCopy('扣嗒') : undefined;
   // Titles also change by agent or by another member; the history list follows.
   const shownTitle = useRef<{ id: string; title: string } | null>(null);
   const observedSessionId = state.session?.id;

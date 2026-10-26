@@ -165,7 +165,7 @@ export function registerCompanionSettingsRoutes(
           authentication_required: '请先验证账号身份。',
           companion_settings_conflict: '设置已在其他位置修改，请重新读取后再保存。',
           companion_settings_corrupt: '分身设置读取失败，原记录已保留。',
-          companion_runtime_not_connected: '此宿主尚未接通知伴运行，配置未启用。',
+          companion_runtime_not_connected: '此宿主尚未接通扣嗒运行，配置未启用。',
           companion_information_denied: '所选信息来源的授权已失效。',
           companion_information_required: '请选择获准的信息来源。',
           companion_model_unavailable: '所选模型当前不可用。',

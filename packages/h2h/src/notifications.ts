@@ -211,12 +211,12 @@ export class CompanionNotifications {
         return;
       title =
         row.status === 'complete'
-          ? '知伴已报告完成'
+          ? '扣嗒已报告完成'
           : row.status === 'budget_exhausted'
             ? '持续目标已达到预算限制'
             : attention?.kind === 'execution_failed'
-              ? '知伴执行失败'
-              : '知伴需要你处理';
+              ? '扣嗒执行失败'
+              : '扣嗒需要你处理';
       level =
         row.status === 'complete'
           ? 'success'
@@ -262,7 +262,7 @@ export class CompanionNotifications {
         authorization.companionPolicy?.accountId !== row.account_id
       )
         return;
-      title = '知伴正在等待你的答复';
+      title = '扣嗒正在等待你的答复';
       level = 'info';
       body = snippet(String(row.question));
       route += `?highlightItem=${encodeURIComponent('question:' + String(row.question_id))}`;

@@ -64,6 +64,21 @@ async function world() {
   let paginationLoop = false;
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
+    if (
+      url.origin === 'https://accounts.feishu.cn' &&
+      url.pathname === '/oauth/v1/device_authorization'
+    ) {
+      expect(new URLSearchParams(String(init?.body)).get('scope')).toBe(
+        'calendar:calendar:read calendar:calendar.event:read offline_access'
+      );
+      return Response.json({
+        device_code: 'isolated-device',
+        user_code: 'test-code',
+        expires_in: 600,
+        verification_uri_complete:
+          'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=test-code'
+      });
+    }
     expect(url.origin).toBe('https://open.feishu.cn');
     if (url.pathname.endsWith('/oauth/token')) {
       await tokenGate?.promise;
@@ -496,9 +511,7 @@ it('mounts native authorization without agenda routes and refuses unauthenticate
   expect(saved.body).not.toContain(appInput.clientSecret);
   const auth = await post({ action: 'authorize' });
   expect(auth.statusCode).toBe(200);
-  expect(new URL(auth.json().authorizeUrl).searchParams.get('scope')).toBe(
-    'calendar:calendar:read calendar:calendar.event:read offline_access'
-  );
+  expect(new URL(auth.json().authorizeUrl).pathname).toBe('/oauth/v1/device/verify');
   expect((await post({ action: 'cancel' })).statusCode).toBe(200);
   account = newEntityId();
   expect((await app.inject('/api/v1/connectors/feishu')).statusCode).toBe(409);

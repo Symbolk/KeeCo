@@ -83,6 +83,7 @@ export function ResourceExplorer<T extends string>({
       )}
       <div className="resource-main">
         <WindowToolbar as="header" className="resource-toolbar" disabled={compact}>
+          {embedded && !settings && !path && <h1>{active?.label ?? title}</h1>}
           {(!embedded || path) && (
             <nav className="resource-path" aria-label={interfaceCopy('{{v0}}路径', { v0: title })}>
               {Icon && <Icon size={16} aria-hidden="true" />}

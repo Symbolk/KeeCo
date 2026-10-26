@@ -2170,7 +2170,7 @@ export class SqliteRunStore implements RunStore {
       (await this.database.query(sql, values)).rows,
       row.session_id, context.answeringInputSeq ?? context.sourceInputSeq,
       context.executionOptions?.taskMode)))
-      return { ok: false, reason: 'meeting_research_source_changed', message: '会议依据或知伴跟进授权已变化。' };
+      return { ok: false, reason: 'meeting_research_source_changed', message: '会议依据或扣嗒跟进授权已变化。' };
     return verdict;
   }
 

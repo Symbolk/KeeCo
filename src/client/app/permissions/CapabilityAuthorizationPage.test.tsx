@@ -397,12 +397,12 @@ it('confirms the full group even when search hides items; cancel never writes', 
   fireEvent.click(screen.getByRole('switch', { name: '允许知识分组全部操作' }));
   const dialog = screen.getByRole('dialog', { name: '确认批量授权' });
   expect(within(dialog).getByText('查找知识库')).toBeTruthy();
-  expect(within(dialog).getByText('这只允许使用功能，不会增加资料的访问权限。')).toBeTruthy();
+  expect(within(dialog).getByText(/仅授权本次清单，不扩大资料访问权限/)).toBeTruthy();
   expect(command).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
   expect(command).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('switch', { name: '允许知识分组全部操作' }));
-  fireEvent.click(screen.getByRole('button', { name: '我已了解，允许这 2 项操作' }));
+  fireEvent.click(screen.getByRole('button', { name: '允许这 2 项操作' }));
   await waitFor(() =>
     expect(command).toHaveBeenCalledWith('/api/v1/account/capability-settings/batch', {
       enabled: true,
@@ -431,7 +431,7 @@ it('group authorization skips unavailable items and leaves existing permissions 
   const dialog = screen.getByRole('dialog', { name: '确认批量授权' });
   expect(within(dialog).getByText(/另有 2 项暂时不可用/)).toBeTruthy();
   expect(within(dialog).queryByText('打开网页')).toBeNull();
-  fireEvent.click(within(dialog).getByRole('button', { name: '我已了解，允许这 2 项操作' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '允许这 2 项操作' }));
   await waitFor(() => expect(command).toHaveBeenCalledTimes(1));
   expect(command.mock.calls[0][1].items.map((i: { capability: string }) => i.capability)).toEqual([
     'knowledge.search',

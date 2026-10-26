@@ -162,6 +162,7 @@ try {
         current: async () => ({ keyId: 'isolated-agenda-key', key: hostKey }),
         historical: async () => null,
         close: async () => {},
+        openMeetingUrl: async () => { throw new Error('This navigation-only acceptance must not launch a meeting'); },
         syncAgendaReminders: async (batch) => native.sync(batch),
         systemCalendar: async (request) => {
           if (request.action === 'authorize') calendarPermission = 'granted';
@@ -200,7 +201,7 @@ try {
   const pluginPage = resolve('packages/plugins/src/builtin/meeting-agenda/client/page.tsx');
   await writeFile(
     entry,
-    `import React from 'react'; import {createRoot} from 'react-dom/client'; import {MemoryRouter} from 'react-router-dom'; import {ProjectOverview} from ${JSON.stringify(resolve('src/client/app/session/ProjectViews.tsx'))}; import Page from ${JSON.stringify(pluginPage)}; import ${JSON.stringify(resolve('packages/plugins/src/builtin/meeting-agenda/client/agenda.css'))}; const active=()=>{}; createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/session?project=${projectId}']}><ProjectOverview projectId="${projectId}" onAvailability={active} contribution={{key:'agenda',label:'日程',content:<Page embedded focusEventId={new URLSearchParams(window.location.search).get('agendaEvent')??undefined} assertActive={active} onOpenSession={id=>{window.__agendaSession=id;}}/>}}/></MemoryRouter>);`
+    `import React from 'react'; import {createRoot} from 'react-dom/client'; import {MemoryRouter} from 'react-router-dom'; import {ProjectOverview} from ${JSON.stringify(resolve('src/client/app/session/ProjectViews.tsx'))}; import Page from ${JSON.stringify(pluginPage)}; import ${JSON.stringify(resolve('packages/plugins/src/builtin/meeting-agenda/client/agenda.css'))}; const active=()=>{}; createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/session?project=${projectId}']}><ProjectOverview projectId="${projectId}" onAvailability={active} contribution={{key:'agenda',label:'日程',content:<Page embedded focusEventId={new URLSearchParams(window.location.search).get('agendaEvent')??undefined} assertActive={active} onRecord={id=>{window.__agendaSession=id;}} onOpenSession={id=>{window.__agendaSession=id;}}/>}}/></MemoryRouter>);`
   );
   const html = `<html><head><meta charset="utf-8"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
   vite = await createServer({
@@ -297,7 +298,9 @@ try {
   );
   await page.getByRole('button', { name: '项目概览', exact: true }).waitFor();
   assert.equal(await page.getByRole('tab', { name: '日程', exact: true }).count(), 0);
-  await page.getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => Boolean(window.__agendaSession));
   const sessionId = await page.evaluate(() => window.__agendaSession);
   const linked = await app.inject({ url: `/api/v1/projects/${projectId}/sessions`, headers });
@@ -305,7 +308,9 @@ try {
     linked.json().sessions.map((item) => item.id),
     [sessionId]
   );
-  await page.getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal((await service.snapshot(accountId)).events[0].meetingBinding.sessionId, sessionId);
   await page.screenshot({ path: join(output, 'project.png') });
   report.checks.push(
@@ -339,7 +344,8 @@ try {
   await notificationCard.waitFor();
   await notificationCard.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
   await page.screenshot({ path: join(output, 'notification-card.png'), animations: 'disabled' });
-  await notificationCard.getByRole('button', { name: '进入会议会话' }).click();
+  await notificationCard.getByRole('button', { name: '打开会议并开启会议记录' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => Boolean(window.__agendaSession));
   assert.equal(await page.evaluate(() => window.__agendaSession), sessionId);
   report.checks.push(
@@ -399,7 +405,9 @@ try {
   await page.getByRole('heading', { name: '系统同步例会', exact: true }).waitFor();
   const automatic = (await service.snapshot(accountId)).events.find(event => event.evidence === 'calendar');
   assert.ok(automatic && !automatic.calendarMissing);
-  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => Boolean(window.__agendaSession));
   const automaticSession = (await service.snapshot(accountId)).events.find(event => event.id === automatic.id).meetingBinding.sessionId;
   const projectSessions = await app.inject({ method: 'GET', url: `/api/v1/projects/${projectId}/sessions`, headers });
@@ -432,7 +440,9 @@ try {
   await feishuDialog.getByRole('button', { name: '同步', exact: true }).click();
   await feishuDialog.waitFor({ state: 'hidden' });
   await page.getByRole('heading', { name: '飞书同步例会', exact: true }).waitFor();
-  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   const feishuEvent = (await service.snapshot(accountId)).events.find(event => event.title === '飞书同步例会');
   assert.ok(feishuEvent?.meetingBinding?.sessionId);
   const allMeetings = (await app.inject({ url: `/api/v1/projects/${projectId}/sessions`, headers })).json().sessions;
@@ -465,7 +475,9 @@ try {
   await googleDialog.getByRole('button', { name: '同步', exact: true }).click();
   await googleDialog.waitFor({ state: 'hidden' });
   await page.getByRole('heading', { name: 'Google 同步例会', exact: true }).waitFor();
-  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   const googleEvent = (await service.snapshot(accountId)).events.find(event => event.title === 'Google 同步例会');
   assert.ok(googleEvent?.meetingBinding?.sessionId);
   const googleMeetings = (await app.inject({ url: `/api/v1/projects/${projectId}/sessions`, headers })).json().sessions;
@@ -502,7 +514,9 @@ try {
   await outlookDialog.getByRole('button', { name: '同步', exact: true }).click();
   await outlookDialog.waitFor({ state: 'hidden' });
   await page.getByRole('heading', { name: 'Outlook 同步例会', exact: true }).waitFor();
-  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   const outlookEvent = (await service.snapshot(accountId)).events.find(event => event.title === 'Outlook 同步例会');
   assert.ok(outlookEvent?.meetingBinding?.sessionId);
   const outlookMeetings = (await app.inject({ url: `/api/v1/projects/${projectId}/sessions`, headers })).json().sessions;
@@ -542,7 +556,9 @@ try {
   await dingtalkDialog.locator('.meeting-agenda-source-row').filter({ hasText: '钉钉项目日历' }).getByRole('button', { name: '同步', exact: true }).click();
   await dingtalkDialog.waitFor({ state: 'hidden' });
   await page.getByRole('heading', { name: '钉钉同步例会', exact: true }).waitFor();
-  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '会议会话', exact: true }).click();
+  await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '打开会议', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   const dingtalkEvent = (await service.snapshot(accountId)).events.find(event => event.title === '钉钉同步例会');
   assert.ok(dingtalkEvent?.meetingBinding?.sessionId);
   const dingtalkMeetings = (await app.inject({ url: `/api/v1/projects/${projectId}/sessions`, headers })).json().sessions;
@@ -567,7 +583,9 @@ try {
     await page.screenshot({ path: join(output, `${provider}-calendar.png`), animations: 'disabled' });
     await dialog.getByRole('button', { name: '同步', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
-    await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '会议会话', exact: true }).click();
+    await page.getByRole('region', { name: '会议提醒' }).getByRole('button', { name: '打开会议', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
     const event = (await service.snapshot(accountId)).events.find(item => item.title === `${label}同步例会` && item.meetingBinding);
     assert.ok(event?.meetingBinding?.sessionId);
     const meetings = (await app.inject({ url: `/api/v1/projects/${projectId}/sessions`, headers })).json().sessions;
@@ -596,7 +614,8 @@ try {
   await page.goto(`${url}/__agenda?agendaEvent=${encodeURIComponent(duplicateEvents[1].id)}`);
   const duplicateCard = page.getByRole('dialog', { name: duplicateInput.title, exact: true });
   await duplicateCard.waitFor();
-  await duplicateCard.getByRole('button', { name: '进入会议会话', exact: true }).click();
+  await duplicateCard.getByRole('button', { name: '打开会议并开启会议记录', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => Boolean(window.__agendaSession));
   assert.equal(await page.evaluate(() => window.__agendaSession), duplicateSessions[0].sessionId);
   await page.goto(`${url}/__agenda`);

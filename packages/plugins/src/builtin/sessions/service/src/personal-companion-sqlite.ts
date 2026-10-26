@@ -72,7 +72,7 @@ export class SqlitePersonalCompanion implements PersonalCompanionRepository {
         workspaceId: this.workspaceId,
         ownerType: 'human',
         ownerId: actor.userId,
-        title: '知伴',
+        title: '扣嗒',
         now: new Date(),
         aliases: [{ sourceKind: 'personal-companion', sourceId: account }]
       });

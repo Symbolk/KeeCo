@@ -6,9 +6,7 @@ import {
   MessageSquare,
   Mic,
   Palette,
-  Puzzle,
   Settings2,
-  ShieldCheck,
   UserRound
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -36,10 +34,7 @@ export function MobileSettingsIndex() {
           Icon: MessageSquare
         },
         ...(!native
-          ? [
-              { label: interfaceCopy('记忆'), href: '/memory/personal', Icon: Brain },
-              { label: interfaceCopy('插件'), href: '/market/plugins', Icon: Puzzle }
-            ]
+          ? [{ label: interfaceCopy('记忆'), href: '/memory/personal', Icon: Brain }]
           : [])
       ]
     },
@@ -47,13 +42,10 @@ export function MobileSettingsIndex() {
       title: interfaceCopy('账号'),
       rows: [
         {
-          label: interfaceCopy(native ? '连接的服务' : '账号与企业资源'),
-          href: native ? '/profile/connections' : '/profile',
+          label: interfaceCopy('账号与企业资源'),
+          href: '/profile',
           Icon: UserRound
-        },
-        ...(!native
-          ? [{ label: interfaceCopy('我的授权'), href: '/authorizations', Icon: ShieldCheck }]
-          : [])
+        }
       ]
     },
     {

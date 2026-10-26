@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@keeco/shared/auth';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { queueAgendaRecording, type AgendaRecordingRequest } from './recording-request';
 import type { AgendaHandoffProps } from './handoff';
 import type { AgendaEventCardProps } from './card';
 import { Button } from '@keeco/components/basic';
@@ -65,6 +66,15 @@ function useAgendaUnavailable() {
   return user?.unavailableFeatures?.includes('meetingAgenda') === true;
 }
 
+function useStartAgendaRecording() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  return (sessionId: string, request: AgendaRecordingRequest) => {
+    if (!user?.accountId) throw new Error('请重新打开日程。');
+    queueAgendaRecording(user.accountId, sessionId, request);
+    void navigate(`/session/${encodeURIComponent(sessionId)}?meeting=1`);
+  };
+}
 let runtime: ReturnType<typeof createMeetingAgendaUI> | undefined;
 const HomeCard = lazy(async () => {
   const owner = await (runtime ??= createMeetingAgendaUI());
@@ -72,9 +82,11 @@ const HomeCard = lazy(async () => {
   return {
     default: function BoundCard(props: AgendaEventCardProps) {
       const active = useSyncExternalStore(owner.registry.subscribe, owner.registry.snapshot);
+      const startRecording = useStartAgendaRecording();
       return (
         <AgendaEventCard
           {...props}
+          onRecord={props.meetingSession ? startRecording : undefined}
           busy={props.busy || !active}
           assertActive={() => owner.registry.assertActive()}
         />
@@ -122,6 +134,7 @@ const Page = lazy(async () => {
       const active = useSyncExternalStore(owner.registry.subscribe, owner.registry.snapshot);
       const { user } = useAuth();
       const navigate = useNavigate();
+      const startRecording = useStartAgendaRecording();
       const focusEventId =
         new URLSearchParams(useLocation().search).get('agendaEvent') ?? undefined;
       if (!active) return <p role="status">日程插件已停用。</p>;
@@ -129,6 +142,7 @@ const Page = lazy(async () => {
       return (
         <AgendaPage
           embedded
+          onRecord={startRecording}
           focusEventId={focusEventId}
           key={user.accountId}
           assertActive={() => owner.registry.assertActive()}

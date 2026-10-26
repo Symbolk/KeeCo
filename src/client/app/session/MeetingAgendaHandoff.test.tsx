@@ -132,3 +132,88 @@ it('ignores a previous session lookup after switching sessions', async () => {
   await waitFor(() => expect(view.container.textContent).toBe(''));
   expect(screen.queryByText('旧会议')).toBeNull();
 });
+
+it('consumes an explicit recording request once and never restarts on remount', async () => {
+  const { queueAgendaRecording } =
+    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+  const owner = meeting();
+  queueAgendaRecording('account', 'session', {
+    eventId: 'event-id',
+    audioSource: 'microphone',
+    externalOpened: false
+  });
+  const view = render(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="session"
+      meeting={owner}
+      assertActive={() => {}}
+    />
+  );
+  await waitFor(() => expect(owner.start).toHaveBeenCalledOnce());
+  expect(owner.setOpen).toHaveBeenCalledWith(true);
+  expect(mocks.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
+    action: 'launch-meeting',
+    eventId: 'event-id',
+    sessionId: 'session'
+  });
+  view.unmount();
+  render(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="session"
+      meeting={owner}
+      assertActive={() => {}}
+    />
+  );
+  await screen.findByRole('button', { name: '加入并开始录制' });
+  expect(owner.start).toHaveBeenCalledOnce();
+});
+
+it('revalidates web meetings before recording without launching the invitation twice', async () => {
+  const { queueAgendaRecording } =
+    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+  queueAgendaRecording('account', 'session', {
+    eventId: 'event-id',
+    audioSource: 'microphone',
+    externalOpened: true
+  });
+  const owner = meeting();
+  render(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="session"
+      meeting={owner}
+      assertActive={() => {}}
+    />
+  );
+  await waitFor(() => expect(owner.start).toHaveBeenCalledOnce());
+  expect(mocks.command).toHaveBeenCalledWith('/api/v1/meeting-agenda', {
+    action: 'join',
+    eventId: 'event-id'
+  });
+});
+
+it('disposes preauthorized audio when the authoritative event binding changed', async () => {
+  const { queueAgendaRecording } =
+    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+  const dispose = vi.fn();
+  queueAgendaRecording('account', 'session', {
+    eventId: 'different-event',
+    audioSource: 'system-and-microphone',
+    externalOpened: false,
+    audio: { dispose } as never
+  });
+  const owner = meeting();
+  render(
+    <AgendaHandoff
+      accountId="account"
+      sessionId="session"
+      meeting={owner}
+      assertActive={() => {}}
+    />
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain('会议关联已变化');
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(owner.start).not.toHaveBeenCalled();
+});

@@ -55,9 +55,6 @@ export function AccountCredentialSetup() {
   return (
     <section className="settings-detail-section" aria-label={interfaceCopy('账号密码')}>
       <h3>{interfaceCopy('账号密码')}</h3>
-      <p className="settings-detail-help">
-        {interfaceCopy('设置你自己的登录密码，离开企业后仍可使用账号。')}
-      </p>
       <Button type="text" onClick={() => setOpen(true)}>
         {interfaceCopy('设置账号密码')}
       </Button>

@@ -14,7 +14,7 @@ export function companionBounds(
   expanded: boolean
 ): WindowRect {
   const width = Math.min(expanded ? 440 : COMPANION_SMALL.width, area.width);
-  const height = Math.min(expanded ? 560 : COMPANION_SMALL.height, area.height);
+  const height = Math.min(expanded ? 360 : COMPANION_SMALL.height, area.height);
   const right = anchor.x + COMPANION_SMALL.width / 2 >= area.x + area.width / 2;
   return {
     x: clamp(

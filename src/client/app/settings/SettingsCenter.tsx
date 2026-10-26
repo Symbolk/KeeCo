@@ -9,10 +9,20 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAccountConnection } from '../../shared/hooks/useAccountConnection';
-import { settingsSectionFor, translatedSettingsGroups } from './settingsNavigation';
+import {
+  isSettingsManagedPath,
+  settingsSectionFor,
+  translatedSettingsGroups
+} from './settingsNavigation';
 import { isMarketAuthoringPath } from '../pages/marketRoutes';
 
 export function SettingsCenter({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  if (!isSettingsManagedPath(location.pathname)) return <>{children}</>;
+  return <SettingsCenterContent>{children}</SettingsCenterContent>;
+}
+
+function SettingsCenterContent({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
   const location = useLocation();
   const host = useDesktopWindow();
@@ -30,9 +40,7 @@ export function SettingsCenter({ children }: { children: ReactNode }) {
             return false;
           if (
             nativeMobile &&
-            !['general', 'appearance', 'preferences', 'account', 'connections', 'about'].includes(
-              item.id
-            )
+            !['general', 'appearance', 'preferences', 'account', 'about'].includes(item.id)
           )
             return false;
           return true;
@@ -49,7 +57,7 @@ export function SettingsCenter({ children }: { children: ReactNode }) {
       groups={groups}
       activeId={activeId}
       toolbarRef={setToolbar}
-      workspace={activeId === 'authorizations' || isMarketAuthoringPath(location.pathname)}
+      workspace={isMarketAuthoringPath(location.pathname)}
     >
       <DesktopWindowProvider
         value={{

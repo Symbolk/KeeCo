@@ -32,6 +32,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each([
+  '/market/plugins',
+  '/market/plugin',
+  '/market/skills',
+  '/market/skill',
+  '/profile/connections',
+  '/authorizations'
+])('opens %s without the settings frame', (path) => {
+  setup(path);
+  expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
+  expect(screen.getByLabelText('当前分类地址').textContent).toBe(path);
+});
+
 function LocationProbe() {
   const location = useLocation();
   return <output aria-label="当前分类地址">{location.pathname + location.search}</output>;
@@ -92,17 +105,14 @@ it('searching settings does not silently replace the open business page or its f
   setup();
   await screen.findByRole('button', { name: '编辑记忆' });
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索设置' }), {
-    target: { value: '插件' }
+    target: { value: '知识库' }
   });
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '应用商店' })).toBeNull();
   expect(within(nav).getAllByRole('link')).toHaveLength(1);
   expect(screen.getByRole('heading', { level: 1, name: '记忆' })).toBeTruthy();
-  fireEvent.click(within(nav).getByRole('link', { name: '插件' }));
-  expect(await screen.findByLabelText('当前分类地址')).toHaveProperty(
-    'textContent',
-    '/market/plugins'
-  );
+  fireEvent.click(within(nav).getByRole('link', { name: '知识库' }));
+  expect(await screen.findByLabelText('当前分类地址')).toHaveProperty('textContent', '/knowledge');
 });
 
 it('keeps every existing management destination inside the same settings navigation', async () => {
@@ -110,6 +120,9 @@ it('keeps every existing management destination inside the same settings navigat
   setup('/settings');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: 'GenUI' })).toBeNull();
+  for (const name of ['插件', '技能', '连接的服务', '授权']) {
+    expect(within(nav).queryByRole('link', { name })).toBeNull();
+  }
   for (const group of settingsGroups) {
     for (const item of group.items) {
       const link = within(nav).getByRole('link', { name: item.label });

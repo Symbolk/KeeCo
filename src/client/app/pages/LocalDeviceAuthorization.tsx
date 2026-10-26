@@ -141,20 +141,9 @@ export function LocalDeviceAuthorization({
       destroyOnHidden
     >
       <div className="local-device-authorization">
-        {error && (
-          <Alert
-            type="error"
-            title={error}
-            description={
-              !pending
-                ? interfaceCopy('请核对地址和网络后重试。')
-                : undefined
-            }
-          />
-        )}
+        {error && <Alert type="error" title={error} />}
         {!pending ? (
           <>
-            <p>{interfaceCopy('本机资料不自动上传。')}</p>
             <label htmlFor="device-authorization-origin">{interfaceCopy('KeeCo Web 地址')}</label>
             <Input
               id="device-authorization-origin"
@@ -172,11 +161,6 @@ export function LocalDeviceAuthorization({
           </>
         ) : (
           <>
-            <p>
-              {expired
-                ? interfaceCopy('授权已结束，请重新生成授权码。')
-                : interfaceCopy('在浏览器输入授权码并确认。')}
-            </p>
             {!expired && (
               <>
                 <div className="local-device-code" aria-label={interfaceCopy('设备授权码')}>
@@ -231,14 +215,7 @@ export function LocalDeviceAuthorization({
               <Alert
                 type="warning"
                 title={interfaceCopy('暂时无法确认连接状态')}
-                description={
-                  <>
-                    <p>{status.error.message}</p>
-                    <p>
-                      {interfaceCopy('恢复网络后重试，无需重新生成授权码。')}
-                    </p>
-                  </>
-                }
+                description={status.error.message}
                 action={
                   <Button
                     type="text"
@@ -250,7 +227,7 @@ export function LocalDeviceAuthorization({
                 }
               />
             ) : (
-              <p role="status">{interfaceCopy('等待你在 Web 确认授权…')}</p>
+              <p role="status">{interfaceCopy('等待授权确认…')}</p>
             )}
             <Button
               type={expired ? 'primary' : 'text'}

@@ -1,3 +1,4 @@
+import { createFeishuWebAuthorization } from './web-auth.js';
 import { createCalendarAuth, type CalendarAuthOptions } from './oauth.js';
 import {
   createFeishuApi,
@@ -14,6 +15,7 @@ export function createFeishuAuth(options: FeishuAuthOptions) {
   const api = options.api ?? createFeishuApi();
   return createCalendarAuth(options, {
     id: 'feishu',
+    web: createFeishuWebAuthorization(api),
     label: '飞书',
     appSchema: feishuAppInput,
     credentialSchema: feishuCredential,

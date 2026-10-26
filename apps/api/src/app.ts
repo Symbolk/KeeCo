@@ -6957,6 +6957,7 @@ async function buildAppCore(
       // sealed in the credential seam.
       if (connectionService) {
         registerConnectorRoutes(app, {
+          repositoryOAuth: { configs: loadRepositoryOAuthFile(config.repositoryOAuthFile) },
           connections: connectionService,
           projects: new PgProjects(pool),
           readToken: readConnectionToken,
@@ -11017,3 +11018,4 @@ import { PgDeviceAccess } from '@keeco/identity';
 import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
 
 import { registerWebDeviceAuthorization } from './web-device-authorization.js';
+import { loadRepositoryOAuthFile } from './repository-authorization.js';

@@ -75,7 +75,6 @@ export function CollaborationOverview({
               {interfaceCopy('待授权')}
             </strong>
           </header>
-          <p>{interfaceCopy('以下操作已暂停，等待你的明确授权。')}</p>
           <ul className="collaboration-overview-files">
             {focusItems
               .filter((item) => item.kind === 'approval')

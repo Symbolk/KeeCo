@@ -52,7 +52,6 @@ export function AuthoringToolApprovals({
   if (!query.data?.approvals.length) return null;
   return (
     <section aria-label={interfaceCopy('创建与优化的工具授权')}>
-      <p>{interfaceCopy('测试正在等待工具授权。请核对本次操作：')}</p>
       {query.data.approvals.map((approval) => (
         <div key={approval.callId}>
           <strong>{approval.capability}</strong>
